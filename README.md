@@ -6,7 +6,7 @@ A screenshot and screen recording tool for Windows 11, written only in [Blood](h
 
 Run `bshot.exe`, then press **Ctrl+F12**.
 
-Bloodshot stays in the Windows notification area while it runs. Right-click its icon for **Take a screenshot** or **Quit**. Windows may place the icon in the hidden-icons flyout.
+Bloodshot stays minimized in the Windows taskbar and in the notification area while it runs. Right-click either icon for **Take a screenshot**, **Start recording**, **Settings**, or **Quit**. Windows may place the notification icon in the hidden-icons flyout.
 
 - **Screenshot:** drag a rectangle, click a window, or use the screen button. The shot is copied at once. Draw on it in place, then copy or save. Saved shots go to `Pictures\Screenshots`.
 - **Record:** choose Record, then pick an area the same way. Press Stop or Ctrl+F12 to finish. Recordings go to `Videos\Screen Recordings`.

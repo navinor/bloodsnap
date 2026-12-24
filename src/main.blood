@@ -10,9 +10,19 @@ const TRAY_QUIT: u64 = 2
 const TRAY_RECORD: u64 = 3
 const TRAY_SETTINGS: u64 = 4
 const WM_NULL: u32 = 0x0
+const WM_CLOSE: u32 = 0x10
+const WM_SIZE: u32 = 0x5
+const WM_SYSCOMMAND: u32 = 0x112
 const WM_CONTEXTMENU: u32 = 0x7b
 const WM_RBUTTONDOWN: u32 = 0x204
 const WM_RBUTTONUP: u32 = 0x205
+const SIZE_RESTORED: u64 = 0
+const SC_CLOSE: u64 = 0xf060
+const SC_RESTORE: u64 = 0xf120
+const MF_SEPARATOR: u32 = 0x800
+const WS_EX_APPWINDOW: u32 = 0x40000
+const WS_OVERLAPPEDWINDOW: u32 = 0xcf0000
+const SW_SHOWMINNOACTIVE: i32 = 7
 const WM_LBUTTONDBLCLK: u32 = 0x203
 const TPM_RIGHTBUTTON: u32 = 0x2
 const ICON_ID: u64 = 101
@@ -65,10 +75,44 @@ priv fn tray_menu(hwnd: u64) needs { win.Api } {
     let _ = win.Api.destroy_menu(menu)
 }
 
+priv fn taskbar_menu(hwnd: u64) needs { win.Api } {
+    let menu = win.Api.system_menu(hwnd, 0)
+    if menu == 0 { return }
+    let _ = win.Api.append_menu(menu, MF_SEPARATOR, 0, win.wide(""))
+    let _ = win.Api.append_menu(menu, 0, TRAY_OPEN, win.wide("Take a screenshot"))
+    let _ = win.Api.append_menu(menu, 0, TRAY_RECORD, win.wide("Start recording"))
+    let _ = win.Api.append_menu(menu, 0, TRAY_SETTINGS, win.wide("Settings"))
+}
+
 priv fn handle(mut a: app.App, m: win.Msg, tray_hwnd: u64) needs { app.Running } fails { com.Failed, std.sys.IoError } {
     let p = geo.Point { x: m.lparam.to_i16().to_i32(), y: (m.lparam >> 16).to_i16().to_i32() }
     if m.id == HOTKEY {
         if a.mode == .Idle { app.open(mut a)? } else if a.mode == .Record { app.stop_recording(mut a)? }
+        return
+    }
+    if m.hwnd == tray_hwnd && m.id == WM_CLOSE {
+        let _ = win.Api.post(0, QUIT, 0, 0)
+        return
+    }
+    if m.hwnd == tray_hwnd && m.id == WM_SIZE && m.wparam == SIZE_RESTORED {
+        let _ = win.Api.show_window(tray_hwnd, SW_SHOWMINNOACTIVE)
+        return
+    }
+    if m.hwnd == tray_hwnd && m.id == WM_SYSCOMMAND {
+        let command = m.wparam & 0xffff
+        if command == TRAY_QUIT || command == SC_CLOSE {
+            let _ = win.Api.post(0, QUIT, 0, 0)
+        } else if command == TRAY_OPEN {
+            let _ = win.Api.post(tray_hwnd, HOTKEY, 0, 0)
+        } else if command == TRAY_RECORD {
+            if a.mode == .Idle { app.open(mut a)? }
+            if a.mode == .Pick { app.act(mut a, .Record)? }
+        } else if command == TRAY_SETTINGS {
+            if a.mode == .Idle { app.open(mut a)? }
+            if a.mode == .Pick { app.act(mut a, .Settings)? }
+        } else if command == SC_RESTORE {
+            let _ = win.Api.show_window(tray_hwnd, SW_SHOWMINNOACTIVE)
+        }
         return
     }
     if m.hwnd == tray_hwnd && m.id == WM_CONTEXTMENU {
@@ -146,8 +190,10 @@ priv fn run() needs { app.Running, win.Thunks } fails { com.Failed } {
     com.ok(com.Call.ro_init(0), "Windows runtime")?
     let _ = win.Api.fine_timer(1)
     register_class()
-    let tray_hwnd = win.Api.create_window(0, win.wide("BloodshotSurface"), win.wide("Bloodshot"), 0x80000000, 0, 0, 0, 0, 0, 0, win.Api.module(0), 0)
+    let tray_hwnd = win.Api.create_window(WS_EX_APPWINDOW, win.wide("BloodshotSurface"), win.wide("Bloodshot"), WS_OVERLAPPEDWINDOW, 0, 0, 480, 320, 0, 0, win.Api.module(0), 0)
     if tray_hwnd == 0 { fail com.Failed { what: "tray window", code: win.Api.last_error().to_i32() } }
+    let _ = win.Api.show_window(tray_hwnd, SW_SHOWMINNOACTIVE)
+    taskbar_menu(tray_hwnd)
     let tray = add_tray(tray_hwnd)
     let settings_path = "${output.folder(output.LOCAL_DATA)?}\\Bloodshot\\settings.ini"
     let a = app.App { g: gpu.open()?, settings: settings.load(settings_path), settings_path }
