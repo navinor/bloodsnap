@@ -1,0 +1,189 @@
+namespace gif
+
+@derive(Copy)
+pub struct Size { w: i32, h: i32 }
+
+pub struct Writer { data: Vec<u8>, w: i32, h: i32, delay: u16 }
+
+struct Lzw {
+    data: Vec<u8> = []
+    pending: u32 = 0
+    bits: u32 = 0
+    keys: Vec<u32> = []
+    values: Vec<u32> = []
+    next: u32 = 258
+    width: u32 = 9
+}
+
+const EMPTY: u32 = 0xffff_ffff
+const CLEAR: u32 = 256
+const END: u32 = 257
+const LIMIT: u32 = 4096
+
+pub fn size(w: i32, h: i32) -> Size {
+    let longest = std.num.max(w, h)
+    if longest <= 1280 { return Size { w, h } }
+    let scale = 1280.0 / longest.to_f32()
+    Size { w: std.num.max((w.to_f32() * scale).round().to_i32(), 1), h: std.num.max((h.to_f32() * scale).round().to_i32(), 1) }
+}
+
+pub fn start(w: i32, h: i32, delay: u16) -> Writer {
+    let e = Writer { data: [], w, h, delay }
+    let header: [u8; 6] = [71, 73, 70, 56, 57, 97]
+    for b in header { e.data.push(b) }
+    word(mut e.data, w.to_u16())
+    word(mut e.data, h.to_u16())
+    e.data.push(0xf7)
+    e.data.push(0)
+    e.data.push(0)
+    palette(mut e.data)
+    let extension: [u8; 19] = [33, 255, 11, 78, 69, 84, 83, 67, 65, 80, 69, 50, 46, 48, 3, 1, 0, 0, 0]
+    for b in extension { e.data.push(b) }
+    e
+}
+
+pub fn Writer.frame(mut e: Writer, source: Vec<u8>, sw: i32, sh: i32, crop: geo.Rect) {
+    let image = Vec.filled<u8>(e.w.to_u64() * e.h.to_u64(), 0)
+    for y in 0..e.h {
+        let sy = crop.y + y * crop.h / e.h
+        for x in 0..e.w {
+            let sx = crop.x + x * crop.w / e.w
+            let at = (sy * sw + sx).to_u64() * 4
+            image[(y * e.w + x).to_u64()] = color(source[at + 2], source[at + 1], source[at])
+        }
+    }
+    e.data.push(33)
+    e.data.push(249)
+    e.data.push(4)
+    e.data.push(4)
+    word(mut e.data, e.delay)
+    e.data.push(0)
+    e.data.push(0)
+    e.data.push(44)
+    word(mut e.data, 0)
+    word(mut e.data, 0)
+    word(mut e.data, e.w.to_u16())
+    word(mut e.data, e.h.to_u16())
+    e.data.push(0)
+    blocks(mut e.data, compress(image))
+}
+
+pub fn Writer.finish(move e: Writer) -> Vec<u8> {
+    e.data.push(59)
+    move e.data
+}
+
+priv fn word(mut out: Vec<u8>, n: u16) {
+    out.push((n & 255).to_u8())
+    out.push((n >> 8).to_u8())
+}
+
+priv fn palette(mut out: Vec<u8>) {
+    for i in 0..256 {
+        out.push((((i >> 5) & 7) * 255 / 7).to_u8())
+        out.push((((i >> 2) & 7) * 255 / 7).to_u8())
+        out.push(((i & 3) * 255 / 3).to_u8())
+    }
+}
+
+priv fn color(r: u8, g: u8, b: u8) -> u8 {
+    (((r.to_u32() >> 5) << 5) | ((g.to_u32() >> 5) << 2) | (b.to_u32() >> 6)).to_u8()
+}
+
+priv fn blocks(mut out: Vec<u8>, compressed: Vec<u8>) {
+    out.push(8)
+    let at: u64 = 0
+    while at < compressed.len() {
+        let n = std.num.min(compressed.len() - at, 255)
+        out.push(n.to_u8())
+        for i in 0..n { out.push(compressed[at + i]) }
+        at += n
+    }
+    out.push(0)
+}
+
+priv fn compress(image: Vec<u8>) -> Vec<u8> {
+    let l = Lzw { keys: Vec.filled<u32>(8192, EMPTY), values: Vec.filled<u32>(8192, 0) }
+    l.put(CLEAR)
+    if image.is_empty() {
+        l.put(0)
+    } else {
+        let prefix = image[0].to_u32()
+        for i in 1..image.len() {
+            let next = image[i].to_u32()
+            let key = (prefix << 8) | next
+            let slot = find(l.keys, key)
+            if slot is .Some(at) {
+                prefix = l.values[at]
+            } else {
+                l.put(prefix)
+                if l.next >= LIMIT - 1 {
+                    l.put(CLEAR)
+                    l.reset()
+                } else {
+                    let place = find_empty(l.keys, key)
+                    if place is .Some(at) {
+                        l.keys[at] = key
+                        l.values[at] = l.next
+                    }
+                    l.next += 1
+                    if l.next > (1 << l.width) && l.width < 12 { l.width += 1 }
+                }
+                prefix = next
+            }
+        }
+        l.put(prefix)
+    }
+    l.put(END)
+    l.finish()
+}
+
+priv fn find(keys: Vec<u32>, key: u32) -> Option<u64> {
+    let start = (key % 8191).to_u64()
+    for n in 0..8192 {
+        let at = (start + n) % 8192
+        if keys[at] == key { return .Some(at) }
+        if keys[at] == EMPTY { return .None }
+    }
+    .None
+}
+
+priv fn find_empty(keys: Vec<u32>, key: u32) -> Option<u64> {
+    let start = (key % 8191).to_u64()
+    for n in 0..8192 {
+        let at = (start + n) % 8192
+        if keys[at] == EMPTY { return .Some(at) }
+    }
+    .None
+}
+
+priv fn Lzw.reset(mut l: Lzw) {
+    for key in mut l.keys { key = EMPTY }
+    l.next = 258
+    l.width = 9
+}
+
+priv fn Lzw.put(mut l: Lzw, code: u32) {
+    l.pending |= code << l.bits
+    l.bits += l.width
+    while l.bits >= 8 {
+        l.data.push((l.pending & 255).to_u8())
+        l.pending >>= 8
+        l.bits -= 8
+    }
+}
+
+priv fn Lzw.finish(move l: Lzw) -> Vec<u8> {
+    if l.bits > 0 { l.data.push((l.pending & 255).to_u8()) }
+    move l.data
+}
+
+test "gif emits a looping indexed animation" {
+    let e = start(2, 2, 7)
+    let pixels: [u8; 16] = [0, 0, 255, 255, 0, 255, 0, 255, 255, 0, 0, 255, 255, 255, 255, 255]
+    e.frame(pixels.to_vec(), 2, 2, geo.Rect { x: 0, y: 0, w: 2, h: 2 })
+    let out = e.finish()
+    assert out[0] == 71 && out[1] == 73 && out[2] == 70
+    assert out[out.len() - 1] == 59
+    assert out.len() > 800
+}

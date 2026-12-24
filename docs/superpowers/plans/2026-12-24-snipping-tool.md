@@ -16,7 +16,7 @@ Window callbacks, monitor capture at 2560x1600, Direct2D blur and displacement e
 
 ## Global constraints
 
-- `.blood` sources for the application. GIF export uses FFmpeg on `PATH`.
+- `.blood` sources for the application. GIF export uses the in-process indexed encoder.
 - No code comments unless a platform quirk forces one.
 - Physical pixels everywhere (per-monitor DPI awareness v2).
 - The overlay, bar and recording marks use `WDA_EXCLUDEFROMCAPTURE`.
@@ -35,6 +35,7 @@ Window callbacks, monitor capture at 2560x1600, Direct2D blur and displacement e
 | `overlay.blood` | overlay window, input, state transitions |
 | `marks.blood` | annotation model, undo, drawing |
 | `output.blood` | PNG file and clipboard |
+| `gif.blood` | Fast in-process indexed GIF encoder |
 | `audio.blood` | system sound and microphone capture |
 | `record.blood` | frame clock, pause, encoder |
 | `trim.blood` | playback, trim range, crop, export |
@@ -90,7 +91,7 @@ Window callbacks, monitor capture at 2560x1600, Direct2D blur and displacement e
 ### Task 7: Video editing
 
 - [ ] `trim.blood`: playback, trim handles, crop, drawing, export. Tests: trim range limits and crop rounding.
-- [ ] Copy the original source MP4 without re-encoding, and export a palette-optimized GIF with FFmpeg.
+- [ ] Copy the original source MP4 without re-encoding, and export a palette-optimized GIF in-process.
 - [ ] Verify: exported frame count, first frame and last frame match the chosen range.
 
 ### Task 8: Finish

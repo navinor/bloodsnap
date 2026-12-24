@@ -10,7 +10,7 @@ Bloodshot stays in the Windows notification area while it runs. Right-click its 
 
 - **Screenshot:** drag a rectangle, click a window, or use the screen button. The shot is copied at once. Draw on it in place, then copy or save. Saved shots go to `Pictures\Screenshots`.
 - **Record:** choose Record, then pick an area the same way. Press Stop or Ctrl+F12 to finish. Recordings go to `Videos\Screen Recordings`.
-- **Trim:** drag the ends of the strip, crop or draw, then Export. Use **Copy original video** to place the source MP4 on the clipboard without re-encoding, or **GIF** to create a palette-optimized animated GIF. The original recording is kept.
+- **Trim:** drag the ends of the strip, crop or draw, then Export. Generated MP4 and GIF files are placed on the clipboard automatically. Use **Copy original video** to place the source MP4 on the clipboard without re-encoding. The original recording is kept.
 - **Settings:** choose the gear button to set Compact, Balanced or High video quality, audio defaults, and automatic clipboard copies.
 
 | Key | Action |
@@ -22,7 +22,7 @@ Bloodshot stays in the Windows notification area while it runs. Right-click its 
 
 ## Build
 
-Needs Blood 0.0.22, Clang 16 or newer, the Windows SDK, and FFmpeg on `PATH` for GIF export.
+Needs Blood 0.0.22, Clang 16 or newer, and the Windows SDK.
 
 ```powershell
 blood test
@@ -37,3 +37,4 @@ If Blood cannot find Clang, set `BLOOD_CC` to the full path of `clang.exe`.
 - A selection stays on one monitor.
 - HDR screens are captured in standard color.
 - Copying a video copies the original source file. Trims and annotations require Export.
+- GIF export runs in-process with a fast indexed palette encoder at 15 fps and a maximum dimension of 1280 pixels.

@@ -11,7 +11,7 @@ A daily-use screenshot and recording tool for Windows 11, written in Blood. Accu
 - **Screenshot:** copied to the clipboard at once. Editing panels appear around the shot in place: pen, highlighter, arrow, box, text, blur, crop, undo, save, copy.
 - **Recording:** rectangle, window or full screen, 60 fps, system sound, optional microphone. A panel shows time, sound, microphone, pause and stop, and is excluded from the video. The recording is saved as soon as it stops.
 - **Video editing:** trim, crop, draw over the clip, export to a new MP4.
-- **Video sharing:** copy the original MP4 without re-encoding, or create a GIF from the selected range.
+- **Video sharing:** copy the original MP4 without re-encoding, or create and copy a GIF from the selected range.
 - **Settings:** choose video quality, audio defaults, and automatic clipboard copies.
 
 ## Look
@@ -25,7 +25,7 @@ A daily-use screenshot and recording tool for Windows 11, written in Blood. Accu
 
 ## Constraints
 
-- Blood sources for the application. FFmpeg on `PATH` provides GIF export.
+- Blood sources for the application. GIF export uses the in-process indexed encoder.
 - Windows 11 x86-64, Blood 0.0.22.
 - `pkg/ui` is excluded because its Windows host is C.
 

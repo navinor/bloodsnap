@@ -46,7 +46,7 @@ pub struct App {
     settings_path: str = ""
 }
 
-pub bundle Running = { record.Recording, clip.Clipping, output.Wic, std.sys.Fs, std.sys.Process, std.Unsafe }
+pub bundle Running = { record.Recording, clip.Clipping, output.Wic, std.sys.Fs, std.Unsafe }
 
 const TOOLS: [ui.Action; 7] = [.Pen, .Highlighter, .Arrow, .Box, .Text, .Blur, .Crop]
 
@@ -376,7 +376,7 @@ pub fn act(mut a: App, action: ui.Action) needs { Running } fails { com.Failed, 
             if a.mode == .Trim { copy_video(a) }
         }
         .Gif => {
-            if a.mode == .Trim { gif(mut a) }
+            if a.mode == .Trim { export_gif(mut a) }
         }
         _ => {}
     }
