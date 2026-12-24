@@ -106,3 +106,16 @@ test "crop then undo brings back the shot and keeps marks in place" {
         }
     }
 }
+
+test "quick screenshot schedules a copy even when automatic copy is off" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { win.Api, com.Call, gpu.D3, draw.D2, capture.Rt, output.Wic, video.Mf, convert.Vp, audio.Wasapi, player.Engine, player.Listener, Upload } {
+            let _ = com.Call.ro_init(0)
+            let a = staged(gpu.open()?, noise(900, 700), 900, 700)?
+            a.settings.copy_shot = false
+            a.quick_shot = true
+            take(mut a, geo.Rect { x: 0, y: 0, w: 900, h: 700 })
+            assert a.copy_soon && a.mode == .Edit
+        }
+    }
+}

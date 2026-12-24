@@ -4,17 +4,19 @@ A screenshot and screen recording tool for Windows 11, written only in [Blood](h
 
 ## Use
 
-Run `bshot.exe`, then press **Ctrl+F12**.
+Run `bshot.exe`, then press **PrtSc** for a quick copied screenshot or **Ctrl+PrtSc** for the regular capture flow.
 
-Bloodshot stays minimized in the Windows taskbar and in the notification area while it runs. Right-click either icon for **Take a screenshot**, **Start recording**, **Settings**, or **Quit**. Windows may place the notification icon in the hidden-icons flyout.
+Bloodshot stays in the Windows notification area while it runs. Right-click its icon for **Take a screenshot**, **Start recording**, **Settings**, or **Quit**. Windows may place the icon in the hidden-icons flyout.
 
 - **Screenshot:** drag a rectangle, click a window, or use the screen button. The shot is copied at once. Draw on it in place, then copy or save. Saved shots go to `Pictures\Screenshots`.
-- **Record:** choose Record, then pick an area the same way. Press Stop or Ctrl+F12 to finish. Recordings go to `Videos\Screen Recordings`.
+- **Record:** choose Record, then pick an area the same way. Press Stop or Ctrl+PrtSc to finish. Recordings go to `Videos\Screen Recordings`.
 - **Trim:** drag the ends of the strip, crop or draw, then Export. Generated MP4 and GIF files are placed on the clipboard automatically. Use **Copy original video** to place the source MP4 on the clipboard without re-encoding. The original recording is kept.
 - **Settings:** choose the gear button to set Compact, Balanced or High video quality, audio defaults, and automatic clipboard copies.
 
 | Key | Action |
 |---|---|
+| PrtSc | Capture, copy, and close |
+| Ctrl+PrtSc | Open the regular capture flow |
 | Esc | Close |
 | Tab, Enter | Move between buttons, press one |
 | Ctrl+C, Ctrl+S, Ctrl+Z | Copy, save or export, undo |

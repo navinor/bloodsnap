@@ -33,6 +33,7 @@ pub struct App {
     opened: i64 = 0
     dirty: bool = false
     copy_soon: bool = false
+    quick_shot: bool = false
     bounds: geo.Rect = geo.Rect { x: 0, y: 0, w: 0, h: 0 }
     fit: geo.Fit = geo.Fit { scale: 1.0, x: 0.0, y: 0.0 }
     time: str = ""
@@ -313,7 +314,7 @@ priv fn finish_draft(mut a: App) {
 pub fn take(mut a: App, r: geo.Rect) {
     a.shot = r
     a.mode = .Edit
-    a.copy_soon = a.settings.copy_shot
+    a.copy_soon = a.quick_shot || a.settings.copy_shot
     layout(mut a)
 }
 
