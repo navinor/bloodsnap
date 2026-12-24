@@ -4,10 +4,12 @@ const HOTKEY: u32 = 0x312
 const QUIT: u32 = 0x12
 const TRAY_MESSAGE: u32 = 0x8001
 const TRAY_COMMAND: u32 = 0x111
+const TRAY_SET_VERSION: u32 = 4
 const TRAY_OPEN: u64 = 1
 const TRAY_QUIT: u64 = 2
 const TRAY_RECORD: u64 = 3
 const TRAY_SETTINGS: u64 = 4
+const WM_CONTEXTMENU: u32 = 0x7b
 const WM_RBUTTONUP: u32 = 0x205
 const WM_LBUTTONDBLCLK: u32 = 0x203
 const TPM_RIGHTBUTTON: u32 = 0x2
@@ -37,6 +39,8 @@ priv fn add_tray(hwnd: u64) -> win.TrayIcon needs { win.Api } {
     }
     for i in 0..tip.len() { data.tip[i] = tip[i] }
     let _ = win.Api.notify_icon(0, mut data)
+    data.timeout = 4
+    let _ = win.Api.notify_icon(TRAY_SET_VERSION, mut data)
     data
 }
 
@@ -66,7 +70,7 @@ priv fn handle(mut a: app.App, m: win.Msg) needs { app.Running } fails { com.Fai
     }
     if m.id == TRAY_MESSAGE {
         let event = m.lparam.to_u32()
-        if event == WM_RBUTTONUP { tray_menu(m.hwnd) }
+        if event == WM_RBUTTONUP || event == WM_CONTEXTMENU { tray_menu(m.hwnd) }
         if event == WM_LBUTTONDBLCLK { let _ = win.Api.post(m.hwnd, HOTKEY, 0, 0) }
         return
     }
