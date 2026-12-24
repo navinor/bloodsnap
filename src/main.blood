@@ -9,7 +9,9 @@ const TRAY_OPEN: u64 = 1
 const TRAY_QUIT: u64 = 2
 const TRAY_RECORD: u64 = 3
 const TRAY_SETTINGS: u64 = 4
+const WM_NULL: u32 = 0x0
 const WM_CONTEXTMENU: u32 = 0x7b
+const WM_RBUTTONDOWN: u32 = 0x204
 const WM_RBUTTONUP: u32 = 0x205
 const WM_LBUTTONDBLCLK: u32 = 0x203
 const TPM_RIGHTBUTTON: u32 = 0x2
@@ -59,18 +61,23 @@ priv fn tray_menu(hwnd: u64) needs { win.Api } {
     let _ = win.Api.cursor_pos(mut p)
     let _ = win.Api.set_foreground(hwnd)
     let _ = win.Api.track_menu(menu, TPM_RIGHTBUTTON, p.x, p.y, 0, hwnd, 0)
+    let _ = win.Api.post(hwnd, WM_NULL, 0, 0)
     let _ = win.Api.destroy_menu(menu)
 }
 
-priv fn handle(mut a: app.App, m: win.Msg) needs { app.Running } fails { com.Failed, std.sys.IoError } {
+priv fn handle(mut a: app.App, m: win.Msg, tray_hwnd: u64) needs { app.Running } fails { com.Failed, std.sys.IoError } {
     let p = geo.Point { x: m.lparam.to_i16().to_i32(), y: (m.lparam >> 16).to_i16().to_i32() }
     if m.id == HOTKEY {
         if a.mode == .Idle { app.open(mut a)? } else if a.mode == .Record { app.stop_recording(mut a)? }
         return
     }
+    if m.hwnd == tray_hwnd && m.id == WM_CONTEXTMENU {
+        tray_menu(tray_hwnd)
+        return
+    }
     if m.id == TRAY_MESSAGE {
         let event = m.lparam.to_u32()
-        if event == WM_RBUTTONUP || event == WM_CONTEXTMENU { tray_menu(m.hwnd) }
+        if event == WM_RBUTTONDOWN || event == WM_RBUTTONUP || event == WM_CONTEXTMENU { tray_menu(m.hwnd) }
         if event == WM_LBUTTONDBLCLK { let _ = win.Api.post(m.hwnd, HOTKEY, 0, 0) }
         return
     }
@@ -107,11 +114,11 @@ priv fn handle(mut a: app.App, m: win.Msg) needs { app.Running } fails { com.Fai
     }
 }
 
-priv fn turn(mut a: app.App) -> bool needs { app.Running } fails { com.Failed, std.sys.IoError } {
+priv fn turn(mut a: app.App, tray_hwnd: u64) -> bool needs { app.Running } fails { com.Failed, std.sys.IoError } {
     let m = win.Msg { hwnd: 0, id: 0, wparam: 0, lparam: 0, time: 0, x: 0, y: 0 }
     while win.Api.peek(mut m, 0, 0, 0, 1) != 0 {
         if m.id == QUIT { return false }
-        handle(mut a, m)?
+        handle(mut a, m, tray_hwnd)?
         let _ = win.Api.translate(m)
         let _ = win.Api.dispatch(m)
     }
@@ -149,7 +156,7 @@ priv fn run() needs { app.Running, win.Thunks } fails { com.Failed } {
     }
     let running = true
     while running {
-        try { running = turn(mut a)? } catch {
+        try { running = turn(mut a, tray_hwnd)? } catch {
             com.Failed { what, code } => {
                 app.close(mut a)
                 app.complain(a, "$what ($code)")
