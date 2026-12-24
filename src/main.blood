@@ -13,6 +13,7 @@ const WM_NULL: u32 = 0x0
 const WM_CLOSE: u32 = 0x10
 const WM_SIZE: u32 = 0x5
 const WM_SYSCOMMAND: u32 = 0x112
+const WM_SETICON: u32 = 0x80
 const WM_CONTEXTMENU: u32 = 0x7b
 const WM_RBUTTONDOWN: u32 = 0x204
 const WM_RBUTTONUP: u32 = 0x205
@@ -23,6 +24,9 @@ const MF_SEPARATOR: u32 = 0x800
 const WS_EX_APPWINDOW: u32 = 0x40000
 const WS_OVERLAPPEDWINDOW: u32 = 0xcf0000
 const SW_SHOWMINNOACTIVE: i32 = 7
+const SW_MINIMIZE: i32 = 6
+const ICON_SMALL: u64 = 0
+const ICON_BIG: u64 = 1
 const WM_LBUTTONDBLCLK: u32 = 0x203
 const TPM_RIGHTBUTTON: u32 = 0x2
 const ICON_ID: u64 = 101
@@ -95,7 +99,7 @@ priv fn handle(mut a: app.App, m: win.Msg, tray_hwnd: u64) needs { app.Running }
         return
     }
     if m.hwnd == tray_hwnd && m.id == WM_SIZE && m.wparam == SIZE_RESTORED {
-        let _ = win.Api.show_window(tray_hwnd, SW_SHOWMINNOACTIVE)
+        let _ = win.Api.show_window(tray_hwnd, SW_MINIMIZE)
         return
     }
     if m.hwnd == tray_hwnd && m.id == WM_SYSCOMMAND {
@@ -111,7 +115,7 @@ priv fn handle(mut a: app.App, m: win.Msg, tray_hwnd: u64) needs { app.Running }
             if a.mode == .Idle { app.open(mut a)? }
             if a.mode == .Pick { app.act(mut a, .Settings)? }
         } else if command == SC_RESTORE {
-            let _ = win.Api.show_window(tray_hwnd, SW_SHOWMINNOACTIVE)
+            let _ = win.Api.show_window(tray_hwnd, SW_MINIMIZE)
         }
         return
     }
@@ -192,6 +196,11 @@ priv fn run() needs { app.Running, win.Thunks } fails { com.Failed } {
     register_class()
     let tray_hwnd = win.Api.create_window(WS_EX_APPWINDOW, win.wide("BloodshotSurface"), win.wide("Bloodshot"), WS_OVERLAPPEDWINDOW, 0, 0, 480, 320, 0, 0, win.Api.module(0), 0)
     if tray_hwnd == 0 { fail com.Failed { what: "tray window", code: win.Api.last_error().to_i32() } }
+    let icon = win.Api.load_icon(win.Api.module(0), ICON_ID)
+    if icon != 0 {
+        let _ = win.Api.send(tray_hwnd, WM_SETICON, ICON_BIG, icon.to_i64())
+        let _ = win.Api.send(tray_hwnd, WM_SETICON, ICON_SMALL, icon.to_i64())
+    }
     let _ = win.Api.show_window(tray_hwnd, SW_SHOWMINNOACTIVE)
     taskbar_menu(tray_hwnd)
     let tray = add_tray(tray_hwnd)
