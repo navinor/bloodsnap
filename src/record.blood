@@ -1,0 +1,135 @@
+namespace record
+
+pub struct Recorder {
+    session: capture.Session
+    source: capture.Source
+    area: geo.Rect
+    writer: video.Writer
+    path: str
+    latest: u64 = 0
+    clock: Clock = Clock {}
+    frames: i64 = 0
+    mixer: mixer.Mixer = mixer.Mixer {}
+    system: Option<audio.Input> = .None
+    microphone: Option<audio.Input> = .None
+    sound_on: bool = true
+}
+
+@derive(Copy)
+pub struct Clock { origin: i64 = 0, paused: Option<i64> = .None, seen: i64 = 0 }
+
+pub bundle Recording = { capture.Capturing, video.Mf, convert.Vp, audio.Wasapi }
+
+const SOUND_DELAY: i64 = 14400
+const ASLEEP: i64 = 20_000_000
+
+pub fn Clock.elapsed(c: Clock, now: i64) -> i64 { (c.paused ?? now) - c.origin }
+
+pub fn Clock.pause(mut c: Clock, now: i64) { if c.paused.is_none() { c.paused = .Some(now) } }
+
+pub fn Clock.resume(mut c: Clock, now: i64) {
+    if c.paused is .Some(at) {
+        c.origin += now - at
+        c.paused = .None
+    }
+}
+
+pub fn Clock.skip_sleep(mut c: Clock, now: i64) {
+    if c.seen != 0 && c.paused.is_none() && now - c.seen > ASLEEP { c.origin += now - c.seen }
+    c.seen = now
+}
+
+pub fn frames_due(elapsed: i64) -> i64 { elapsed * video.FPS / 10_000_000 + 1 }
+
+pub fn start(g: gpu.Device, source: capture.Source, wanted: geo.Rect, path: str, prefs: settings.Values) -> Recorder needs { Recording } fails { com.Failed } {
+    let session = capture.open(g, source, true)?
+    errdefer session.close()
+    let whole = geo.Rect { x: 0, y: 0, w: session.w, h: session.h }
+    let area = geo.even(if source is .Window(_) { whole } else { geo.intersect(wanted, whole) })
+    if area.w < video.MIN_W || area.h < video.MIN_H { fail com.Failed { what: "That window is too small to record", code: 0 } }
+    let writer = video.create_with_quality(g, path, area.w, area.h, prefs.quality)?
+    let system: Option<audio.Input> = if prefs.system_sound { (try audio.open(false)).ok() } else { .None }
+    let mic: Option<audio.Input> = if prefs.microphone { (try audio.open(true)).ok() } else { .None }
+    Recorder { session, source, area, writer, path: path.clone(), system, sound_on: prefs.system_sound, microphone: mic }
+}
+
+pub fn Recorder.step(mut r: Recorder, g: gpu.Device) needs { Recording } fails { com.Failed } {
+    if r.session.newest(g, r.area)? is .Some(tex) {
+        com.release(r.latest)
+        r.latest = tex
+        if r.frames == 0 && r.clock.origin == 0 { r.clock.origin = win.now() }
+    }
+    if r.latest == 0 { return }
+    r.clock.skip_sleep(win.now())
+    let live = r.clock.paused.is_none()
+    if r.system is .Some(i) {
+        let input = i
+        let heard = input.drain(mut r.mixer, r.clock.origin, live && r.sound_on)
+        r.system = if heard { .Some(input) } else { reopen(input, false) }
+    }
+    if r.microphone is .Some(i) {
+        let input = i
+        let heard = input.drain(mut r.mixer, r.clock.origin, live)
+        r.microphone = if heard { .Some(input) } else { reopen(input, true) }
+    }
+    if !live { return }
+    let due = frames_due(r.clock.elapsed(win.now()))
+    while r.frames < due {
+        r.writer.frame(g, r.latest, r.frames)?
+        r.frames += 1
+    }
+    sound(mut r, r.frames * video.RATE / video.FPS - SOUND_DELAY)?
+}
+
+priv fn reopen(i: audio.Input, microphone: bool) -> Option<audio.Input> needs { Recording } {
+    i.close()
+    (try audio.open(microphone)).ok()
+}
+
+priv fn sound(mut r: Recorder, until: i64) needs { Recording } fails { com.Failed } {
+    let at = r.mixer.base
+    if until - at < 480 { return }
+    r.writer.sound(r.mixer.take(until), at)?
+}
+
+pub fn Recorder.wait(r: Recorder) -> u32 needs { win.Api } {
+    if r.clock.paused.is_some() || r.latest == 0 { return 4 }
+    let left = r.clock.origin + video.frame_time(r.frames) - win.now()
+    std.num.max(left / 10_000, 0).to_u32()
+}
+
+pub fn Recorder.toggle_pause(mut r: Recorder) needs { win.Api } {
+    if r.clock.paused.is_some() { r.clock.resume(win.now()) } else { r.clock.pause(win.now()) }
+}
+
+pub fn Recorder.toggle_microphone(mut r: Recorder) needs { Recording } fails { com.Failed } {
+    if r.microphone is .Some(i) {
+        i.close()
+        r.microphone = .None
+    } else {
+        r.microphone = .Some(audio.open(true)?)
+    }
+}
+
+pub fn Recorder.is_gone(r: Recorder) -> bool needs { win.Api } {
+    r.source is .Window(h) && win.Api.is_window(h) == 0
+}
+
+priv fn stop_inputs(r: Recorder) needs { Recording } {
+    if r.system is .Some(i) { i.close() }
+    if r.microphone is .Some(i) { i.close() }
+    r.session.close()
+}
+
+pub fn Recorder.abandon(r: Recorder) needs { Recording } {
+    stop_inputs(r)
+    com.release(r.latest)
+    r.writer.abandon()
+}
+
+pub fn Recorder.finish(mut r: Recorder) needs { Recording } fails { com.Failed } {
+    stop_inputs(r)
+    if r.frames > 0 { sound(mut r, r.frames * video.RATE / video.FPS)? }
+    com.release(r.latest)
+    r.writer.finish()?
+}

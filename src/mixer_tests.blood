@@ -1,0 +1,29 @@
+namespace mixer
+
+test "two sources add up and loud peaks clip instead of wrapping" {
+    let m = Mixer {}
+    m.add(0, [100, -100, 30000, -30000])
+    m.add(0, [5, 5, 30000, -30000])
+    assert m.take(2) == [105, -95, 32767, -32768]
+}
+
+test "gaps become silence and the clock never slips" {
+    let m = Mixer {}
+    m.add(3, [7, 8])
+    assert m.take(2) == [0, 0, 0, 0]
+    assert m.take(5) == [0, 0, 7, 8, 0, 0]
+    assert m.base == 5
+}
+
+test "sound that arrives too late is dropped, not shifted" {
+    let m = Mixer {}
+    let _ = m.take(4)
+    m.add(3, [1, 1, 2, 2])
+    assert m.take(5) == [2, 2]
+}
+
+test "small clock jitter continues the stream but a real gap moves it" {
+    assert position(10_000_000, 48_000) == 48_000
+    assert position(10_000_000, 47_900) == 47_900
+    assert position(20_000_000, 48_000) == 96_000
+}

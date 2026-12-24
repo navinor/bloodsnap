@@ -1,0 +1,190 @@
+namespace app
+
+pub fn open_clip(mut a: App, path: str) needs { Running } fails { com.Failed } {
+    let c = clip.open(a.g, path)?
+    show_clip(mut a, move c)?
+    let s = gpu.surface(a.g, a.screen, 0)?
+    a.overlay = .Some(s)
+    a.opened = win.now()
+    paint(mut a)?
+    let _ = win.Api.set_window_pos(s.hwnd, -1, a.screen.x, a.screen.y, a.screen.w, a.screen.h, 0x40)
+    let _ = win.Api.set_foreground(s.hwnd)
+}
+
+pub fn show_clip(mut a: App, move c: clip.Clip) needs { Running } fails { com.Failed } {
+    let p = c.player
+    a.picture = gpu.bitmap(a.g, p.texture, false)?
+    a.bounds = geo.Rect { x: 0, y: 0, w: p.w, h: p.h }
+    a.shot = a.bounds
+    a.marks = []
+    a.tool = .None
+    a.clip = .Some(c)
+    a.mode = .Trim
+    let u = a.scale
+    let room = geo.Rect { x: ui.px(70, u), y: ui.px(28, u), w: a.area.w - ui.px(140, u), h: a.area.h - ui.px(108, u) }
+    a.fit = geo.fit(p.w, p.h, room)
+    a.time = ui.clock(0)
+    layout(mut a)
+}
+
+pub fn trim_buttons(a: App) -> Vec<ui.Action> {
+    [if a.playing { .Pause } else { .Play }, .Strip, .Time, .Line, .Color, .Undo, .Line, .CopyVideo, .Gif, .Export, .Close]
+}
+
+pub fn copy_video(a: App) needs { std.Unsafe, win.Api, com.Call } {
+    let .Some(c) = a.clip else { return }
+    let owner = if a.overlay is .Some(s) { s.hwnd } else { 0 }
+    if !output.file_to_clipboard(owner, c.path) { complain(a, "Could not copy the video file") }
+}
+
+pub fn gif(mut a: App) needs { Running, std.sys.Process } {
+    let .Some(held) = a.clip.take() else { return }
+    let c = held
+    c.player.pause()
+    let out = output.free_name("${c.path[..c.path.len() - 4]} GIF", "gif") ?? ""
+    let start = c.range.start * 1000 / video.FPS
+    let length = (c.range.end - c.range.start) * 1000 / video.FPS
+    let crop = if a.shot != a.bounds {
+        let r = geo.even(a.shot)
+        ",crop=${r.w}:${r.h}:${r.x}:${r.y}"
+    } else { "" }
+    let filter = "fps=15,scale='min(1280,iw)':-2:flags=lanczos$crop,split[s0][s1];[s0]palettegen=max_colors=256[p];[s1][p]paletteuse=dither=sierra2_4a"
+    let cmd = std.sys.command("ffmpeg")
+    std.sys.arg(mut cmd, "-y")
+    std.sys.arg(mut cmd, "-ss")
+    std.sys.arg(mut cmd, "${start / 1000}.${ui.three(start % 1000)}")
+    std.sys.arg(mut cmd, "-i")
+    std.sys.arg(mut cmd, c.path)
+    std.sys.arg(mut cmd, "-t")
+    std.sys.arg(mut cmd, "${length / 1000}.${ui.three(length % 1000)}")
+    std.sys.arg(mut cmd, "-filter_complex")
+    std.sys.arg(mut cmd, filter)
+    std.sys.arg(mut cmd, "-loop")
+    std.sys.arg(mut cmd, "0")
+    std.sys.arg(mut cmd, out)
+    try {
+        let _ = std.sys.Process.run(cmd)?
+        reveal(out)
+    } catch {
+        std.sys.IoError { .. } => complain(a, "Could not create the GIF")
+        std.sys.Nonzero { .. } => complain(a, "Could not create the GIF")
+    }
+    a.clip = .Some(c)
+}
+
+priv fn trim_tick(mut a: App) -> u32 needs { Running } fails { com.Failed } {
+    let .Some(held) = a.clip.take() else { return 0 }
+    let c = held
+    if c.job.is_some() {
+        let until = win.now() + 100_000
+        let done = false
+        let failed: Option<com.Failed> = .None
+        while !done && failed.is_none() && win.now() < until {
+            try { done = c.export_step(a.g, geo.even(a.shot), a.marks, unit(a))? } catch {
+                com.Failed { what, code } => failed = .Some(com.Failed { what: what.clone(), code })
+            }
+        }
+        a.time = "${c.progress()}%"
+        a.dirty = true
+        a.clip = .Some(c)
+        if failed is .Some(e) { fail com.Failed { what: e.what.clone(), code: e.code } }
+        if done {
+            reveal(a.out)
+            close(mut a)
+        }
+        return 0
+    }
+    if c.player.update() { a.dirty = true }
+    let at = c.player.frame()
+    if a.playing && (at >= c.range.end || c.player.is_ended()) {
+        c.player.pause()
+        c.player.seek(c.range.start)
+        a.playing = false
+        layout(mut a)
+    }
+    if at != c.at {
+        c.at = at
+        a.time = ui.clock(video.frame_time(std.num.max(at - c.range.start, 0)))
+        a.dirty = true
+    }
+    a.clip = .Some(c)
+    4
+}
+
+pub fn toggle_play(mut a: App) needs { Running } {
+    let .Some(c) = a.clip else { return }
+    if a.playing {
+        c.player.pause()
+    } else {
+        if c.at < c.range.start || c.at >= c.range.end - 1 { c.player.seek(c.range.start) }
+        c.player.play()
+    }
+    a.playing = !a.playing
+    layout(mut a)
+}
+
+priv fn drag_strip(mut a: App, starting: bool) needs { Running } {
+    let .Some(strip) = ui.rect_of(a.panels, .Strip) else { return }
+    let .Some(held) = a.clip.take() else { return }
+    let c = held
+    if starting {
+        a.grab = .Some(clip.grab_at(a.pointer.x, strip, c.range, ui.px(12, a.scale)))
+        c.player.pause()
+        a.playing = false
+    }
+    if a.grab is .Some(grab) {
+        let at = clip.frame_at(a.pointer.x, strip, c.range.count)
+        c.range = c.range.trim(grab, at)
+        c.player.seek(match grab {
+            .Start => c.range.start
+            .End => c.range.end - 1
+            .Seek => std.num.clamp(at, c.range.start, c.range.end - 1)
+        })
+    }
+    a.clip = .Some(c)
+    layout(mut a)
+}
+
+priv fn export(mut a: App) needs { Running } fails { std.sys.IoError } {
+    let .Some(held) = a.clip.take() else { return }
+    let c = held
+    let whole = c.range.start == 0 && c.range.end == c.range.count
+    if whole && a.marks.is_empty() && a.shot == a.bounds {
+        reveal(c.path)
+        a.clip = .Some(c)
+        close(mut a)
+        return
+    }
+    c.player.pause()
+    a.playing = false
+    a.out = output.free_name("${c.path[..c.path.len() - 4]} edited", "mp4")?
+    let started = try clip.begin_export_with_quality(a.g, c.path, a.out, c.range, geo.even(a.shot), a.settings.quality)
+    if started is .Ok(j) { c.job = .Some(j) }
+    a.clip = .Some(c)
+    layout(mut a)
+    if started is .Err(e) { complain(a, "Could not export the video: ${e.what} (${e.code})") }
+}
+
+priv fn reveal(path: str) needs { win.Api } {
+    let _ = win.Api.shell_open(0, win.wide("open"), win.wide("explorer.exe"), win.wide("/select,\"$path\""), 0, 1)
+}
+
+priv fn paint_strip(a: App) needs { Running } {
+    let .Some(r) = ui.rect_of(a.panels, .Strip) else { return }
+    let .Some(c) = a.clip else { return }
+    let g = a.g
+    let u = a.scale
+    draw.image(g, c.strip_picture, draw.rectf(r), draw.RectF { l: 0.0, t: 0.0, r: clip.STRIP_W.to_f32(), b: clip.THUMB_H.to_f32() }, true)
+    let x = clip.x_of(c.range.start, r, c.range.count)
+    let end = clip.x_of(c.range.end, r, c.range.count)
+    draw.fill(g, geo.Rect { w: x - r.x, ..r }, 0x141414, 0.8)
+    draw.fill(g, geo.Rect { x: end, w: r.right() - end, ..r }, 0x141414, 0.8)
+    let side = ui.px(7, u)
+    let edge = ui.px(2, u)
+    draw.fill(g, geo.Rect { x, w: side, ..r }, g.accent, 1.0)
+    draw.fill(g, geo.Rect { x: end - side, w: side, ..r }, g.accent, 1.0)
+    draw.fill(g, geo.Rect { x, w: end - x, h: edge, ..r }, g.accent, 1.0)
+    draw.fill(g, geo.Rect { x, y: r.bottom() - edge, w: end - x, h: edge }, g.accent, 1.0)
+    let head = clip.x_of(std.num.clamp(c.at, c.range.start, c.range.end), r, c.range.count)
+    draw.fill(g, geo.Rect { x: head - edge / 2, w: edge, ..r }, 0xffffff, 1.0)
+}

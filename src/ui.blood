@@ -1,0 +1,291 @@
+namespace ui
+
+@derive(Copy, Eq, Show)
+pub enum Action {
+    Shot
+    Record
+    Full
+    Close
+    Pen
+    Highlighter
+    Arrow
+    Box
+    Text
+    Blur
+    Crop
+    Color
+    Ink { index: u64 }
+    Undo
+    Save
+    Copy
+    Time
+    Sound
+    Mic
+    Pause
+    Stop
+    Play
+    Strip
+    Export
+    Line
+    Settings
+    Preset { quality: settings.Quality }
+    SystemSound
+    Microphone
+    CopyVideo
+    AutoCopy
+    Gif
+    CopyShot
+}
+
+@derive(Copy)
+pub struct Button { action: Action, rect: geo.Rect }
+
+pub struct Panel { rect: geo.Rect, buttons: Vec<Button>, column: bool }
+
+pub struct Look { active: Vec<Action>, off: Vec<Action>, hover: Option<Action>, focus: Option<Action>, ink: u32, time: str, scale: f32 }
+
+pub const INKS: [u32; 6] = [0xff5140, 0xffb900, 0x3fd07f, 0x4cc2ff, 0xffffff, 0x111111]
+const SURFACE: u32 = 0x202020
+const RED: u32 = 0xff6b5e
+const PAD: i32 = 4
+
+pub fn px(n: i32, scale: f32) -> i32 { (n.to_f32() * scale).round().to_i32() }
+
+pub fn icon(a: Action) -> u32 {
+    match a {
+        .Shot => 0xe722
+        .Record => 0xe714
+        .Full => 0xe7f4
+        .Close => 0xe711
+        .Pen => 0xe70f
+        .Highlighter => 0xe7e6
+        .Arrow => 0xe8ad
+        .Box => 0xe739
+        .Text => 0xe8d2
+        .Blur => 0xe80a
+        .Crop => 0xe7a8
+        .Settings => 0xe713
+        .SystemSound => 0xe767
+        .Microphone => 0xe720
+        .CopyVideo => 0xe16b
+        .AutoCopy => 0xe714
+        .Gif => 0xe7c4
+        .CopyShot => 0xe722
+        .Undo => 0xe7a7
+        .Save => 0xe74e
+        .Sound => 0xe767
+        .Mic => 0xe720
+        .Pause => 0xe769
+        .Play => 0xe768
+        _ => 0
+    }
+}
+
+pub fn label(a: Action) -> str {
+    match a {
+        .Shot => "Screenshot"
+        .Record => "Record"
+        .Save => "Save"
+        .Copy => "Copy"
+        .Stop => "Stop"
+        .Export => "Export"
+        .Settings => "Settings"
+        .Preset { quality } => settings.quality_name(quality)
+        .SystemSound => "Record system audio"
+        .Microphone => "Start with microphone on"
+        .CopyVideo => "Copy original video"
+        .AutoCopy => "Copy MP4 when recording stops"
+        .Gif => "GIF"
+        .CopyShot => "Copy screenshots automatically"
+        _ => ""
+    }
+}
+
+priv fn width(a: Action) -> i32 {
+    match a {
+        .Shot => 114
+        .Record => 90
+        .Save => 78
+        .Copy | .Export => 72
+        .Stop => 56
+        .Time => 62
+        .Strip => 320
+        .Settings => 96
+        .CopyVideo => 160
+        .Gif => 64
+        .Line => 9
+        .Ink(_) => 32
+        _ => 38
+    }
+}
+
+pub fn row(actions: Vec<Action>, scale: f32) -> Panel {
+    let pad = px(PAD, scale)
+    let gap = px(2, scale)
+    let h = px(36, scale)
+    let x = pad
+    let buttons: Vec<Button> = []
+    for a in actions {
+        let w = px(width(a), scale)
+        buttons.push(Button { action: a, rect: geo.Rect { x, y: pad, w, h } })
+        x += w + gap
+    }
+    Panel { rect: geo.Rect { x: 0, y: 0, w: x - gap + pad, h: h + 2 * pad }, buttons, column: false }
+}
+
+pub fn column(actions: Vec<Action>, scale: f32) -> Panel {
+    let pad = px(PAD, scale)
+    let gap = px(2, scale)
+    let w = px(34, scale)
+    let h = px(28, scale)
+    let y = pad
+    let buttons: Vec<Button> = []
+    for a in actions {
+        buttons.push(Button { action: a, rect: geo.Rect { x: pad, y, w, h } })
+        y += h + gap
+    }
+    Panel { rect: geo.Rect { x: 0, y: 0, w: w + 2 * pad, h: y - gap + pad }, buttons, column: true }
+}
+
+pub fn Panel.at(move p: Panel, x: i32, y: i32) -> Panel {
+    for b in mut p.buttons { b.rect = b.rect.offset(x, y) }
+    p.rect = p.rect.offset(x, y)
+    p
+}
+
+pub fn hit(panels: Vec<Panel>, p: geo.Point) -> Option<Action> {
+    for panel in panels {
+        for b in panel.buttons {
+            if b.rect.contains(p) && !(b.action is .Line | .Time) { return .Some(b.action) }
+        }
+    }
+    .None
+}
+
+pub fn covers(panels: Vec<Panel>, p: geo.Point) -> bool { panels.any { panel => panel.rect.contains(p) } }
+
+pub fn rect_of(panels: Vec<Panel>, a: Action) -> Option<geo.Rect> {
+    for panel in panels {
+        for b in panel.buttons {
+            if b.action == a { return .Some(b.rect) }
+        }
+    }
+    .None
+}
+
+pub fn next_focus(panels: Vec<Panel>, now: Option<Action>, back: bool) -> Option<Action> {
+    let order: Vec<Action> = []
+    for panel in panels {
+        for b in panel.buttons {
+            if !(b.action is .Line | .Time | .Strip) { order.push(b.action) }
+        }
+    }
+    let n = order.len()
+    if n == 0 { return .None }
+    let .Some(a) = now else { return .Some(if back { order[n - 1] } else { order[0] }) }
+    for i in 0..n {
+        if order[i] == a { return .Some(order[if back { (i + n - 1) % n } else { (i + 1) % n }]) }
+    }
+    .Some(order[0])
+}
+
+pub fn two(n: i64) -> str { if n < 10 { "0$n" } else { "$n" } }
+
+pub fn three(n: i64) -> str {
+    if n < 10 { "00$n" } else if n < 100 { "0$n" } else { "$n" }
+}
+
+pub fn clock(ticks: i64) -> str {
+    let s = ticks / 10_000_000
+    if s >= 3600 { "${s / 3600}:${two(s / 60 % 60)}:${two(s % 60)}" } else { "${s / 60}:${two(s % 60)}" }
+}
+
+pub fn draw(g: gpu.Device, panel: Panel, look: Look) needs { draw.Drawing } fails { com.Failed } {
+    let s = look.scale
+    let r = panel.rect
+    draw.fill_round(g, r.offset(0, px(3, s)).inset(-px(2, s)), 10.0 * s, 0, 0.28)
+    draw.fill_round(g, r, 8.0 * s, SURFACE, 1.0)
+    draw.outline(g, r, 8.0 * s, 1.0, 0xffffff, 0.16)
+    for b in panel.buttons { button(g, b, panel.column, look)? }
+}
+
+priv fn button(g: gpu.Device, b: Button, column: bool, look: Look) needs { draw.Drawing } fails { com.Failed } {
+    let s = look.scale
+    let r = b.rect
+    let mid = draw.PointF { x: r.x.to_f32() + r.w.to_f32() / 2.0, y: r.y.to_f32() + r.h.to_f32() / 2.0 }
+    let hover = look.hover == .Some(b.action)
+    let active = look.active.contains(b.action)
+    let radius = 5.0 * s
+    match b.action {
+        .Line => {
+            draw.fill(g, geo.Rect { x: r.x + r.w / 2, y: r.y + r.h / 4, w: 1, h: r.h / 2 }, 0xffffff, 0.14)
+            return
+        }
+        .Time => {
+            draw.label(g, look.time, r, 14.0 * s, 600, 0xffffff)?
+            return
+        }
+        .Strip => return
+        .Preset { .. } => {
+            let bg = if active { g.accent } else { 0xffffff }
+            draw.fill_round(g, r, radius, bg, if active { 1.0 } else if hover { 0.14 } else { 0.065 })
+            draw.label(g, label(b.action), r, 13.0 * s, 600, if active { 0x101820 } else { 0xf2f2f2 })?
+        }
+        .SystemSound | .Microphone | .CopyShot | .AutoCopy => {
+            if hover { draw.fill_round(g, r, radius, 0xffffff, 0.06) }
+            draw.icon(g, icon(b.action), geo.Rect { w: px(38, s), ..r }, 16.0 * s, 0xdedede)?
+            let text = geo.Rect { x: r.x + px(42, s), w: r.w - px(110, s), ..r }
+            draw.caption(g, label(b.action), text, 14.0 * s, 450, 0xffffff)?
+            let track = geo.Rect { x: r.right() - px(50, s), y: r.y + (r.h - px(20, s)) / 2, w: px(40, s), h: px(20, s) }
+            if active {
+                draw.fill_round(g, track, 10.0 * s, g.accent, 1.0)
+            } else {
+                draw.outline(g, track.inset(1), 10.0 * s, 1.0, 0xffffff, 0.55)
+            }
+            let knob = draw.PointF { x: (track.x + px(if active { 30 } else { 10 }, s)).to_f32(), y: mid.y }
+            draw.dot(g, knob, 6.0 * s, if active { 0x121212 } else { 0xdddddd }, 1.0)
+        }
+        .Color => {
+            if hover || active { draw.fill_round(g, r, radius, 0xffffff, 0.08) }
+            swatch(g, mid, look.ink, s)
+        }
+        .Ink(index) => {
+            if hover || look.ink == INKS[index] { draw.fill_round(g, r, radius, 0xffffff, 0.10) }
+            swatch(g, mid, INKS[index], s)
+        }
+        .Copy | .Export | .Stop => {
+            let fill = if b.action == .Stop { RED } else { g.accent }
+            draw.fill_round(g, r, radius, fill, if hover { 0.88 } else { 1.0 })
+            draw.label(g, label(b.action), r, 14.0 * s, 600, if b.action == .Stop { 0x2d0500 } else { 0x001a2b })?
+        }
+        _ => {
+            if active { draw.fill_round(g, r, radius, 0xffffff, 0.08) } else if hover { draw.fill_round(g, r, radius, 0xffffff, 0.06) }
+            let color: u32 = if look.off.contains(b.action) { 0x8a8a8a } else if active || hover { 0xffffff } else { 0xd6d6d6 }
+            let text = label(b.action)
+            let glyph = if text.is_empty() { r } else { geo.Rect { w: px(38, s), ..r } }
+            draw.icon(g, icon(b.action), glyph, 16.0 * s, color)?
+            if !text.is_empty() {
+                let rest = geo.Rect { x: r.x + px(30, s), w: r.w - px(36, s), ..r }
+                draw.label(g, text, rest, 14.0 * s, 500, color)?
+            }
+            if look.off.contains(b.action) {
+                let d = 8.0 * s
+                draw.line(g, draw.PointF { x: mid.x - d, y: mid.y - d }, draw.PointF { x: mid.x + d, y: mid.y + d }, 1.5 * s, RED, 1.0)
+            }
+            if active {
+                let bar = if column {
+                    geo.Rect { x: r.x, y: r.y + (r.h - px(14, s)) / 2, w: px(3, s), h: px(14, s) }
+                } else {
+                    geo.Rect { x: r.x + (r.w - px(16, s)) / 2, y: r.bottom() - px(4, s), w: px(16, s), h: px(3, s) }
+                }
+                draw.fill_round(g, bar, 1.5 * s, g.accent, 1.0)
+            }
+        }
+    }
+    if look.focus == .Some(b.action) { draw.outline(g, r.inset(1), radius, 2.0 * s, 0xffffff, 1.0) }
+}
+
+priv fn swatch(g: gpu.Device, at: draw.PointF, ink: u32, s: f32) needs { draw.Drawing } {
+    draw.dot(g, at, 7.0 * s, ink, 1.0)
+    draw.ring(g, at, 7.5 * s, 1.5 * s, 0xffffff, 0.9)
+}

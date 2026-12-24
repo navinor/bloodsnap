@@ -1,0 +1,478 @@
+namespace app
+
+@derive(Copy, Eq)
+pub enum Mode { Idle, Pick, Edit, Record, Trim, Settings }
+
+pub struct App {
+    g: gpu.Device
+    mode: Mode = .Idle
+    scale: f32 = 1.0
+    monitor: u64 = 0
+    screen: geo.Rect = geo.Rect { x: 0, y: 0, w: 0, h: 0 }
+    area: geo.Rect = geo.Rect { x: 0, y: 0, w: 0, h: 0 }
+    overlay: Option<gpu.Surface> = .None
+    still: u64 = 0
+    picture: u64 = 0
+    windows: Vec<windows.Window> = []
+    panels: Vec<ui.Panel> = []
+    recording: bool = false
+    pointer: geo.Point = geo.Point { x: -1, y: -1 }
+    down: Option<geo.Point> = .None
+    pressed: Option<ui.Action> = .None
+    grip: Option<geo.Grip> = .None
+    shot: geo.Rect = geo.Rect { x: 0, y: 0, w: 0, h: 0 }
+    before: geo.Rect = geo.Rect { x: 0, y: 0, w: 0, h: 0 }
+    tool: Option<ui.Action> = .None
+    ink: u32 = 0xff5140
+    palette: bool = false
+    marks: Vec<marks.Mark> = []
+    draft: Option<marks.Mark> = .None
+    high: u32 = 0
+    hover: Option<ui.Action> = .None
+    focus: Option<ui.Action> = .None
+    opened: i64 = 0
+    dirty: bool = false
+    copy_soon: bool = false
+    bounds: geo.Rect = geo.Rect { x: 0, y: 0, w: 0, h: 0 }
+    fit: geo.Fit = geo.Fit { scale: 1.0, x: 0.0, y: 0.0 }
+    time: str = ""
+    recorder: Option<record.Recorder> = .None
+    border: Option<gpu.Surface> = .None
+    clip: Option<clip.Clip> = .None
+    grab: Option<clip.Grab> = .None
+    playing: bool = false
+    out: str = ""
+    settings: settings.Values = settings.Values {}
+    settings_path: str = ""
+}
+
+pub bundle Running = { record.Recording, clip.Clipping, output.Wic, std.sys.Fs, std.sys.Process, std.Unsafe }
+
+const TOOLS: [ui.Action; 7] = [.Pen, .Highlighter, .Arrow, .Box, .Text, .Blur, .Crop]
+
+pub fn open(mut a: App) needs { Running } fails { com.Failed } {
+    let p = geo.Point { x: 0, y: 0 }
+    let _ = win.Api.cursor_pos(mut p)
+    a.monitor = win.Api.monitor_at((p.y.to_u32().to_u64() << 32) | p.x.to_u32().to_u64(), 2)
+    let none = win.Bounds { l: 0, t: 0, r: 0, b: 0 }
+    let info = win.MonitorInfo { size: 40, monitor: none, work: none, flags: 0 }
+    let _ = win.Api.monitor_info(a.monitor, mut info)
+    let m = info.monitor
+    a.screen = geo.Rect { x: m.l, y: m.t, w: m.r - m.l, h: m.b - m.t }
+    a.windows = windows.list(a.screen)
+    let still = capture.still(a.g, a.monitor)?
+    a.still = still.texture
+    a.area = still.area
+    a.bounds = still.area
+    a.picture = gpu.bitmap(a.g, a.still, false)?
+    let s = gpu.surface(a.g, a.screen, 0)?
+    a.overlay = .Some(s)
+    a.scale = win.Api.window_dpi(s.hwnd).to_f32() / 96.0
+    a.pointer = geo.Point { x: p.x - a.screen.x, y: p.y - a.screen.y }
+    a.mode = .Pick
+    a.opened = win.now()
+    layout(mut a)
+    paint(mut a)?
+    let _ = win.Api.set_window_pos(s.hwnd, -1, a.screen.x, a.screen.y, a.screen.w, a.screen.h, 0x40)
+    let _ = win.Api.set_foreground(s.hwnd)
+}
+
+pub fn close(mut a: App) needs { Running } {
+    if a.recorder.take() is .Some(held) {
+        let r = held
+        if r.latest == 0 {
+            r.abandon()
+            let _ = try std.sys.Fs.remove(r.path)
+        } else {
+            let _ = try r.finish()
+        }
+    }
+    if a.clip is .Some(c) { c.close() }
+    let unfinished = a.clip is .Some(c) && c.job.is_some()
+    if unfinished { let _ = try std.sys.Fs.remove(a.out) }
+    drop_picture(mut a)
+    a = App { g: a.g, ink: a.ink, settings: a.settings, settings_path: a.settings_path.clone() }
+}
+
+priv fn close_surfaces(mut a: App) needs { Running } {
+    if a.overlay is .Some(s) { s.close() }
+    if a.border is .Some(s) { s.close() }
+    a.overlay = .None
+    a.border = .None
+}
+
+priv fn drop_picture(mut a: App) needs { Running } {
+    close_surfaces(mut a)
+    com.release(a.picture)
+    com.release(a.still)
+    a.picture = 0
+    a.still = 0
+}
+
+pub fn tick(mut a: App) -> u32 needs { Running } fails { com.Failed, std.sys.IoError } {
+    match a.mode {
+        .Record => record_tick(mut a)?
+        .Trim => trim_tick(mut a)?
+        _ => 0
+    }
+}
+
+priv fn is_editing(a: App) -> bool { a.mode is .Edit | .Trim }
+
+priv fn unit(a: App) -> f32 { a.scale / a.fit.scale }
+
+priv fn spot(a: App) -> geo.Point { a.fit.to_source(a.pointer) }
+
+pub fn layout(mut a: App) {
+    let s = a.scale
+    let gap = ui.px(8, s)
+    a.panels = []
+    match a.mode {
+        .Idle => {}
+        .Pick | .Settings => {
+            if a.picture != 0 {
+                let p = ui.row([.Shot, .Record, .Settings, .Line, .Full, .Close], s)
+                let x = (a.area.w - p.rect.w) / 2
+                a.panels.push(p.at(x, ui.px(12, s)))
+            }
+            if a.mode == .Settings { a.panels.push(settings_panel(a)) }
+        }
+        .Edit => {
+            let bottom = ui.row([.Color, .Undo, .Line, .Save, .Copy], s)
+            let b = geo.place_bottom(bottom.rect.w, bottom.rect.h, a.shot, a.area, gap)
+            let side = ui.column(TOOLS.to_vec(), s)
+            let c = geo.place_side(side.rect.w, side.rect.h, a.shot, a.area, gap, b)
+            a.panels.push(bottom.at(b.x, b.y))
+            a.panels.push(side.at(c.x, c.y))
+            add_palette(mut a, b)
+        }
+        .Record => {
+            let m = ui.px(8, s)
+            a.panels.push(ui.row(record_buttons(a), s).at(m, m))
+        }
+        .Trim => {
+            let view = a.fit.to_view(a.bounds)
+            let bottom = ui.row(trim_buttons(a), s)
+            let b = geo.Rect { x: (a.area.w - bottom.rect.w) / 2, y: view.bottom() + gap, ..bottom.rect }
+            let side = ui.column(TOOLS.to_vec(), s)
+            let c = geo.place_side(side.rect.w, side.rect.h, view, a.area, gap, b)
+            a.panels.push(bottom.at(b.x, b.y))
+            a.panels.push(side.at(c.x, c.y))
+            add_palette(mut a, b)
+        }
+    }
+    a.hover = ui.hit(a.panels, a.pointer)
+    a.dirty = true
+}
+
+priv fn add_palette(mut a: App, bottom: geo.Rect) {
+    if !a.palette { return }
+    let gap = ui.px(8, a.scale)
+    let inks = ui.row([.Ink(0), .Ink(1), .Ink(2), .Ink(3), .Ink(4), .Ink(5)], a.scale)
+    let above = bottom.y - gap - inks.rect.h
+    let y = if above > gap { above } else { bottom.bottom() + gap }
+    a.panels.push(inks.at(bottom.x, y))
+}
+
+priv fn target(a: App) -> Option<geo.Rect> {
+    if a.down is .Some(from) {
+        if is_drag(a, from) { return .Some(geo.intersect(geo.from_drag(from, a.pointer), a.area)) }
+    }
+    if ui.covers(a.panels, a.pointer) { return .None }
+    if windows.at(a.windows, a.pointer) is .Some(w) { return .Some(w.rect) }
+    .None
+}
+
+priv fn is_drag(a: App, from: geo.Point) -> bool {
+    let reach = ui.px(3, a.scale)
+    (a.pointer.x - from.x).abs() > reach || (a.pointer.y - from.y).abs() > reach
+}
+
+pub fn pointer_move(mut a: App, p: geo.Point) needs { Running } {
+    a.pointer = p
+    a.hover = ui.hit(a.panels, p)
+    a.dirty = true
+    if a.grab.is_some() {
+        drag_strip(mut a, false)
+    } else if is_editing(a) {
+        if a.down is .Some(from) {
+            if a.grip is .Some(grip) {
+                a.shot = geo.resize(a.before, grip, spot(a), a.bounds)
+                layout(mut a)
+            } else {
+                let held = std.mem.replace(mut a.draft, .None)
+                if held is .Some(m) { a.draft = .Some(marks.stretch(m.clone(), a.fit.to_source(from), spot(a))) }
+            }
+        }
+    }
+    let _ = win.Api.set_cursor(win.Api.load_cursor(0, cursor(a)))
+}
+
+priv fn cursor(a: App) -> u64 {
+    if a.hover.is_some() { return 32649 }
+    if ui.covers(a.panels, a.pointer) { return 32512 }
+    if a.mode == .Pick { return 32515 }
+    if a.mode == .Settings { return 32512 }
+    let grip = if a.grip.is_some() { a.grip } else if a.tool is .None | .Some(.Crop) { geo.grip_at(a.fit.to_view(a.shot), a.pointer, ui.px(9, a.scale)) } else { Option<geo.Grip>.None }
+    match grip {
+        .Some(.NW) | .Some(.SE) => 32642
+        .Some(.NE) | .Some(.SW) => 32643
+        .Some(.W) | .Some(.E) => 32644
+        .Some(.N) | .Some(.S) => 32645
+        _ => if a.tool == .Some(.Text) { 32513 } else if a.tool.is_some() { 32515 } else { 32512 }
+    }
+}
+
+pub fn pointer_down(mut a: App) needs { Running } {
+    a.focus = .None
+    a.dirty = true
+    if a.hover == .Some(.Strip) {
+        if !is_exporting(a) { drag_strip(mut a, true) }
+        return
+    }
+    if a.hover.is_some() {
+        a.pressed = a.hover
+        return
+    }
+    if ui.covers(a.panels, a.pointer) { return }
+    finish_draft(mut a)
+    if a.palette {
+        a.palette = false
+        layout(mut a)
+    }
+    a.down = .Some(a.pointer)
+    if is_exporting(a) || a.mode is .Record | .Settings {
+        a.down = .None
+        return
+    }
+    if !is_editing(a) { return }
+    if a.tool is .None | .Some(.Crop) {
+        a.grip = geo.grip_at(a.fit.to_view(a.shot), a.pointer, ui.px(9, a.scale))
+        a.before = a.shot
+        return
+    }
+    if a.tool is .Some(t) { a.draft = marks.start(t, spot(a), a.ink) }
+}
+
+pub fn pointer_up(mut a: App) needs { Running } fails { com.Failed, std.sys.IoError } {
+    a.dirty = true
+    if a.grab.is_some() {
+        a.grab = .None
+        return
+    }
+    if a.pressed is .Some(p) {
+        a.pressed = .None
+        if a.hover == .Some(p) { act(mut a, p)? }
+        return
+    }
+    let .Some(from) = a.down else { return }
+    if a.mode == .Pick {
+        let picked = target(a)
+        let window = windows.at(a.windows, a.pointer)
+        let dragged = is_drag(a, from)
+        a.down = .None
+        if a.recording {
+            let .Some(r) = picked else { return }
+            if !dragged {
+                if window is .Some(w) { start_recording(mut a, .Window(w.hwnd), w.rect)? }
+            } else {
+                start_recording(mut a, .Monitor(a.monitor), r)?
+            }
+            return
+        }
+        if picked is .Some(r) { if !r.is_empty() { take(mut a, r) } }
+        return
+    }
+    a.down = .None
+    if a.grip.is_some() {
+        a.grip = .None
+        a.shot = big_enough(a, a.shot)
+        if a.shot != a.before { a.marks.push(.Crop(a.before)) }
+        layout(mut a)
+    } else if a.tool == .Some(.Crop) {
+        let r = geo.intersect(geo.from_drag(a.fit.to_source(from), spot(a)), a.shot)
+        if is_drag(a, from) && !r.is_empty() {
+            a.marks.push(.Crop(a.shot))
+            a.shot = big_enough(a, r)
+            layout(mut a)
+        }
+    } else if !(a.draft is .Some(.Text { .. })) {
+        finish_draft(mut a)
+    }
+}
+
+priv fn big_enough(a: App, r: geo.Rect) -> geo.Rect {
+    if a.mode == .Trim { geo.at_least(r, video.MIN_W, video.MIN_H, a.bounds) } else { r }
+}
+
+priv fn finish_draft(mut a: App) {
+    let held = std.mem.replace(mut a.draft, .None)
+    if held is .Some(m) { if !marks.is_blank(m) { a.marks.push(m.clone()) } }
+}
+
+pub fn take(mut a: App, r: geo.Rect) {
+    a.shot = r
+    a.mode = .Edit
+    a.copy_soon = a.settings.copy_shot
+    layout(mut a)
+}
+
+priv fn is_exporting(a: App) -> bool { a.clip is .Some(c) && c.job.is_some() }
+
+pub fn act(mut a: App, action: ui.Action) needs { Running } fails { com.Failed, std.sys.IoError } {
+    if is_exporting(a) && action != .Close { return }
+    match action {
+        .Shot | .Record => {
+            a.recording = action == .Record
+            a.mode = .Pick
+            layout(mut a)
+        }
+        .Settings => {
+            a.mode = if a.mode == .Settings { .Pick } else { .Settings }
+            layout(mut a)
+        }
+        .Preset { .. } | .SystemSound | .Microphone | .AutoCopy | .CopyShot => change_setting(mut a, action)
+        .Full => if a.recording { start_recording(mut a, .Monitor(a.monitor), a.area)? } else { take(mut a, a.area) }
+        .Close => close(mut a)
+        .Pen | .Highlighter | .Arrow | .Box | .Text | .Blur | .Crop => {
+            finish_draft(mut a)
+            a.tool = if a.tool == .Some(action) { .None } else { .Some(action) }
+        }
+        .Color => {
+            a.palette = !a.palette
+            layout(mut a)
+        }
+        .Ink(index) => {
+            a.ink = ui.INKS[index]
+            a.palette = false
+            layout(mut a)
+        }
+        .Undo => {
+            if a.draft.is_some() { a.draft = .None } else { marks.undo(mut a.marks, mut a.shot) }
+            layout(mut a)
+        }
+        .Copy => {
+            finish_draft(mut a)
+            if copy(a) { close(mut a) }
+        }
+        .Save => {
+            finish_draft(mut a)
+            if save(a) { close(mut a) }
+        }
+        .Play | .Pause => {
+            if a.mode == .Trim {
+                toggle_play(mut a)
+            } else {
+                with_recorder(mut a, action)
+            }
+        }
+        .Sound | .Mic => with_recorder(mut a, action)
+        .Stop => stop_recording(mut a)?
+        .Export => {
+            finish_draft(mut a)
+            export(mut a)?
+        }
+        .CopyVideo => {
+            if a.mode == .Trim { copy_video(a) }
+        }
+        .Gif => {
+            if a.mode == .Trim { gif(mut a) }
+        }
+        _ => {}
+    }
+    a.dirty = true
+}
+
+priv fn with_recorder(mut a: App, action: ui.Action) needs { Running } {
+    let .Some(held) = a.recorder.take() else { return }
+    let r = held
+    match action {
+        .Sound => r.sound_on = !r.sound_on
+        .Mic => { let _ = try r.toggle_microphone() }
+        _ => r.toggle_pause()
+    }
+    a.recorder = .Some(r)
+    layout(mut a)
+}
+
+pub fn copy(a: App) -> bool needs { Running } {
+    let .Some(s) = a.overlay else { return false }
+    try {
+        output.to_clipboard(s.hwnd, output.render(a.g, a.picture, a.shot, a.marks, a.scale)?)?
+        true
+    } catch {
+        com.Failed { what, code } => {
+            complain(a, "Could not copy: $what ($code)")
+            false
+        }
+    }
+}
+
+priv fn save(a: App) -> bool needs { Running } {
+    try {
+        let image = output.render(a.g, a.picture, a.shot, a.marks, a.scale)?
+        std.sys.Fs.write(output.new_path(false)?, output.png(image)?)?
+        true
+    } catch {
+        com.Failed { what, code } => {
+            complain(a, "Could not save: $what ($code)")
+            false
+        }
+        std.sys.IoError { path, .. } => {
+            complain(a, "Could not write $path")
+            false
+        }
+    }
+}
+
+pub fn complain(a: App, text: str) needs { win.Api } {
+    let owner = if a.overlay is .Some(s) { s.hwnd } else { 0 }
+    let _ = win.Api.message_box(owner, win.wide(text), win.wide("Bloodshot"), 0x10030)
+}
+
+pub fn key(mut a: App, code: u64) needs { Running } fails { com.Failed, std.sys.IoError } {
+    let typing = a.draft is .Some(.Text { .. })
+    let ctrl = win.Api.key_state(17) < 0 && win.Api.key_state(18) >= 0
+    a.dirty = true
+    if code == 27 {
+        if typing { finish_draft(mut a) } else if a.mode == .Settings && a.picture != 0 {
+            act(mut a, .Settings)?
+        } else { close(mut a) }
+    } else if code == 9 {
+        a.focus = ui.next_focus(a.panels, a.focus, win.Api.key_state(16) < 0)
+    } else if (code == 13 || code == 32) && !typing && a.focus.is_some() {
+        if a.focus is .Some(f) { act(mut a, f)? }
+    } else if code == 13 && typing {
+        finish_draft(mut a)
+    } else if code == 32 && !typing && a.mode == .Trim {
+        act(mut a, .Play)?
+    } else if ctrl && is_editing(a) {
+        let trim = a.mode == .Trim
+        if code == 67 && !trim { act(mut a, .Copy)? } else if code == 83 { act(mut a, if trim { .Export } else { .Save })? } else if code == 90 { act(mut a, .Undo)? }
+    }
+}
+
+pub fn typed(mut a: App, unit: u32) {
+    let held = std.mem.replace(mut a.draft, .None)
+    a.draft = match move held {
+        .Some(.Text { at, text: old, color }) => {
+            let text = old.clone()
+            if unit == 8 {
+                if !text.is_empty() {
+                    let kept = ""
+                    kept.push(text[..text.floor_char_boundary(text.len() - 1)])
+                    text = kept
+                }
+            } else if unit >= 0xd800 && unit < 0xdc00 {
+                a.high = unit
+            } else if unit >= 0xdc00 && unit < 0xe000 {
+                text.push(std.text.from_scalar(0x10000 + ((a.high - 0xd800) << 10) + (unit - 0xdc00)))
+            } else if unit >= 32 && unit != 127 {
+                text.push(std.text.from_scalar(unit))
+            }
+            .Some(.Text { at, text, color })
+        }
+        other => other
+    }
+    a.dirty = true
+}

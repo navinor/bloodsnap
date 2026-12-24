@@ -1,0 +1,104 @@
+namespace capture
+
+@derive(Copy)
+pub struct Session { item: u64, pool: u64, session: u64, w: i32, h: i32 }
+
+@derive(Copy, Eq)
+pub enum Source { Monitor { handle: u64 }, Window { handle: u64 } }
+
+@derive(Copy)
+pub struct Still { texture: u64, area: geo.Rect }
+
+pub extern service Rt {
+    fn device(dxgi: u64, mut out: u64) -> i32 = "CreateDirect3D11DeviceFromDXGIDevice"
+}
+
+pub bundle Capturing = { com.Windows, gpu.D3, Rt }
+
+const ITEM: com.Guid = com.Guid { a: 0x79c3f95b, b: 0x31f7, c: 0x4ec2, d: [0xa4, 0x64, 0x63, 0x2e, 0xf5, 0xd3, 0x07, 0x60] }
+
+pub fn open(g: gpu.Device, source: Source, cursor: bool) -> Session needs { Capturing } fails { com.Failed } {
+    let interop = com.activation("Windows.Graphics.Capture.GraphicsCaptureItem", com.guid(0x3628e81b, 0x3cac, 0x4c60, [0xb7, 0xf4, 0x23, 0xce, 0x0e, 0x0c, 0x33, 0x56]))?
+    defer com.release(interop)
+    let item: u64 = 0
+    let code = match source {
+        .Window(handle) => com.Call.g1(com.method(interop, 3), interop, handle, ITEM, mut item)
+        .Monitor(handle) => com.Call.g1(com.method(interop, 4), interop, handle, ITEM, mut item)
+    }
+    com.ok(code, "capture source")?
+    let size: u64 = 0
+    com.ok(com.Call.o0(com.method(item, 7), item, mut size), "capture size")?
+    let inspectable: u64 = 0
+    com.ok(Rt.device(g.dxgi, mut inspectable), "capture device")?
+    defer com.release(inspectable)
+    let device = com.query(inspectable, com.guid(0xa37624ab, 0x8d5f, 0x4650, [0x9d, 0x3e, 0x9e, 0xae, 0x3d, 0x9b, 0xc6, 0x70]), "capture device")?
+    defer com.release(device)
+    let pools = com.activation("Windows.Graphics.Capture.Direct3D11CaptureFramePool", com.guid(0x589b103f, 0x6bbc, 0x5df5, [0xa9, 0x91, 0x02, 0xe2, 0x8b, 0x3b, 0x66, 0xd5]))?
+    defer com.release(pools)
+    let pool: u64 = 0
+    com.ok(com.Call.o4(com.method(pools, 6), pools, device, 87, 3, size, mut pool), "capture frames")?
+    let session: u64 = 0
+    com.ok(com.Call.o1(com.method(pool, 10), pool, item, mut session), "capture session")?
+    let pointer = com.query(session, com.guid(0x2c39ae40, 0x7d2e, 0x5044, [0x80, 0x4e, 0x8b, 0x67, 0x99, 0xd4, 0xcf, 0x9e]), "capture pointer")?
+    let _ = com.Call.r1(com.method(pointer, 7), pointer, if cursor { 1 } else { 0 })
+    com.release(pointer)
+    let border = com.query(session, com.guid(0xf2cdd966, 0x22ae, 0x5ea1, [0x95, 0x96, 0x3a, 0x28, 0x93, 0x44, 0xc3, 0xbe]), "capture border")?
+    let _ = com.Call.r1(com.method(border, 7), border, 0)
+    com.release(border)
+    com.ok(com.Call.r0(com.method(session, 6), session), "capture start")?
+    Session { item, pool, session, w: (size & 0xffff_ffff).to_i32(), h: (size >> 32).to_i32() }
+}
+
+pub fn Session.close(s: Session) needs { Capturing } {
+    com.close(s.session)
+    com.close(s.pool)
+    com.release(s.session)
+    com.release(s.pool)
+    com.release(s.item)
+}
+
+priv fn newest_frame(s: Session) -> u64 needs { Capturing } fails { com.Failed } {
+    let frame: u64 = 0
+    while true {
+        let next: u64 = 0
+        com.ok(com.Call.o0(com.method(s.pool, 7), s.pool, mut next), "capture frame")?
+        if next == 0 { break }
+        com.release(frame)
+        frame = next
+    }
+    frame
+}
+
+pub fn Session.newest(s: Session, g: gpu.Device, area: geo.Rect) -> Option<u64> needs { Capturing } fails { com.Failed } {
+    let frame = newest_frame(s)?
+    if frame == 0 { return .None }
+    defer com.release(frame)
+    let surface: u64 = 0
+    com.ok(com.Call.o0(com.method(frame, 6), frame, mut surface), "capture surface")?
+    defer com.release(surface)
+    let access = com.query(surface, com.guid(0xa9b3d012, 0x3df2, 0x4ee3, [0xb8, 0xd1, 0x86, 0x95, 0xf4, 0x57, 0xd3, 0xc1]), "capture access")?
+    defer com.release(access)
+    let tex: u64 = 0
+    com.ok(com.Call.g0(com.method(access, 3), access, gpu.TEXTURE, mut tex), "capture texture")?
+    defer com.release(tex)
+    let size: u64 = 0
+    com.ok(com.Call.o0(com.method(frame, 8), frame, mut size), "capture size")?
+    let content = geo.Rect { x: 0, y: 0, w: (size & 0xffff_ffff).to_i32(), h: (size >> 32).to_i32() }
+    let seen = geo.intersect(area, content)
+    let out = gpu.texture(g, area.w, area.h)?
+    if seen != area { gpu.blacken(g, out)? }
+    if !seen.is_empty() { gpu.copy(g, out, tex, seen) }
+    .Some(out)
+}
+
+pub fn still(g: gpu.Device, monitor: u64) -> Still needs { Capturing } fails { com.Failed } {
+    let s = open(g, .Monitor(monitor), false)?
+    defer s.close()
+    let area = geo.Rect { x: 0, y: 0, w: s.w, h: s.h }
+    let started = win.now()
+    while win.now() - started < 20_000_000 {
+        if s.newest(g, area)? is .Some(texture) { return Still { texture, area } }
+        win.Api.sleep(1)
+    }
+    fail com.Failed { what: "screen capture timed out", code: 0 }
+}

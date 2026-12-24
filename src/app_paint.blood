@@ -1,0 +1,147 @@
+namespace app
+
+const FADE: i64 = 1_100_000
+
+pub fn paint(mut a: App) needs { Running } fails { com.Failed } {
+    let .Some(s) = a.overlay else { return }
+    let age = win.now() - a.opened
+    s.begin(a.g)?
+    let drawn = try scene(a, if age >= FADE { 1.0 } else { std.num.max(age.to_f32() / FADE.to_f32(), 0.0) })
+    s.end(a.g, a.mode != .Record)?
+    com.pass(drawn)?
+    a.dirty = age < FADE
+}
+
+pub fn scene(a: App, fade: f32) needs { Running } fails { com.Failed } {
+    match a.mode {
+        .Record => draw.clear(a.g, 0, 0.0)
+        .Settings if a.picture == 0 => draw.clear(a.g, 0, 0.0)
+        .Trim => {
+            draw.clear(a.g, 0x05080a, 0.72 * fade)
+            draw.image(a.g, a.picture, draw.rectf(a.fit.to_view(a.bounds)), draw.rectf(a.bounds), a.fit.scale != 1.0)
+            if a.shot != a.bounds { draw.fill(a.g, a.fit.to_view(a.bounds), 0x05080a, 0.6) }
+            paint_edit(a)?
+        }
+        _ => {
+            let whole = draw.rectf(a.area)
+            draw.image(a.g, a.picture, whole, whole, false)
+            draw.fill(a.g, a.area, 0x05080a, 0.6 * fade)
+            if a.mode == .Pick { paint_pick(a)? } else if a.mode == .Edit { paint_edit(a)? }
+        }
+    }
+    let look = ui.Look {
+        active: active(a), off: off(a), hover: a.hover, focus: a.focus, ink: a.ink, time: a.time.clone(), scale: a.scale,
+    }
+    for p in a.panels { ui.draw(a.g, p, look)? }
+    if a.mode == .Settings { paint_settings(a)? }
+    if a.mode == .Trim { paint_strip(a) }
+}
+
+priv fn off(a: App) -> Vec<ui.Action> {
+    let out: Vec<ui.Action> = []
+    if a.recorder is .Some(r) {
+        if !r.sound_on || r.system.is_none() { out.push(.Sound) }
+        if r.microphone.is_none() { out.push(.Mic) }
+    }
+    out
+}
+
+priv fn active(a: App) -> Vec<ui.Action> {
+    if a.mode == .Record { return [] }
+    if a.mode == .Settings {
+        let v = a.settings
+        let on: Vec<ui.Action> = [.Settings, .Preset { quality: v.quality }]
+        if v.system_sound { on.push(.SystemSound) }
+        if v.microphone { on.push(.Microphone) }
+        if v.copy_video { on.push(.AutoCopy) }
+        if v.copy_shot { on.push(.CopyShot) }
+        return on
+    }
+    if a.mode == .Pick { return [if a.recording { .Record } else { .Shot }] }
+    let out: Vec<ui.Action> = []
+    if a.tool is .Some(t) { out.push(t) }
+    if a.palette { out.push(.Color) }
+    out
+}
+
+priv fn paint_pick(a: App) needs { Running } fails { com.Failed } {
+    let g = a.g
+    let u = a.scale
+    let color: u32 = if a.recording { 0xff6b5e } else { g.accent }
+    if target(a) is .Some(r) {
+        draw.image(g, a.picture, draw.rectf(r), draw.rectf(r), false)
+        draw.outline(g, r, 0.0, (2.0 * u).round(), color, 1.0)
+        size_label(a, r)?
+    }
+    if !ui.covers(a.panels, a.pointer) && a.area.contains(a.pointer) { magnifier(a, color) }
+}
+
+priv fn size_label(a: App, r: geo.Rect) needs { Running } fails { com.Failed } {
+    let u = a.scale
+    let text = "${r.w} x ${r.h}"
+    let size = draw.measure(a.g, text, 13.0 * u, 600)?
+    let w = size.x.to_i32() + ui.px(22, u)
+    let h = ui.px(26, u)
+    let gap = ui.px(8, u)
+    let below = r.bottom() + gap
+    let y = if below + h + gap <= a.area.h { below } else { r.bottom() - h - gap }
+    let x = std.num.clamp(r.x, gap, a.area.w - w - gap)
+    let box = geo.Rect { x, y, w, h }
+    draw.fill_round(a.g, box, 6.0 * u, 0x202020, 1.0)
+    draw.outline(a.g, box, 6.0 * u, 1.0, 0xffffff, 0.16)
+    draw.label(a.g, text, box, 13.0 * u, 600, 0xffffff)?
+}
+
+priv fn magnifier(a: App, color: u32) needs { Running } {
+    let u = a.scale
+    let cell = ui.px(8, u)
+    let n: i32 = 13
+    let side = cell * n
+    let away = ui.px(22, u)
+    let x = if a.pointer.x + away + side < a.area.w { a.pointer.x + away } else { a.pointer.x - away - side }
+    let y = if a.pointer.y + away + side < a.area.h { a.pointer.y + away } else { a.pointer.y - away - side }
+    let box = geo.Rect { x, y, w: side, h: side }
+    let from = geo.Rect { x: a.pointer.x - n / 2, y: a.pointer.y - n / 2, w: n, h: n }
+    draw.fill(a.g, box, 0x202020, 1.0)
+    draw.image(a.g, a.picture, draw.rectf(box), draw.rectf(from), false)
+    draw.outline(a.g, box, 0.0, 2.0 * u, 0x202020, 1.0)
+    draw.outline(a.g, box.inset(-ui.px(2, u)), 0.0, 1.0, 0xffffff, 0.3)
+    let mid = geo.Rect { x: x + cell * (n / 2), y: y + cell * (n / 2), w: cell, h: cell }
+    draw.outline(a.g, mid, 0.0, 2.0 * u, 0x202020, 1.0)
+    draw.outline(a.g, mid, 0.0, 1.0 * u, color, 1.0)
+}
+
+priv fn paint_edit(a: App) needs { Running } fails { com.Failed } {
+    let g = a.g
+    let u = unit(a)
+    let r = a.shot
+    let smooth = a.fit.scale != 1.0
+    draw.place(g, a.fit.scale, a.fit.x, a.fit.y)
+    draw.image(g, a.picture, draw.rectf(r), draw.rectf(r), smooth)
+    draw.clip(g, r)
+    for m in a.marks { marks.draw_one(g, m, a.picture, u)? }
+    if a.draft is .Some(m) { marks.draw_one(g, m, a.picture, u)? }
+    if a.draft is .Some(.Text { at, text, color }) {
+        let size = draw.measure(g, text, 20.0 * u, 650)?
+        let line = geo.Rect { x: at.x + size.x.to_i32() + 1, y: at.y + ui.px(3, u), w: ui.px(2, u), h: ui.px(22, u) }
+        draw.fill(g, line, color, 1.0)
+    }
+    draw.unclip(g)
+    if a.down is .Some(from) {
+        if a.tool == .Some(.Crop) && a.grip.is_none() && is_drag(a, from) {
+            let cut = geo.intersect(geo.from_drag(a.fit.to_source(from), spot(a)), r)
+            draw.fill(g, r, 0x05080a, 0.5)
+            draw.image(g, a.picture, draw.rectf(cut), draw.rectf(cut), smooth)
+            draw.outline(g, cut, 0.0, 2.0 * u, 0xffffff, 1.0)
+        }
+    }
+    draw.place(g, 1.0, 0.0, 0.0)
+    let view = a.fit.to_view(r)
+    draw.outline(g, view, 0.0, (2.0 * a.scale).round(), g.accent, 1.0)
+    if a.tool is .None | .Some(.Crop) {
+        for grip in geo.grips(view) {
+            draw.dot(g, draw.center(grip.1), 6.0 * a.scale, 0x202020, 1.0)
+            draw.dot(g, draw.center(grip.1), 4.0 * a.scale, g.accent, 1.0)
+        }
+    }
+}

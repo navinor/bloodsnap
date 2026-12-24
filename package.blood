@@ -1,0 +1,12 @@
+Package {
+    name: "bloodshot"
+    entry: "bloodshot.main"
+    src: "src"
+    toolchain: "0.0.22"
+    ffi: Ffi {
+        symbols: ["*", "@indirect"]
+        windows: Link {
+            libs: ["d3d11", "dxgi", "d2d1", "dwrite", "dcomp", "dwmapi", "mfplat", "mfreadwrite", "runtimeobject", "user32", "gdi32", "ole32", "oleaut32", "shell32", "advapi32", "winmm"]
+        }
+    }
+}

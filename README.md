@@ -1,0 +1,39 @@
+# Bloodshot
+
+A screenshot and screen recording tool for Windows 11, written only in [Blood](https://github.com/anomalyco/blood).
+
+## Use
+
+Run `bshot.exe`, then press **Ctrl+F12**.
+
+Bloodshot stays in the Windows notification area while it runs. Right-click its icon for **Take a screenshot** or **Quit**. Windows may place the icon in the hidden-icons flyout.
+
+- **Screenshot:** drag a rectangle, click a window, or use the screen button. The shot is copied at once. Draw on it in place, then copy or save. Saved shots go to `Pictures\Screenshots`.
+- **Record:** choose Record, then pick an area the same way. Press Stop or Ctrl+F12 to finish. Recordings go to `Videos\Screen Recordings`.
+- **Trim:** drag the ends of the strip, crop or draw, then Export. Use **Copy original video** to place the source MP4 on the clipboard without re-encoding, or **GIF** to create a palette-optimized animated GIF. The original recording is kept.
+- **Settings:** choose the gear button to set Compact, Balanced or High video quality, audio defaults, and automatic clipboard copies.
+
+| Key | Action |
+|---|---|
+| Esc | Close |
+| Tab, Enter | Move between buttons, press one |
+| Ctrl+C, Ctrl+S, Ctrl+Z | Copy, save or export, undo |
+| Space | Play or pause while trimming |
+
+## Build
+
+Needs Blood 0.0.22, Clang 16 or newer, the Windows SDK, and FFmpeg on `PATH` for GIF export.
+
+```powershell
+blood test
+powershell -ExecutionPolicy Bypass -File tools\build.ps1
+```
+
+If Blood cannot find Clang, set `BLOOD_CC` to the full path of `clang.exe`.
+
+## Limits
+
+- Recordings are 60 fps H.264 and at least 146 x 66 pixels.
+- A selection stays on one monitor.
+- HDR screens are captured in standard color.
+- Copying a video copies the original source file. Trims and annotations require Export.

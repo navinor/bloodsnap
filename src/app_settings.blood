@@ -1,0 +1,59 @@
+namespace app
+
+const PANEL_W: i32 = 436
+const PANEL_H: i32 = 348
+
+pub fn settings_panel(a: App) -> ui.Panel {
+    let s = a.scale
+    let w = ui.px(PANEL_W, s)
+    let h = ui.px(PANEL_H, s)
+    let x = (a.area.w - w) / 2
+    let y = if a.picture == 0 { (a.area.h - h) / 2 } else { ui.px(66, s) }
+    let buttons: Vec<ui.Button> = []
+    let qualities: [settings.Quality; 3] = [settings.Quality.Compact, settings.Quality.Balanced, settings.Quality.High]
+    for i in 0..qualities.len() {
+        let q = qualities[i]
+        let rect = geo.Rect { x: ui.px(20 + 133 * i.to_i32(), s), y: ui.px(86, s), w: ui.px(130, s), h: ui.px(32, s) }
+        buttons.push(ui.Button { action: .Preset { quality: q }, rect })
+    }
+    let switches: [ui.Action; 4] = [.SystemSound, .Microphone, .AutoCopy, .CopyShot]
+    for i in 0..switches.len() {
+        let rect = geo.Rect { x: ui.px(10, s), y: ui.px(152 + 46 * i.to_i32(), s), w: w - ui.px(20, s), h: ui.px(44, s) }
+        buttons.push(ui.Button { action: switches[i], rect })
+    }
+    if a.picture == 0 {
+        let rect = geo.Rect { x: w - ui.px(46, s), y: ui.px(10, s), w: ui.px(36, s), h: ui.px(32, s) }
+        buttons.push(ui.Button { action: .Close, rect })
+    }
+    ui.Panel { rect: geo.Rect { x: 0, y: 0, w, h }, buttons, column: false }.at(x, y)
+}
+
+pub fn paint_settings(a: App) needs { Running } fails { com.Failed } {
+    let s = a.scale
+    let r = a.panels[a.panels.len() - 1].rect
+    let left = r.x + ui.px(20, s)
+    let title = geo.Rect { x: left, y: r.y + ui.px(10, s), w: r.w - ui.px(70, s), h: ui.px(32, s) }
+    draw.caption(a.g, "Bloodshot settings", title, 19.0 * s, 650, 0xffffff)?
+    let caption = geo.Rect { y: r.y + ui.px(48, s), ..title }
+    draw.caption(a.g, "Video quality", caption, 14.0 * s, 550, 0xf6f6f6)?
+    let hint = geo.Rect { y: r.y + ui.px(119, s), w: r.w - ui.px(40, s), ..title }
+    draw.caption(a.g, "MP4 / H.264 / 60 fps", hint, 12.0 * s, 400, 0xbcbcbc)?
+    draw.fill(a.g, geo.Rect { x: left, y: r.y + ui.px(151, s), w: hint.w, h: 1 }, 0xffffff, 0.12)
+}
+
+pub fn change_setting(mut a: App, action: ui.Action) needs { Running } {
+    let v = a.settings
+    match action {
+        .Preset { quality } => v.quality = quality
+        .SystemSound => v.system_sound = !v.system_sound
+        .Microphone => v.microphone = !v.microphone
+        .AutoCopy => v.copy_video = !v.copy_video
+        .CopyShot => v.copy_shot = !v.copy_shot
+        _ => return
+    }
+    if (try settings.save(a.settings_path, v)).is_err() {
+        complain(a, "Could not save settings to ${a.settings_path}")
+        return
+    }
+    a.settings = v
+}

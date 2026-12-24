@@ -1,0 +1,72 @@
+namespace audio
+
+@derive(Copy)
+@repr(C)
+pub struct WaveFormat { tag: u16 = 1, channels: u16 = 2, rate: u32 = 48000, bytes: u32 = 192000, block: u16 = 4, bits: u16 = 16, extra: u16 = 0 }
+
+@derive(Copy)
+pub struct Input { client: u64, capture: u64, next: i64 }
+
+pub extern service Wasapi {
+    @indirect fn activate(f: u64, me: u64, id: com.Guid, ctx: u32, params: u64, mut out: u64) -> i32
+    @indirect fn initialize(f: u64, me: u64, share: u32, flags: u32, length: i64, period: i64, format: WaveFormat, session: u64) -> i32
+    @indirect fn packet(f: u64, me: u64, mut data: u64, mut frames: u32, mut flags: u32, mut position: u64, mut clock: u64) -> i32
+}
+
+pub bundle Listening = { com.Windows, Wasapi }
+
+const SHARED_CONVERT: u32 = 0x88000000
+const LOOPBACK: u32 = 0x20000
+const SILENT: u32 = 2
+
+pub fn open(microphone: bool) -> Input needs { Listening } fails { com.Failed } {
+    let devices: u64 = 0
+    com.ok(com.Call.create(com.guid(0xbcde0395, 0xe52f, 0x467c, [0x8e, 0x3d, 0xc4, 0x57, 0x92, 0x91, 0x69, 0x2e]), 0, 1, com.guid(0xa95664d2, 0x9614, 0x4f35, [0xa7, 0x46, 0xde, 0x8d, 0xb6, 0x36, 0x17, 0xe6]), mut devices), "sound devices")?
+    defer com.release(devices)
+    let device: u64 = 0
+    com.ok(com.Call.o2(com.method(devices, 4), devices, if microphone { 1 } else { 0 }, 0, mut device), "sound device")?
+    defer com.release(device)
+    let client: u64 = 0
+    com.ok(Wasapi.activate(com.method(device, 3), device, com.guid(0x1cb9ad4c, 0xdbfa, 0x4c32, [0xb1, 0x78, 0xc2, 0xf5, 0x68, 0xa7, 0x03, 0xb2]), 1, 0, mut client), "sound client")?
+    errdefer com.release(client)
+    let flags = if microphone { SHARED_CONVERT } else { SHARED_CONVERT | LOOPBACK }
+    com.ok(Wasapi.initialize(com.method(client, 3), client, 0, flags, 5_000_000, 0, WaveFormat {}, 0), "sound format")?
+    let capture: u64 = 0
+    com.ok(com.Call.g0(com.method(client, 14), client, com.guid(0xc8adbd64, 0xe71e, 0x48a0, [0xa4, 0xde, 0x18, 0x5c, 0x39, 0x5c, 0xd3, 0x17]), mut capture), "sound capture")?
+    errdefer com.release(capture)
+    com.ok(com.Call.r0(com.method(client, 10), client), "sound start")?
+    Input { client, capture, next: 0 }
+}
+
+pub fn Input.close(i: Input) needs { Listening } {
+    let _ = com.Call.r0(com.method(i.client, 11), i.client)
+    com.release(i.capture)
+    com.release(i.client)
+}
+
+pub fn Input.drain(mut i: Input, mut m: mixer.Mixer, origin: i64, keep: bool) -> bool needs { Listening } {
+    while true {
+        let data: u64 = 0
+        let frames: u32 = 0
+        let flags: u32 = 0
+        let position: u64 = 0
+        let clock: u64 = 0
+        let code = Wasapi.packet(com.method(i.capture, 3), i.capture, mut data, mut frames, mut flags, mut position, mut clock)
+        if code < 0 { return false }
+        if frames == 0 { return true }
+        if keep {
+            let at = mixer.position(clock.to_i64() - origin, i.next)
+            if flags & SILENT == 0 { m.add(at, samples(data, frames.to_u64() * 2)) }
+            i.next = at + frames.to_i64()
+        }
+        let _ = com.Call.r1(com.method(i.capture, 4), i.capture, frames.to_u64())
+    }
+    true
+}
+
+priv fn samples(data: u64, n: u64) -> Vec<i16> needs { std.Unsafe } {
+    let from = std.ffi.Ptr.from_raw<i16>(data)
+    let out: Vec<i16> = Vec.with_capacity(n)
+    for i in 0..n { out.push(from.read_at(i)) }
+    out
+}

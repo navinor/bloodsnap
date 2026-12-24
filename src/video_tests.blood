@@ -1,0 +1,66 @@
+namespace video
+
+test "presets stay distinct for small regions and cap the rate for large screens" {
+    let sizes: [(i32, i32); 4] = [(320, 200), (1280, 720), (1920, 1080), (3840, 2160)]
+    for size in sizes {
+        let balanced = bitrate(.Balanced, size.0, size.1)
+        assert bitrate(.Compact, size.0, size.1) < balanced
+        assert balanced < bitrate(.High, size.0, size.1)
+        assert balanced < 6_000_000 || balanced < size.0.to_u64() * size.1.to_u64() * 9
+    }
+    assert bitrate(.High, 7680, 4320) <= 60_000_000
+}
+priv fn shade(n: i64) -> u32 { (40 + n * 3).to_u32() * 0x010101 }
+
+priv fn painted(g: gpu.Device, n: i64) -> u64 needs { draw.Drawing } fails { com.Failed } {
+    let tex = gpu.texture(g, 640, 360)?
+    gpu.begin(g, tex)?
+    draw.clear(g, shade(n), 1.0)
+    gpu.end(g)?
+    tex
+}
+
+test "a written video reads back with every frame in order and its sound" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { win.Api, com.Call, gpu.D3, draw.D2, Mf, convert.Vp } {
+            let _ = com.Call.ro_init(1)
+            let g = gpu.open()?
+            let dir = std.r#test.TempDir.with_prefix("bloodshot")?
+            defer std.r#test.TempDir.close_quiet(move dir)
+            let path = std.text.replace("${dir.path()}/clip.mp4", "/", "\\")
+            let w = create(g, path, 640, 360)?
+            let tone: Vec<i16> = []
+            for i in 0..1600 { tone.push(if i % 100 < 50 { 8000 } else { -8000 }) }
+            for i in 0..60 {
+                let n = i.to_i64()
+                let tex = painted(g, n)?
+                w.frame(g, tex, n)?
+                com.release(tex)
+                w.sound(tone, n * 800)?
+            }
+            w.finish()?
+
+            let r = read(g, path)?
+            assert r.w == 640 && r.h == 360
+            assert (r.length - 10_000_000).abs() < 400_000
+            let tex = gpu.texture(g, 640, 360)?
+            let n: i64 = 0
+            while r.frame()? is .Some(f) {
+                assert (f.time - frame_time(n)).abs() < 2000
+                r.show(f, g, tex)?
+                let got = gpu.read(g, tex, 640, 360)?[(180 * 640 + 320) * 4].to_i64()
+                assert (got - (40 + n * 3)).abs() <= 3
+                f.close()
+                n += 1
+            }
+            assert n == 60
+            r.seek(0)?
+            let loud: i64 = 0
+            while r.sound()? is .Some(s) {
+                for v in s.samples { if v > 4000 || v < -4000 { loud += 1 } }
+            }
+            assert loud > 80_000
+            r.close()
+        }
+    }
+}

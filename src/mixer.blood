@@ -1,0 +1,34 @@
+namespace mixer
+
+pub struct Mixer { base: i64 = 0, sum: Vec<i32> = [] }
+
+const JITTER: i64 = 1440
+
+pub fn position(clock: i64, next: i64) -> i64 {
+    let at = clock * 48 / 10_000
+    if (at - next).abs() < JITTER { next } else { at }
+}
+
+pub fn Mixer.add(mut m: Mixer, at: i64, samples: Vec<i16>) {
+    let start = (at - m.base) * 2
+    for i in 0..samples.len() {
+        let to = start + i.to_i64()
+        if to < 0 { continue }
+        let k = to.to_u64()
+        while m.sum.len() <= k { m.sum.push(0) }
+        m.sum[k] += samples[i].to_i32()
+    }
+}
+
+pub fn Mixer.take(mut m: Mixer, until: i64) -> Vec<i16> {
+    if until <= m.base { return [] }
+    let n = ((until - m.base) * 2).to_u64()
+    let out: Vec<i16> = Vec.with_capacity(n)
+    for i in 0..n {
+        let v = if i < m.sum.len() { m.sum[i] } else { 0 }
+        out.push(std.num.clamp(v, -32768, 32767).to_i16())
+    }
+    m.sum = if n < m.sum.len() { m.sum.slice(n, m.sum.len()) } else { [] }
+    m.base = until
+    out
+}

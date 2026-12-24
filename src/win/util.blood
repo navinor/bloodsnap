@@ -1,0 +1,40 @@
+namespace win
+
+pub extern service Thunks {
+    @c_symbol("bloodshot_window_proc")
+    fn window_proc() -> std.ffi.CFn<fn(u64, u32, u64, i64) -> i64>
+}
+
+@c_fn("bloodshot_window_proc")
+pub fn window_proc(h: u64, id: u32, w: u64, l: i64) -> i64 {
+    provide { Api } { Api.default_proc(h, id, w, l) }
+}
+
+pub fn wide(s: str) -> Vec<u16> { std.sys.utf8_to_utf16_nul(s) }
+
+pub fn read_wide(p: u64) -> str needs { std.Unsafe } {
+    let units: Vec<u16> = []
+    let at = std.ffi.Ptr.from_raw<u16>(p)
+    let i: u64 = 0
+    while at.read_at(i) != 0 {
+        units.push(at.read_at(i))
+        i += 1
+    }
+    std.sys.utf16_to_utf8(units) ?? ""
+}
+
+pub fn now() -> i64 needs { Api } {
+    let n: i64 = 0
+    let f: i64 = 0
+    let _ = Api.counter(mut n)
+    let _ = Api.frequency(mut f)
+    n / f * 10_000_000 + n % f * 10_000_000 / f
+}
+
+pub fn accent() -> u32 needs { Api } {
+    let shades: [u8; 32] = [0; 32]
+    let size: u32 = 32
+    let key = wide("Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Accent")
+    if Api.reg_bytes(-2147483647, key, wide("AccentPalette"), 8, 0, mut shades, mut size) != 0 { return 0x4cc2ff }
+    (shades[4].to_u32() << 16) | (shades[5].to_u32() << 8) | shades[6].to_u32()
+}

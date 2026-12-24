@@ -1,0 +1,108 @@
+namespace app
+
+test "closing an overlay keeps the recording preferences for the next capture" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { win.Api, com.Call, gpu.D3, draw.D2, capture.Rt, output.Wic, video.Mf, convert.Vp, audio.Wasapi, player.Engine, player.Listener } {
+            let _ = com.Call.ro_init(0)
+            let a = App { g: gpu.open()?, mode: .Settings }
+            a.settings.quality = .Compact
+            a.settings.system_sound = false
+            close(mut a)
+            assert a.mode == .Idle && a.settings.quality == .Compact && !a.settings.system_sound
+        }
+    }
+}
+extern service Upload {
+    @indirect fn pixels(f: u64, me: u64, tex: u64, sub: u32, area: u64, @ptr data: [u8], pitch: u32, depth: u32)
+}
+
+priv fn noise(w: i32, h: i32) -> Vec<u8> {
+    let out: Vec<u8> = []
+    let seed: u32 = 7
+    for i in 0..(w * h).to_u64() * 4 {
+        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223)
+        out.push(if i % 4 == 3 { 255 } else { (seed >> 24).to_u8() })
+    }
+    out
+}
+
+priv fn cut(pixels: Vec<u8>, w: i32, r: geo.Rect) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for y in r.y..r.bottom() {
+        for x in r.x * 4..r.right() * 4 { out.push(pixels[(y * w * 4 + x).to_u64()]) }
+    }
+    out
+}
+
+priv fn upload(g: gpu.Device, pixels: Vec<u8>, w: i32, h: i32) -> u64 needs { Running, Upload } fails { com.Failed } {
+    let tex = gpu.texture(g, w, h)?
+    Upload.pixels(com.method(g.context, 48), g.context, tex, 0, 0, pixels, w.to_u32() * 4, 0)
+    tex
+}
+
+priv fn staged(g: gpu.Device, pixels: Vec<u8>, w: i32, h: i32) -> App needs { Running, Upload } fails { com.Failed } {
+    let still = upload(g, pixels, w, h)?
+    let a = App { g, still, picture: gpu.bitmap(g, still, false)?, area: geo.Rect { x: 0, y: 0, w, h }, bounds: geo.Rect { x: 0, y: 0, w, h }, mode: .Pick, scale: 1.5 }
+    layout(mut a)
+    a
+}
+
+priv fn drag(mut a: App, x: i32, y: i32, x2: i32, y2: i32) needs { Running } fails { com.Failed, std.sys.IoError } {
+    pointer_move(mut a, geo.Point { x, y })
+    pointer_down(mut a)
+    pointer_move(mut a, geo.Point { x: (x + x2) / 2, y: (y + y2) / 2 })
+    pointer_move(mut a, geo.Point { x: x2, y: y2 })
+    pointer_up(mut a)?
+}
+
+priv fn press(mut a: App, action: ui.Action) needs { Running } fails { com.Failed, std.sys.IoError } {
+    let .Some(r) = ui.rect_of(a.panels, action) else { return }
+    let x = r.x + r.w / 2
+    let y = r.y + r.h / 2
+    drag(mut a, x, y, x, y)?
+}
+
+test "a dragged screenshot keeps every pixel, and marks change only what they cover" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { win.Api, com.Call, gpu.D3, draw.D2, capture.Rt, output.Wic, video.Mf, convert.Vp, audio.Wasapi, player.Engine, player.Listener, Upload } {
+            let _ = com.Call.ro_init(0)
+            let g = gpu.open()?
+            let pixels = noise(900, 700)
+            let a = staged(g, pixels, 900, 700)?
+            drag(mut a, 640, 560, 101, 203)?
+            let want = geo.Rect { x: 101, y: 203, w: 540, h: 358 }
+            assert a.mode == .Edit && a.shot == want
+            assert output.render(g, a.picture, a.shot, a.marks, a.scale)?.pixels == cut(pixels, 900, want)
+            act(mut a, .Box)?
+            drag(mut a, 200, 300, 300, 400)?
+            assert a.marks.len() == 1
+            let marked = output.render(g, a.picture, a.shot, a.marks, a.scale)?.pixels
+            let clean = cut(pixels, 900, want)
+            assert marked != clean
+            let strip = geo.Rect { x: 210, y: 0, w: 330, h: 358 }
+            assert cut(marked, 540, strip) == cut(clean, 540, strip)
+            act(mut a, .Undo)?
+            assert output.render(g, a.picture, a.shot, a.marks, a.scale)?.pixels == clean
+        }
+    }
+}
+
+test "crop then undo brings back the shot and keeps marks in place" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { win.Api, com.Call, gpu.D3, draw.D2, capture.Rt, output.Wic, video.Mf, convert.Vp, audio.Wasapi, player.Engine, player.Listener, Upload } {
+            let _ = com.Call.ro_init(0)
+            let a = staged(gpu.open()?, noise(900, 700), 900, 700)?
+            drag(mut a, 100, 200, 640, 560)?
+            let first = a.shot
+            act(mut a, .Arrow)?
+            drag(mut a, 200, 300, 400, 400)?
+            let before = output.render(a.g, a.picture, a.shot, a.marks, a.scale)?.pixels
+            act(mut a, .Crop)?
+            drag(mut a, 150, 250, 500, 500)?
+            assert a.shot == geo.Rect { x: 150, y: 250, w: 351, h: 251 }
+            act(mut a, .Undo)?
+            assert a.shot == first
+            assert output.render(a.g, a.picture, a.shot, a.marks, a.scale)?.pixels == before
+        }
+    }
+}

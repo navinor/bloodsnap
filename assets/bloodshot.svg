@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <title>Bloodshot</title>
+  <defs>
+    <linearGradient id="tile" x1="24" y1="16" x2="224" y2="240" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#1f2937"/>
+      <stop offset="1" stop-color="#090f1b"/>
+    </linearGradient>
+    <linearGradient id="glow" x1="36" y1="42" x2="222" y2="220" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#ff6b5e"/>
+      <stop offset=".52" stop-color="#ef334f"/>
+      <stop offset="1" stop-color="#a9003d"/>
+    </linearGradient>
+    <filter id="soft" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="12"/>
+    </filter>
+    <clipPath id="tileClip">
+      <rect x="6" y="6" width="244" height="244" rx="58"/>
+    </clipPath>
+  </defs>
+  <rect x="6" y="6" width="244" height="244" rx="58" fill="url(#tile)"/>
+  <g clip-path="url(#tileClip)">
+    <circle cx="202" cy="54" r="38" fill="#e51f48" opacity=".18" filter="url(#soft)"/>
+    <path d="M6 179 74 111l91 91-48 48H64a58 58 0 0 1-58-58Z" fill="#e51f48" opacity=".18"/>
+    <path d="M28 128C54 83 91 58 128 58s74 25 100 70c-26 45-63 70-100 70s-74-25-100-70Z" fill="#f8fafc"/>
+    <circle cx="128" cy="128" r="52" fill="#210d22"/>
+    <circle cx="128" cy="128" r="39" fill="url(#glow)"/>
+    <circle cx="128" cy="128" r="17" fill="#210d22"/>
+    <circle cx="113" cy="111" r="8" fill="#fff" opacity=".94"/>
+    <path d="M177 91a52 52 0 0 1 0 74" fill="none" stroke="#f8fafc" stroke-width="8" stroke-linecap="round" opacity=".9"/>
+  </g>
+</svg>

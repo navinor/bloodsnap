@@ -1,0 +1,18 @@
+namespace settings
+
+test "settings handle CRLF, ignore bad values and never enable the mic by accident" {
+    let v = parse("quality=Compact\r\nsystem_sound=maybe\r\nmicrophone=yes\r\ncopy_video=on\r\nunknown\r\n")
+    assert v.quality == .Compact && v.system_sound && !v.microphone && v.copy_video
+}
+
+test "all recording choices survive saving and reopening" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("bloodshot")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let path = "${dir.path()}/settings.ini"
+        let v = Values { quality: .High, system_sound: false, microphone: true, copy_video: true, copy_shot: false }
+        assert load(path) == Values {}
+        save(path, v)?
+        assert load(path) == v
+    }
+}

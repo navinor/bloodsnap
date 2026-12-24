@@ -1,0 +1,76 @@
+namespace geo
+
+const SCREEN: Rect = Rect { x: 0, y: 0, w: 2560, h: 1600 }
+
+fn pt(x: i32, y: i32) -> Point { Point { x, y } }
+fn rc(x: i32, y: i32, w: i32, h: i32) -> Rect { Rect { x, y, w, h } }
+
+test "all four drag directions give the same rectangle" {
+    let want = rc(10, 20, 91, 41)
+    assert from_drag(pt(10, 20), pt(100, 60)) == want
+    assert from_drag(pt(100, 60), pt(10, 20)) == want
+    assert from_drag(pt(100, 20), pt(10, 60)) == want
+    assert from_drag(pt(10, 60), pt(100, 20)) == want
+}
+
+test "a corner to corner drag includes the last row and column" {
+    assert from_drag(pt(0, 0), pt(2559, 1599)) == SCREEN
+}
+
+test "a drag past the screen is cut at the edge" {
+    assert intersect(from_drag(pt(2500, 1500), pt(2700, 1700)), SCREEN) == rc(2500, 1500, 60, 100)
+    assert intersect(rc(-50, 0, 40, 10), SCREEN).is_empty()
+}
+
+test "a tiny recording grows to the smallest size, staying on screen" {
+    assert at_least(rc(10, 10, 20, 300), 146, 66, SCREEN) == rc(10, 10, 146, 300)
+    assert at_least(rc(2550, 1595, 5, 5), 146, 66, SCREEN) == rc(2414, 1534, 146, 66)
+    assert at_least(rc(5, 5, 500, 400), 146, 66, SCREEN) == rc(5, 5, 500, 400)
+}
+
+test "odd recordings lose at most one pixel per axis" {
+    assert even(rc(3, 5, 101, 77)) == rc(3, 5, 100, 76)
+    assert even(rc(3, 5, 100, 76)) == rc(3, 5, 100, 76)
+}
+
+test "the bottom panel goes below, then above, then inside" {
+    assert place_bottom(300, 60, rc(500, 500, 600, 400), SCREEN, 12) == rc(800, 912, 300, 60)
+    assert place_bottom(300, 60, rc(500, 1100, 600, 480), SCREEN, 12) == rc(800, 1028, 300, 60)
+    assert place_bottom(300, 60, SCREEN, SCREEN, 12) == rc(2248, 1528, 300, 60)
+}
+
+test "the bottom panel stays on screen beside a narrow shot" {
+    assert place_bottom(300, 60, rc(5, 500, 40, 40), SCREEN, 12).x == 12
+}
+
+test "the side panel goes left, then right, then inside" {
+    let none = rc(0, 0, 0, 0)
+    assert place_side(60, 300, rc(500, 500, 600, 400), SCREEN, 12, none) == rc(428, 500, 60, 300)
+    assert place_side(60, 300, rc(20, 500, 600, 400), SCREEN, 12, none) == rc(632, 500, 60, 300)
+    assert place_side(60, 300, SCREEN, SCREEN, 12, none) == rc(12, 12, 60, 300)
+}
+
+test "the two panels never overlap" (seed: u64) {
+    let r = seed * 2654435761
+    let shot = rc((r % 2500).to_i32(), (r / 7 % 1550).to_i32(), (r / 11 % 900 + 1).to_i32(), (r / 13 % 700 + 1).to_i32())
+    let bottom = place_bottom(420, 66, intersect(shot, SCREEN), SCREEN, 12)
+    let side = place_side(63, 315, intersect(shot, SCREEN), SCREEN, 12, bottom)
+    assert intersect(bottom, side).is_empty()
+    assert intersect(side, SCREEN) == side
+    assert intersect(bottom, SCREEN) == bottom
+}
+
+test "a grip can cross to the other side without inverting" {
+    let r = rc(100, 100, 50, 50)
+    assert resize(r, .E, pt(199, 0), SCREEN) == rc(100, 100, 100, 50)
+    assert resize(r, .W, pt(200, 0), SCREEN) == rc(149, 100, 52, 50)
+    assert resize(r, .SE, pt(9999, 9999), SCREEN) == rc(100, 100, 2460, 1500)
+}
+
+test "fit shrinks but never enlarges and maps points back" {
+    let small = fit(100, 50, rc(0, 0, 1000, 1000))
+    assert small.scale == 1.0 && small.x == 450.0 && small.y == 475.0
+    let big = fit(2000, 1000, rc(0, 0, 1000, 1000))
+    assert big.scale == 0.5
+    assert big.to_source(pt(500, 500)) == pt(1000, 500)
+}

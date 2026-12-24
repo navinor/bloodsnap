@@ -1,0 +1,139 @@
+namespace geo
+
+@derive(Copy, Eq, Show)
+@repr(C)
+pub struct Point { x: i32, y: i32 }
+
+@derive(Copy, Eq, Show)
+@repr(C)
+pub struct Rect { x: i32, y: i32, w: i32, h: i32 }
+
+@derive(Copy, Eq, Show)
+pub enum Grip { Move, N, S, W, E, NW, NE, SW, SE }
+
+pub fn Rect.right(r: Rect) -> i32 { r.x + r.w }
+pub fn Rect.bottom(r: Rect) -> i32 { r.y + r.h }
+pub fn Rect.is_empty(r: Rect) -> bool { r.w <= 0 || r.h <= 0 }
+
+pub fn Rect.contains(r: Rect, p: Point) -> bool {
+    p.x >= r.x && p.y >= r.y && p.x < r.right() && p.y < r.bottom()
+}
+
+pub fn Rect.offset(r: Rect, dx: i32, dy: i32) -> Rect { Rect { x: r.x + dx, y: r.y + dy, ..r } }
+
+pub fn Rect.inset(r: Rect, n: i32) -> Rect {
+    Rect { x: r.x + n, y: r.y + n, w: r.w - 2 * n, h: r.h - 2 * n }
+}
+
+pub fn from_drag(a: Point, b: Point) -> Rect {
+    let x = std.num.min(a.x, b.x)
+    let y = std.num.min(a.y, b.y)
+    Rect { x, y, w: std.num.max(a.x, b.x) - x + 1, h: std.num.max(a.y, b.y) - y + 1 }
+}
+
+pub fn intersect(a: Rect, b: Rect) -> Rect {
+    let x = std.num.max(a.x, b.x)
+    let y = std.num.max(a.y, b.y)
+    let w = std.num.min(a.right(), b.right()) - x
+    let h = std.num.min(a.bottom(), b.bottom()) - y
+    Rect { x, y, w: std.num.max(w, 0), h: std.num.max(h, 0) }
+}
+
+pub fn at_least(r: Rect, w: i32, h: i32, bounds: Rect) -> Rect {
+    let wide = std.num.max(r.w, w)
+    let tall = std.num.max(r.h, h)
+    Rect {
+        x: std.num.max(std.num.min(r.x, bounds.right() - wide), bounds.x),
+        y: std.num.max(std.num.min(r.y, bounds.bottom() - tall), bounds.y),
+        w: wide,
+        h: tall,
+    }
+}
+
+pub fn even(r: Rect) -> Rect { Rect { w: r.w - r.w % 2, h: r.h - r.h % 2, ..r } }
+
+pub fn place_bottom(w: i32, h: i32, shot: Rect, screen: Rect, gap: i32) -> Rect {
+    let x = std.num.clamp(shot.right() - w, screen.x + gap, screen.right() - gap - w)
+    let below = shot.bottom() + gap
+    let above = shot.y - gap - h
+    let y = if below + h + gap <= screen.bottom() {
+        below
+    } else if above >= screen.y + gap {
+        above
+    } else {
+        std.num.min(shot.bottom(), screen.bottom()) - gap - h
+    }
+    Rect { x, y, w, h }
+}
+
+pub fn place_side(w: i32, h: i32, shot: Rect, screen: Rect, gap: i32, taken: Rect) -> Rect {
+    let left = shot.x - gap - w
+    let right = shot.right() + gap
+    let x = if left >= screen.x + gap {
+        left
+    } else if right + w + gap <= screen.right() {
+        right
+    } else {
+        std.num.max(shot.x, screen.x) + gap
+    }
+    let y = std.num.clamp(shot.y, screen.y + gap, screen.bottom() - gap - h)
+    let r = Rect { x, y, w, h }
+    if intersect(r, taken.inset(-gap)).is_empty() { return r }
+    let up = taken.y - gap - h
+    if up >= screen.y + gap { return Rect { y: up, ..r } }
+    Rect { y: std.num.min(taken.bottom() + gap, screen.bottom() - gap - h), ..r }
+}
+
+pub fn grips(r: Rect) -> [(Grip, Point); 8] {
+    let cx = r.x + r.w / 2
+    let cy = r.y + r.h / 2
+    let x = r.right() - 1
+    let y = r.bottom() - 1
+    [
+        (.NW, Point { x: r.x, y: r.y }), (.N, Point { x: cx, y: r.y }), (.NE, Point { x, y: r.y }),
+        (.W, Point { x: r.x, y: cy }), (.E, Point { x, y: cy }),
+        (.SW, Point { x: r.x, y }), (.S, Point { x: cx, y }), (.SE, Point { x, y }),
+    ]
+}
+
+pub fn grip_at(r: Rect, p: Point, reach: i32) -> Option<Grip> {
+    for g in grips(r) {
+        if (g.1.x - p.x).abs() <= reach && (g.1.y - p.y).abs() <= reach { return .Some(g.0) }
+    }
+    .None
+}
+
+pub fn resize(r: Rect, g: Grip, p: Point, bounds: Rect) -> Rect {
+    let a = Point { x: r.x, y: r.y }
+    let b = Point { x: r.right() - 1, y: r.bottom() - 1 }
+    if g is .NW | .W | .SW { a.x = p.x }
+    if g is .NE | .E | .SE { b.x = p.x }
+    if g is .NW | .N | .NE { a.y = p.y }
+    if g is .SW | .S | .SE { b.y = p.y }
+    intersect(from_drag(a, b), bounds)
+}
+
+@derive(Copy, Show)
+pub struct Fit { scale: f32, x: f32, y: f32 }
+
+pub fn fit(w: i32, h: i32, area: Rect) -> Fit {
+    let sx = area.w.to_f32() / w.to_f32()
+    let sy = area.h.to_f32() / h.to_f32()
+    let s = std.num.min(std.num.min(sx, sy), 1.0)
+    let x = area.x + (area.w - (w.to_f32() * s).to_i32()) / 2
+    let y = area.y + (area.h - (h.to_f32() * s).to_i32()) / 2
+    Fit { scale: s, x: x.to_f32(), y: y.to_f32() }
+}
+
+pub fn Fit.to_source(f: Fit, p: Point) -> Point {
+    Point { x: ((p.x.to_f32() - f.x) / f.scale).floor().to_i32(), y: ((p.y.to_f32() - f.y) / f.scale).floor().to_i32() }
+}
+
+pub fn Fit.to_view(f: Fit, r: Rect) -> Rect {
+    Rect {
+        x: (r.x.to_f32() * f.scale + f.x).to_i32(),
+        y: (r.y.to_f32() * f.scale + f.y).to_i32(),
+        w: (r.w.to_f32() * f.scale).to_i32(),
+        h: (r.h.to_f32() * f.scale).to_i32(),
+    }
+}

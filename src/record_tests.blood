@@ -1,0 +1,35 @@
+namespace record
+
+const SECOND: i64 = 10_000_000
+
+test "paused time never reaches the video clock" {
+    let c = Clock { origin: 5 * SECOND }
+    assert c.elapsed(8 * SECOND) == 3 * SECOND
+    c.pause(8 * SECOND)
+    c.pause(9 * SECOND)
+    assert c.elapsed(60 * SECOND) == 3 * SECOND
+    c.resume(60 * SECOND)
+    assert c.elapsed(61 * SECOND) == 4 * SECOND
+}
+
+test "sleeping mid-recording leaves no gap, and a slow frame is not sleep" {
+    let c = Clock { origin: SECOND }
+    c.skip_sleep(2 * SECOND)
+    c.skip_sleep(3 * SECOND)
+    assert c.elapsed(3 * SECOND) == 2 * SECOND
+    c.skip_sleep(3600 * SECOND)
+    assert c.elapsed(3600 * SECOND) == 2 * SECOND
+    c.pause(3601 * SECOND)
+    c.skip_sleep(9000 * SECOND)
+    c.resume(9000 * SECOND)
+    c.skip_sleep(9000 * SECOND)
+    assert c.elapsed(9001 * SECOND) == 4 * SECOND
+}
+
+test "a still screen or a late loop still gets every frame" {
+    assert frames_due(0) == 1
+    assert frames_due(166_666) == 1
+    assert frames_due(166_667) == 2
+    assert frames_due(SECOND) == 61
+    assert frames_due(3600 * SECOND) == 216_001
+}

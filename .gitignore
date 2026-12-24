@@ -1,0 +1,5 @@
+.blood/
+.spike/
+.build/
+settings.ini
+*.exe

@@ -1,0 +1,63 @@
+namespace settings
+
+@derive(Copy, Eq, Show)
+pub enum Quality { Compact, Balanced, High }
+
+@derive(Copy, Eq, Show)
+pub struct Values {
+    quality: Quality = .Balanced
+    system_sound: bool = true
+    microphone: bool = false
+    copy_video: bool = false
+    copy_shot: bool = true
+}
+
+pub fn quality_name(q: Quality) -> str {
+    match q {
+        .Compact => "Compact"
+        .Balanced => "Balanced"
+        .High => "High"
+    }
+}
+
+pub fn load(path: str) -> Values needs { std.sys.Fs } {
+    let bytes = std.sys.Fs.read_regular_bounded(path, 1024) ?? return Values {}
+    parse(bytes.into_str_lossy())
+}
+
+priv fn switch_text(on: bool) -> str { if on { "on" } else { "off" } }
+
+pub fn save(path: str, v: Values) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let text = "quality=${quality_name(v.quality)}\n"
+    text.push("system_sound=${switch_text(v.system_sound)}\nmicrophone=${switch_text(v.microphone)}\n")
+    text.push("copy_video=${switch_text(v.copy_video)}\ncopy_shot=${switch_text(v.copy_shot)}\n")
+    if (try std.path.parent(path)) is .Ok(dir) { std.sys.Fs.make_dir_all(dir)? }
+    std.sys.Fs.write_atomic(path, std.bytes.of_str(text))?
+}
+
+priv fn parse(text: str) -> Values {
+    let out = Values {}
+    for line in text.lines() {
+        let pair = std.text.split_once(line, "=") ?? continue
+        let key = pair.before.trim()
+        let value = pair.after.trim()
+        if key == "quality" {
+            out.quality = match value {
+                "Compact" => .Compact
+                "High" => .High
+                _ => .Balanced
+            }
+            continue
+        }
+        if value != "on" && value != "off" { continue }
+        let on = value == "on"
+        match key {
+            "system_sound" => out.system_sound = on
+            "microphone" => out.microphone = on
+            "copy_video" => out.copy_video = on
+            "copy_shot" => out.copy_shot = on
+            _ => {}
+        }
+    }
+    out
+}

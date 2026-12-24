@@ -1,0 +1,166 @@
+namespace bloodshot
+
+const HOTKEY: u32 = 0x312
+const QUIT: u32 = 0x12
+const TRAY_MESSAGE: u32 = 0x8001
+const TRAY_COMMAND: u32 = 0x111
+const TRAY_OPEN: u64 = 1
+const TRAY_QUIT: u64 = 2
+const WM_RBUTTONUP: u32 = 0x205
+const WM_LBUTTONDBLCLK: u32 = 0x203
+const TPM_RIGHTBUTTON: u32 = 0x2
+const ICON_ID: u64 = 101
+
+priv fn register_class() needs { com.Windows, win.Thunks } {
+    let name = win.wide("BloodshotSurface")
+    let at = win.Api.global_alloc(0, name.len() * 2)
+    for i in 0..name.len() { std.ffi.MutPtr.from_raw<u16>(at).write_at(i, name[i]) }
+    let icon = win.Api.load_icon(win.Api.module(0), ICON_ID)
+    if icon == 0 { icon = win.Api.load_icon(0, 32512) }
+    let _ = win.Api.register_class(win.WndClass {
+        size: 80, style: 0, proc: win.Thunks.window_proc().raw(), class_extra: 0, window_extra: 0,
+        instance: win.Api.module(0), icon, cursor: 0, background: 0, menu: 0, name: at, small_icon: icon,
+    })
+}
+
+priv fn add_tray(hwnd: u64) -> win.TrayIcon needs { win.Api } {
+    let tip = win.wide("Bloodshot")
+    let icon = win.Api.load_icon(win.Api.module(0), ICON_ID)
+    if icon == 0 { icon = win.Api.load_icon(0, 32512) }
+    let data = win.TrayIcon {
+        size: 976, hwnd, id: 1, flags: 0x7, callback: TRAY_MESSAGE,
+        icon, tip: [0; 128], state: 0, state_mask: 0,
+        info: [0; 256], timeout: 0, info_title: [0; 64], info_flags: 0,
+        guid: com.Guid { a: 0, b: 0, c: 0, d: [0; 8] }, balloon_icon: 0,
+    }
+    for i in 0..tip.len() { data.tip[i] = tip[i] }
+    let _ = win.Api.notify_icon(0, mut data)
+    data
+}
+
+priv fn remove_tray(mut data: win.TrayIcon) needs { win.Api } {
+    let _ = win.Api.notify_icon(2, mut data)
+}
+
+priv fn tray_menu(hwnd: u64) needs { win.Api } {
+    let menu = win.Api.create_menu()
+    if menu == 0 { return }
+    let _ = win.Api.append_menu(menu, 0, TRAY_OPEN, win.wide("Take a screenshot"))
+    let _ = win.Api.append_menu(menu, 0, TRAY_QUIT, win.wide("Quit"))
+    let p = geo.Point { x: 0, y: 0 }
+    let _ = win.Api.cursor_pos(mut p)
+    let _ = win.Api.set_foreground(hwnd)
+    let _ = win.Api.track_menu(menu, TPM_RIGHTBUTTON, p.x, p.y, 0, hwnd, 0)
+    let _ = win.Api.destroy_menu(menu)
+}
+
+priv fn handle(mut a: app.App, m: win.Msg) needs { app.Running } fails { com.Failed, std.sys.IoError } {
+    let p = geo.Point { x: m.lparam.to_i16().to_i32(), y: (m.lparam >> 16).to_i16().to_i32() }
+    if m.id == HOTKEY {
+        if a.mode == .Idle { app.open(mut a)? } else if a.mode == .Record { app.stop_recording(mut a)? }
+        return
+    }
+    if m.id == TRAY_MESSAGE {
+        let event = m.lparam.to_u32()
+        if event == WM_RBUTTONUP { tray_menu(m.hwnd) }
+        if event == WM_LBUTTONDBLCLK { let _ = win.Api.post(m.hwnd, HOTKEY, 0, 0) }
+        return
+    }
+    if m.id == TRAY_COMMAND {
+        let command = m.wparam & 0xffff
+        if command == TRAY_QUIT { let _ = win.Api.post(0, QUIT, 0, 0) }
+        if command == TRAY_OPEN { let _ = win.Api.post(m.hwnd, HOTKEY, 0, 0) }
+        return
+    }
+    if a.mode == .Idle { return }
+    match m.id {
+        0x200 => app.pointer_move(mut a, p)
+        0x201 => {
+            let _ = win.Api.capture_mouse(m.hwnd)
+            app.pointer_move(mut a, p)
+            app.pointer_down(mut a)
+        }
+        0x202 => {
+            let _ = win.Api.release_mouse()
+            app.pointer_move(mut a, p)
+            app.pointer_up(mut a)?
+        }
+        0x100 => app.key(mut a, m.wparam)?
+        0x102 => app.typed(mut a, m.wparam.to_u32())
+        _ => {}
+    }
+}
+
+priv fn turn(mut a: app.App) -> bool needs { app.Running } fails { com.Failed, std.sys.IoError } {
+    let m = win.Msg { hwnd: 0, id: 0, wparam: 0, lparam: 0, time: 0, x: 0, y: 0 }
+    while win.Api.peek(mut m, 0, 0, 0, 1) != 0 {
+        if m.id == QUIT { return false }
+        handle(mut a, m)?
+        let _ = win.Api.translate(m)
+        let _ = win.Api.dispatch(m)
+    }
+    let wait = app.tick(mut a)?
+    if a.copy_soon {
+        a.copy_soon = false
+        app.paint(mut a)?
+        let _ = app.copy(a)
+    } else if a.dirty && a.mode != .Idle {
+        app.paint(mut a)?
+    } else if a.mode is .Record | .Trim {
+        let _ = win.Api.wait_input(0, 0, 0, wait, 0x4ff)
+    } else {
+        let _ = win.Api.wait_message()
+    }
+    true
+}
+
+priv fn run() needs { app.Running, win.Thunks } fails { com.Failed } {
+    let users: [u32; 2] = [0; 2]
+    if win.Api.console_users(mut users, 2) == 1 { let _ = win.Api.free_console() }
+    let _ = win.Api.dpi_aware(-4)
+    let _ = win.Api.create_mutex(0, 0, win.wide("BloodshotInstance"))
+    if win.Api.last_error() == 183 { return }
+    com.ok(com.Call.ro_init(0), "Windows runtime")?
+    let _ = win.Api.fine_timer(1)
+    register_class()
+    let tray_hwnd = win.Api.create_window(0, win.wide("BloodshotSurface"), win.wide("Bloodshot"), 0x80000000, 0, 0, 0, 0, 0, 0, win.Api.module(0), 0)
+    if tray_hwnd == 0 { fail com.Failed { what: "tray window", code: win.Api.last_error().to_i32() } }
+    let tray = add_tray(tray_hwnd)
+    let settings_path = "${output.folder(output.LOCAL_DATA)?}\\Bloodshot\\settings.ini"
+    let a = app.App { g: gpu.open()?, settings: settings.load(settings_path), settings_path }
+    if win.Api.register_hotkey(0, 1, 0x4002, 0x7b) == 0 {
+        fail com.Failed { what: "Ctrl+F12 is already used by another app", code: 0 }
+    }
+    let running = true
+    while running {
+        try { running = turn(mut a)? } catch {
+            com.Failed { what, code } => {
+                app.close(mut a)
+                app.complain(a, "$what ($code)")
+                if gpu.is_lost(a.g) { a.g = gpu.open()? }
+            }
+            std.sys.IoError { path, .. } => {
+                app.close(mut a)
+                app.complain(a, "Could not write $path")
+            }
+        }
+    }
+    remove_tray(mut tray)
+    let _ = win.Api.destroy_window(tray_hwnd)
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.Unsafe } {
+        provide {
+            win.Api, win.Thunks, com.Call, gpu.D3, draw.D2, capture.Rt, output.Wic,
+            video.Mf, convert.Vp, audio.Wasapi, player.Engine, player.Listener,
+        } {
+            try { run()?; 0 } catch {
+                com.Failed { what, code } => {
+                    let _ = win.Api.message_box(0, win.wide("$what ($code)"), win.wide("Bloodshot"), 0x10030)
+                    1
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,83 @@
+namespace clip
+
+const STRIP: geo.Rect = geo.Rect { x: 100, y: 0, w: 480, h: 50 }
+
+fn range(start: i64, end: i64) -> Range { Range { start, end, count: 600 } }
+
+test "trim handles cannot cross or leave the clip" {
+    assert range(100, 200).trim(.Start, 300) == range(199, 200)
+    assert range(100, 200).trim(.End, 50) == range(100, 101)
+    assert range(100, 200).trim(.Start, -5) == range(0, 200)
+    assert range(100, 200).trim(.End, 9999) == range(100, 600)
+}
+
+test "the strip covers every frame from edge to edge" {
+    assert frame_at(100, STRIP, 600) == 0
+    assert frame_at(580, STRIP, 600) == 600
+    assert frame_at(5000, STRIP, 600) == 600
+    assert x_of(300, STRIP, 600) == 340
+}
+
+test "handles that touch can still be pulled apart" {
+    assert grab_at(580, STRIP, range(600, 600), 10) == .Start
+    assert grab_at(100, STRIP, range(0, 0), 10) == .End
+    assert grab_at(340, STRIP, range(0, 600), 10) == .Seek
+}
+
+test "sound is cut on the exact sample of the first and last frame" {
+    let samples: Vec<i16> = []
+    for i in 0..4800 {
+        samples.push(i.to_i16())
+        samples.push(i.to_i16())
+    }
+    let whole = video.Sound { samples, time: 0 }
+    let part = cut_sound(whole, range(2, 4))
+    assert part.time == 0
+    assert part.samples.len() == 3200
+    assert part.samples[0] == 1600 && part.samples[3199] == 3199
+    assert cut_sound(whole, range(60, 90)).samples.is_empty()
+}
+
+priv fn write_sample(g: gpu.Device, path: str) needs { Clipping } fails { com.Failed } {
+    let w = video.create(g, path, 640, 360)?
+    for i in 0..90 {
+        let tex = gpu.texture(g, 640, 360)?
+        gpu.begin(g, tex)?
+        draw.clear(g, (20 + i * 2).to_u32() * 0x010101, 1.0)
+        gpu.end(g)?
+        w.frame(g, tex, i.to_i64())?
+        com.release(tex)
+        w.sound(Vec.filled<i16>(1600, 500), i.to_i64() * 800)?
+    }
+    w.finish()?
+}
+
+test "an export holds exactly the chosen frames, cropped" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { win.Api, com.Call, gpu.D3, draw.D2, video.Mf, convert.Vp, player.Engine, player.Listener } {
+            let _ = com.Call.ro_init(1)
+            let g = gpu.open()?
+            let dir = std.r#test.TempDir.with_prefix("bloodshot")?
+            defer std.r#test.TempDir.close_quiet(move dir)
+            let base = std.text.replace(dir.path(), "/", "\\")
+            write_sample(g, "$base\\a.mp4")?
+            let shot = geo.Rect { x: 100, y: 50, w: 320, h: 200 }
+            let j = begin_export(g, "$base\\a.mp4", "$base\\b.mp4", Range { start: 25, end: 70, count: 90 }, shot)?
+            while !j.step(g, shot, [], 1.0)? {}
+            let r = video.read(g, "$base\\b.mp4")?
+            assert r.w == 320 && r.h == 200
+            let tex = gpu.texture(g, 320, 200)?
+            let n: i64 = 0
+            while r.frame()? is .Some(f) {
+                r.show(f, g, tex)?
+                f.close()
+                let got = gpu.read(g, tex, 320, 200)?[(100 * 320 + 160) * 4].to_i64()
+                assert (got - (20 + (n + 25) * 2)).abs() <= 3
+                n += 1
+            }
+            assert n == 45
+            assert (r.length - 7_500_000).abs() < 400_000
+            r.close()
+        }
+    }
+}
