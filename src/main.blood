@@ -6,6 +6,8 @@ const TRAY_MESSAGE: u32 = 0x8001
 const TRAY_COMMAND: u32 = 0x111
 const TRAY_OPEN: u64 = 1
 const TRAY_QUIT: u64 = 2
+const TRAY_RECORD: u64 = 3
+const TRAY_SETTINGS: u64 = 4
 const WM_RBUTTONUP: u32 = 0x205
 const WM_LBUTTONDBLCLK: u32 = 0x203
 const TPM_RIGHTBUTTON: u32 = 0x2
@@ -46,6 +48,8 @@ priv fn tray_menu(hwnd: u64) needs { win.Api } {
     let menu = win.Api.create_menu()
     if menu == 0 { return }
     let _ = win.Api.append_menu(menu, 0, TRAY_OPEN, win.wide("Take a screenshot"))
+    let _ = win.Api.append_menu(menu, 0, TRAY_RECORD, win.wide("Start recording"))
+    let _ = win.Api.append_menu(menu, 0, TRAY_SETTINGS, win.wide("Settings"))
     let _ = win.Api.append_menu(menu, 0, TRAY_QUIT, win.wide("Quit"))
     let p = geo.Point { x: 0, y: 0 }
     let _ = win.Api.cursor_pos(mut p)
@@ -70,6 +74,14 @@ priv fn handle(mut a: app.App, m: win.Msg) needs { app.Running } fails { com.Fai
         let command = m.wparam & 0xffff
         if command == TRAY_QUIT { let _ = win.Api.post(0, QUIT, 0, 0) }
         if command == TRAY_OPEN { let _ = win.Api.post(m.hwnd, HOTKEY, 0, 0) }
+        if command == TRAY_RECORD {
+            if a.mode == .Idle { app.open(mut a)? }
+            if a.mode == .Pick { app.act(mut a, .Record)? }
+        }
+        if command == TRAY_SETTINGS {
+            if a.mode == .Idle { app.open(mut a)? }
+            if a.mode == .Pick { app.act(mut a, .Settings)? }
+        }
         return
     }
     if a.mode == .Idle { return }

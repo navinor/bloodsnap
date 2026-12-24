@@ -16,3 +16,14 @@ test "all recording choices survive saving and reopening" {
         assert load(path) == v
     }
 }
+
+test "settings accept Windows-style paths" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("bloodshot")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let path = std.text.replace("${dir.path()}/settings.ini", "/", "\\")
+        let v = Values { quality: .Compact, copy_video: true }
+        save(path, v)?
+        assert load(path) == v
+    }
+}

@@ -49,6 +49,10 @@ pub fn export_gif(mut a: App) needs { Running } {
         defer reader.close()
         let texture = gpu.texture(a.g, a.bounds.w, a.bounds.h)?
         defer com.release(texture)
+        let picture = gpu.bitmap(a.g, texture, false)?
+        defer com.release(picture)
+        let rendered = gpu.texture(a.g, crop.w, crop.h)?
+        defer com.release(rendered)
         reader.seek(video.frame_time(c.range.start))?
         let writer = gif.start(size.w, size.h, 7)
         let first = c.range.start
@@ -62,7 +66,9 @@ pub fn export_gif(mut a: App) needs { Running } {
             }
             if n >= first && (n - first) % 4 == 0 {
                 reader.show(f, a.g, texture)?
-                writer.frame(gpu.read(a.g, texture, a.bounds.w, a.bounds.h)?, a.bounds.w, a.bounds.h, crop)
+                output.paint(a.g, rendered, picture, crop, a.marks, unit(a))?
+                let frame = gpu.read(a.g, rendered, crop.w, crop.h)?
+                writer.frame(frame, crop.w, crop.h, geo.Rect { x: 0, y: 0, w: crop.w, h: crop.h })
                 wrote = true
             }
             f.close()

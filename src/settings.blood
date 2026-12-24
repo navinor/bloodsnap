@@ -21,19 +21,23 @@ pub fn quality_name(q: Quality) -> str {
 }
 
 pub fn load(path: str) -> Values needs { std.sys.Fs } {
-    let bytes = std.sys.Fs.read_regular_bounded(path, 1024) ?? return Values {}
+    let normalized = normalize(path)
+    let bytes = std.sys.Fs.read_regular_bounded(normalized, 1024) ?? return Values {}
     parse(bytes.into_str_lossy())
 }
 
 priv fn switch_text(on: bool) -> str { if on { "on" } else { "off" } }
 
 pub fn save(path: str, v: Values) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let normalized = normalize(path)
     let text = "quality=${quality_name(v.quality)}\n"
     text.push("system_sound=${switch_text(v.system_sound)}\nmicrophone=${switch_text(v.microphone)}\n")
     text.push("copy_video=${switch_text(v.copy_video)}\ncopy_shot=${switch_text(v.copy_shot)}\n")
-    if (try std.path.parent(path)) is .Ok(dir) { std.sys.Fs.make_dir_all(dir)? }
-    std.sys.Fs.write_atomic(path, std.bytes.of_str(text))?
+    if (try std.path.parent(normalized)) is .Ok(dir) { std.sys.Fs.make_dir_all(dir)? }
+    std.sys.Fs.write(normalized, std.bytes.of_str(text))?
 }
+
+priv fn normalize(path: str) -> str { std.text.replace(path, "\\", "/") }
 
 priv fn parse(text: str) -> Values {
     let out = Values {}
