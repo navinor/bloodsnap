@@ -12,7 +12,10 @@ grep -q "rejected" "$out/gatekeeper.txt" || fail "Gatekeeper lets the app throug
 open "$copy" >> "$out/gatekeeper.txt" 2>&1 &
 step opened 8
 drive windows | grep -q "^CoreServicesUIAgent " || fail "macOS shows no warning"
-pgrep -x bloodsnap && fail "the app runs although nobody allowed it"
+# The process exists already, but macOS holds it until somebody answers.
+drive key 18 cmd shift
+sleep 2
+same "windows of the blocked app" "$(windows 1000)$(windows 8)" 00
 kill $!
 killall CoreServicesUIAgent
 [ ! -e "$out/failed.txt" ]

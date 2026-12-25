@@ -15,7 +15,7 @@ drive drag 100 120 499 419
 sleep 5
 # The app cleans up files in this folder, but not folders.
 mkdir "$support/temp/full"
-cat /dev/zero > "$support/temp/full/zeros" 2> /dev/null
+for size in 64k 4k 512; do dd if=/dev/zero of="$support/temp/full/$size" bs=$size 2> /dev/null; done
 df -k "$support/temp" | tail -1
 sleep 3
 step 1-disk-full 0

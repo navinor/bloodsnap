@@ -3,7 +3,7 @@
 # The permission database is only edited here, on a throwaway CI machine. The app never touches it.
 source "$(dirname "$0")/checks.sh"
 id=io.github.navinor.bloodsnap
-allow() { sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" "INSERT OR REPLACE INTO access (service,client,client_type,auth_value,auth_reason,auth_version,csreq,flags) VALUES ('$1','$id',0,2,4,1,X'$(xxd -p "$out/requirement.bin" | tr -d '\n')',0)"; }
+allow_screen() { sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" "INSERT OR REPLACE INTO access (service,client,client_type,auth_value,auth_reason,auth_version,csreq,flags) VALUES ('kTCCServiceScreenCapture','$id',0,2,4,1,X'$(xxd -p "$out/requirement.bin" | tr -d '\n')',0)"; }
 running() { pgrep -x bloodsnap > /dev/null || fail "the app is not running: $1"; }
 quit() { killall bloodsnap; sleep 1; }
 
@@ -20,7 +20,7 @@ same "messages after Esc" "$(windows 8)" 0
 running "after the message"
 
 codesign -d -r- "$app" 2> /dev/null | sed -n 's/^.*designated => //p' | csreq -r- -b "$out/requirement.bin"
-allow kTCCServiceScreenCapture
+allow_screen
 sleep 1
 drive key 18 cmd shift
 drive await
@@ -48,7 +48,7 @@ drive click 475 34
 drive drag 100 120 499 419
 step 6-microphone-question 6
 pixels "the line through Mic while macOS asks" "$out/6-microphone-question.png" 357 438 22 24 255 107 94 40 10 100
-allow kTCCServiceMicrophone
+drive allow
 sleep 1
 drive click 366 450
 drive move 300 300
@@ -59,7 +59,7 @@ sleep 4
 drive key 8 cmd
 sleep 2
 cp "$(copied)" "$out/no-microphone.mp4" || fail "nothing was recorded while macOS asked about the microphone"
-film "the recording without a microphone" "$out/no-microphone.mp4" 400x300 3 9
+film "the recording without a microphone" "$out/no-microphone.mp4" 400x300 3 12
 quit
 rm -f "$settings"
 

@@ -160,6 +160,11 @@ case "await":
     }
     print("no overlay after 15 s")
     exit(1)
+case "allow":
+    let questions = (CGWindowListCopyWindowInfo(.optionOnScreenOnly, 0) as! [[String: Any]]).filter { $0["kCGWindowOwnerName"] as? String == "UserNotificationCenter" }
+    guard let front = questions.first else { exit(1) }
+    let box = CGRect(dictionaryRepresentation: front["kCGWindowBounds"] as! CFDictionary)!
+    for type in [CGEventType.mouseMoved, .leftMouseDown, .leftMouseUp] { mouse(type, box.minX + box.width * 0.73, box.maxY - 29) }
 case "wander":
     for i in 0..<Int(args[1])! {
         CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: CGPoint(x: 100 + i * 7 % 700, y: 100 + i * 3 % 500), mouseButton: .left)!.post(tap: .cghidEventTap)
