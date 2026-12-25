@@ -9,6 +9,7 @@ pub extern service Keyboard {
 // A private event source. The shared one adds the keys that are held, and Option turns K into another character.
 const NO_KEYS_HELD: i32 = -1
 const SHIFT_KEY: u64 = 0x2_0000
+const CONTROL_KEY: u64 = 0x4_0000
 const OPTION_KEY: u64 = 0x8_0000
 const COMMAND_KEY: u64 = 0x10_0000
 
@@ -27,15 +28,17 @@ pub fn shared_mods(flags: u64) -> u32 {
     if flags & COMMAND_KEY != 0 { mods |= settings.CTRL }
     if flags & OPTION_KEY != 0 { mods |= settings.ALT }
     if flags & SHIFT_KEY != 0 { mods |= settings.SHIFT }
+    if flags & CONTROL_KEY != 0 { mods |= settings.CONTROL }
     mods
 }
 
-// Carbon's cmdKey, optionKey and shiftKey.
+// Carbon's cmdKey, optionKey, shiftKey and controlKey.
 pub fn carbon_mods(mods: u32) -> u32 {
     let out: u32 = 0
     if mods & settings.CTRL != 0 { out |= 0x100 }
     if mods & settings.ALT != 0 { out |= 0x800 }
     if mods & settings.SHIFT != 0 { out |= 0x200 }
+    if mods & settings.CONTROL != 0 { out |= 0x1000 }
     out
 }
 

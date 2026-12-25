@@ -316,7 +316,7 @@ priv fn note_event(e: Id) -> Option<os.Event> needs { Session } {
         NOTE_TYPED => .Some(.Typed { unit: data.to_u32() })
         NOTE_SHORTCUT => {
             let n = data.to_u32()
-            .Some(.Shortcut { quick: n & QUICK != 0, keys: settings.Shortcut { mods: (n >> 16) & 7, key: n & 0xffff } })
+            .Some(.Shortcut { quick: n & QUICK != 0, keys: settings.Shortcut { mods: (n >> 16) & 15, key: n & 0xffff } })
         }
         NOTE_QUIT => .Some(.Quit)
         _ => match data {

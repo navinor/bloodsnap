@@ -102,7 +102,7 @@ Bloodsnap sits in the menu bar. Click its icon for the menu.
 | `Cmd+Shift+2` | Open the full capture bar, or stop a recording |
 | `Cmd+C`, `Cmd+S`, `Cmd+Z` | Copy, save, undo |
 
-Shortcuts can use Command, Option and Shift, but not the Control key.
+Shortcuts can use Command, Option, Control and Shift.
 
 - **Files.** Screenshots go to `Pictures/Screenshots`, recordings to `Movies/Screen Recordings`, and settings to `~/Library/Application Support/Bloodsnap`.
 - **Microphone.** The first time you turn it on, macOS asks. The recording goes on without it. Allow it, then click the microphone in the recording bar again.

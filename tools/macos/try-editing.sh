@@ -63,21 +63,21 @@ drive key 53
 sleep 0.5
 same "overlays after Esc" "$(windows 1000)" 0
 
-# The settings, and a new shortcut for quick copy: Cmd+Option+K.
+# The settings, and a new shortcut for quick copy: Control+Option+K.
 drive key 19 cmd shift
 drive await
 drive click 570 34
 step 5-settings
 drive click 582 598
 step 6-listening 0.3
-drive key 40 cmd option
+drive key 40 control option
 step 7-new-shortcut
-grep -q "quick_key=Cmd+Option+K" "$settings" || fail "the new shortcut was not saved"
+grep -q "quick_key=Control+Option+K" "$settings" || fail "the new shortcut was not saved"
 drive key 53
 sleep 0.3
 drive key 53
 sleep 0.5
-drive key 40 cmd option
+drive key 40 control option
 drive await
 step 8-new-shortcut-works 0
 drive key 53
