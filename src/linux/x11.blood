@@ -241,13 +241,14 @@ pub fn window_place(d: XDisplay, w: u64) -> geo.Rect needs { Xlib } {
     geo.Rect { x: a.x, y: a.y, w: a.w, h: a.h }
 }
 
-pub fn window_bounds(d: XDisplay, w: u64) -> Option<geo.Rect> needs { Xlib } {
+/// Where a visible window is, measured from the corner of `base`.
+pub fn window_bounds(d: XDisplay, w: u64, base: u64) -> Option<geo.Rect> needs { Xlib } {
     let a = Attributes {}
     if X.attributes(d.raw, w, mut a) == 0 || a.map_state != VIEWABLE { return .None }
     let x: i32 = 0
     let y: i32 = 0
     let child: u64 = 0
-    let _ = X.translate(d.raw, w, d.root, 0, 0, mut x, mut y, mut child)
+    let _ = X.translate(d.raw, w, base, 0, 0, mut x, mut y, mut child)
     .Some(geo.Rect { x, y, w: a.w, h: a.h })
 }
 
