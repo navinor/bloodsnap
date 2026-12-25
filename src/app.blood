@@ -3,6 +3,16 @@ namespace app
 @derive(Copy, Eq)
 pub enum Mode { Idle, Pick, Edit, Countdown, Record, Trim, Settings }
 
+@derive(Copy, Eq)
+pub struct RecordRequest {
+    monitor: u64
+    screen: geo.Rect
+    area: geo.Rect
+    dpi: u32
+    source: capture.Source
+    wanted: geo.Rect
+}
+
 pub struct App {
     g: gpu.Device
     mode: Mode = .Idle
@@ -52,6 +62,9 @@ pub struct App {
     export_temp: bool = false
     temp_clip: str = ""
     clipboard_file: str = ""
+    clipboard_touched: bool = false
+    delegate_record: bool = false
+    record_request: Option<RecordRequest> = .None
     settings: settings.Values = settings.Values {}
     settings_path: str = ""
 }
@@ -112,7 +125,10 @@ pub fn close(mut a: App) needs { Running } {
     }
     drop_picture(mut a)
     let clipboard_file = a.clipboard_file.clone()
-    a = App { g: a.g, ink: a.ink, settings: a.settings, settings_path: a.settings_path.clone(), clipboard_file }
+    a = App {
+        g: a.g, ink: a.ink, settings: a.settings, settings_path: a.settings_path.clone(),
+        clipboard_file, clipboard_touched: a.clipboard_touched, delegate_record: a.delegate_record,
+    }
 }
 
 pub fn track_clipboard(mut a: App, temp_path: str) needs { Running } {
@@ -120,6 +136,7 @@ pub fn track_clipboard(mut a: App, temp_path: str) needs { Running } {
         let _ = remove_quiet(a.clipboard_file)
     }
     a.clipboard_file = temp_path.clone()
+    a.clipboard_touched = true
     let keep = if !temp_path.is_empty() { temp_path } else { a.temp_clip.clone() }
     let _ = output.cleanup_other_temp(keep)
 }
@@ -356,9 +373,9 @@ pub fn pointer_up(mut a: App) needs { Running } fails { com.Failed, std.sys.IoEr
         if a.recording {
             let .Some(r) = picked else { return }
             if !dragged {
-                if window is .Some(w) { start_recording(mut a, .Window(w.hwnd), w.rect)? }
+                if window is .Some(w) { begin_or_request_recording(mut a, .Window(w.hwnd), w.rect)? }
             } else {
-                start_recording(mut a, .Monitor(a.monitor), r)?
+                begin_or_request_recording(mut a, .Monitor(a.monitor), r)?
             }
             return
         }
@@ -380,6 +397,39 @@ pub fn pointer_up(mut a: App) needs { Running } fails { com.Failed, std.sys.IoEr
         }
     } else if !(a.draft is .Some(.Text { .. })) {
         finish_draft(mut a)
+    }
+}
+
+priv fn begin_or_request_recording(mut a: App, source: capture.Source, wanted: geo.Rect) needs { Running } fails { com.Failed, std.sys.IoError } {
+    if a.delegate_record {
+        let r = if source is .Monitor(_) { geo.at_least(wanted, video.MIN_W, video.MIN_H, a.area) } else { wanted }
+        let dpi = std.num.max((a.scale * 96.0).round().to_i32(), 96).to_u32()
+        let req = RecordRequest { monitor: a.monitor, screen: a.screen, area: a.area, dpi, source, wanted: r }
+        close(mut a)
+        a.record_request = .Some(req)
+        return
+    }
+    start_recording(mut a, source, wanted)?
+}
+
+pub fn handle_input(mut a: App, m: win.Msg) needs { Running } fails { com.Failed, std.sys.IoError } {
+    if a.mode == .Idle { return }
+    let p = geo.Point { x: m.lparam.to_i16().to_i32(), y: (m.lparam >> 16).to_i16().to_i32() }
+    match m.id {
+        0x200 => pointer_move(mut a, p)
+        0x201 => {
+            let _ = win.Api.capture_mouse(m.hwnd)
+            pointer_move(mut a, p)
+            pointer_down(mut a)
+        }
+        0x202 => {
+            let _ = win.Api.release_mouse()
+            pointer_move(mut a, p)
+            pointer_up(mut a)?
+        }
+        0x100 => key(mut a, m.wparam)?
+        0x102 => typed(mut a, m.wparam.to_u32())
+        _ => {}
     }
 }
 
@@ -414,7 +464,13 @@ pub fn act(mut a: App, action: ui.Action) needs { Running } fails { com.Failed, 
             layout(mut a)
         }
         .Preset { .. } | .Fps { .. } | .Codec { .. } | .GifFps { .. } | .GifSize { .. } | .Hdr | .SystemSound | .Microphone | .AutoCopy | .CopyShot => change_setting(mut a, action)
-        .Full => if a.recording { start_recording(mut a, .Monitor(a.monitor), a.area)? } else { take(mut a, a.area) }
+        .Full => if a.recording {
+            let mon = a.monitor
+            let area = a.area
+            begin_or_request_recording(mut a, .Monitor(mon), area)?
+        } else {
+            take(mut a, a.area)
+        }
         .Close => close(mut a)
         .Pen | .Highlighter | .Arrow | .Box | .Text | .Blur | .Crop => {
             finish_draft(mut a)

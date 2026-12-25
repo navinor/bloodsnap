@@ -1,0 +1,90 @@
+namespace worker
+
+test "spec and outcome round-trip including negative multi-monitor coordinates" {
+    let monitor_spec = Spec {
+        monitor: 0x10001,
+        screen: geo.Rect { x: -1920, y: -1080, w: 1920, h: 1080 },
+        area: geo.Rect { x: 0, y: 0, w: 1920, h: 1080 },
+        dpi: 144,
+        source: .Monitor { handle: 0x10001 },
+        wanted: geo.Rect { x: 120, y: 80, w: 640, h: 360 },
+        ink: 0x4cc2ff,
+        settings_path: "C:\\Users\\Test User\\settings.ini",
+        stop_event: "Local\\BloodsnapStop_42_999",
+        result_path: "C:\\Users\\Test User\\res_42_999.txt",
+    }
+    assert parse_spec(format_spec(monitor_spec)) == .Some(monitor_spec.clone())
+
+    let window_spec = Spec {
+        source: .Window { handle: 0xdeadbeef },
+        wanted: geo.Rect { x: -10, y: 20, w: 800, h: 600 },
+        ..monitor_spec
+    }
+    assert parse_spec(format_spec(window_spec)) == .Some(window_spec)
+
+    assert parse_spec("monitor=123\nsource=bogus 1\n") == .None
+    assert parse_spec("monitor=notanumber\nsource=monitor 1\n") == .None
+
+    let copied = Outcome { ink: 0x22cc88, clipboard_changed: true, clipboard_file: "C:\\temp\\Recording 1.mp4" }
+    assert parse_outcome(format_outcome(copied)) == .Some(copied)
+
+    let untouched = Outcome { ink: 0xff5140, clipboard_changed: false, clipboard_file: "" }
+    assert parse_outcome(format_outcome(untouched)) == .Some(untouched)
+    assert parse_outcome("clipboard_changed=1\n") == .None
+}
+
+test "delegated recording closes pick overlay and records a clamped request without touching clipboard" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { win.Api, com.Call, gpu.D3, draw.D2, capture.Rt, output.Wic, video.Mf, convert.Vp, audio.Wasapi, player.Engine, player.Listener } {
+            let _ = com.Call.ro_init(0)
+            let g = gpu.open()?
+            let a = app.App {
+                g,
+                mode: .Pick,
+                recording: true,
+                delegate_record: true,
+                monitor: 0x10001,
+                screen: geo.Rect { x: 0, y: 0, w: 1280, h: 720 },
+                area: geo.Rect { x: 0, y: 0, w: 1280, h: 720 },
+                bounds: geo.Rect { x: 0, y: 0, w: 1280, h: 720 },
+                scale: 1.5,
+            }
+            app.act(mut a, .Full)?
+            assert a.mode == .Idle
+            assert a.delegate_record
+            let .Some(req) = a.record_request else { assert false; return }
+            assert req.monitor == 0x10001
+            assert req.dpi == 144
+            assert req.source == .Monitor { handle: 0x10001 }
+            assert req.wanted == geo.Rect { x: 0, y: 0, w: 1280, h: 720 }
+        }
+    }
+}
+
+test "apply_outcome_state updates ink and preserves or replaces clipboard tracking on normal exit and crash" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { win.Api, com.Call, gpu.D3, draw.D2, capture.Rt, output.Wic, video.Mf, convert.Vp, audio.Wasapi, player.Engine, player.Listener } {
+            let _ = com.Call.ro_init(0)
+            let g = gpu.open()?
+            let old_clip = "C:\\temp\\old.mp4"
+            let new_clip = "C:\\temp\\new.mp4"
+
+            let a = app.App { g, ink: 0xff5140, clipboard_file: old_clip.clone() }
+            assert apply_outcome_state(mut a, .None) == .None
+            assert a.ink == 0xff5140
+            assert a.clipboard_file == old_clip
+
+            assert apply_outcome_state(mut a, .Some(Outcome { ink: 0x112233, clipboard_changed: false, clipboard_file: "" })) == .None
+            assert a.ink == 0x112233
+            assert a.clipboard_file == old_clip
+
+            assert apply_outcome_state(mut a, .Some(Outcome { ink: 0x445566, clipboard_changed: true, clipboard_file: new_clip.clone() })) == .Some(old_clip)
+            assert a.ink == 0x445566
+            assert a.clipboard_file == new_clip
+
+            assert apply_outcome_state(mut a, .Some(Outcome { ink: 0x778899, clipboard_changed: true, clipboard_file: "" })) == .Some(new_clip)
+            assert a.ink == 0x778899
+            assert a.clipboard_file.is_empty()
+        }
+    }
+}
