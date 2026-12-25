@@ -33,7 +33,6 @@ test "spec and outcome round-trip including negative multi-monitor coordinates" 
     assert parse_outcome("clipboard_changed=1\n") == .None
 }
 
-@tag("desktop")
 test "delegated recording closes pick overlay and records a clamped request without touching clipboard" {
     provide { std.sys.Host, std.Unsafe } {
         provide { win.Api, com.Call, gpu.D3, draw.D2, capture.Rt, output.Wic, video.Mf, convert.Vp, audio.Wasapi, player.Engine, player.Listener } {
@@ -62,7 +61,6 @@ test "delegated recording closes pick overlay and records a clamped request with
     }
 }
 
-@tag("desktop")
 test "apply_outcome_state updates ink and preserves or replaces clipboard tracking on normal exit and crash" {
     provide { std.sys.Host, std.Unsafe } {
         provide { win.Api, com.Call, gpu.D3, draw.D2, capture.Rt, output.Wic, video.Mf, convert.Vp, audio.Wasapi, player.Engine, player.Listener } {
