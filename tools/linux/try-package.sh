@@ -21,7 +21,7 @@ echo "== $PRETTY_NAME, $(ldd --version | head -1), $(ffmpeg -version | head -1 |
 if ldd "$exe" | grep "not found"; then exit 1; fi
 echo "ok   every library is there"
 if command -v apt-get >/dev/null; then
-    apt-get install -y -qq --no-install-recommends xvfb openbox dbus pulseaudio pulseaudio-utils xdotool xclip x11-utils imagemagick libglib2.0-bin python3 python3-dbus python3-gi procps fonts-dejavu-core ${COMPOSITOR:-} >/dev/null
+    apt-get install -y -qq --no-install-recommends xvfb openbox dbus pulseaudio pulseaudio-utils xdotool xclip x11-utils imagemagick libglib2.0-bin python3 python3-dbus python3-gi procps fonts-dejavu-core ${COMPOSITED:+picom feh} >/dev/null
 else
     dnf install -y -q xorg-x11-server-Xvfb openbox dbus-daemon pulseaudio pulseaudio-utils xdotool xclip xwininfo xmessage ImageMagick python3-dbus python3-gobject-base procps-ng dejavu-sans-fonts which --allowerasing >/dev/null
 fi

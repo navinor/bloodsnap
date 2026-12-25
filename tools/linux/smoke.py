@@ -210,7 +210,7 @@ def editor():
     saved = sorted((HOME / "Pictures/Screenshots").glob("Screenshot *.png"))
     check("the picture is in Pictures/Screenshots", len(saved) == 1 and size(saved[0]) == "500x300", str([f"{s.name} {size(s)}" for s in saved]))
     if saved:
-        shutil.copy(saved[0], OUT / "09-saved.png")
+        shutil.copyfile(saved[0], OUT / "09-saved.png")
     keys("ctrl+Print")
     drag(300, 200, 899, 599)
     clear_clipboard()

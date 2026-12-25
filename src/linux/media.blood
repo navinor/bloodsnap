@@ -197,14 +197,14 @@ pub fn drop_decoder(at: u64) needs { Processes } {
     C.free(at)
 }
 
-/// Half a frame early, so rounding never skips the wanted frame.
+/// Starts half a frame early, so rounding never skips the wanted frame, and numbers the frames so `ffmpeg` never repeats one.
 pub fn frames_from(path: str, n: i64, fps: i64) -> Process needs { Processes } fails { os.Failed } {
     let from = std.num.max(n.to_f64() - 0.5, 0.0) / fps.to_f64()
-    start_process(["ffmpeg", "-loglevel", "error", "-ss", "$from", "-i", path.clone(), "-map", "0:v:0", "-vf", "scale=in_color_matrix=bt709:in_range=tv,format=bgr0", "-f", "rawvideo", "pipe:1"], false, true, false)?
+    start_process(["ffmpeg", "-loglevel", "error", "-ss", "$from", "-i", path.clone(), "-map", "0:v:0", "-vf", "scale=in_color_matrix=bt709:in_range=tv,format=bgr0,setpts=N/$fps/TB", "-f", "rawvideo", "pipe:1"], false, true, false)?
 }
 
-pub fn sound_from(path: str, n: i64, fps: i64) -> Process needs { Processes } fails { os.Failed } {
-    start_process(["ffmpeg", "-loglevel", "error", "-ss", "${n.to_f64() / fps.to_f64()}", "-i", path.clone(), "-map", "0:a:0", "-ar", "48000", "-ac", "2", "-f", "s16le", "pipe:1"], false, true, false)?
+pub fn sound_from(path: str, position: i64) -> Process needs { Processes } fails { os.Failed } {
+    start_process(["ffmpeg", "-loglevel", "error", "-ss", "${position.to_f64() / video.RATE.to_f64()}", "-i", path.clone(), "-map", "0:a:0", "-ar", "48000", "-ac", "2", "-f", "s16le", "pipe:1"], false, true, false)?
 }
 
 pub fn seek_decoder(at: u64, time: i64) needs { Processes } {
@@ -242,7 +242,7 @@ pub fn decode_frame(at: u64) -> Option<video.Frame> needs { Processes, Cairo } f
 pub fn decode_sound(at: u64) -> Option<video.Sound> needs { Processes } fails { os.Failed } {
     let d = decoder(at)
     if d.heard < 0 { return .None }
-    if d.sound.pid == 0 { d.sound = sound_from(text_at(d.path), d.n, d.fps)? }
+    if d.sound.pid == 0 { d.sound = sound_from(text_at(d.path), d.heard)? }
     let bytes = Vec.filled<u8>(SOUND_PIECE, 0)
     let got: u64 = 0
     while got < SOUND_PIECE {
