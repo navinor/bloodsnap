@@ -119,7 +119,7 @@ priv fn run() needs { app.Running, std.sys.Env } fails { os.Failed } {
         let _ = c.collect()
     }
     app.close(mut a)
-    let _ = output.cleanup_other_temp("")
+    let _ = output.cleanup_other_temp(a.clipboard_file)
     os.Desktop.close_tray(a.tray)
 }
 
