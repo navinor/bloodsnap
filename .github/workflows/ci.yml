@@ -92,6 +92,44 @@ jobs:
           path: dist
           retention-days: 7
 
+  shared:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, host: linux-x86_64 }
+          - { os: macos-15, host: macos-arm64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Blood
+        env:
+          HOST: ${{ matrix.host }}
+        run: |
+          version=$(sed -n 's/.*toolchain: "\(.*\)".*/\1/p' package.blood)
+          archive="blood-$version-$HOST.tar.gz"
+          cd "$RUNNER_TEMP"
+          curl -fsSLO "https://github.com/anomalyco/blood/releases/download/v$version/$archive"
+          curl -fsSLO "https://github.com/anomalyco/blood/releases/download/v$version/SHA256SUMS.txt"
+          grep "  $archive\$" SHA256SUMS.txt | shasum -a 256 -c -
+          mkdir "$HOME/blood"
+          tar -xzf "$archive" -C "$HOME/blood"
+          echo "$HOME/blood" >> "$GITHUB_PATH"
+          echo "BLOOD_DB=$HOME/blood-store" >> "$GITHUB_ENV"
+
+      - name: Check
+        run: blood check
+
+      - name: Test
+        run: blood test --skip-tag gpu --skip-tag windows
+
+      - name: Build
+        run: blood build bloodsnap.main -o bloodsnap
+
   release:
     if: github.ref_type == 'tag'
     needs: windows

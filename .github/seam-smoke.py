@@ -1,5 +1,7 @@
-"""Temporary: drives the real Windows app on a CI runner. Usage: seam-smoke.py EXE OUTDIR"""
+"""Temporary: drives and measures the real Windows app on a CI runner. Usage: seam-smoke.py OUTDIR BASE_EXE SEAM_EXE"""
 import ctypes
+import os
+import statistics
 import subprocess
 import sys
 import time
@@ -8,13 +10,29 @@ from pathlib import Path
 
 from PIL import ImageGrab
 
-exe, out = sys.argv[1], Path(sys.argv[2])
-out.mkdir(parents=True, exist_ok=True)
+out = Path(sys.argv[1])
+builds = {"base": sys.argv[2], "seam": sys.argv[3]}
+settings = Path(os.environ["LOCALAPPDATA"]) / "Bloodsnap/settings.ini"
+settings.parent.mkdir(parents=True, exist_ok=True)
+settings.write_text("quick_key=F9\nfull_key=Ctrl+PrtSc\n")
 u = ctypes.WinDLL("user32", use_last_error=True)
+k = ctypes.WinDLL("kernel32")
 u.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
 u.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, ctypes.c_size_t, ctypes.c_ssize_t]
+k.K32GetProcessMemoryInfo.argtypes = [wintypes.HANDLE, ctypes.c_void_p, wintypes.DWORD]
 Proc = ctypes.WINFUNCTYPE(ctypes.c_bool, wintypes.HWND, ctypes.c_ssize_t)
-CAPTURE, QUIT, RECORD, SETTINGS = 1, 2, 3, 4
+F9, ESC, ENTER, CTRL, PRTSC = 0x78, 0x1B, 0x0D, 0x11, 0x2C
+QUIT, RECORD, SETTINGS = 2, 3, 4
+
+
+class Memory(ctypes.Structure):
+    _fields_ = [("cb", wintypes.DWORD), ("faults", wintypes.DWORD)] + [(n, ctypes.c_size_t) for n in "peak_ws ws qpp qp qnpp qnp pagefile peak_pagefile private".split()]
+
+
+def memory(app):
+    m = Memory(cb=ctypes.sizeof(Memory))
+    k.K32GetProcessMemoryInfo(int(app._handle), ctypes.byref(m), m.cb)
+    return m.ws / 1048576, m.private / 1048576
 
 
 def windows():
@@ -42,18 +60,17 @@ def shown():
 
 
 def processes():
-    text = subprocess.run(["tasklist", "/fi", f"imagename eq {Path(exe).name}", "/nh"], capture_output=True, text=True).stdout
-    return text.count(Path(exe).name)
+    return subprocess.run(["tasklist", "/fi", "imagename eq bloodsnap.exe", "/nh"], capture_output=True, text=True).stdout.count("bloodsnap.exe")
 
 
-def tap(*keys):
-    for k in keys:
-        u.keybd_event(k, 0, 0, 0)
+def tap(*keys, pause=1.2):
+    for key in keys:
+        u.keybd_event(key, 0, 0, 0)
         time.sleep(0.03)
-    for k in reversed(keys):
-        u.keybd_event(k, 0, 2, 0)
+    for key in reversed(keys):
+        u.keybd_event(key, 0, 2, 0)
         time.sleep(0.03)
-    time.sleep(1.2)
+    time.sleep(pause)
 
 
 def drag(x, y, x2, y2):
@@ -72,51 +89,95 @@ def tell(command):
     time.sleep(1.8)
 
 
-def report(step, extra=""):
-    name = step.replace(" ", "-")
-    ImageGrab.grab().save(out / f"{name}.png")
-    print(f"{step}: processes={processes()} windows={shown()} {extra}", flush=True)
-
-
 def clipboard():
     png = u.RegisterClipboardFormatW("PNG")
-    return f"png={u.IsClipboardFormatAvailable(png)} dib={u.IsClipboardFormatAvailable(8)} file={u.IsClipboardFormatAvailable(15)}"
+    return f"png={u.IsClipboardFormatAvailable(png)} dib={u.IsClipboardFormatAvailable(8)}"
 
 
-app = subprocess.Popen([exe])
-time.sleep(4)
-report("1 idle")
-second = subprocess.Popen([exe])
-print("2 second copy exits with", second.wait(10), flush=True)
-tap(0x2C)
-report("3 quick shot")
-drag(200, 200, 500, 400)
-report("4 quick shot copied", clipboard())
-tap(0x11, 0x2C)
-report("5 full capture")
-drag(200, 200, 600, 450)
-report("6 editor")
-tap(0x1B)
-report("7 editor closed")
-tell(SETTINGS)
-report("8 settings")
-tap(0x1B)
-tap(0x1B)
-report("9 settings closed")
-tell(RECORD)
-drag(200, 200, 600, 500)
-report("10 countdown")
-time.sleep(5)
-report("11 recording")
-tap(0x2C)
-time.sleep(2)
-report("12 trim")
-tap(0x1B)
-time.sleep(1)
-report("13 trim closed")
-tell(QUIT)
-try:
-    print("14 quit with", app.wait(10), flush=True)
-except subprocess.TimeoutExpired:
-    print("14 still running", flush=True)
-    app.kill()
+def clear_clipboard():
+    u.OpenClipboard(0)
+    u.EmptyClipboard()
+    u.CloseClipboard()
+
+
+def drive(name, exe):
+    lines = []
+
+    def report(step, extra=""):
+        (out / name).mkdir(parents=True, exist_ok=True)
+        ImageGrab.grab().save(out / name / f"{step.replace(' ', '-')}.png")
+        lines.append(f"{step}: processes={processes()} windows={shown()} {extra}")
+
+    app = subprocess.Popen([exe])
+    time.sleep(3)
+    report("1 idle")
+    clear_clipboard()
+    tap(F9)
+    report("2 quick shot", clipboard())
+    drag(200, 200, 500, 400)
+    report("3 quick shot copied", clipboard())
+    tap(CTRL, PRTSC)
+    report("4 full capture")
+    drag(200, 200, 600, 450)
+    tap(0x42)
+    report("5 editor")
+    clear_clipboard()
+    tap(CTRL, 0x43)
+    report("6 editor copied", clipboard())
+    tell(SETTINGS)
+    report("7 settings")
+    tap(ESC)
+    tap(ESC)
+    u.PostMessageW(tray(), 0x8002, 0x7B, 0)
+    time.sleep(0.8)
+    report("8 tray menu")
+    tap(F9)
+    report("9 shortcut with the menu open")
+    tap(ESC)
+    tell(RECORD)
+    drag(200, 200, 600, 500)
+    report("10 recorder process")
+    tap(ENTER)
+    time.sleep(1)
+    report("11 recorder closed")
+    tell(QUIT)
+    try:
+        lines.append(f"12 quit with {app.wait(10)}")
+    except subprocess.TimeoutExpired:
+        lines.append("12 still running")
+        app.kill()
+    return lines
+
+
+def measure(exe):
+    app = subprocess.Popen([exe])
+    time.sleep(8)
+    idle = memory(app)
+    times = []
+    for _ in range(12):
+        u.keybd_event(F9, 0, 0, 0)
+        began = time.perf_counter()
+        while not shown() and time.perf_counter() - began < 3:
+            pass
+        times.append((time.perf_counter() - began) * 1000)
+        u.keybd_event(F9, 0, 2, 0)
+        time.sleep(0.25)
+        busy = memory(app)
+        tap(ESC, pause=0.25)
+    tell(QUIT)
+    app.wait(10)
+    return times, idle, busy
+
+
+results = {name: drive(name, exe) for name, exe in builds.items()}
+for a, b in zip(results["base"], results["seam"]):
+    print(("same  " if a == b else "DIFF  ") + a + ("" if a == b else "  |  " + b), flush=True)
+samples = {name: [] for name in builds}
+for _ in range(2):
+    for name, exe in builds.items():
+        samples[name].append(measure(exe))
+for name, runs in samples.items():
+    times = [t for run in runs for t in run[0]]
+    print(f"{name}: shortcut to overlay median {statistics.median(times):.1f} ms, min {min(times):.1f}, max {max(times):.1f}, n={len(times)}")
+    print(f"{name}: idle working set {[round(r[1][0], 1) for r in runs]} MB, private {[round(r[1][1], 1) for r in runs]} MB; open private {[round(r[2][1], 1) for r in runs]} MB")
+    print(f"{name}: exe {Path(builds[name]).stat().st_size} bytes")
