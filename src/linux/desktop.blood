@@ -110,6 +110,12 @@ pub fn rest(also: i32) needs { Eventful } {
 }
 
 pub fn start_desktop(session: bool) -> Option<u64> needs { Eventful, XCallbacks, std.sys.Env } fails { os.Failed } {
+    let args = std.os.args()
+    let word = if args.is_empty() { "" } else { args[0].clone() }
+    if word == KEEP_FLAG {
+        keep_clipboard(args)
+        return .None
+    }
     let _ = C.signal(BROKEN_PIPE, IGNORE)
     let _ = C.tune_memory(MAP_FROM, KEEP_BYTES)
     let _ = C.tune_memory(TRIM_FROM, KEEP_BYTES)

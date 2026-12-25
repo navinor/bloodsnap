@@ -113,6 +113,7 @@ pub extern service X {
     fn quiet_repeat(d: u64, on: i32, supported: u64) -> i32 = "XkbSetDetectableAutoRepeat"
     fn owner(d: u64, selection: u64) -> u64 = "XGetSelectionOwner"
     fn own(d: u64, selection: u64, w: u64, time: u64) -> i32 = "XSetSelectionOwner"
+    fn convert(d: u64, selection: u64, kind: u64, into: u64, w: u64, time: u64) -> i32 = "XConvertSelection"
     fn max_request(d: u64) -> i64 = "XMaxRequestSize"
     fn locale_modifiers(list: std.ffi.CStr) -> u64 = "XSetLocaleModifiers"
     fn open_im(d: u64, db: u64, name: u64, class: u64) -> u64 = "XOpenIM"
@@ -146,7 +147,9 @@ pub const BUTTON_RELEASE: i32 = 5
 pub const MOTION: i32 = 6
 pub const EXPOSE: i32 = 12
 pub const PROPERTY: i32 = 28
+pub const SELECTION_CLEAR: i32 = 29
 pub const SELECTION_REQUEST: i32 = 30
+pub const SELECTION_NOTIFY: i32 = 31
 pub const VIEWABLE: i32 = 2
 const TRUE_COLOR: i32 = 4
 const LC_CTYPE: i32 = 0
@@ -187,15 +190,17 @@ priv fn input_method(raw: u64) -> u64 needs { X } {
 
 pub fn atom(d: XDisplay, name: std.ffi.CStr) -> u64 needs { X } { X.atom(d.raw, name, 0) }
 
+pub fn words(d: XDisplay, w: u64, name: std.ffi.CStr) -> Vec<u64> needs { Xlib } { words_at(d, w, atom(d, name)) }
+
 /// Xlib widens each 32-bit value to a signed 64-bit one, so the upper half is cut off.
-pub fn words(d: XDisplay, w: u64, name: std.ffi.CStr) -> Vec<u64> needs { Xlib } {
+pub fn words_at(d: XDisplay, w: u64, name: u64) -> Vec<u64> needs { Xlib } {
     let kind: u64 = 0
     let format: i32 = 0
     let n: u64 = 0
     let left: u64 = 0
     let data: u64 = 0
     let out: Vec<u64> = []
-    if X.property(d.raw, w, atom(d, name), 0, 4096, 0, 0, mut kind, mut format, mut n, mut left, mut data) != 0 || data == 0 { return out }
+    if X.property(d.raw, w, name, 0, 4096, 0, 0, mut kind, mut format, mut n, mut left, mut data) != 0 || data == 0 { return out }
     if format == 32 {
         let at = std.ffi.Ptr.from_raw<u64>(data)
         for i in 0..n { out.push(at.read_at(i) & 0xffff_ffff) }

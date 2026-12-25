@@ -26,16 +26,21 @@ const NO_HANG: i32 = 1
 const CHILD_FD: i32 = 3
 
 pub fn read_file(path: std.ffi.CStr) -> Vec<u8> needs { C } {
-    let out: Vec<u8> = []
     let fd = C.open(path, CLOSE_ON_EXEC)
-    if fd < 0 { return out }
+    if fd < 0 { return [] }
+    let out = read_all(fd)
+    let _ = C.close(fd)
+    out
+}
+
+pub fn read_all(fd: i32) -> Vec<u8> needs { C } {
+    let out: Vec<u8> = []
     let part = Vec.filled<u8>(65536, 0)
     while true {
         let n = C.read(fd, mut part, 65536)
         if n <= 0 { break }
         for i in 0..n.to_u64() { out.push(part[i]) }
     }
-    let _ = C.close(fd)
     out
 }
 
@@ -68,7 +73,7 @@ pub fn start_process(args: Vec<str>, feed: bool, listen: bool, alive: bool) -> P
     let actions = std.sys.SpawnActions { words: [0; 12] }
     let _ = Spawn.actions_init(mut actions)
     if feed { let _ = Spawn.actions_dup(mut actions, input.read, 0) } else { let _ = Spawn.actions_open(mut actions, 0, c"/dev/null", 0, 0) }
-    if listen { let _ = Spawn.actions_dup(mut actions, output.write, 1) }
+    if listen { let _ = Spawn.actions_dup(mut actions, output.write, 1) } else if !alive { let _ = Spawn.actions_open(mut actions, 1, c"/dev/null", WRITE_ONLY, 0) }
     if alive { let _ = Spawn.actions_dup(mut actions, output.write, CHILD_FD) }
     if !alive { let _ = Spawn.actions_open(mut actions, 2, c"/dev/null", WRITE_ONLY, 0) }
     let pid = std.sys.SpawnPid { value: 0 }

@@ -189,6 +189,14 @@ def quick():
     keys("Escape")
     time.sleep(0.5)
     check("one Esc closes it", not viewable())
+    again("--quit")
+    check("the copy is still there after quitting", difference(got, clipboard_png("02-after-quitting")) == 0 and processes() == 1, f"{processes()} running")
+    launch()
+    keys("Print")
+    check("Bloodsnap starts again next to it", viewable() and processes() == 2, f"{processes()} running")
+    keys("Escape")
+    clear_clipboard()
+    check("the leftover ends when another app copies", wait_until(lambda: processes() == 1, 3), f"{processes()} running")
 
 
 def editor():
@@ -439,6 +447,8 @@ def record():
     wait_until(lambda: processes() == 1, 5)
     path = copied_file()
     check("the video file is on the clipboard after the recorder ended", path is not None and path.exists() and processes() == 1, str(path))
+    again("--quit")
+    check("the video can still be pasted after quitting", copied_file() == path and path.exists())
     streams, length = probe(path)
     v, a = streams["video"], streams.get("audio")
     check("the video is H.264 at the picked size and 60 fps", (v["codec_name"], v["width"], v["height"], v["r_frame_rate"]) == ("h264", 600, 400, "60/1"), f"{v['codec_name']} {v['width']}x{v['height']} {v['r_frame_rate']}")
