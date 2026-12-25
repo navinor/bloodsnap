@@ -31,8 +31,11 @@ jobs:
           Add-Content $env:GITHUB_ENV "BLOOD_DB=$HOME\blood-store"
       - name: Build
         run: |
+          $env:BLOOD_DB = "$HOME\store-base"
           powershell -NoProfile -File base\tools\build.ps1
+          $env:BLOOD_DB = "$HOME\store-seam"
           powershell -NoProfile -File script\tools\build.ps1
+          Get-FileHash base\bloodsnap.exe, script\bloodsnap.exe | Format-List Hash, Path
       - name: Drive the app
         run: |
           pip install --quiet pillow
