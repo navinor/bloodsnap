@@ -30,6 +30,9 @@ pub struct App {
     pointer: geo.Point = geo.Point { x: -1, y: -1 }
     down: Option<geo.Point> = .None
     pressed: Option<ui.Action> = .None
+    bar: geo.Point = geo.Point { x: 0, y: 0 }
+    bar_from: Option<geo.Point> = .None
+    bar_moving: bool = false
     grip: Option<geo.Grip> = .None
     shot: geo.Rect = geo.Rect { x: 0, y: 0, w: 0, h: 0 }
     before: geo.Rect = geo.Rect { x: 0, y: 0, w: 0, h: 0 }
@@ -189,7 +192,7 @@ pub fn layout(mut a: App) {
             if a.picture != 0 && !(a.mode == .Pick && a.quick_shot) {
                 let p = ui.row([.Shot, .Record, .Settings, .Line, .Full, .Close], s)
                 let x = (a.area.w - p.rect.w) / 2
-                a.panels.push(p.at(x, ui.px(12, s)))
+                a.panels.push(p.at(x + a.bar.x, ui.px(12, s) + a.bar.y))
             }
             if a.mode == .Settings { a.panels.push(settings_panel(a)) }
         }
@@ -259,7 +262,9 @@ pub fn pointer_move(mut a: App, p: geo.Point) needs { Running } {
     a.pointer = p
     a.hover = ui.hit(a.panels, p)
     a.dirty = true
-    if a.grab.is_some() {
+    if has_movable_bar(a) && a.bar_from is .Some(from) {
+        if a.bar_moving || is_drag(a, from) { move_bar(mut a, from) }
+    } else if a.grab.is_some() {
         drag_strip(mut a, false)
     } else if is_editing(a) {
         if a.down is .Some(from) {
@@ -275,9 +280,33 @@ pub fn pointer_move(mut a: App, p: geo.Point) needs { Running } {
     let _ = win.Api.set_cursor(win.Api.load_cursor(0, cursor(a)))
 }
 
+priv fn has_movable_bar(a: App) -> bool { a.mode is .Pick | .Countdown | .Record }
+
+priv fn move_bar(mut a: App, from: geo.Point) needs { Running } {
+    a.bar_moving = true
+    a.pressed = .None
+    if a.mode == .Pick {
+        let was = a.panels[0].rect
+        let now = geo.at_least(was.offset(a.pointer.x - from.x, a.pointer.y - from.y), 0, 0, a.area)
+        let dx = now.x - was.x
+        let dy = now.y - was.y
+        a.bar = geo.Point { x: a.bar.x + dx, y: a.bar.y + dy }
+        a.bar_from = .Some(geo.Point { x: from.x + dx, y: from.y + dy })
+        layout(mut a)
+        return
+    }
+    let .Some(s) = a.overlay else { return }
+    let p = geo.Point { x: 0, y: 0 }
+    let _ = win.Api.cursor_pos(mut p)
+    let to = geo.at_least(geo.Rect { x: p.x - from.x, y: p.y - from.y, ..s.area }, 0, 0, a.screen)
+    let _ = win.Api.set_window_pos(s.hwnd, -1, to.x, to.y, to.w, to.h, 0x10)
+    a.overlay = .Some(gpu.Surface { area: to, ..s })
+}
+
 priv fn cursor(a: App) -> u64 {
+    if a.bar_moving { return 32646 }
     if a.hover.is_some() { return 32649 }
-    if ui.covers(a.panels, a.pointer) { return 32512 }
+    if ui.covers(a.panels, a.pointer) { return if has_movable_bar(a) { 32646 } else { 32512 } }
     if a.mode == .Pick { return 32515 }
     if a.mode is .Settings | .Countdown | .Record { return 32512 }
     let grip = if a.grip.is_some() { a.grip } else if a.tool is .None | .Some(.Crop) { geo.grip_at(a.fit.to_view(a.shot), a.pointer, ui.px(9, a.scale)) } else { Option<geo.Grip>.None }
@@ -293,6 +322,7 @@ priv fn cursor(a: App) -> u64 {
 pub fn pointer_down(mut a: App) needs { Running } {
     a.focus = .None
     a.dirty = true
+    if has_movable_bar(a) && ui.covers(a.panels, a.pointer) { a.bar_from = .Some(a.pointer) }
     if a.hover == .Some(.Strip) {
         if !is_exporting(a) { drag_strip(mut a, true) }
         return
@@ -323,6 +353,8 @@ pub fn pointer_down(mut a: App) needs { Running } {
 
 pub fn pointer_up(mut a: App) needs { Running } fails { com.Failed, std.sys.IoError } {
     a.dirty = true
+    a.bar_from = .None
+    a.bar_moving = false
     if a.grab.is_some() {
         a.grab = .None
         return

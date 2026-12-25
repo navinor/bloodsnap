@@ -123,6 +123,24 @@ test "quick screenshot hides the top toolbar in pick mode and schedules a copy e
     }
 }
 
+test "dragging the capture bar moves it, stays on screen, and never presses the button under it" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { win.Api, com.Call, gpu.D3, draw.D2, capture.Rt, output.Wic, video.Mf, convert.Vp, audio.Wasapi, player.Engine, player.Listener, Upload } {
+            let _ = com.Call.ro_init(0)
+            let a = staged(gpu.open()?, noise(900, 700), 900, 700)?
+            let was = a.panels[0].rect
+            let .Some(r) = ui.rect_of(a.panels, .Record) else { fail com.Failed { what: "no record button", code: 0 } }
+            drag(mut a, r.x + 5, r.y + 5, r.x + 45, r.y + 205)?
+            assert a.mode == .Pick && !a.recording
+            assert a.panels[0].rect == was.offset(40, 200)
+            drag(mut a, r.x + 45, r.y + 205, 5000, 5000)?
+            assert a.panels[0].rect.right() == 900 && a.panels[0].rect.bottom() == 700
+            press(mut a, .Record)?
+            assert a.recording
+        }
+    }
+}
+
 test "recording countdown steps 3, 2, 1 across three full seconds before starting" {
     assert countdown_number(-1) == 3
     assert countdown_number(0) == 3

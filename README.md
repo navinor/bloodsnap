@@ -26,6 +26,8 @@ Bloodsnap is a fast, lightweight screenshot and screen recording tool for Window
   - **Save MP4** (`Ctrl+S`) and **Save GIF** write the final file to `Videos\Screen Recordings`.
   - Temporary staged files are cleaned up automatically when starting new sessions and when Bloodsnap starts or quits.
 
+Drag the capture bar or the recording bar to move it out of the way.
+
 ### Keyboard Shortcuts
 
 | Key | Action |
