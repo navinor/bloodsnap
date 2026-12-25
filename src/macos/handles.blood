@@ -1,0 +1,25 @@
+namespace macos
+
+@derive(Copy)
+pub struct Surface { window: u64 = 0 }
+
+@derive(Copy)
+pub struct Session { stream: u64 = 0 }
+
+@derive(Copy)
+pub struct Writer { file: u64 = 0 }
+
+@derive(Copy)
+pub struct Reader { file: u64 = 0 }
+
+@derive(Copy)
+pub struct Player { player: u64 = 0 }
+
+@derive(Copy)
+pub struct Input { stream: u64 = 0 }
+
+@derive(Copy)
+pub struct Tray { item: u64 = 0 }
+
+@derive(Copy)
+pub struct Child { pid: i32 = 0 }

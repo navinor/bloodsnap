@@ -1,0 +1,166 @@
+namespace macos
+
+@derive(Copy)
+@repr(C)
+pub struct Transform { a: f64, b: f64, c: f64, d: f64, x: f64, y: f64 }
+
+@derive(Copy)
+pub struct Device { space: u64 = 0, filters: u64 = 0, target: u64 = 0 }
+
+@derive(Copy)
+@repr(C)
+struct Target { context: u64 = 0, pixels: u64 = 0 }
+
+pub extern service Graphics {
+    fn make_pixels(allocator: u64, w: u64, h: u64, format: u32, options: u64, mut out: u64) -> i32 = "CVPixelBufferCreate"
+    fn lock(pixels: u64, flags: u64) -> i32 = "CVPixelBufferLockBaseAddress"
+    fn unlock(pixels: u64, flags: u64) -> i32 = "CVPixelBufferUnlockBaseAddress"
+    fn base(pixels: u64) -> u64 = "CVPixelBufferGetBaseAddress"
+    fn pitch(pixels: u64) -> u64 = "CVPixelBufferGetBytesPerRow"
+    fn width(pixels: u64) -> u64 = "CVPixelBufferGetWidth"
+    fn height(pixels: u64) -> u64 = "CVPixelBufferGetHeight"
+    fn color_space(name: u64) -> u64 = "CGColorSpaceCreateWithName"
+    fn context(data: u64, w: u64, h: u64, bits: u64, pitch: u64, space: u64, info: u32) -> u64 = "CGBitmapContextCreate"
+    fn provider(info: u64, data: u64, n: u64, done: u64) -> u64 = "CGDataProviderCreateWithData"
+    fn make_image(w: u64, h: u64, bits: u64, pixel_bits: u64, pitch: u64, space: u64, info: u32, provider: u64, decode: u64, smooth: u8, intent: i32) -> u64 = "CGImageCreate"
+    fn crop(image: u64, move r: Rect) -> u64 = "CGImageCreateWithImageInRect"
+    fn draw_image(c: u64, move r: Rect, image: u64) = "CGContextDrawImage"
+    fn quality(c: u64, q: i32) = "CGContextSetInterpolationQuality"
+    fn save(c: u64) = "CGContextSaveGState"
+    fn restore(c: u64) = "CGContextRestoreGState"
+    fn concat(c: u64, move t: Transform) = "CGContextConcatCTM"
+    fn fill_color(c: u64, r: f64, g: f64, b: f64, a: f64) = "CGContextSetRGBFillColor"
+    fn stroke_color(c: u64, r: f64, g: f64, b: f64, a: f64) = "CGContextSetRGBStrokeColor"
+    fn blend(c: u64, mode: i32) = "CGContextSetBlendMode"
+    fn antialias(c: u64, on: u8) = "CGContextSetShouldAntialias"
+    fn line_width(c: u64, w: f64) = "CGContextSetLineWidth"
+    fn line_cap(c: u64, cap: i32) = "CGContextSetLineCap"
+    fn line_join(c: u64, join: i32) = "CGContextSetLineJoin"
+    fn fill_rect(c: u64, move r: Rect) = "CGContextFillRect"
+    fn stroke_rect(c: u64, move r: Rect) = "CGContextStrokeRect"
+    fn fill_ellipse(c: u64, move r: Rect) = "CGContextFillEllipseInRect"
+    fn stroke_ellipse(c: u64, move r: Rect) = "CGContextStrokeEllipseInRect"
+    fn round_path(move r: Rect, rx: f64, ry: f64, transform: u64) -> u64 = "CGPathCreateWithRoundedRect"
+    fn add_path(c: u64, path: u64) = "CGContextAddPath"
+    fn move_to(c: u64, x: f64, y: f64) = "CGContextMoveToPoint"
+    fn line_to(c: u64, x: f64, y: f64) = "CGContextAddLineToPoint"
+    fn curve_to(c: u64, cx: f64, cy: f64, x: f64, y: f64) = "CGContextAddQuadCurveToPoint"
+    fn fill_path(c: u64) = "CGContextFillPath"
+    fn stroke_path(c: u64) = "CGContextStrokePath"
+    fn clip(c: u64, move r: Rect) = "CGContextClipToRect"
+    fn text_transform(c: u64, move t: Transform) = "CGContextSetTextMatrix"
+    fn text_at(c: u64, x: f64, y: f64) = "CGContextSetTextPosition"
+    fn draw_text(line: u64, c: u64) = "CTLineDraw"
+    fn make_line(styled: u64) -> u64 = "CTLineCreateWithAttributedString"
+    fn measure_line(line: u64, mut ascent: f64, mut descent: f64, mut leading: f64) -> f64 = "CTLineGetTypographicBounds"
+}
+
+pub extern service Collections {
+    @objc_class("NSMutableDictionary") fn dictionary_class() -> Id
+    @objc_class("NSArray") fn array_class() -> Id
+    @objc_class("NSNumber") fn number_class() -> Id
+    @objc("dictionary") fn dictionary(c: Id) -> Id
+    @objc("setObject:forKey:") fn put(d: Id, value: u64, key: u64)
+    @objc("arrayWithObject:") fn array_of(c: Id, o: u64) -> u64
+    @objc("numberWithLongLong:") fn number(c: Id, n: i64) -> u64
+    @objc("numberWithDouble:") fn decimal(c: Id, n: f64) -> u64
+    @objc("numberWithBool:") fn switch(c: Id, on: u8) -> u64
+}
+
+pub bundle Painting = { Base, Graphics, Collections, Kit }
+
+const BGRA: u32 = 0x42475241
+const PREMULTIPLIED: u32 = 0x2002
+const SKIP_ALPHA: u32 = 0x2006
+const READ_ONLY: u64 = 1
+
+priv fn target(g: os.Device) -> Target needs { Base } { std.ffi.Ptr.from_raw<Target>(g.macos.target).read() }
+
+priv fn aim(g: os.Device, t: Target) needs { Base } { std.ffi.MutPtr.from_raw<Target>(g.macos.target).write(t) }
+
+pub fn borrow_image(g: os.Device, pixels: u64) -> u64 needs { Painting } {
+    let pitch = Graphics.pitch(pixels)
+    let h = Graphics.height(pixels)
+    let data = Graphics.provider(0, Graphics.base(pixels), pitch * h, 0)
+    let image = Graphics.make_image(Graphics.width(pixels), h, 8, 32, pitch, g.macos.space, SKIP_ALPHA, data, 0, 1, 0)
+    release(data)
+    image
+}
+
+pub fn make_texture(w: i32, h: i32) -> u64 needs { Painting } fails { os.Failed } {
+    let options = Collections.dictionary(Collections.dictionary_class())
+    Collections.put(options, Collections.dictionary(Collections.dictionary_class()).raw(), constant(c"kCVPixelBufferIOSurfacePropertiesKey"))
+    let out: u64 = 0
+    let code = Graphics.make_pixels(0, w.to_u64(), h.to_u64(), BGRA, options.raw(), mut out)
+    if code != 0 { fail os.Failed { what: "picture memory", code } }
+    out
+}
+
+pub layer os.Gpu.MacOs: os.Gpu needs { Painting } {
+    fn open() -> os.Device fails { os.Failed } {
+        let space = Graphics.color_space(constant(c"kCGColorSpaceSRGB"))
+        if space == 0 { fail os.Failed { what: "color space", code: 0 } }
+        let filters = Runtime.retain(Kit.filter_context(Kit.filter_context_class()).raw())
+        os.Device { macos: Device { space, filters, target: Runtime.calloc(1, 16) }, accent: accent() }
+    }
+
+    fn close(g: os.Device) {
+        release(g.macos.filters)
+        release(g.macos.space)
+        Runtime.free(g.macos.target)
+    }
+
+    fn is_lost(g: os.Device) -> bool { false }
+
+    fn texture(g: os.Device, w: i32, h: i32) -> u64 fails { os.Failed } { make_texture(w, h)? }
+
+    fn picture(g: os.Device, texture: u64) -> u64 fails { os.Failed } { Runtime.retain(texture) }
+
+    fn release(handle: u64) { release(handle) }
+
+    fn copy(g: os.Device, to: u64, x: i32, y: i32, from: u64, r: geo.Rect) {
+        let _ = Graphics.lock(from, 0)
+        let _ = Graphics.lock(to, 0)
+        let source = Graphics.base(from) + r.x.to_u64() * 4
+        let dest = Graphics.base(to) + x.to_u64() * 4
+        for row in 0..r.h.to_u64() {
+            let _ = Runtime.copy(dest + (y.to_u64() + row) * Graphics.pitch(to), source + (r.y.to_u64() + row) * Graphics.pitch(from), r.w.to_u64() * 4)
+        }
+        let _ = Graphics.unlock(to, 0)
+        let _ = Graphics.unlock(from, 0)
+    }
+
+    fn read(g: os.Device, texture: u64, w: i32, h: i32) -> Vec<u8> fails { os.Failed } {
+        let code = Graphics.lock(texture, READ_ONLY)
+        if code != 0 { fail os.Failed { what: "read pixels", code } }
+        let row = w.to_u64() * 4
+        let out = Vec.filled<u8>(row * h.to_u64(), 0)
+        for y in 0..h.to_u64() {
+            let _ = Runtime.copy_out(mut out.items.slice_mut(y * row, (y + 1) * row), Graphics.base(texture) + y * Graphics.pitch(texture), row)
+        }
+        let _ = Graphics.unlock(texture, READ_ONLY)
+        out
+    }
+
+    fn begin(g: os.Device, texture: u64) fails { os.Failed } {
+        let code = Graphics.lock(texture, 0)
+        if code != 0 { fail os.Failed { what: "drawing", code } }
+        let h = Graphics.height(texture)
+        let c = Graphics.context(Graphics.base(texture), Graphics.width(texture), h, 8, Graphics.pitch(texture), g.macos.space, PREMULTIPLIED)
+        if c == 0 {
+            let _ = Graphics.unlock(texture, 0)
+            fail os.Failed { what: "drawing", code: 0 }
+        }
+        Graphics.concat(c, Transform { a: 1.0, b: 0.0, c: 0.0, d: -1.0, x: 0.0, y: h.to_f64() })
+        Graphics.save(c)
+        aim(g, Target { context: c, pixels: texture })
+    }
+
+    fn end(g: os.Device) fails { os.Failed } {
+        let t = target(g)
+        Graphics.restore(t.context)
+        release(t.context)
+        let _ = Graphics.unlock(t.pixels, 0)
+        aim(g, Target {})
+    }
+}

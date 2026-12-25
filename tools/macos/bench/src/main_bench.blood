@@ -1,0 +1,31 @@
+namespace bench
+
+priv fn part(name: str, dir: str) needs { os.Clock, os.Gpu, os.Draw, macos.Saving, std.sys.Fs, std.sys.Stdio } fails { os.Failed, std.sys.IoError } {
+    match name {
+        "canvas" => canvas(dir)?
+        _ => fail os.Failed { what: "no part called $name", code: 0 }
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { macos.Backend } {
+            let args = std.os.args()
+            let pool = macos.Runtime.pool_push()
+            defer macos.Runtime.pool_pop(pool)
+            try {
+                part(args[0], args[1])?
+                0
+            } catch {
+                os.Failed { what, code } => {
+                    std.sys.Stdio.eprintln("failed: $what ($code)")
+                    1
+                }
+                std.sys.IoError { path, .. } => {
+                    std.sys.Stdio.eprintln("failed: could not write $path")
+                    1
+                }
+            }
+        }
+    }
+}

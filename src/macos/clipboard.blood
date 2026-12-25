@@ -1,0 +1,29 @@
+namespace macos
+
+pub extern service ImageFile {
+    fn make_data(allocator: u64, limit: i64) -> u64 = "CFDataCreateMutable"
+    fn bytes(data: u64) -> u64 = "CFDataGetBytePtr"
+    fn length(data: u64) -> i64 = "CFDataGetLength"
+    fn writer(data: u64, kind: u64, n: u64, options: u64) -> u64 = "CGImageDestinationCreateWithData"
+    fn add(to: u64, image: u64, options: u64) = "CGImageDestinationAddImage"
+    fn finish(to: u64) -> u8 = "CGImageDestinationFinalize"
+}
+
+pub bundle Saving = { Painting, ImageFile }
+
+pub fn png(g: os.Device, texture: u64) -> Vec<u8> needs { Saving } fails { os.Failed } {
+    let _ = Graphics.lock(texture, READ_ONLY)
+    defer { let _ = Graphics.unlock(texture, READ_ONLY) }
+    let picture = borrow_image(g, texture)
+    defer release(picture)
+    let data = ImageFile.make_data(0, 0)
+    defer release(data)
+    let to = ImageFile.writer(data, text("public.png"), 1, 0)
+    defer release(to)
+    ImageFile.add(to, picture, 0)
+    if ImageFile.finish(to) == 0 { fail os.Failed { what: "PNG", code: 0 } }
+    let n = ImageFile.length(data).to_u64()
+    let out = Vec.filled<u8>(n, 0)
+    let _ = Runtime.copy_out(mut out, ImageFile.bytes(data), n)
+    out
+}

@@ -1,0 +1,304 @@
+namespace macos
+
+pub extern service Kit {
+    @objc_class("NSFont") fn font_class() -> Id
+    @objc_class("NSColor") fn color_class() -> Id
+    @objc_class("NSColorSpace") fn color_space_class() -> Id
+    @objc_class("NSAttributedString") fn styled_class() -> Id
+    @objc_class("NSImage") fn image_class() -> Id
+    @objc_class("NSImageSymbolConfiguration") fn symbol_class() -> Id
+    @objc_class("NSGraphicsContext") fn drawing_class() -> Id
+    @objc_class("CIImage") fn filter_image_class() -> Id
+    @objc_class("CIContext") fn filter_context_class() -> Id
+    @objc("alloc") fn alloc(c: Id) -> Id
+    @objc("systemFontOfSize:weight:") fn system_font(c: Id, size: f64, weight: f64) -> u64
+    @objc("controlAccentColor") fn accent_color(c: Id) -> Id
+    @objc("sRGBColorSpace") fn srgb(c: Id) -> u64
+    @objc("colorUsingColorSpace:") fn in_space(o: Id, space: u64) -> u64
+    @objc("redComponent") fn red(o: Id) -> f64
+    @objc("greenComponent") fn green(o: Id) -> f64
+    @objc("blueComponent") fn blue(o: Id) -> f64
+    @objc("colorWithSRGBRed:green:blue:alpha:") fn color(c: Id, r: f64, g: f64, b: f64, a: f64) -> u64
+    @objc("initWithString:attributes:") fn styled(o: Id, s: u64, attributes: u64) -> u64
+    @objc("imageWithSystemSymbolName:accessibilityDescription:") fn symbol(c: Id, name: u64, about: u64) -> u64
+    @objc("configurationWithPointSize:weight:") fn symbol_size(c: Id, size: f64, weight: f64) -> Id
+    @objc("configurationWithPaletteColors:") fn symbol_color(c: Id, colors: u64) -> u64
+    @objc("configurationByApplyingConfiguration:") fn with_look(o: Id, other: u64) -> u64
+    @objc("imageWithSymbolConfiguration:") fn with_symbol(o: Id, look: u64) -> u64
+    @objc("size") fn size(o: Id) -> Size
+    @objc("drawInRect:") fn draw_in(o: Id, move r: Rect)
+    @objc("graphicsContextWithCGContext:flipped:") fn drawing(c: Id, context: u64, flipped: u8) -> u64
+    @objc("saveGraphicsState") fn save_drawing(c: Id)
+    @objc("setCurrentContext:") fn use_drawing(c: Id, context: u64)
+    @objc("restoreGraphicsState") fn restore_drawing(c: Id)
+    @objc("context") fn filter_context(c: Id) -> Id
+    @objc("imageWithCGImage:") fn filter_image(c: Id, image: u64) -> Id
+    @objc("imageByClampingToExtent") fn clamped(o: Id) -> Id
+    @objc("imageByApplyingGaussianBlurWithSigma:") fn blurred(o: Id, sigma: f64) -> u64
+    @objc("createCGImage:fromRect:") fn finish_filter(o: Id, image: u64, move r: Rect) -> u64
+}
+
+@derive(Copy)
+struct Extent { w: f64, ascent: f64, descent: f64 }
+
+const REPLACE: i32 = 17
+const ROUND: i32 = 1
+
+pub fn accent() -> u32 needs { Painting } {
+    let color = id(Kit.in_space(Kit.accent_color(Kit.color_class()), Kit.srgb(Kit.color_space_class())))
+    (level(Kit.red(color)) << 16) | (level(Kit.green(color)) << 8) | level(Kit.blue(color))
+}
+
+priv fn level(v: f64) -> u32 { (std.num.clamp(v, 0.0, 1.0) * 255.0).round().to_u32() }
+
+pub fn frame(r: geo.Rect) -> Rect {
+    Rect { at: Point { x: r.x.to_f64(), y: r.y.to_f64() }, size: Size { w: r.w.to_f64(), h: r.h.to_f64() } }
+}
+
+priv fn from_edges(r: draw.RectF) -> Rect {
+    Rect { at: Point { x: r.l.to_f64(), y: r.t.to_f64() }, size: Size { w: (r.r - r.l).to_f64(), h: (r.b - r.t).to_f64() } }
+}
+
+priv fn channel(c: u32, shift: u32) -> f64 { ((c >> shift) & 255).to_f64() / 255.0 }
+
+priv fn ink(g: os.Device, c: u32, a: f32) -> u64 needs { Painting } {
+    let to = target(g).context
+    Graphics.fill_color(to, channel(c, 16), channel(c, 8), channel(c, 0), a.to_f64())
+    to
+}
+
+priv fn pen(g: os.Device, c: u32, a: f32, w: f32) -> u64 needs { Painting } {
+    let to = target(g).context
+    Graphics.stroke_color(to, channel(c, 16), channel(c, 8), channel(c, 0), a.to_f64())
+    Graphics.line_width(to, w.to_f64())
+    Graphics.line_cap(to, ROUND)
+    Graphics.line_join(to, ROUND)
+    to
+}
+
+priv fn add_round(to: u64, r: Rect, radius: f64) needs { Painting } {
+    let limit = std.num.min(radius, std.num.max(std.num.min(r.size.w, r.size.h) / 2.0, 0.0))
+    let path = Graphics.round_path(r, limit, limit, 0)
+    Graphics.add_path(to, path)
+    release(path)
+}
+
+priv fn circle(p: draw.PointF, radius: f32) -> Rect {
+    from_edges(draw.RectF { l: p.x - radius, t: p.y - radius, r: p.x + radius, b: p.y + radius })
+}
+
+priv fn upright(to: u64, image: u64, r: Rect) needs { Painting } {
+    Graphics.save(to)
+    Graphics.concat(to, Transform { a: 1.0, b: 0.0, c: 0.0, d: -1.0, x: 0.0, y: 2.0 * r.at.y + r.size.h })
+    Graphics.draw_image(to, r, image)
+    Graphics.restore(to)
+}
+
+priv fn font_weight(w: u32) -> f64 {
+    if w >= 700 { 0.4 } else if w >= 600 { 0.3 } else if w >= 500 { 0.23 } else { 0.0 }
+}
+
+priv fn typeset(s: str, size: f32, weight: u32) -> u64 needs { Painting } {
+    let look = Collections.dictionary(Collections.dictionary_class())
+    Collections.put(look, Kit.system_font(Kit.font_class(), size.to_f64(), font_weight(weight)), constant(c"kCTFontAttributeName"))
+    Collections.put(look, Collections.switch(Collections.number_class(), 1), constant(c"kCTForegroundColorFromContextAttributeName"))
+    let styled = Kit.styled(Kit.alloc(Kit.styled_class()), text(s), look.raw())
+    let out = Graphics.make_line(styled)
+    release(styled)
+    out
+}
+
+priv fn extent(line: u64) -> Extent needs { Painting } {
+    let ascent: f64 = 0.0
+    let descent: f64 = 0.0
+    let leading: f64 = 0.0
+    let w = Graphics.measure_line(line, mut ascent, mut descent, mut leading)
+    Extent { w, ascent, descent }
+}
+
+priv fn write(g: os.Device, line: u64, x: f64, baseline: f64, c: u32) needs { Painting } {
+    let to = ink(g, c, 1.0)
+    Graphics.text_transform(to, Transform { a: 1.0, b: 0.0, c: 0.0, d: -1.0, x: 0.0, y: 0.0 })
+    Graphics.text_at(to, x, baseline)
+    Graphics.draw_text(line, to)
+}
+
+priv fn write_in(g: os.Device, s: str, r: geo.Rect, size: f32, weight: u32, c: u32, centered: bool) needs { Painting } {
+    let line = typeset(s, size, weight)
+    let e = extent(line)
+    let b = frame(r)
+    let x = if centered { b.at.x + (b.size.w - e.w) / 2.0 } else { b.at.x }
+    write(g, line, x, b.at.y + (b.size.h + e.ascent - e.descent) / 2.0, c)
+    release(line)
+}
+
+priv fn symbol_name(code: u32) -> str {
+    match code {
+        0xe722 => "camera"
+        0xe714 => "video"
+        0xe7f4 => "display"
+        0xe711 => "xmark"
+        0xe70f => "pencil"
+        0xe7e6 => "highlighter"
+        0xe8ad => "arrow.up.right"
+        0xe739 => "square"
+        0xe8d2 => "textformat"
+        0xe80a => "square.grid.3x3.fill"
+        0xe7a8 => "crop"
+        0xe713 => "gearshape"
+        0xe706 => "sun.max"
+        0xe767 => "speaker.wave.2"
+        0xe720 => "mic"
+        0xe16b => "doc.on.doc"
+        0xe7c4 => "photo.on.rectangle"
+        0xe7a7 => "arrow.uturn.backward"
+        0xe74e => "square.and.arrow.down"
+        0xe769 => "pause.fill"
+        0xe768 => "play.fill"
+        _ => ""
+    }
+}
+
+pub layer os.Draw.MacOs: os.Draw needs { Painting } {
+    fn clear(g: os.Device, c: u32, a: f32) {
+        let to = ink(g, c, a)
+        let pixels = target(g).pixels
+        Graphics.blend(to, REPLACE)
+        Graphics.fill_rect(to, Rect { at: Point { x: 0.0, y: 0.0 }, size: Size { w: Graphics.width(pixels).to_f64(), h: Graphics.height(pixels).to_f64() } })
+        Graphics.blend(to, 0)
+    }
+
+    fn fill(g: os.Device, r: geo.Rect, c: u32, a: f32) { Graphics.fill_rect(ink(g, c, a), frame(r)) }
+
+    fn outline(g: os.Device, r: geo.Rect, radius: f32, w: f32, c: u32, a: f32) {
+        let e = w.to_f64() / 2.0
+        let b = frame(r)
+        let grown = Rect { at: Point { x: b.at.x - e, y: b.at.y - e }, size: Size { w: b.size.w + w.to_f64(), h: b.size.h + w.to_f64() } }
+        let to = pen(g, c, a, w)
+        if radius == 0.0 {
+            Graphics.line_join(to, 0)
+            Graphics.stroke_rect(to, grown)
+        } else {
+            add_round(to, grown, radius.to_f64() + e)
+            Graphics.stroke_path(to)
+        }
+    }
+
+    fn fill_round(g: os.Device, r: geo.Rect, radius: f32, c: u32, a: f32) {
+        let to = ink(g, c, a)
+        add_round(to, frame(r), radius.to_f64())
+        Graphics.fill_path(to)
+    }
+
+    fn dot(g: os.Device, p: draw.PointF, radius: f32, c: u32, a: f32) { Graphics.fill_ellipse(ink(g, c, a), circle(p, radius)) }
+
+    fn ring(g: os.Device, p: draw.PointF, radius: f32, w: f32, c: u32, a: f32) { Graphics.stroke_ellipse(pen(g, c, a, w), circle(p, radius)) }
+
+    fn line(g: os.Device, a: draw.PointF, b: draw.PointF, w: f32, c: u32, alpha: f32) {
+        let to = pen(g, c, alpha, w)
+        Graphics.move_to(to, a.x.to_f64(), a.y.to_f64())
+        Graphics.line_to(to, b.x.to_f64(), b.y.to_f64())
+        Graphics.stroke_path(to)
+    }
+
+    fn curve(g: os.Device, points: Vec<geo.Point>, w: f32, c: u32, a: f32) fails { os.Failed } {
+        let to = pen(g, c, a, w)
+        let p = draw.center(points[0])
+        Graphics.move_to(to, p.x.to_f64(), p.y.to_f64())
+        for i in 1..points.len() {
+            let q = draw.center(points[i])
+            Graphics.curve_to(to, p.x.to_f64(), p.y.to_f64(), ((p.x + q.x) / 2.0).to_f64(), ((p.y + q.y) / 2.0).to_f64())
+            p = q
+        }
+        Graphics.line_to(to, p.x.to_f64(), p.y.to_f64())
+        Graphics.stroke_path(to)
+    }
+
+    fn image(g: os.Device, picture: u64, to: draw.RectF, from: draw.RectF, smooth: bool) {
+        let source = from_edges(from)
+        let dest = from_edges(to)
+        if source.size.w <= 0.0 || source.size.h <= 0.0 { return }
+        let _ = Graphics.lock(picture, READ_ONLY)
+        let whole = borrow_image(g, picture)
+        let sx = dest.size.w / source.size.w
+        let sy = dest.size.h / source.size.h
+        let c = target(g).context
+        Graphics.save(c)
+        Graphics.clip(c, dest)
+        Graphics.quality(c, if smooth { 2 } else { 1 })
+        upright(c, whole, Rect {
+            at: Point { x: dest.at.x - source.at.x * sx, y: dest.at.y - source.at.y * sy },
+            size: Size { w: Graphics.width(picture).to_f64() * sx, h: Graphics.height(picture).to_f64() * sy },
+        })
+        Graphics.restore(c)
+        release(whole)
+        let _ = Graphics.unlock(picture, READ_ONLY)
+    }
+
+    fn blur(g: os.Device, picture: u64, r: geo.Rect, sigma: f32) fails { os.Failed } {
+        let seen = geo.intersect(r, geo.Rect { x: 0, y: 0, w: Graphics.width(picture).to_i32(), h: Graphics.height(picture).to_i32() })
+        if seen.is_empty() { return }
+        let _ = Graphics.lock(picture, READ_ONLY)
+        let whole = borrow_image(g, picture)
+        let part = Graphics.crop(whole, frame(seen))
+        let soft = Kit.blurred(Kit.clamped(Kit.filter_image(Kit.filter_image_class(), part)), sigma.to_f64())
+        let done = Kit.finish_filter(id(g.macos.filters), soft, frame(geo.Rect { x: 0, y: 0, ..seen }))
+        if done != 0 { upright(target(g).context, done, frame(seen)) }
+        release(part)
+        release(whole)
+        let _ = Graphics.unlock(picture, READ_ONLY)
+        if done == 0 { fail os.Failed { what: "blur", code: 0 } }
+        release(done)
+    }
+
+    fn place(g: os.Device, scale: f32, x: f32, y: f32) {
+        let c = target(g).context
+        Graphics.restore(c)
+        Graphics.save(c)
+        Graphics.concat(c, Transform { a: scale.to_f64(), b: 0.0, c: 0.0, d: scale.to_f64(), x: x.to_f64(), y: y.to_f64() })
+    }
+
+    fn clip(g: os.Device, r: geo.Rect) {
+        let c = target(g).context
+        Graphics.save(c)
+        Graphics.antialias(c, 0)
+        Graphics.clip(c, frame(r))
+        Graphics.antialias(c, 1)
+    }
+
+    fn unclip(g: os.Device) { Graphics.restore(target(g).context) }
+
+    fn label(g: os.Device, s: str, r: geo.Rect, size: f32, weight: u32, c: u32) fails { os.Failed } { write_in(g, s, r, size, weight, c, true) }
+
+    fn caption(g: os.Device, s: str, r: geo.Rect, size: f32, weight: u32, c: u32) fails { os.Failed } { write_in(g, s, r, size, weight, c, false) }
+
+    fn icon(g: os.Device, code: u32, r: geo.Rect, size: f32, c: u32) fails { os.Failed } {
+        let plain = Kit.symbol(Kit.image_class(), text(symbol_name(code)), 0)
+        if plain == 0 { fail os.Failed { what: "icon", code: code.to_i32() } }
+        let color = Kit.color(Kit.color_class(), channel(c, 16), channel(c, 8), channel(c, 0), 1.0)
+        let look = Kit.with_look(
+            Kit.symbol_size(Kit.symbol_class(), size.to_f64(), 0.0),
+            Kit.symbol_color(Kit.symbol_class(), Collections.array_of(Collections.array_class(), color)),
+        )
+        let picture = id(Kit.with_symbol(id(plain), look))
+        let s = Kit.size(picture)
+        let b = frame(r)
+        Kit.save_drawing(Kit.drawing_class())
+        Kit.use_drawing(Kit.drawing_class(), Kit.drawing(Kit.drawing_class(), target(g).context, 1))
+        Kit.draw_in(picture, Rect { at: Point { x: b.at.x + (b.size.w - s.w) / 2.0, y: b.at.y + (b.size.h - s.h) / 2.0 }, size: s })
+        Kit.restore_drawing(Kit.drawing_class())
+    }
+
+    fn note(g: os.Device, s: str, at: geo.Point, size: f32, c: u32) fails { os.Failed } {
+        let line = typeset(s, size, 650)
+        write(g, line, at.x.to_f64(), at.y.to_f64() + extent(line).ascent, c)
+        release(line)
+    }
+
+    fn measure(g: os.Device, s: str, size: f32, weight: u32) -> draw.PointF fails { os.Failed } {
+        let line = typeset(s, size, weight)
+        let e = extent(line)
+        release(line)
+        draw.PointF { x: e.w.to_f32(), y: (e.ascent + e.descent).to_f32() }
+    }
+}

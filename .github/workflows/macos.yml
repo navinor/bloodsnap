@@ -1,0 +1,70 @@
+name: macOS
+
+on:
+  push:
+    branches: [macos-port]
+    paths-ignore: ['**.md', 'docs/**']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  bench:
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Read the Blood version
+        id: versions
+        run: echo "blood=$(sed -n 's/.*toolchain: "\([0-9.]*\)".*/\1/p' package.blood)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Blood
+        id: toolchain
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.blood
+          key: blood-macos-arm64-${{ steps.versions.outputs.blood }}
+
+      - name: Install Blood
+        if: steps.toolchain.outputs.cache-hit != 'true'
+        env:
+          BLOOD_VERSION: ${{ steps.versions.outputs.blood }}
+        run: |
+          curl -fsSL "https://raw.githubusercontent.com/anomalyco/blood/v$BLOOD_VERSION/tools/install/install.sh" -o "$RUNNER_TEMP/install.sh"
+          sh "$RUNNER_TEMP/install.sh" --version "$BLOOD_VERSION"
+
+      # Blood refuses to keep its store inside the checkout.
+      - name: Set up Blood
+        run: |
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+          echo "BLOOD_DB=$HOME/blood-store" >> "$GITHUB_ENV"
+
+      - name: Cache compiled code
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/blood-store
+          key: store-macos-${{ steps.versions.outputs.blood }}-${{ github.sha }}
+          restore-keys: store-macos-${{ steps.versions.outputs.blood }}-
+
+      - name: Build
+        run: bash tools/macos/bench.sh build bench.main -o "$RUNNER_TEMP/bench"
+
+      - name: Run
+        run: |
+          mkdir -p out
+          "$RUNNER_TEMP/bench" canvas "$PWD/out" 2>&1 | tee out/canvas.txt
+          exit "${PIPESTATUS[0]}"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: out
+          path: out
+          retention-days: 3
