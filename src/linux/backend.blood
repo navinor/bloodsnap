@@ -71,6 +71,7 @@ pub layer os.Overlay.Linux: os.Overlay needs { Capturing } {
         lift()?
         cut_pane(s.linux)
         put_pane(s.linux)
+        if s.linux.click_through { renew_capture() }
     }
     fn scale(s: os.Surface) -> f32 { display_scale(Memory.get().x) }
     fn show(s: os.Surface) { show_pane(s.linux) }
@@ -92,7 +93,7 @@ pub layer os.Screen.Linux: os.Screen needs { Capturing } {
     fn pointer() -> geo.Point { pointer_at(Memory.get().x) }
     fn monitor_at(p: geo.Point) -> os.Monitor { os.Monitor { handle: monitor_at(p), area: nearest_monitor(p) } }
     fn still(g: os.Device, monitor: u64, hdr: bool) -> os.Still fails { os.Failed } {
-        let area = monitor_list(Memory.get().x)[monitor]
+        let area = monitor_list(Memory.get().x).get_cloned(monitor) ?? fail os.Failed { what: "That screen is gone", code: 0 }
         os.Still { texture: still(area)?, area: geo.Rect { x: 0, y: 0, ..area } }
     }
     fn windows(screen: geo.Rect) -> Vec<windows.Window> { window_list(screen) }

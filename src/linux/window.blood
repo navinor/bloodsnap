@@ -39,7 +39,6 @@ const INFO_BYTES: u64 = 32
 const WINDOW_FIELDS: u64 = 0x2a08
 const WINDOW_EVENTS: i64 = 0x804f
 const POINTER_EVENTS: u32 = 0x4c
-const GRAB_TRIES: i32 = 50
 const IM_STYLE: u64 = 0x408
 
 pub fn share(x: XDisplay, visual: u64, depth: i32, w: i32, h: i32) -> Shared needs { Xlib, Shm } fails { os.Failed } {
@@ -92,6 +91,7 @@ priv fn forget(p: Pane) needs { Memory } {
     let s = Memory.get()
     for i in 0..QUIET_MAX { if s.shown[i].window == p.window { s.shown[i] = Pane {} } }
     if s.typing == p.typing { s.typing = 0 }
+    if s.waiting == p.window { s.waiting = 0 }
     Memory.set(s)
 }
 
@@ -144,22 +144,29 @@ pub fn cut_pane(p: Pane) needs { Running } {
     let _ = Shape.free_pixmap(x.raw, mask)
 }
 
-/// Window managers never give an override-redirect window the keyboard, so it is grabbed.
 pub fn show_pane(p: Pane) needs { Running } {
     let x = Memory.get().x
     let _ = X.map_raised(x.raw, p.window)
     let _ = X.sync(x.raw, 0)
-    for _ in 0..GRAB_TRIES {
-        let keys = X.grab_keyboard(x.raw, p.window, 1, 1, 1, 0)
-        let mouse = X.grab_pointer(x.raw, p.window, 1, POINTER_EVENTS, 1, 1, 0, 0, 0)
-        if keys == 0 && mouse == 0 { break }
-        let _ = C.sleep(10_000)
-    }
     if p.typing != 0 { X.focus_ic(p.typing) }
     let s = Memory.get()
     s.typing = p.typing
+    s.waiting = p.window
     Memory.set(s)
+    take_input()
     put_pane(p)
+}
+
+/// Window managers never give an override-redirect window the keyboard, so it is grabbed.
+/// While another app holds the keyboard or the pointer, `next_event` tries again.
+pub fn take_input() needs { Running } {
+    let s = Memory.get()
+    if s.waiting == 0 { return }
+    let keys = X.grab_keyboard(s.x.raw, s.waiting, 1, 1, 1, 0)
+    let mouse = X.grab_pointer(s.x.raw, s.waiting, 1, POINTER_EVENTS, 1, 1, 0, 0, 0)
+    if keys != 0 || mouse != 0 { return }
+    s.waiting = 0
+    Memory.set(s)
 }
 
 const CURSORS: [u32; 9] = [68, 60, 34, 152, 52, 134, 136, 108, 116]

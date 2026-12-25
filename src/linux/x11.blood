@@ -69,7 +69,6 @@ pub struct GrabCookie { sequence: u32 }
 
 pub extern service X {
     fn open(name: u64) -> u64 = "XOpenDisplay"
-    fn close(d: u64) -> i32 = "XCloseDisplay"
     fn default_screen(d: u64) -> i32 = "XDefaultScreen"
     fn default_root(d: u64) -> u64 = "XDefaultRootWindow"
     fn default_visual(d: u64, screen: i32) -> u64 = "XDefaultVisual"
@@ -97,7 +96,6 @@ pub extern service X {
     fn destroy_window(d: u64, w: u64) -> i32 = "XDestroyWindow"
     fn map_raised(d: u64, w: u64) -> i32 = "XMapRaised"
     fn unmap(d: u64, w: u64) -> i32 = "XUnmapWindow"
-    fn raise(d: u64, w: u64) -> i32 = "XRaiseWindow"
     fn move_window(d: u64, w: u64, x: i32, y: i32) -> i32 = "XMoveWindow"
     fn attributes(d: u64, w: u64, mut a: Attributes) -> i32 = "XGetWindowAttributes"
     fn translate(d: u64, from: u64, to: u64, x: i32, y: i32, mut out_x: i32, mut out_y: i32, mut child: u64) -> i32 = "XTranslateCoordinates"
@@ -106,14 +104,13 @@ pub extern service X {
     fn key_code(d: u64, sym: u64) -> u8 = "XKeysymToKeycode"
     fn key_sym(d: u64, code: u8, group: u32, level: u32) -> u64 = "XkbKeycodeToKeysym"
     fn grab_keyboard(d: u64, w: u64, owner: i32, pointer_mode: i32, keyboard_mode: i32, time: u64) -> i32 = "XGrabKeyboard"
-    fn ungrab_keyboard(d: u64, time: u64) -> i32 = "XUngrabKeyboard"
     fn grab_pointer(d: u64, w: u64, owner: i32, mask: u32, pointer_mode: i32, keyboard_mode: i32, confine: u64, cursor: u64, time: u64) -> i32 = "XGrabPointer"
-    fn ungrab_pointer(d: u64, time: u64) -> i32 = "XUngrabPointer"
     fn ungrab_key(d: u64, code: i32, mods: u32, w: u64) -> i32 = "XUngrabKey"
     fn font_cursor(d: u64, shape: u32) -> u64 = "XCreateFontCursor"
     fn define_cursor(d: u64, w: u64, cursor: u64) -> i32 = "XDefineCursor"
     fn free_cursor(d: u64, cursor: u64) -> i32 = "XFreeCursor"
     fn resources(d: u64) -> u64 = "XResourceManagerString"
+    fn quiet_repeat(d: u64, on: i32, supported: u64) -> i32 = "XkbSetDetectableAutoRepeat"
     fn owner(d: u64, selection: u64) -> u64 = "XGetSelectionOwner"
     fn own(d: u64, selection: u64, w: u64, time: u64) -> i32 = "XSetSelectionOwner"
     fn max_request(d: u64) -> i64 = "XMaxRequestSize"
@@ -149,7 +146,6 @@ pub const BUTTON_RELEASE: i32 = 5
 pub const MOTION: i32 = 6
 pub const EXPOSE: i32 = 12
 pub const PROPERTY: i32 = 28
-pub const SELECTION_CLEAR: i32 = 29
 pub const SELECTION_REQUEST: i32 = 30
 pub const VIEWABLE: i32 = 2
 const TRUE_COLOR: i32 = 4
@@ -168,15 +164,25 @@ pub fn open_display() -> XDisplay needs { Xlib, XCallbacks } fails { os.Failed }
     if raw == 0 { fail os.Failed { what: "X11 display", code: 0 } }
     let _ = X.on_error(XCallbacks.error())
     let _ = C.set_locale(LC_CTYPE, c"")
-    let _ = X.locale_modifiers(c"")
+    let _ = X.quiet_repeat(raw, 1, 0)
     let screen = X.default_screen(raw)
     let root = X.default_root(raw)
     let argb = VisualInfo {}
     if X.match_visual(raw, screen, 32, TRUE_COLOR, mut argb) == 0 { fail os.Failed { what: "transparent windows", code: 0 } }
     XDisplay {
         raw, root, visual: X.default_visual(raw, screen), depth: X.default_depth(raw, screen),
-        argb: argb.visual, argb_map: X.colormap(raw, root, argb.visual, 0), im: X.open_im(raw, 0, 0, 0),
+        argb: argb.visual, argb_map: X.colormap(raw, root, argb.visual, 0), im: input_method(raw),
     }
+}
+
+/// The input method that `XMODIFIERS` names may not be running. The built-in one always works.
+priv fn input_method(raw: u64) -> u64 needs { X } {
+    for name in [c"", c"@im=none"] {
+        let _ = X.locale_modifiers(name)
+        let im = X.open_im(raw, 0, 0, 0)
+        if im != 0 { return im }
+    }
+    0
 }
 
 pub fn atom(d: XDisplay, name: std.ffi.CStr) -> u64 needs { X } { X.atom(d.raw, name, 0) }
@@ -209,11 +215,12 @@ pub fn pointer_at(d: XDisplay) -> geo.Point needs { X } {
     geo.Point { x, y }
 }
 
+/// Never empty: without RandR the whole screen counts as one monitor.
 pub fn monitor_list(d: XDisplay) -> Vec<geo.Rect> needs { Xlib } {
     let n: i32 = 0
     let list = X.monitors(d.raw, d.root, 1, mut n)
+    if list == 0 || n <= 0 { return [window_place(d, d.root)] }
     let out: Vec<geo.Rect> = []
-    if list == 0 { return out }
     let at = std.ffi.Ptr.from_raw<MonitorInfo>(list)
     for i in 0..n.to_u64() {
         let m = at.read_at(i)

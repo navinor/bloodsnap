@@ -83,6 +83,21 @@ def drag(x, y, x2, y2):
     time.sleep(0.4)
 
 
+def hold(key, seconds):
+    sh("xdotool", "keydown", key)
+    time.sleep(seconds)
+    sh("xdotool", "keyup", key)
+    time.sleep(0.4)
+
+
+def rude(what):
+    """Another app that keeps the keyboard, the pointer or a paste to itself."""
+    p = subprocess.Popen([sys.executable, Path(__file__).with_name("rude.py"), what], stdout=subprocess.PIPE)
+    running.append(p)
+    check(f"another app holds the {what}", p.stdout.readline() == b"ready\n")
+    return p
+
+
 def crop(path, x, y, w, h):
     out = RUN / "crop.png"
     sh("convert", path, "-crop", f"{w}x{h}+{x}+{y}", "+repage", out)
@@ -92,6 +107,11 @@ def crop(path, x, y, w, h):
 def difference(a, b):
     found = re.match(r"[\d.e+]+", sh("compare", "-metric", "AE", a, b, "null:").stderr.decode())
     return int(float(found[0])) if found else -1
+
+
+def unlike(a, b):
+    """0 for the same picture, 1 for black and white."""
+    return float(re.search(r"\(([\d.e-]+)\)", sh("compare", "-metric", "RMSE", a, b, "null:").stderr.decode())[1])
 
 
 def size(path):
@@ -156,14 +176,19 @@ def quick():
     before = shot("00-desktop")
     keys("Print")
     check("Print Screen opens the overlay", viewable())
-    drag(200, 160, 620, 420)
+    drag(60, 100, 1159, 699)
     check("the overlay closes after a quick copy", wait_until(lambda: not viewable(), 3))
+    wait_until(lambda: "image/png" in targets())
     got = clipboard_png("01-quick-copy")
-    check("the clipboard holds the exact pixels", difference(crop(before, 200, 160, 421, 261), got) == 0, size(got))
+    check("the clipboard holds the exact pixels", difference(crop(before, 60, 100, 1100, 600), got) == 0, size(got))
     check("the screen is back to normal", difference(before, shot("02-after-quick")) == 0)
-    keys("Print")
+    rude("paste")
+    check("a paste that nobody finishes doesn't block the next one", difference(got, clipboard_png("01-second-paste")) == 0)
+    hold("Print", 3)
+    check("holding the shortcut opens the overlay", viewable())
     keys("Escape")
-    check("Esc closes the overlay", not viewable())
+    time.sleep(0.5)
+    check("one Esc closes it", not viewable())
 
 
 def editor():
@@ -225,6 +250,7 @@ def crop_again(path, x, y, w, h):
 
 
 def preferences():
+    before = shot("00-desktop")
     keys("ctrl+Print")
     click(700, 34)
     shot("10-settings")
@@ -250,9 +276,19 @@ def preferences():
     click(*quick_key)
     keys("Print")
     check("Print Screen can be chosen again", "quick_key=PrtSc" in file.read_text())
-    click(700, 200)
     keys("Escape")
     keys("Escape")
+    begin((300, 250, 399, 349))
+    wait_until(recording, 15)
+    time.sleep(0.5)
+    keys("Print")
+    wait_until(viewable, 10)
+    keys("ctrl+c")
+    wait_until(lambda: processes() == 1, 6)
+    path = copied_file()
+    check("it records at 30 fps", probe(path)[0]["video"]["r_frame_rate"] == "30/1")
+    score = unlike(crop(before, 320, 270, 60, 60), crop_again(frame(path, 0, "12-first-frame"), 20, 20, 60, 60))
+    check("the countdown is not in the first frame", score < 0.06, f"difference {score:.3f}")
 
 
 def small_window():
@@ -359,6 +395,20 @@ def tray():
     time.sleep(0.8)
     check("a second start opens the first one and ends", second.returncode == 0 and viewable() and processes() == 1, f"{processes()} running")
     keys("Escape")
+    other = rude("pointer")
+    pick(1)
+    keys("Escape")
+    check("Esc works while another app holds the pointer", not viewable())
+    other.kill()
+    other = rude("keyboard")
+    pick(1)
+    click(818, 34)
+    check("the close button works while another app holds the keyboard", not viewable())
+    pick(1)
+    other.kill()
+    time.sleep(0.5)
+    keys("Escape")
+    check("Esc works again once the keyboard is free", not viewable())
     pick(4)
     check("Quit ends the app", wait_until(lambda: processes() == 0, 5))
     launch()
@@ -378,10 +428,9 @@ def record():
     shot("16-paused")
     click(bar[0] + 186, bar[1] + 30)
     shake(1)
-    began = time.time()
-    keys("Print")
-    check("the shortcut stops the recording and opens the trim window", wait_until(viewable, 10), f"{time.time() - began:.1f} s")
-    time.sleep(1.0)
+    hold("Print", 3)
+    check("the shortcut stops the recording and opens the trim window", viewable())
+    check("holding it does that only once", processes() == 2, f"{processes()} running")
     shot("17-trim")
     keys("ctrl+c")
     check("Ctrl+C copies the video and closes", wait_until(lambda: not viewable(), 5))
@@ -424,7 +473,7 @@ def full_screen():
     check("it has the size of the screen", (streams["video"]["width"], streams["video"]["height"]) == (W, H))
     seen = frame(path, 1.5, "20-full-screen-frame")
     box = (bar[0], bar[1], 260, 60)
-    score = float(re.search(r"\(([\d.e-]+)\)", sh("compare", "-metric", "RMSE", crop(before, *box), crop_again(seen, *box), "null:").stderr.decode())[1])
+    score = unlike(crop(before, *box), crop_again(seen, *box))
     check("the recording bar is not in the video", score < 0.06, f"difference {score:.3f}")
     if sound_on():
         check("the microphone is recorded when it is on", loudness(path, 1000) > -40, f"{loudness(path, 1000)} dB")
@@ -439,12 +488,21 @@ def window():
     check("a window recording starts", wait_until(small_window, 3))
     wait_until(recording, 15)
     shake(2)
+    window = text("xdotool", "search", "--name", "^xmessage$").split()[-1]
+    sh("xdotool", "windowminimize", window)
+    time.sleep(1.0)
+    sh("xdotool", "windowmap", window, "set_window", "--name", "#" * 30, window)
+    time.sleep(0.6)
+    after = shot("00-restored")
     keys("Print")
     wait_until(viewable, 10)
     keys("ctrl+c")
     wait_until(lambda: processes() == 1, 6)
     path = copied_file()
-    streams, _ = probe(path)
+    streams, length = probe(path)
+    title = crop_again(frame(path, length - 0.1, "21-restored-window"), 50, 0, w - 100, 20)
+    score = unlike(crop(after, x + 50, y, w - 100, 20), title)
+    check("it goes on after the window was minimized", score < 0.06, f"difference {score:.3f}")
     check("it has the size of the window", (streams["video"]["width"], streams["video"]["height"]) == (w - w % 2, h - h % 2), f"{streams['video']['width']}x{streams['video']['height']}")
     frame(path, 1.5, "21-window-frame")
     worst = min(likeness(path, crop(before, x, y, w - w % 2, h - h % 2)))

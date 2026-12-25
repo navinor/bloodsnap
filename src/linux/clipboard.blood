@@ -4,22 +4,23 @@ namespace linux
 @derive(Copy)
 pub struct Offer { data: u64 = 0, n: u64 = 0, is_file: bool = false }
 
-/// A copy that is too large for one X11 request and goes out in pieces.
+/// A copy that is too large for one X11 request and goes out in pieces. `data` is its own, so a new copy doesn't disturb it.
 @derive(Copy)
-pub struct Transfer { to: u64 = 0, property: u64 = 0, kind: u64 = 0, data: u64 = 0, n: u64 = 0, sent: u64 = 0 }
+pub struct Transfer { to: u64 = 0, property: u64 = 0, kind: u64 = 0, data: u64 = 0, n: u64 = 0, sent: u64 = 0, at: i64 = 0 }
 
 const REPLACE_PROPERTY: i32 = 0
 const ATOM: u64 = 4
-const INTEGER: u64 = 19
 const PROPERTY_EVENTS: i64 = 0x40_0000
 const DELETED: i32 = 1
 const HAND_OVER_TRIES: i32 = 100
+const TRANSFERS_MAX: u64 = 8
+const STALLED: i64 = 100_000_000
 
 priv fn clipboard(d: XDisplay) -> u64 needs { X } { atom(d, c"CLIPBOARD") }
 
 pub fn copy_bytes(bytes: Vec<u8>, is_file: bool) -> bool needs { Memory, Xlib } {
     let s = Memory.get()
-    if s.offer.data != 0 && s.offer.data != s.transfer.data { C.free(s.offer.data) }
+    if s.offer.data != 0 { C.free(s.offer.data) }
     let data = C.allocate(bytes.len() + 1, 1)
     let _ = C.copy_out(data, bytes, bytes.len())
     s.offer = Offer { data, n: bytes.len(), is_file }
@@ -37,13 +38,11 @@ pub fn hand_over(path: str) -> bool needs { Memory, Xlib } {
     let _ = X.set_property(s.x.raw, main, atom(s.x, c"_BLOODSNAP_COPY"), atom(s.x, c"UTF8_STRING"), 8, REPLACE_PROPERTY, std.bytes.of_str(path), path.len().to_i32())
     let _ = X.flush(s.x.raw)
     for _ in 0..HAND_OVER_TRIES {
-        if X.owner(s.x.raw, clipboard(s.x)) == main && words(s.x, main, c"_BLOODSNAP_COPY").is_empty() && !has_property(s.x, main, c"_BLOODSNAP_COPY") { return true }
+        if property_text(s.x, main, c"_BLOODSNAP_COPY").is_empty() { return true }
         let _ = C.sleep(10_000)
     }
     false
 }
-
-priv fn has_property(d: XDisplay, w: u64, name: std.ffi.CStr) -> bool needs { Xlib } { !property_text(d, w, name).is_empty() }
 
 pub fn property_text(d: XDisplay, w: u64, name: std.ffi.CStr) -> str needs { Xlib } {
     let kind: u64 = 0
@@ -108,11 +107,41 @@ priv fn give(s: State, to: u64, kind: u64, property: u64) -> bool needs { Memory
         let _ = X.set_property_from(d.raw, to, property, kind, 8, REPLACE_PROPERTY, s.offer.data, s.offer.n.to_i32())
         return true
     }
-    if s.transfer.to != 0 { return false }
+    let slot = free_slot(to, property) ?? return false
+    let data = C.allocate(s.offer.n, 1)
+    let _ = C.copy(data, s.offer.data, s.offer.n)
     let _ = X.select_input(d.raw, to, PROPERTY_EVENTS)
     let _ = X.set_property_words(d.raw, to, property, atom(d, c"INCR"), 32, REPLACE_PROPERTY, [s.offer.n], 1)
-    Memory.set(State { transfer: Transfer { to, property, kind, data: s.offer.data, n: s.offer.n }, ..s })
+    let now = Memory.get()
+    now.transfers[slot] = Transfer { to, property, kind, data, n: s.offer.n, at: ticks() }
+    Memory.set(now)
     true
+}
+
+/// Ends transfers whose app closed, asked again or stopped reading, and finds room for one more.
+priv fn free_slot(to: u64, property: u64) -> Option<u64> needs { Memory, Xlib } {
+    let s = Memory.get()
+    let free: Option<u64> = .None
+    for i in 0..TRANSFERS_MAX {
+        let t = s.transfers[i]
+        let a = Attributes {}
+        if t.to != 0 && ((t.to == to && t.property == property) || ticks() - t.at > STALLED || X.attributes(s.x.raw, t.to, mut a) == 0) {
+            end_transfer(i)
+            free = .Some(i)
+        }
+        if t.to == 0 { free = .Some(i) }
+    }
+    free
+}
+
+priv fn end_transfer(i: u64) needs { Memory, Xlib } {
+    let s = Memory.get()
+    let t = s.transfers[i]
+    C.free(t.data)
+    s.transfers[i] = Transfer {}
+    Memory.set(s)
+    for other in s.transfers { if other.to == t.to { return } }
+    let _ = X.select_input(s.x.raw, t.to, 0)
 }
 
 priv fn piece(d: XDisplay) -> u64 needs { X } { X.max_request(d.raw).to_u64() * 4 - 256 }
@@ -132,16 +161,16 @@ pub fn property_changed(e: XEvent) needs { Memory, Xlib } {
         if name == atom(d, c"_BLOODSNAP_OPEN") { Memory.push(.Tray { command: .Capture }) }
         return
     }
-    let t = s.transfer
-    if t.to != w || t.property != name || !is_deleted || w == 0 { return }
-    let n = std.num.min(t.n - t.sent, piece(d))
-    let _ = X.set_property_from(d.raw, w, name, t.kind, 8, REPLACE_PROPERTY, t.data + t.sent, n.to_i32())
-    let _ = X.flush(d.raw)
-    t.sent += n
-    if n == 0 {
-        if t.data != s.offer.data { C.free(t.data) }
-        t = Transfer {}
+    if !is_deleted { return }
+    for i in 0..TRANSFERS_MAX {
+        let t = s.transfers[i]
+        if t.to != w || t.property != name { continue }
+        let n = std.num.min(t.n - t.sent, piece(d))
+        let _ = X.set_property_from(d.raw, w, name, t.kind, 8, REPLACE_PROPERTY, t.data + t.sent, n.to_i32())
+        s.transfers[i] = Transfer { sent: t.sent + n, at: ticks(), ..t }
+        Memory.set(s)
+        if n == 0 { end_transfer(i) }
+        let _ = X.flush(d.raw)
+        return
     }
-    s.transfer = t
-    Memory.set(s)
 }

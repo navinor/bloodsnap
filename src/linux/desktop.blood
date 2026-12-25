@@ -12,11 +12,14 @@ const LEFT: i32 = 1
 const REPEAT_WITHIN: i64 = 10_000_000
 const IDLE_AFTER: i32 = 5000
 const ANY_LENGTH: i32 = -1
-const BACKSPACE: u32 = 8
+const RETRY_MS: i32 = 50
+const SET_FD_FLAGS: i32 = 2
+const CLOSES_ON_EXEC: i32 = 1
 
 pub fn next_event() -> Option<os.Event> needs { Eventful } {
     let s = Memory.get()
     if s.bus != 0 { read_bus(s.bus) }
+    take_input()
     while true {
         if Memory.pop() is .Some(e) { return .Some(e) }
         if X.pending(s.x.raw) == 0 { return .None }
@@ -95,12 +98,7 @@ pub fn wait_for(ms: i32, also: i32) needs { Eventful } {
     }
     if also >= 0 { list.push(Watch { fd: also }) }
     let n = list.len()
-    let _ = C.poll(mut list, n, ms)
-}
-
-pub fn is_ready(fd: i32) -> bool needs { C } {
-    let one: [Watch; 1] = [Watch { fd }]
-    C.poll(mut one, 1, 0) > 0
+    let _ = C.poll(mut list, n, if s.waiting != 0 && (ms < 0 || ms > RETRY_MS) { RETRY_MS } else { ms })
 }
 
 pub fn rest(also: i32) needs { Eventful } {
@@ -122,7 +120,10 @@ pub fn start_desktop(session: bool) -> Option<u64> needs { Eventful, XCallbacks,
     let d = open_display()?
     let app = X.create_window(d.raw, d.root, -10, -10, 1, 1, 0, 0, 2, 0, 0x800, WindowSetup { events: PROPERTY_EVENTS })
     Memory.set(State { x: d, app, is_session: session })
-    if session { return .Some(app) }
+    if session {
+        let _ = Spawn.fcntl(CHILD_FD, SET_FD_FLAGS, CLOSES_ON_EXEC)
+        return .Some(app)
+    }
     let name = atom(d, c"_BLOODSNAP")
     let other = X.owner(d.raw, name)
     if other != 0 {

@@ -47,7 +47,7 @@ Bloodsnap runs in an X11 session. It doesn't work on Wayland yet, which is the d
 There is no Linux release yet. Every CI run has a `.deb` and a `.tar.gz` in its `bloodsnap-linux` artifact, or you can [build it](#build).
 
 - The `.deb` is for Ubuntu 22.04 or newer and Debian 12 or newer: `sudo apt install ./bloodsnap_*_amd64.deb`.
-- The `.tar.gz` is for other systems with glibc 2.34 or newer, such as Fedora. It needs libX11, libXrandr, libXcomposite, cairo, pango, D-Bus and libpulse, which most desktops have.
+- The `.tar.gz` is for other systems with glibc 2.34 or newer, such as Fedora. It needs libX11, libX11-xcb, libxcb, libXext, libXrandr, libXfixes, libXcomposite, cairo, pango with pangocairo, GLib, D-Bus and libpulse, which most desktops have.
 - Recording needs the `ffmpeg` program. The `.deb` installs it for you. HEVC needs an `ffmpeg` with libx265; without it, recordings are H.264.
 - You need a processor from about 2013 or newer (x86-64-v3).
 

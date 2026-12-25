@@ -13,7 +13,7 @@ pub extern service Spawn {
     fn wait(pid: i32, mut status: std.sys.SpawnStatus, options: i32) -> i32 = "waitpid"
     fn kill(pid: i32, signal: i32) -> i32 = "kill"
     fn pipe(mut fds: std.sys.PipePair, flags: i32) -> i32 = "pipe2"
-    fn pipe_size(fd: i32, command: i32, size: i32) -> i32 = "fcntl"
+    fn fcntl(fd: i32, command: i32, v: i32) -> i32 = "fcntl"
 }
 
 pub bundle Processes = { C, Spawn, std.Unsafe }
@@ -56,7 +56,7 @@ priv fn environment() -> Vec<str> needs { C } {
 priv fn pipe(feed: bool) -> std.sys.PipePair needs { Processes } fails { os.Failed } {
     let p = std.sys.PipePair { read: -1, write: -1 }
     if Spawn.pipe(mut p, CLOSE_ON_EXEC) != 0 { fail os.Failed { what: "pipe", code: 0 } }
-    if feed { let _ = Spawn.pipe_size(p.write, SET_PIPE_SIZE, PIPE_BYTES) }
+    if feed { let _ = Spawn.fcntl(p.write, SET_PIPE_SIZE, PIPE_BYTES) }
     p
 }
 

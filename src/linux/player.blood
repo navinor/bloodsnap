@@ -114,13 +114,13 @@ priv fn begin_decoding(mut p: Preview, n: i64) needs { Previewing } fails { os.F
     p.decoding = n
     p.busy = true
     p.frames = frames_from(text_at(p.path), n, p.fps)?
-    let _ = Spawn.pipe_size(p.frames.from, SET_FLAGS, NON_BLOCKING)
+    let _ = Spawn.fcntl(p.frames.from, SET_FLAGS, NON_BLOCKING)
 }
 
 priv fn begin_sound(mut p: Preview) needs { Previewing } fails { os.Failed } {
     p.speaker = speak()?
     p.sound = sound_from(text_at(p.path), p.at * video.RATE / p.fps)?
-    let _ = Spawn.pipe_size(p.sound.from, SET_FLAGS, NON_BLOCKING)
+    let _ = Spawn.fcntl(p.sound.from, SET_FLAGS, NON_BLOCKING)
 }
 
 priv fn feed_speaker(p: Preview) needs { Previewing } {

@@ -22,11 +22,9 @@ pub extern service Cairo {
     fn dirty(s: u64) = "cairo_surface_mark_dirty"
     fn drop_surface(s: u64) = "cairo_surface_destroy"
     fn write_png(s: u64, f: std.ffi.CFn<fn(u64, u64, u32) -> i32>, closure: u64) -> i32 = "cairo_surface_write_to_png_stream"
-    fn window_surface(d: u64, w: u64, visual: u64, wide: i32, high: i32) -> u64 = "cairo_xlib_surface_create"
     fn create(s: u64) -> u64 = "cairo_create"
     fn destroy(c: u64) = "cairo_destroy"
     fn status(c: u64) -> i32 = "cairo_status"
-    fn target(c: u64) -> u64 = "cairo_get_target"
     fn save(c: u64) = "cairo_save"
     fn restore(c: u64) = "cairo_restore"
     fn operator(c: u64, op: i32) = "cairo_set_operator"
@@ -37,7 +35,6 @@ pub extern service Cairo {
     fn extend(p: u64, e: i32) = "cairo_pattern_set_extend"
     fn paint(c: u64) = "cairo_paint"
     fn fill(c: u64) = "cairo_fill"
-    fn fill_preserve(c: u64) = "cairo_fill_preserve"
     fn stroke(c: u64) = "cairo_stroke"
     fn line_width(c: u64, w: f64) = "cairo_set_line_width"
     fn line_cap(c: u64, cap: i32) = "cairo_set_line_cap"
@@ -84,6 +81,7 @@ pub const ARGB: i32 = 0
 pub const RGB: i32 = 1
 const PANGO_UNIT: f64 = 1024.0
 const TAU: f64 = 6.283185307179586
+const MITER: i32 = 0
 const ROUND: i32 = 1
 const REPLACE: i32 = 1
 const OVER: i32 = 2
@@ -229,6 +227,7 @@ pub fn outline(c: u64, r: Area, radius: f64, w: f64, color: u32, a: f32) needs {
     let grown = Area { x: r.x - e, y: r.y - e, w: r.w + w, h: r.h + w }
     ink(c, color, a)
     Cairo.line_width(c, w)
+    Cairo.line_join(c, MITER)
     if radius == 0.0 { Cairo.rectangle(c, grown.x, grown.y, grown.w, grown.h) } else { round_path(c, grown, radius + e) }
     Cairo.stroke(c)
 }
