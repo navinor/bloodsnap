@@ -35,11 +35,51 @@ priv fn ask(args: Vec<str>) -> str needs { Processes } fails { os.Failed } {
     out.into_str_lossy()
 }
 
-/// The first encoder `ffmpeg` has of those that can make the wanted video, then H.264.
-pub fn pick_encoder(list: str, codec: settings.Codec) -> Option<str> {
-    let names: Vec<str> = if codec == .Hevc { ["libx265", "libx264", "libopenh264"] } else { ["libx264", "libopenh264"] }
-    for name in names { if list.contains(" $name ") { return .Some(name.clone()) } }
-    .None
+/// The encoders `ffmpeg` has that make the wanted video, best first, then those for H.264.
+pub fn encoders_in(list: str, codec: settings.Codec) -> Vec<str> {
+    let names: Vec<str> = if codec == .Hevc { ["hevc_nvenc", "hevc_vaapi", "libx265"] } else { [] }
+    names.append_move(["h264_nvenc", "h264_vaapi", "libx264", "libopenh264"])
+    let out: Vec<str> = []
+    for name in names { if list.contains(" $name ") { out.push(name.clone()) } }
+    out
+}
+
+/// The encoder that made the last video, so an export doesn't try them all again.
+@derive(Copy)
+pub struct Chosen { name: u64 = 0, hevc: bool = false, w: i32 = 0, h: i32 = 0 }
+
+/// `ffmpeg` lists encoders for graphics cards that aren't there, so those first have to encode two frames of this size.
+priv fn choose_encoder(prefs: settings.Values, w: i32, h: i32, fps: i64) -> str needs { Memory, Processes } fails { os.Failed } {
+    let s = Memory.get()
+    let c = s.chosen
+    let hevc = prefs.codec == .Hevc
+    if c.name != 0 && c.hevc == hevc && c.w == w && c.h == h { return text_at(c.name) }
+    for name in encoders_in(ask(["ffmpeg", "-hide_banner", "-encoders"])?, prefs.codec) {
+        let works = !(name.ends_with("_nvenc") || name.ends_with("_vaapi")) || {
+            let args = encode_args(name, ["-f", "lavfi", "-i", "color=black:s=${w}x$h:r=$fps"], prefs.quality, w, h, fps, ["-frames:v", "2", "-f", "null", "-"])
+            join_process(start_process(args, false, false, false)?)
+        }
+        if works {
+            C.free(c.name)
+            s.chosen = Chosen { name: heap_text(name), hevc, w, h }
+            Memory.set(s)
+            return name.clone()
+        }
+    }
+    fail os.Failed { what: "This ffmpeg has no H.264 encoder", code: 0 }
+}
+
+priv fn encode_args(name: str, move input: Vec<str>, q: settings.Quality, w: i32, h: i32, fps: i64, move output: Vec<str>) -> Vec<str> {
+    let vaapi = name.ends_with("_vaapi")
+    let args: Vec<str> = ["ffmpeg", "-loglevel", "error", "-y"]
+    if vaapi { args.append_move(["-init_hw_device", "vaapi=va", "-filter_hw_device", "va"]) }
+    args.append_move(input)
+    let frames = if vaapi { "nv12,fps=$fps,hwupload" } else { "yuv420p,fps=$fps" }
+    args.append_move(["-vf", "scale=out_color_matrix=bt709:out_range=tv,format=$frames", "-c:v", name.clone()])
+    args.append_move(encoder_options(name, q, video.rate_for(q, w, h, fps)))
+    args.append_move(["-g", "${fps * 2}", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv"])
+    args.append_move(output)
+    args
 }
 
 priv fn encoder_options(name: str, q: settings.Quality, rate: u64) -> Vec<str> {
@@ -49,22 +89,23 @@ priv fn encoder_options(name: str, q: settings.Quality, rate: u64) -> Vec<str> {
         .High => 18
     }
     match name {
+        "h264_nvenc" => ["-preset", "p4", "-rc", "vbr", "-cq", "${crf + 8}", "-b:v", "0", "-maxrate", "$rate", "-bufsize", "${rate * 2}"]
+        "hevc_nvenc" => ["-preset", "p4", "-rc", "vbr", "-cq", "${crf + 8}", "-b:v", "0", "-maxrate", "$rate", "-bufsize", "${rate * 2}", "-tag:v", "hvc1"]
+        "h264_vaapi" => ["-rc_mode", "CQP", "-qp", "$crf"]
+        "hevc_vaapi" => ["-rc_mode", "CQP", "-qp", "$crf", "-tag:v", "hvc1"]
         "libopenh264" => ["-b:v", "$rate"]
         "libx265" => ["-preset", "ultrafast", "-crf", "${crf + 4}", "-maxrate", "$rate", "-bufsize", "${rate * 2}", "-tag:v", "hvc1", "-x265-params", "log-level=none"]
         _ => ["-preset", "veryfast", "-crf", "$crf", "-maxrate", "$rate", "-bufsize", "${rate * 2}"]
     }
 }
 
-pub fn start_encoder(path: str, w: i32, h: i32, fps: i64, prefs: settings.Values) -> u64 needs { Processes, std.sys.Env, std.sys.Fs } fails { os.Failed } {
+pub fn start_encoder(path: str, w: i32, h: i32, fps: i64, prefs: settings.Values) -> u64 needs { Memory, Processes, std.sys.Env, std.sys.Fs } fails { os.Failed } {
     if !has_program("ffmpeg") { fail os.Failed { what: "Recording needs the ffmpeg program. Install the ffmpeg package and try again", code: 0 } }
-    let name = pick_encoder(ask(["ffmpeg", "-hide_banner", "-encoders"])?, prefs.codec) ?? fail os.Failed { what: "This ffmpeg has no H.264 encoder", code: 0 }
+    let name = choose_encoder(prefs, w, h, fps)?
     let dir = "${user_folder(.AppData)?}/Bloodsnap/temp"
     if (try std.sys.Fs.make_dir_all(dir)).is_err() { fail os.Failed { what: dir, code: 0 } }
     let stem = "$dir/part_${ticks()}"
-    let args: Vec<str> = ["ffmpeg", "-loglevel", "error", "-y", "-f", "matroska", "-i", "pipe:0", "-vf", "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,fps=$fps", "-c:v", name.clone()]
-    args.append_move(encoder_options(name, prefs.quality, video.rate_for(prefs.quality, w, h, fps)))
-    args.append_move(["-g", "${fps * 2}", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv", "$stem.mp4"])
-    let frames = start_process(args, true, false, false)?
+    let frames = start_process(encode_args(name, ["-f", "matroska", "-i", "pipe:0"], prefs.quality, w, h, fps, ["$stem.mp4"]), true, false, false)?
     errdefer stop_process(frames)
     if !send_bytes(frames.to, stream_head(w, h, fps)) { fail os.Failed { what: "The video encoder stopped", code: 0 } }
     let bits = if prefs.quality == .Compact { "96k" } else { "128k" }

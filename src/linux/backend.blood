@@ -160,7 +160,7 @@ pub layer os.Clipboard.Linux: os.Clipboard needs { Memory, Xlib, Cairo, PngCallb
     }
 }
 
-pub layer os.Video.Linux: os.Video needs { Processes, Painting, std.sys.Env, std.sys.Fs } {
+pub layer os.Video.Linux: os.Video needs { Memory, Processes, Painting, std.sys.Env, std.sys.Fs } {
     fn create(g: os.Device, path: str, w: i32, h: i32, prefs: settings.Values) -> os.Writer fails { os.Failed } {
         os.Writer { linux: start_encoder(path, w, h, prefs.fps, prefs)?, fps: prefs.fps }
     }
