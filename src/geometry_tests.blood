@@ -50,13 +50,21 @@ test "the side panel goes left, then right, then inside" {
     assert place_side(60, 300, SCREEN, SCREEN, 12, none) == rc(12, 12, 60, 300)
 }
 
-test "the two panels never overlap" (seed: u64) {
+test "tools start at the top of the shot, and color and undo end at its bottom" {
+    let none = rc(0, 0, 0, 0)
+    let tall = place_side_pair(68, 356, 108, rc(500, 200, 600, 900), SCREEN, 12, none)
+    assert tall.0 == rc(420, 200, 68, 356) && tall.1 == rc(420, 992, 68, 108)
+    let short = place_side_pair(68, 356, 108, rc(500, 200, 600, 100), SCREEN, 12, none)
+    assert short.0 == rc(420, 200, 68, 356) && short.1 == rc(420, 568, 68, 108)
+}
+
+test "the panels never overlap" (seed: u64) {
     let r = seed * 2654435761
     let shot = rc((r % 2500).to_i32(), (r / 7 % 1550).to_i32(), (r / 11 % 900 + 1).to_i32(), (r / 13 % 700 + 1).to_i32())
-    let bottom = place_bottom(420, 66, intersect(shot, SCREEN), SCREEN, 12)
-    let side = place_side(63, 315, intersect(shot, SCREEN), SCREEN, 12, bottom)
-    assert intersect(bottom, side).is_empty()
-    assert intersect(side, SCREEN) == side
+    let bottom = place_bottom(240, 66, intersect(shot, SCREEN), SCREEN, 12)
+    let side = place_side_pair(68, 356, 108, intersect(shot, SCREEN), SCREEN, 12, bottom)
+    assert intersect(bottom, side.0).is_empty() && intersect(bottom, side.1).is_empty() && intersect(side.0, side.1).is_empty()
+    assert intersect(side.0, SCREEN) == side.0 && intersect(side.1, SCREEN) == side.1
     assert intersect(bottom, SCREEN) == bottom
 }
 

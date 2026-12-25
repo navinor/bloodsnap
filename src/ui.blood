@@ -156,8 +156,8 @@ pub fn row(actions: Vec<Action>, scale: f32) -> Panel {
 pub fn column(actions: Vec<Action>, scale: f32) -> Panel {
     let pad = px(PAD, scale)
     let gap = px(2, scale)
-    let w = px(34, scale)
-    let h = px(28, scale)
+    let w = px(37, scale)
+    let h = px(31, scale)
     let y = pad
     let buttons: Vec<Button> = []
     for a in actions {

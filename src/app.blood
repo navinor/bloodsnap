@@ -198,13 +198,11 @@ pub fn layout(mut a: App) {
             if a.mode == .Settings { a.panels.push(settings_panel(a)) }
         }
         .Edit => {
-            let bottom = ui.row([.Color, .Undo, .Line, .Save, .Copy], s)
+            let bottom = ui.row([.Save, .Copy], s)
             let b = geo.place_bottom(bottom.rect.w, bottom.rect.h, a.shot, a.area, gap)
-            let side = ui.column(TOOLS.to_vec(), s)
-            let c = geo.place_side(side.rect.w, side.rect.h, a.shot, a.area, gap, b)
             a.panels.push(bottom.at(b.x, b.y))
-            a.panels.push(side.at(c.x, c.y))
-            add_palette(mut a, b)
+            let shot = a.shot
+            add_tools(mut a, shot, b)
         }
         .Countdown => {
             let m = ui.px(8, s)
@@ -220,24 +218,25 @@ pub fn layout(mut a: App) {
             let view = a.fit.to_view(a.bounds)
             let bottom = ui.row(trim_buttons(a), s)
             let b = geo.Rect { x: (a.area.w - bottom.rect.w) / 2, y: view.bottom() + gap, ..bottom.rect }
-            let side = ui.column(TOOLS.to_vec(), s)
-            let c = geo.place_side(side.rect.w, side.rect.h, view, a.area, gap, b)
             a.panels.push(bottom.at(b.x, b.y))
-            a.panels.push(side.at(c.x, c.y))
-            add_palette(mut a, b)
+            add_tools(mut a, view, b)
         }
     }
     a.hover = ui.hit(a.panels, a.pointer)
     a.dirty = true
 }
 
-priv fn add_palette(mut a: App, bottom: geo.Rect) {
-    if !a.palette { return }
+priv fn add_tools(mut a: App, view: geo.Rect, bottom: geo.Rect) {
     let gap = ui.px(8, a.scale)
-    let inks = ui.row([.Ink(0), .Ink(1), .Ink(2), .Ink(3), .Ink(4), .Ink(5)], a.scale)
-    let above = bottom.y - gap - inks.rect.h
-    let y = if above > gap { above } else { bottom.bottom() + gap }
-    a.panels.push(inks.at(bottom.x, y))
+    let tools = ui.column(TOOLS.to_vec(), a.scale)
+    let extra = ui.column([.Color, .Undo], a.scale)
+    let at = geo.place_side_pair(tools.rect.w, tools.rect.h, extra.rect.h, view, a.area, gap, bottom)
+    a.panels.push(tools.at(at.0.x, at.0.y))
+    a.panels.push(extra.at(at.1.x, at.1.y))
+    if !a.palette { return }
+    let inks = ui.column([.Ink(0), .Ink(1), .Ink(2), .Ink(3), .Ink(4), .Ink(5)], a.scale)
+    let p = geo.place_side(inks.rect.w, inks.rect.h, at.1, a.area, gap, bottom)
+    a.panels.push(inks.at(p.x, p.y))
 }
 
 priv fn target(a: App) -> Option<geo.Rect> {
