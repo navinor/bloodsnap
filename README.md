@@ -118,7 +118,7 @@ You need [Blood](https://github.com/anomalyco/blood) `0.0.23`, Clang 16 or newer
 
 ```powershell
 blood check
-blood test --skip-tag gpu
+blood test --skip-tag gpu --skip-tag linux
 powershell -ExecutionPolicy Bypass -File tools\build.ps1
 ```
 

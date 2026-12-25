@@ -65,7 +65,7 @@ jobs:
       - name: Install libraries
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends clang lld libx11-dev libx11-xcb-dev libxext-dev libxrandr-dev libxfixes-dev libxcomposite-dev libcairo2-dev libpango1.0-dev libdbus-1-dev libpulse-dev
+          sudo apt-get install -y -qq --no-install-recommends clang lld libx11-dev libx11-xcb-dev libxext-dev libxrandr-dev libxfixes-dev libxcomposite-dev libcairo2-dev libpango1.0-dev libdbus-1-dev libpulse-dev ffmpeg
 
       - name: Check
         run: blood check
@@ -100,7 +100,7 @@ jobs:
           - { name: ubuntu-22.04, image: 'ubuntu:22.04' }
           - { name: debian-12, image: 'debian:12' }
           - { name: fedora-42, image: 'fedora:42' }
-          - { name: composited, image: 'ubuntu:24.04', compositor: xcompmgr }
+          - { name: composited, image: 'ubuntu:24.04', composited: '1' }
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -116,8 +116,8 @@ jobs:
       - name: Install and use
         env:
           IMAGE: ${{ matrix.image }}
-          COMPOSITOR: ${{ matrix.compositor }}
-        run: docker run --rm --init --shm-size=1g -e COMPOSITOR -v "$PWD:/work" "$IMAGE" bash /work/tools/linux/try-package.sh /work/dist /work/screens
+          COMPOSITED: ${{ matrix.composited }}
+        run: docker run --rm --init --shm-size=1g -e COMPOSITED -v "$PWD:/work" "$IMAGE" bash /work/tools/linux/try-package.sh /work/dist /work/screens
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()

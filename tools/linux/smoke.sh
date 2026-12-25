@@ -1,5 +1,6 @@
 #!/bin/bash
 # Usage: smoke.sh EXE OUTDIR [part ...]. Runs each part of smoke.py on a virtual desktop of its own, all at once.
+# COMPOSITED=1 runs picom on them, like most real desktops.
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 exe=$(realpath "$1")
@@ -27,8 +28,14 @@ desktop() {
     pulseaudio --exit-idle-time=-1 -n -F "$here/pulse.pa" >/dev/null 2>&1 &
     jobs+=($!)
     convert -size 1280x800 -seed 7 plasma:tomato-steelblue -fill white -pointsize 40 -annotate +100+200 'Known wallpaper' "$dir/wall.png"
-    display -window root "$dir/wall.png"
-    [ -z "${COMPOSITOR:-}" ] || { "$COMPOSITOR" >/dev/null 2>&1 & jobs+=($!); sleep 0.5; }
+    if [ -n "${COMPOSITED:-}" ]; then
+        feh --no-fehbg --bg-fill "$dir/wall.png"
+        picom --config /dev/null --backend xrender >/dev/null 2>&1 &
+        jobs+=($!)
+        sleep 0.5
+    else
+        display -window root "$dir/wall.png"
+    fi
     timeout 100 python3 "$here/smoke.py" "$exe" "$out" "$part" >"$dir/log" 2>&1
     local code=$?
     kill "${jobs[@]}" 2>/dev/null

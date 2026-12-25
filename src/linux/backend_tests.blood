@@ -1,0 +1,116 @@
+namespace linux
+
+priv fn plain(w: i32, h: i32, color: u32) -> u64 needs { Painting } fails { os.Failed } {
+    let s = new_image(w, h, RGB)?
+    let c = Cairo.create(s)
+    clear(c, color, 1.0)
+    Cairo.destroy(c)
+    s
+}
+
+priv fn red_at(pixels: Vec<u8>, w: u64, x: u64, y: u64) -> u8 { pixels[(y * w + x) * 4 + 2] }
+
+@tag("linux")
+test "the magnifier in a screen corner shows nothing past the edge, and doesn't stretch the rest" {
+    provide { std.Unsafe } {
+        provide { C, Cairo } {
+            let picture = plain(100, 100, 0xffffff)?
+            let screen = plain(130, 130, 0x400000)?
+            let c = Cairo.create(screen)
+            draw_picture(c, picture, Area { x: 0.0, y: 0.0, w: 130.0, h: 130.0 }, Area { x: -6.0, y: -6.0, w: 13.0, h: 13.0 }, false)
+            Cairo.destroy(c)
+            let seen = read_image(screen)
+            assert red_at(seen, 130, 59, 100) == 0x40 && red_at(seen, 130, 100, 59) == 0x40
+            assert red_at(seen, 130, 60, 60) == 255 && red_at(seen, 130, 129, 129) == 255
+        }
+    }
+}
+
+@tag("linux")
+test "a blur that reaches past the picture brings in nothing from outside, and follows the crop" {
+    provide { std.Unsafe } {
+        provide { C, Cairo } {
+            let picture = plain(100, 100, 0xc80000)?
+            let shot = plain(50, 50, 0x100000)?
+            let c = Cairo.create(shot)
+            place(c, 1.0, -70.0, -70.0)
+            blur(c, picture, geo.Rect { x: 80, y: 80, w: 60, h: 60 }, 12.0)?
+            Cairo.destroy(c)
+            let seen = read_image(shot)
+            for at in [10u64, 20, 29] { assert red_at(seen, 50, at, at) == 0xc8 }
+            assert red_at(seen, 50, 9, 9) == 0x10 && red_at(seen, 50, 30, 30) == 0x10
+        }
+    }
+}
+
+/// Makes a clip that is black and silent for two seconds, then white and loud for two.
+priv fn make_clip(path: str) needs { Processes } fails { os.Failed } {
+    let args: Vec<str> = [
+        "ffmpeg", "-loglevel", "error", "-y",
+        "-f", "lavfi", "-i", "color=black:s=320x240:r=60:d=2", "-f", "lavfi", "-i", "color=white:s=320x240:r=60:d=2",
+        "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo:d=2", "-f", "lavfi", "-i", "sine=1000:r=48000:d=2",
+        "-filter_complex", "[0:v][1:v]concat=n=2[v];[3:a]volume=6,aformat=channel_layouts=stereo[s];[2:a][s]concat=n=2:v=0:a=1[a]",
+        "-map", "[v]", "-map", "[a]", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", path.clone(),
+    ]
+    if !join_process(start_process(args, false, false, false)?) { fail os.Failed { what: "test clip", code: 0 } }
+}
+
+@tag("linux")
+test "a trimmed export keeps picture and sound together and has every frame" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { Backend } {
+            let dir = std.r#test.TempDir.with_prefix("bloodsnap")?
+            defer std.r#test.TempDir.close_quiet(move dir)
+            let from = "${dir.path()}/from.mp4"
+            let to = "${dir.path()}/to.mp4"
+            make_clip(from)?
+            let g = os.Gpu.open()?
+            let job = clip.begin_export(g, from, to, clip.Range { start: 90, end: 210, count: 240 }, geo.Rect { x: 10, y: 10, w: 200, h: 100 })?
+            while !job.step(g, geo.Rect { x: 10, y: 10, w: 200, h: 100 }, [], 1.0)? {}
+            let r = os.Video.open(g, to)?
+            assert r.w == 200 && r.h == 100 && r.fps == 60
+            let frames: i64 = 0
+            let white: i64 = -1
+            while os.Video.next_frame(r)? is .Some(f) {
+                if white < 0 && read_image(f.sample)[0] > 128 { white = frames }
+                os.Video.release_frame(f)
+                frames += 1
+            }
+            assert frames == 120 && white == 30
+            let loud: i64 = -1
+            let heard: i64 = 0
+            while os.Video.next_sound(r)? is .Some(s) {
+                for i in 0..s.samples.len() / 2 {
+                    if loud < 0 && s.samples[i * 2].to_i32().abs() > 3000 { loud = heard + i.to_i64() }
+                }
+                heard += (s.samples.len() / 2).to_i64()
+            }
+            assert (loud - 24_000).abs() < 480
+            assert (heard - 96_000).abs() < 2_048
+            os.Video.close(r)
+        }
+    }
+}
+
+@tag("linux")
+test "after a seek the next frame and the next sound start at the same moment" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { Backend } {
+            let dir = std.r#test.TempDir.with_prefix("bloodsnap")?
+            defer std.r#test.TempDir.close_quiet(move dir)
+            let path = "${dir.path()}/clip.mp4"
+            make_clip(path)?
+            let r = os.Video.open(os.Gpu.open()?, path)?
+            for want in [0i64, 15_000_000, 20_000_000, 33_166_666] {
+                os.Video.seek(r, want)?
+                let .Some(f) = os.Video.next_frame(r)? else { fail os.Failed { what: "frame", code: 0 } }
+                let .Some(s) = os.Video.next_sound(r)? else { fail os.Failed { what: "sound", code: 0 } }
+                assert f.time <= want && want - f.time < 170_000
+                assert s.time <= want && want - s.time < 170_000
+                assert (read_image(f.sample)[0] > 128) == (want >= 20_000_000)
+                os.Video.release_frame(f)
+            }
+            os.Video.close(r)
+        }
+    }
+}

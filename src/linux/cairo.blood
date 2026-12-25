@@ -282,12 +282,20 @@ pub fn curve(c: u64, points: Vec<geo.Point>, w: f64, color: u32, a: f32) needs {
     Cairo.stroke(c)
 }
 
+/// Draws only the part of `from` that is in the picture. What reaches past it stays as it was.
 pub fn draw_picture(c: u64, picture: u64, to: Area, from: Area, smooth: bool) needs { Cairo } {
     if to.w <= 0.0 || to.h <= 0.0 || from.w <= 0.0 || from.h <= 0.0 { return }
+    let kx = to.w / from.w
+    let ky = to.h / from.h
+    let l = std.num.max(from.x, 0.0)
+    let t = std.num.max(from.y, 0.0)
+    let r = std.num.min(from.x + from.w, Cairo.width(picture).to_f64())
+    let b = std.num.min(from.y + from.h, Cairo.height(picture).to_f64())
+    if r <= l || b <= t { return }
     Cairo.save(c)
-    Cairo.rectangle(c, to.x, to.y, to.w, to.h)
+    Cairo.rectangle(c, to.x + (l - from.x) * kx, to.y + (t - from.y) * ky, (r - l) * kx, (b - t) * ky)
     Cairo.translate(c, to.x, to.y)
-    Cairo.scale(c, to.w / from.w, to.h / from.h)
+    Cairo.scale(c, kx, ky)
     Cairo.source(c, picture, -from.x, -from.y)
     let p = Cairo.pattern(c)
     Cairo.filter(p, if !smooth { NEAREST } else if to.w < from.w { GOOD } else { BILINEAR })
@@ -309,7 +317,8 @@ pub fn unclip(c: u64) needs { Cairo } { Cairo.restore(c) }
 const SMALL_SIGMA: f64 = 3.0
 
 /// Blurs a shrunken copy, so a large area costs a few milliseconds without a graphics card.
-pub fn blur(c: u64, picture: u64, r: geo.Rect, sigma: f64) needs { Painting } fails { os.Failed } {
+pub fn blur(c: u64, picture: u64, wanted: geo.Rect, sigma: f64) needs { Painting } fails { os.Failed } {
+    let r = geo.intersect(wanted, geo.Rect { x: 0, y: 0, w: Cairo.width(picture), h: Cairo.height(picture) })
     if r.is_empty() { return }
     let shrink = std.num.max(sigma / SMALL_SIGMA, 1.0)
     let w = std.num.max((r.w.to_f64() / shrink).ceil().to_i32(), 1)

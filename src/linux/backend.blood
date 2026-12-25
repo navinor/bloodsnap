@@ -145,7 +145,10 @@ pub layer os.Desktop.Linux: os.Desktop needs { Eventful, Running, XCallbacks, st
 const SETTLE_US: u32 = 40_000
 
 pub layer os.Clipboard.Linux: os.Clipboard needs { Memory, Xlib, Cairo, PngCallbacks } {
-    fn encode_png(pixels: Vec<u8>, w: i32, h: i32, deep: bool) -> Vec<u8> fails { os.Failed } { png_from(pixels, w, h, 3)? }
+    fn encode_png(pixels: Vec<u8>, w: i32, h: i32, deep: bool) -> Vec<u8> fails { os.Failed } {
+        if deep { fail os.Failed { what: "HDR is not supported on this system", code: 0 } }
+        png_from(pixels, w, h, 3)?
+    }
     fn copy_image(owner: Option<os.Surface>, image: output.Image) fails { os.Failed } {
         if !copy_bytes(png_from(image.pixels, image.w, image.h, 4)?, false) { fail os.Failed { what: "the clipboard is busy", code: 0 } }
     }
