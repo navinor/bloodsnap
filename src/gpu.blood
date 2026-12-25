@@ -131,6 +131,10 @@ pub fn open() -> Device needs { com.Windows, D3 } fails { com.Failed } {
     Device { d3d, context, threads, dxgi, factory, d2d, dc, brush, text, round, comp, accent: win.accent() }
 }
 
+pub fn Device.close(g: Device) needs { com.Windows } {
+    for part in [g.comp, g.text, g.round, g.brush, g.dc, g.d2d, g.factory, g.dxgi, g.threads, g.context, g.d3d] { com.release(part) }
+}
+
 priv fn make(g: Device, d: TextureDesc) -> u64 needs { com.Windows, D3 } fails { com.Failed } {
     let out: u64 = 0
     com.ok(D3.texture(com.method(g.d3d, 5), g.d3d, d, 0, mut out), "texture")?

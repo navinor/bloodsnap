@@ -199,7 +199,12 @@ pub fn create_configured(g: gpu.Device, path: str, w: i32, h: i32, prefs: settin
             return writer
         }
     }
-    try_create(g, path, w, h, fps, prefs.quality, CODEC_H264, prefs.hdr, false, hw)?
+    if hw {
+        if (try try_create(g, path, w, h, fps, prefs.quality, CODEC_H264, prefs.hdr, false, true)) is .Ok(writer) {
+            return writer
+        }
+    }
+    try_create(g, path, w, h, fps, prefs.quality, CODEC_H264, prefs.hdr, false, false)?
 }
 
 priv fn try_create(g: gpu.Device, path: str, w: i32, h: i32, fps: i64, q: settings.Quality, codec: u32, hdr: bool, p010: bool, hardware: bool) -> Writer needs { Media } fails { com.Failed } {

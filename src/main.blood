@@ -74,7 +74,11 @@ priv fn tray_menu(hwnd: u64) needs { win.Api } {
 }
 
 priv fn start(mut a: app.App) needs { app.Running } fails { com.Failed } {
-    if gpu.is_lost(a.g) { a.g = gpu.open()? }
+    if gpu.is_lost(a.g) {
+        let fresh = gpu.open()?
+        a.g.close()
+        a.g = fresh
+    }
     app.open(mut a)?
 }
 
