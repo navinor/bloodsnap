@@ -1,0 +1,236 @@
+namespace linux
+
+@derive(Copy)
+@repr(C)
+pub struct Encoder { frames: Process, sound: Process, heard: i64 = 0, size: u64, path: u64, frames_path: u64, sound_path: u64 }
+
+@derive(Copy)
+@repr(C)
+pub struct Decoder { frames: Process = Process {}, sound: Process = Process {}, path: u64, w: i32, h: i32, fps: i64, n: i64 = 0, heard: i64 = 0 }
+
+pub struct Clip { w: i32, h: i32, fps: i64, length: i64, has_sound: bool }
+
+const SOUND_PIECE: u64 = 4096
+
+pub fn put<T: std.Copy>(move v: T) -> u64 needs { C, std.Unsafe } {
+    let at = C.allocate(1, 512)
+    std.ffi.MutPtr.from_raw<T>(at).write(move v)
+    at
+}
+
+pub fn has_program(name: str) -> bool needs { std.sys.Env, std.sys.Fs } { std.sys.which(name, std.sys.WhichMode.AllowScripts).is_some() }
+
+/// Runs a program that answers on its output, and returns all of it.
+priv fn ask(args: Vec<str>) -> str needs { Processes } fails { os.Failed } {
+    let p = start_process(args, false, true, false)?
+    let out = std.bytes.Bytes.new()
+    let part = Vec.filled<u8>(65536, 0)
+    while true {
+        let n = C.read(p.from, mut part, 65536)
+        if n <= 0 { break }
+        out.push_bytes(part.view_of()[0..n.to_u64()])
+    }
+    shut(p.from)
+    if !join_process(p) { fail os.Failed { what: args[0].clone(), code: 0 } }
+    out.into_str_lossy()
+}
+
+/// The first encoder `ffmpeg` has of those that can make the wanted video, then H.264.
+pub fn pick_encoder(list: str, codec: settings.Codec) -> Option<str> {
+    let names: Vec<str> = if codec == .Hevc { ["libx265", "libx264", "libopenh264"] } else { ["libx264", "libopenh264"] }
+    for name in names { if list.contains(" $name ") { return .Some(name.clone()) } }
+    .None
+}
+
+priv fn encoder_options(name: str, q: settings.Quality, rate: u64) -> Vec<str> {
+    let crf: u32 = match q {
+        .Compact => 28
+        .Balanced => 23
+        .High => 18
+    }
+    match name {
+        "libopenh264" => ["-b:v", "$rate"]
+        "libx265" => ["-preset", "ultrafast", "-crf", "${crf + 4}", "-maxrate", "$rate", "-bufsize", "${rate * 2}", "-tag:v", "hvc1", "-x265-params", "log-level=none"]
+        _ => ["-preset", "veryfast", "-crf", "$crf", "-maxrate", "$rate", "-bufsize", "${rate * 2}"]
+    }
+}
+
+pub fn start_encoder(path: str, w: i32, h: i32, fps: i64, prefs: settings.Values) -> u64 needs { Processes, std.sys.Env, std.sys.Fs } fails { os.Failed } {
+    if !has_program("ffmpeg") { fail os.Failed { what: "Recording needs the ffmpeg program. Install the ffmpeg package and try again", code: 0 } }
+    let name = pick_encoder(ask(["ffmpeg", "-hide_banner", "-encoders"])?, prefs.codec) ?? fail os.Failed { what: "This ffmpeg has no H.264 encoder", code: 0 }
+    let dir = "${user_folder(.AppData)?}/Bloodsnap/temp"
+    if (try std.sys.Fs.make_dir_all(dir)).is_err() { fail os.Failed { what: dir, code: 0 } }
+    let stem = "$dir/part_${ticks()}"
+    let args: Vec<str> = ["ffmpeg", "-loglevel", "error", "-y", "-f", "rawvideo", "-pixel_format", "bgr0", "-video_size", "${w}x$h", "-framerate", "$fps", "-i", "pipe:0", "-vf", "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p", "-c:v", name.clone()]
+    args.append_move(encoder_options(name, prefs.quality, video.rate_for(prefs.quality, w, h, fps)))
+    args.append_move(["-g", "${fps * 2}", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv", "$stem.mp4"])
+    let frames = start_process(args, true, false, false)?
+    errdefer stop_process(frames)
+    let bits = if prefs.quality == .Compact { "96k" } else { "128k" }
+    let sound = start_process(["ffmpeg", "-loglevel", "error", "-y", "-f", "s16le", "-ar", "48000", "-ac", "2", "-i", "pipe:0", "-c:a", "aac", "-b:a", bits, "$stem.m4a"], true, false, false)?
+    put(Encoder { frames, sound, size: w.to_u64() * h.to_u64() * 4, path: heap_text(path), frames_path: heap_text("$stem.mp4"), sound_path: heap_text("$stem.m4a") })
+}
+
+priv fn encoder(at: u64) -> Encoder needs { std.Unsafe } { std.ffi.Ptr.from_raw<Encoder>(at).read() }
+
+priv fn keep_encoder(at: u64, e: Encoder) needs { std.Unsafe } { std.ffi.MutPtr.from_raw<Encoder>(at).write(e) }
+
+pub fn encode_frame(at: u64, texture: u64) needs { Processes, Cairo } fails { os.Failed } {
+    let e = encoder(at)
+    Cairo.flush(texture)
+    if !send_all(e.frames.to, Cairo.data(texture), e.size) { fail os.Failed { what: "The video encoder stopped", code: 0 } }
+}
+
+pub fn encode_sound(at: u64, samples: Vec<i16>, position: i64) needs { Processes } fails { os.Failed } {
+    let e = encoder(at)
+    let bytes = std.bytes.Bytes.new()
+    for _ in 0..std.num.max(position - e.heard, 0) { bytes.push_u32_le(0) }
+    for s in samples { bytes.push_u16_le((s.to_i32() & 0xffff).to_u16()) }
+    let sent: u64 = 0
+    while sent < bytes.len() {
+        let n = C.write(e.sound.to, bytes.view_of()[sent..bytes.len()], bytes.len() - sent)
+        if n <= 0 { fail os.Failed { what: "The sound encoder stopped", code: 0 } }
+        sent += n.to_u64()
+    }
+    e.heard = std.num.max(position, e.heard) + (samples.len() / 2).to_i64()
+    keep_encoder(at, e)
+}
+
+pub fn finish_encoder(at: u64) needs { Processes, std.sys.Fs } fails { os.Failed } {
+    let e = encoder(at)
+    shut(e.frames.to)
+    shut(e.sound.to)
+    let whole = join_process(e.frames)
+    let heard = join_process(e.sound) && e.heard > 0
+    keep_encoder(at, Encoder { frames: Process {}, sound: Process {}, ..e })
+    if !whole { fail os.Failed { what: "finishing the video", code: 0 } }
+    let args: Vec<str> = ["ffmpeg", "-loglevel", "error", "-y", "-i", text_at(e.frames_path)]
+    if heard { args.append_move(["-i", text_at(e.sound_path)]) }
+    args.append_move(["-c", "copy", "-movflags", "+faststart", text_at(e.path)])
+    if !join_process(start_process(args, false, false, false)?) { fail os.Failed { what: "finishing the video", code: 0 } }
+    drop_encoder(at)
+}
+
+pub fn drop_encoder(at: u64) needs { Processes, std.sys.Fs } {
+    let e = encoder(at)
+    stop_process(e.frames)
+    stop_process(e.sound)
+    for path in [e.frames_path, e.sound_path] {
+        let _ = try std.sys.Fs.remove(text_at(path))
+        C.free(path)
+    }
+    C.free(e.path)
+    C.free(at)
+}
+
+/// Reads the `key=value` lines of `ffprobe`. The video stream comes first in the files Bloodsnap makes.
+pub fn parse_clip(text: str) -> Clip {
+    let c = Clip { w: 0, h: 0, fps: 0, length: 0, has_sound: false }
+    let in_video = false
+    for line in text.lines() {
+        let pair = std.text.split_once(line, "=") ?? continue
+        let value = pair.after.trim()
+        match pair.before.trim() {
+            "codec_type" => {
+                in_video = value == "video"
+                if value == "audio" { c.has_sound = true }
+            }
+            "width" => c.w = std.num.parse_i32(value) ?? 0
+            "height" => c.h = std.num.parse_i32(value) ?? 0
+            "r_frame_rate" => if in_video {
+                let rate = std.text.split_once(value, "/") ?? continue
+                let top = std.num.parse_i64(rate.before) ?? 0
+                let bottom = std.num.max(std.num.parse_i64(rate.after) ?? 1, 1)
+                c.fps = (top + bottom / 2) / bottom
+            }
+            "duration" => if in_video { c.length = ((std.num.parse_f64(value) ?? 0.0) * 10_000_000.0).round().to_i64() }
+            _ => {}
+        }
+    }
+    c
+}
+
+pub fn probe(path: str) -> Clip needs { Processes } fails { os.Failed } {
+    let c = parse_clip(ask(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type,width,height,r_frame_rate,duration", "-of", "default=nw=1", path.clone()])?)
+    if c.w <= 0 || c.h <= 0 || c.fps <= 0 { fail os.Failed { what: "opening the video", code: 0 } }
+    c
+}
+
+pub fn start_decoder(path: str) -> os.Reader needs { Processes } fails { os.Failed } {
+    let c = probe(path)?
+    let at = put(Decoder { path: heap_text(path), w: c.w, h: c.h, fps: c.fps, heard: if c.has_sound { 0 } else { -1 } })
+    os.Reader { linux: at, w: c.w, h: c.h, length: c.length, fps: c.fps }
+}
+
+priv fn decoder(at: u64) -> Decoder needs { std.Unsafe } { std.ffi.Ptr.from_raw<Decoder>(at).read() }
+
+priv fn keep_decoder(at: u64, d: Decoder) needs { std.Unsafe } { std.ffi.MutPtr.from_raw<Decoder>(at).write(d) }
+
+pub fn drop_decoder(at: u64) needs { Processes } {
+    let d = decoder(at)
+    stop_process(d.frames)
+    stop_process(d.sound)
+    C.free(d.path)
+    C.free(at)
+}
+
+/// Half a frame early, so rounding never skips the wanted frame.
+pub fn frames_from(path: str, n: i64, fps: i64) -> Process needs { Processes } fails { os.Failed } {
+    let from = std.num.max(n.to_f64() - 0.5, 0.0) / fps.to_f64()
+    start_process(["ffmpeg", "-loglevel", "error", "-ss", "$from", "-i", path.clone(), "-map", "0:v:0", "-vf", "scale=in_color_matrix=bt709:in_range=tv,format=bgr0", "-f", "rawvideo", "pipe:1"], false, true, false)?
+}
+
+pub fn sound_from(path: str, n: i64, fps: i64) -> Process needs { Processes } fails { os.Failed } {
+    start_process(["ffmpeg", "-loglevel", "error", "-ss", "${n.to_f64() / fps.to_f64()}", "-i", path.clone(), "-map", "0:a:0", "-ar", "48000", "-ac", "2", "-f", "s16le", "pipe:1"], false, true, false)?
+}
+
+pub fn seek_decoder(at: u64, time: i64) needs { Processes } {
+    let d = decoder(at)
+    stop_process(d.frames)
+    stop_process(d.sound)
+    d.frames = Process {}
+    d.sound = Process {}
+    d.n = (time * d.fps + d.fps) / 10_000_000
+    if d.heard >= 0 { d.heard = d.n * video.RATE / d.fps }
+    keep_decoder(at, d)
+}
+
+pub fn decode_frame(at: u64) -> Option<video.Frame> needs { Processes, Cairo } fails { os.Failed } {
+    let d = decoder(at)
+    if d.frames.pid == 0 { d.frames = frames_from(text_at(d.path), d.n, d.fps)? }
+    let s = new_image(d.w, d.h, RGB)?
+    Cairo.flush(s)
+    let size = d.w.to_u64() * d.h.to_u64() * 4
+    let got: u64 = 0
+    while got < size {
+        let n = C.read_to(d.frames.from, Cairo.data(s) + got, size - got)
+        if n <= 0 { break }
+        got += n.to_u64()
+    }
+    keep_decoder(at, Decoder { n: d.n + 1, ..d })
+    if got < size {
+        Cairo.drop_surface(s)
+        return .None
+    }
+    Cairo.dirty(s)
+    .Some(video.Frame { sample: s, time: video.frame_time_at(d.n, d.fps) })
+}
+
+pub fn decode_sound(at: u64) -> Option<video.Sound> needs { Processes } fails { os.Failed } {
+    let d = decoder(at)
+    if d.heard < 0 { return .None }
+    if d.sound.pid == 0 { d.sound = sound_from(text_at(d.path), d.n, d.fps)? }
+    let bytes = Vec.filled<u8>(SOUND_PIECE, 0)
+    let got: u64 = 0
+    while got < SOUND_PIECE {
+        let n = C.read(d.sound.from, mut bytes.items.slice_mut(got, SOUND_PIECE), SOUND_PIECE - got)
+        if n <= 0 { break }
+        got += n.to_u64()
+    }
+    let samples: Vec<i16> = Vec.with_capacity(got / 2)
+    for i in 0..got / 4 * 2 { samples.push((bytes[i * 2].to_i32() | (bytes[i * 2 + 1].to_i32() << 8) << 16 >> 16).to_i16()) }
+    let time = d.heard * 10_000_000 / video.RATE
+    d.heard += (samples.len() / 2).to_i64()
+    keep_decoder(at, d)
+    if samples.is_empty() { .None } else { .Some(video.Sound { samples, time }) }
+}

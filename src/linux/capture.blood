@@ -76,19 +76,19 @@ pub fn is_hidden(w: u64) -> bool needs { Running } {
     words(d, w, c"_NET_WM_STATE").contains(atom(d, c"_NET_WM_STATE_HIDDEN"))
 }
 
-pub fn window_list(screen: geo.Rect) -> Vec<os.Window> needs { Running } {
+pub fn window_list(screen: geo.Rect) -> Vec<windows.Window> needs { Running } {
     let d = Memory.get().x
     let here = words(d, d.root, c"_NET_CURRENT_DESKTOP")
     let wallpaper = atom(d, c"_NET_WM_WINDOW_TYPE_DESKTOP")
     let list = words(d, d.root, c"_NET_CLIENT_LIST_STACKING")
-    let out: Vec<os.Window> = []
+    let out: Vec<windows.Window> = []
     for i in 0..list.len() {
         let w = list[list.len() - 1 - i]
         let on = words(d, w, c"_NET_WM_DESKTOP")
         if on.len() == 1 && here.len() == 1 && on[0] != here[0] && on[0] != ALL_DESKTOPS { continue }
         if is_hidden(w) || words(d, w, c"_NET_WM_WINDOW_TYPE").contains(wallpaper) { continue }
         let r = geo.intersect(frame_of(w), screen)
-        if r.w > 8 && r.h > 8 { out.push(os.Window { handle: w, rect: r.offset(-screen.x, -screen.y) }) }
+        if r.w > 8 && r.h > 8 { out.push(windows.Window { handle: w, rect: r.offset(-screen.x, -screen.y) }) }
     }
     out
 }
@@ -125,10 +125,10 @@ pub fn start_capture(source: os.Source) -> os.Session needs { Capturing } fails 
     let s = Memory.get()
     let d = s.x
     let area = match source {
-        .Monitor(i) => monitor_list(d).get_view(i) ?? fail os.Failed { what: "monitor", code: 0 }
+        .Monitor(i) => monitor_list(d).get_cloned(i) ?? NO_RECT
         .Window(w) => frame_of(w)
     }
-    if area.is_empty() { fail os.Failed { what: "That window can't be recorded", code: 0 } }
+    if area.is_empty() { fail os.Failed { what: "That part of the screen is gone", code: 0 } }
     let shared = share(d, d.visual, d.depth, area.w, area.h)?
     let redirected = !is_composited(d)
     if redirected { Composite.redirect(d.raw, d.root, AUTOMATIC) }
@@ -209,11 +209,8 @@ priv fn remove_pane(d: XDisplay, p: Pane, on_screen: geo.Rect, pen: u64) needs {
 priv fn painted_parts(p: Pane, r: geo.Rect) -> Vec<geo.Rect> needs { std.Unsafe } {
     if !p.click_through { return [r] }
     let from = std.ffi.Ptr.from_raw<u8>(p.shared.pixels)
-    let is_clear = { x: i32, y: i32 => from.read_at((y * p.shared.stride + x * 4 + 3).to_u64()) == 0 }
     let edge: i32 = 0
-    while edge < r.h / 2 && !is_clear(r.w / 4, edge) { edge += 1 }
-    if edge == 0 { while edge < r.w / 2 && !is_clear(edge, r.h / 4) { edge += 1 } }
-    if edge == 0 { while edge < r.h / 2 && !is_clear(r.w / 4, r.h - 1 - edge) { edge += 1 } }
+    while edge < std.num.min(r.w, r.h) / 2 && from.read_at(((r.h / 4) * p.shared.stride + edge * 4 + 3).to_u64()) != 0 { edge += 1 }
     [
         geo.Rect { h: edge, ..r }, geo.Rect { y: r.bottom() - edge, h: edge, ..r },
         geo.Rect { w: edge, ..r }, geo.Rect { x: r.right() - edge, w: edge, ..r },

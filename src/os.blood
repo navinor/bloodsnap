@@ -11,28 +11,28 @@ pub fn pass(r: Result<(), Failed>) fails { Failed } {
 pub struct Device { win: gpu.Device = gpu.Device {}, accent: u32 }
 
 @derive(Copy)
-pub struct Surface { win: gpu.Surface = gpu.Surface {}, area: geo.Rect }
+pub struct Surface { win: gpu.Surface = gpu.Surface {}, linux: linux.Pane = linux.Pane {}, area: geo.Rect }
 
 @derive(Copy)
 pub struct Session { win: capture.Session = capture.Session {}, w: i32, h: i32, hdr: bool = false }
 
 @derive(Copy)
-pub struct Writer { win: video.Writer = video.Writer {}, fps: i64 }
+pub struct Writer { win: video.Writer = video.Writer {}, linux: u64 = 0, fps: i64 }
 
 @derive(Copy)
-pub struct Reader { win: video.Reader = video.Reader {}, w: i32, h: i32, length: i64, fps: i64 }
+pub struct Reader { win: video.Reader = video.Reader {}, linux: u64 = 0, w: i32, h: i32, length: i64, fps: i64 }
 
 @derive(Copy)
-pub struct Player { win: player.Player = player.Player {}, texture: u64, w: i32, h: i32 }
+pub struct Player { win: player.Player = player.Player {}, linux: u64 = 0, texture: u64, w: i32, h: i32 }
 
 @derive(Copy)
-pub struct Input { win: audio.Input = audio.Input {} }
+pub struct Input { win: audio.Input = audio.Input {}, linux: linux.Stream = linux.Stream {} }
 
 @derive(Copy)
 pub struct Tray { win: win.Tray = win.Tray {} }
 
 @derive(Copy)
-pub struct Child { win: win.Child = win.Child {} }
+pub struct Child { win: win.Child = win.Child {}, linux: linux.Recorder = linux.Recorder {} }
 
 @derive(Copy)
 pub struct Monitor { handle: u64, area: geo.Rect }

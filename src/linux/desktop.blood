@@ -67,17 +67,18 @@ priv fn key_event(e: XEvent, window: u64) needs { Eventful } {
     if is_down && s.typing != 0 { type_text(s.typing, e) }
 }
 
-priv fn type_text(ic: u64, e: XEvent) needs { Eventful } {
+priv fn type_text(ic: u64, pressed: XEvent) needs { Eventful } {
+    let e = pressed
     let out = Vec.filled<u8>(64, 0)
     let sym: u64 = 0
     let status: i32 = 0
     let n = X.look_up(ic, mut e, mut out, 64, mut sym, mut status)
     if n <= 0 { return }
-    let text = out.slice(0, n.to_u64()).to_text()
+    let text = std.bytes.to_str(out.slice(0, n.to_u64())) ?? ""
     for unit in text.chars() { Memory.push(.Typed { unit }) }
 }
 
-/// Sleeps until X11, the tray, the stop signal or `also` has something, or the time is up.
+/// Sleeps until X11, the tray or `also` has something, or the time is up.
 pub fn wait_for(ms: i32, also: i32) needs { Eventful } {
     let s = Memory.get()
     if X.pending(s.x.raw) != 0 { return }
@@ -86,9 +87,9 @@ pub fn wait_for(ms: i32, also: i32) needs { Eventful } {
         let fd: i32 = -1
         if Dbus.fd(s.bus, mut fd) != 0 { list.push(Watch { fd }) }
     }
-    if s.stop >= 0 { list.push(Watch { fd: s.stop }) }
     if also >= 0 { list.push(Watch { fd: also }) }
-    let _ = C.poll(mut list, list.len(), ms)
+    let n = list.len()
+    let _ = C.poll(mut list, n, ms)
 }
 
 pub fn is_ready(fd: i32) -> bool needs { C } {
@@ -171,9 +172,12 @@ pub fn folder_from(text: str, home: str, name: str) -> Option<str> {
     for line in text.lines() {
         let pair = std.text.split_once(line, "=") ?? continue
         if pair.before.trim() != name { continue }
-        let path = pair.after.replace("\"", "").replace("$$HOME", home)
-        while path.len() > 1 && path.ends_with("/") { path = path[..path.len() - 1].to_owned() }
-        if path.starts_with("/") && path != home { return .Some(path) }
+        let quoted = std.text.replace(pair.after, "\"", "")
+        let path = std.text.replace(quoted, "$$HOME", home)
+        let end = path.len()
+        while end > 1 && path.byte(end - 1) == '/' { end -= 1 }
+        let folder: view str = path[..end]
+        if folder.starts_with("/") && folder != home { return .Some(folder.to_owned()) }
     }
     .None
 }
