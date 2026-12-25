@@ -109,6 +109,20 @@ pub fn rest(also: i32) needs { Eventful } {
     wait_for(ANY_LENGTH, also)
 }
 
+/// What the launcher's right-click menu asks for.
+priv fn asked(word: str) -> Option<os.Event> {
+    match word {
+        "--screenshot" => .Some(.Tray { command: .Capture })
+        "--record" => .Some(.Tray { command: .Record })
+        "--settings" => .Some(.Tray { command: .Settings })
+        "--quit" => .Some(.Quit)
+        _ => .None
+    }
+}
+
+/// Another start of Bloodsnap wrote its argument to our window.
+pub fn hear_other(word: str) needs { Memory } { Memory.push(asked(word) ?? .Tray { command: .Capture }) }
+
 pub fn start_desktop(session: bool) -> Option<u64> needs { Eventful, XCallbacks, std.sys.Env } fails { os.Failed } {
     let args = std.os.args()
     let word = if args.is_empty() { "" } else { args[0].clone() }
@@ -133,9 +147,13 @@ pub fn start_desktop(session: bool) -> Option<u64> needs { Eventful, XCallbacks,
     let name = atom(d, c"_BLOODSNAP")
     let other = X.owner(d.raw, name)
     if other != 0 {
-        let _ = X.set_property(d.raw, other, atom(d, c"_BLOODSNAP_OPEN"), atom(d, c"UTF8_STRING"), 8, REPLACE_PROPERTY, [49], 1)
+        let _ = X.set_property(d.raw, other, atom(d, c"_BLOODSNAP_OPEN"), atom(d, c"UTF8_STRING"), 8, REPLACE_PROPERTY, std.bytes.of_str(word), word.len().to_i32())
         let _ = X.sync(d.raw, 0)
         return .None
+    }
+    if asked(word) is .Some(e) {
+        if e is .Quit { return .None }
+        Memory.push(e)
     }
     let _ = X.own(d.raw, name, app, 0)
     let _ = X.flush(d.raw)

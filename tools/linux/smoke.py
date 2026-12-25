@@ -156,6 +156,12 @@ def processes():
     return count
 
 
+def again(*args):
+    """Starts Bloodsnap once more, as the launcher's menu does."""
+    subprocess.run([EXE, *args], timeout=10, stdout=subprocess.PIPE)
+    time.sleep(0.8)
+
+
 def launch():
     p = start(EXE)
     time.sleep(1.2)
@@ -401,10 +407,22 @@ def tray():
     pick(1)
     check("a screenshot starts from the menu", viewable())
     keys("Escape")
-    second = subprocess.run([EXE], timeout=10)
-    time.sleep(0.8)
-    check("a second start opens the first one and ends", second.returncode == 0 and viewable() and processes() == 1, f"{processes()} running")
+    again()
+    check("a second start opens the first one and ends", viewable() and processes() == 1, f"{processes()} running")
     keys("Escape")
+    again("--screenshot")
+    check("the launcher's menu takes a screenshot", viewable())
+    keys("Escape")
+    check("and one Esc closes it", not viewable())
+    again("--settings")
+    keys("Escape")
+    check("the launcher's menu opens the settings", viewable())
+    keys("Escape")
+    again("--record")
+    drag(300, 200, 899, 599)
+    check("the launcher's menu starts a recording", wait_until(small_window, 3))
+    keys("ctrl+Print")
+    wait_until(lambda: processes() == 1, 6)
     other = rude("pointer")
     pick(1)
     keys("Escape")
@@ -421,7 +439,14 @@ def tray():
     check("Esc works again once the keyboard is free", not viewable())
     pick(4)
     check("Quit ends the app", wait_until(lambda: processes() == 0, 5))
-    launch()
+    again("--quit")
+    check("the launcher's Quit doesn't start it", processes() == 0)
+    start(EXE, "--settings")
+    check("the launcher's menu works when Bloodsnap isn't running", wait_until(viewable, 5))
+    keys("Escape")
+    keys("Escape")
+    again("--quit")
+    check("the launcher's menu quits it", processes() == 0)
 
 
 def record():

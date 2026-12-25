@@ -177,7 +177,7 @@ pub fn property_changed(e: XEvent) needs { Memory, Xlib } {
             let _ = X.delete_property(d.raw, w, name)
             let _ = X.flush(d.raw)
         }
-        if name == atom(d, c"_BLOODSNAP_OPEN") { Memory.push(.Tray { command: .Capture }) }
+        if name == atom(d, c"_BLOODSNAP_OPEN") { hear_other(property_text(d, w, c"_BLOODSNAP_OPEN")) }
         return
     }
     if !is_deleted { return }
