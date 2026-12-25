@@ -7,7 +7,6 @@ const REGULAR_HOTKEY: u64 = 2
 const VK_SNAPSHOT: u32 = 0x2c
 const MOD_CONTROL: u32 = 0x2
 const MOD_NOREPEAT: u32 = 0x4000
-const TRAY_MESSAGE: u32 = 0x8001
 const TRAY_COMMAND: u32 = 0x111
 const TRAY_SET_VERSION: u32 = 4
 const TRAY_OPEN: u64 = 1
@@ -16,10 +15,9 @@ const TRAY_RECORD: u64 = 3
 const TRAY_SETTINGS: u64 = 4
 const WM_NULL: u32 = 0x0
 const WM_CONTEXTMENU: u32 = 0x7b
-const WM_RBUTTONDOWN: u32 = 0x204
-const WM_RBUTTONUP: u32 = 0x205
 const WM_LBUTTONDBLCLK: u32 = 0x203
 const TPM_RIGHTBUTTON: u32 = 0x2
+const TPM_RETURNCMD: u32 = 0x100
 const WAIT_TIMEOUT: u32 = 258
 const ICON_ID: u64 = 101
 const MENU_FADE: u32 = 300
@@ -42,7 +40,7 @@ priv fn add_tray(hwnd: u64) -> win.TrayIcon needs { win.Api } {
     let icon = win.Api.load_icon(win.Api.module(0), ICON_ID)
     if icon == 0 { icon = win.Api.load_icon(0, 32512) }
     let data = win.TrayIcon {
-        size: 976, hwnd, id: 1, flags: 0x7, callback: TRAY_MESSAGE,
+        size: 976, hwnd, id: 1, flags: 0x7, callback: win.TRAY_MESSAGE,
         icon, tip: [0; 128], state: 0, state_mask: 0,
         info: [0; 256], timeout: 0, info_title: [0; 64], info_flags: 0,
         guid: com.Guid { a: 0, b: 0, c: 0, d: [0; 8] }, balloon_icon: 0,
@@ -68,8 +66,9 @@ priv fn tray_menu(hwnd: u64) needs { win.Api } {
     let p = geo.Point { x: 0, y: 0 }
     let _ = win.Api.cursor_pos(mut p)
     let _ = win.Api.set_foreground(hwnd)
-    let _ = win.Api.track_menu(menu, TPM_RIGHTBUTTON, p.x, p.y, 0, hwnd, 0)
+    let picked = win.Api.track_menu(menu, TPM_RIGHTBUTTON | TPM_RETURNCMD, p.x, p.y, 0, hwnd, 0)
     let _ = win.Api.post(hwnd, WM_NULL, 0, 0)
+    if picked != 0 { let _ = win.Api.post(hwnd, TRAY_COMMAND, picked.to_u64(), 0) }
     let _ = win.Api.destroy_menu(menu)
 }
 
@@ -91,9 +90,9 @@ priv fn handle(mut a: app.App, m: win.Msg) needs { app.Running } fails { com.Fai
         }
         return
     }
-    if m.id == TRAY_MESSAGE {
-        let event = m.lparam.to_u32()
-        if event == WM_RBUTTONDOWN || event == WM_RBUTTONUP || event == WM_CONTEXTMENU { tray_menu(m.hwnd) }
+    if m.id == win.TRAY_EVENT {
+        let event = m.wparam.to_u32()
+        if event == WM_CONTEXTMENU { tray_menu(m.hwnd) }
         if event == WM_LBUTTONDBLCLK { let _ = win.Api.post(m.hwnd, TRAY_COMMAND, TRAY_OPEN, 0) }
         return
     }

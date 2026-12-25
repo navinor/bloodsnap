@@ -1,0 +1,17 @@
+namespace win
+
+test "a tray right click sent straight to the window reaches the message loop" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { Api, Thunks } {
+            let class = wide("STATIC")
+            let hwnd = Api.create_window(0, class, class, 0x80000000, 0, 0, 0, 0, 0, 0, Api.module(0), 0)
+            assert hwnd != 0
+            defer { let _ = Api.destroy_window(hwnd) }
+            let icon_one_context_menu: i64 = 0x1007b
+            let _ = window_proc(hwnd, TRAY_MESSAGE, 0, icon_one_context_menu)
+            let m = Msg { hwnd: 0, id: 0, wparam: 0, lparam: 0, time: 0, x: 0, y: 0 }
+            assert Api.peek(mut m, hwnd, TRAY_EVENT, TRAY_EVENT, 1) != 0
+            assert m.wparam == 0x7b
+        }
+    }
+}
