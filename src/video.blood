@@ -20,7 +20,7 @@ pub fn bitrate(q: settings.Quality, w: i32, h: i32) -> u64 {
     }
 }
 
-priv fn rate_for(q: settings.Quality, w: i32, h: i32, fps: i64) -> u64 {
+pub fn rate_for(q: settings.Quality, w: i32, h: i32, fps: i64) -> u64 {
     let base = bitrate(q, w, h)
     if fps <= 30 { base * 3 / 4 } else if fps > 60 { base * 3 / 2 } else { base }
 }
