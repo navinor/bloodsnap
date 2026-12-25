@@ -67,6 +67,7 @@ pub struct App {
     record_request: Option<RecordRequest> = .None
     settings: settings.Values = settings.Values {}
     settings_path: str = ""
+    listening: Option<ui.Action> = .None
 }
 
 pub bundle Running = { record.Recording, clip.Clipping, output.Wic, std.sys.Fs, std.Unsafe }
@@ -321,6 +322,7 @@ priv fn cursor(a: App) -> u64 {
 
 pub fn pointer_down(mut a: App) needs { Running } {
     a.focus = .None
+    a.listening = .None
     a.dirty = true
     if has_movable_bar(a) && ui.covers(a.panels, a.pointer) { a.bar_from = .Some(a.pointer) }
     if a.hover == .Some(.Strip) {
@@ -414,6 +416,10 @@ priv fn begin_or_request_recording(mut a: App, source: capture.Source, wanted: g
 
 pub fn handle_input(mut a: App, m: win.Msg) needs { Running } fails { com.Failed, std.sys.IoError } {
     if a.mode == .Idle { return }
+    if a.listening.is_some() && m.id >= 0x100 && m.id <= 0x105 {
+        hear(mut a, m)
+        return
+    }
     let p = geo.Point { x: m.lparam.to_i16().to_i32(), y: (m.lparam >> 16).to_i16().to_i32() }
     match m.id {
         0x200 => pointer_move(mut a, p)
@@ -464,6 +470,7 @@ pub fn act(mut a: App, action: ui.Action) needs { Running } fails { com.Failed, 
             layout(mut a)
         }
         .Preset { .. } | .Fps { .. } | .Codec { .. } | .GifFps { .. } | .GifSize { .. } | .Hdr | .SystemSound | .Microphone | .AutoCopy | .CopyShot => change_setting(mut a, action)
+        .Shortcut { .. } => a.listening = .Some(action)
         .Full => if a.recording {
             let mon = a.monitor
             let area = a.area

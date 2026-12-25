@@ -1,7 +1,11 @@
 namespace app
 
 const PANEL_W: i32 = 480
-const PANEL_H: i32 = 556
+const PANEL_H: i32 = 636
+
+pub const QUICK_HOTKEY: u64 = 1
+pub const FULL_HOTKEY: u64 = 2
+const NO_REPEAT: u32 = 0x4000
 
 priv fn push_segment(mut buttons: Vec<ui.Button>, actions: Vec<ui.Action>, x: i32, y: i32, total_w: i32, h: i32, gap: i32) {
     let n = actions.len().to_i32()
@@ -32,9 +36,11 @@ pub fn settings_panel(a: App) -> ui.Panel {
     push_segment(mut buttons, [.GifSize { max_dim: 1280 }, .GifSize { max_dim: 1920 }, .GifSize { max_dim: 0 }], ctrl_x, ui.px(276, s), ctrl_w, row_h, gap)
     let switches: [ui.Action; 5] = [.Hdr, .SystemSound, .Microphone, .AutoCopy, .CopyShot]
     for i in 0..switches.len() {
-        let rect = geo.Rect { x: ui.px(10, s), y: ui.px(330 + 44 * i.to_i32(), s), w: w - ui.px(20, s), h: ui.px(42, s) }
+        let rect = geo.Rect { x: ui.px(10, s), y: ui.px(330 + 36 * i.to_i32(), s), w: w - ui.px(20, s), h: ui.px(34, s) }
         buttons.push(ui.Button { action: switches[i], rect })
     }
+    push_segment(mut buttons, [.Shortcut { quick: true, keys: a.settings.quick_key }], ctrl_x, ui.px(552, s), ctrl_w, row_h, gap)
+    push_segment(mut buttons, [.Shortcut { quick: false, keys: a.settings.full_key }], ctrl_x, ui.px(590, s), ctrl_w, row_h, gap)
     if a.picture == 0 {
         let rect = geo.Rect { x: w - ui.px(46, s), y: ui.px(12, s), w: ui.px(36, s), h: ui.px(32, s) }
         buttons.push(ui.Button { action: .Close, rect })
@@ -60,6 +66,10 @@ pub fn paint_settings(a: App) needs { Running } fails { com.Failed } {
     draw.caption(a.g, "Frame rate", geo.Rect { x: left, y: r.y + ui.px(238, s), w: label_w, h: row_h }, 14.0 * s, 450, 0xf2f2f2)?
     draw.caption(a.g, "Max size", geo.Rect { x: left, y: r.y + ui.px(276, s), w: label_w, h: row_h }, 14.0 * s, 450, 0xf2f2f2)?
     draw.fill(a.g, geo.Rect { x: left, y: r.y + ui.px(322, s), w: inner_w, h: 1 }, 0xffffff, 0.12)
+    draw.fill(a.g, geo.Rect { x: left, y: r.y + ui.px(518, s), w: inner_w, h: 1 }, 0xffffff, 0.12)
+    draw.caption(a.g, "Shortcuts", geo.Rect { x: left, y: r.y + ui.px(526, s), w: inner_w, h: ui.px(20, s) }, 13.0 * s, 600, 0xbcbcbc)?
+    draw.caption(a.g, "Quick copy", geo.Rect { x: left, y: r.y + ui.px(552, s), w: label_w, h: row_h }, 14.0 * s, 450, 0xf2f2f2)?
+    draw.caption(a.g, "Full capture", geo.Rect { x: left, y: r.y + ui.px(590, s), w: label_w, h: row_h }, 14.0 * s, 450, 0xf2f2f2)?
 }
 
 pub fn change_setting(mut a: App, action: ui.Action) needs { Running } {
@@ -77,9 +87,55 @@ pub fn change_setting(mut a: App, action: ui.Action) needs { Running } {
         .CopyShot => v.copy_shot = !v.copy_shot
         _ => return
     }
+    let _ = store(mut a, v)
+}
+
+priv fn store(mut a: App, v: settings.Values) -> bool needs { Running } {
     if (try settings.save(a.settings_path, v)).is_err() {
         complain(a, "Could not save settings to ${a.settings_path}")
-        return
+        return false
     }
     a.settings = v
+    true
+}
+
+pub fn use_shortcuts(v: settings.Values) -> Option<settings.Shortcut> needs { win.Api } {
+    let _ = win.Api.unregister_hotkey(0, QUICK_HOTKEY.to_i32())
+    let _ = win.Api.unregister_hotkey(0, FULL_HOTKEY.to_i32())
+    let quick = win.Api.register_hotkey(0, QUICK_HOTKEY.to_i32(), v.quick_key.mods | NO_REPEAT, v.quick_key.key) != 0
+    let full = win.Api.register_hotkey(0, FULL_HOTKEY.to_i32(), v.full_key.mods | NO_REPEAT, v.full_key.key) != 0
+    if !quick { .Some(v.quick_key) } else if !full { .Some(v.full_key) } else { .None }
+}
+
+priv fn hear(mut a: App, m: win.Msg) needs { Running } {
+    let key = m.wparam.to_u32()
+    let is_down = m.id == 0x100 || m.id == 0x104
+    if is_down && key == 27 {
+        a.listening = .None
+        a.dirty = true
+        return
+    }
+    // Windows only reports Print Screen when it is released.
+    if !is_down && key != settings.PRINT_SCREEN { return }
+    let mods: u32 = 0
+    if win.Api.key_state(17) < 0 { mods |= settings.CTRL }
+    if win.Api.key_state(18) < 0 { mods |= settings.ALT }
+    if win.Api.key_state(16) < 0 { mods |= settings.SHIFT }
+    set_shortcut(mut a, settings.Shortcut { mods, key })
+}
+
+pub fn set_shortcut(mut a: App, keys: settings.Shortcut) needs { Running } {
+    let .Some(.Shortcut { quick, .. }) = a.listening else { return }
+    if !settings.is_usable(keys) { return }
+    a.listening = .None
+    let old = a.settings
+    let v = settings.with_shortcut(old, quick, keys)
+    if use_shortcuts(v) is .Some(taken) {
+        let _ = use_shortcuts(old)
+        complain(a, "${settings.shortcut_name(taken)} is already used by another app")
+    } else if !store(mut a, v) {
+        let _ = use_shortcuts(old)
+    }
+    if a.focus.is_some() { a.focus = .Some(.Shortcut { quick, keys: if quick { a.settings.quick_key } else { a.settings.full_key } }) }
+    layout(mut a)
 }

@@ -58,6 +58,7 @@ priv fn active(a: App) -> Vec<ui.Action> {
             .GifFps { value: v.gif_fps },
             .GifSize { max_dim: v.gif_max_dim },
         ]
+        if a.listening is .Some(l) { on.push(l) }
         if v.hdr { on.push(.Hdr) }
         if v.system_sound { on.push(.SystemSound) }
         if v.microphone { on.push(.Microphone) }

@@ -112,6 +112,7 @@ pub extern service Api {
     fn allow_foreground(pid: u32) -> i32 = "AllowSetForegroundWindow"
     fn set_affinity(h: u64, a: u32) -> i32 = "SetWindowDisplayAffinity"
     fn register_hotkey(h: u64, id: i32, mods: u32, key: u32) -> i32 = "RegisterHotKey"
+    fn unregister_hotkey(h: u64, id: i32) -> i32 = "UnregisterHotKey"
     fn peek(mut m: Msg, h: u64, lo: u32, hi: u32, remove: u32) -> i32 = "PeekMessageW"
     fn translate(m: Msg) -> i32 = "TranslateMessage"
     fn dispatch(m: Msg) -> i64 = "DispatchMessageW"

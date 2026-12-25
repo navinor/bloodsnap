@@ -2,11 +2,6 @@ namespace bloodsnap
 
 const HOTKEY: u32 = 0x312
 const QUIT: u32 = 0x12
-const QUICK_HOTKEY: u64 = 1
-const REGULAR_HOTKEY: u64 = 2
-const VK_SNAPSHOT: u32 = 0x2c
-const MOD_CONTROL: u32 = 0x2
-const MOD_NOREPEAT: u32 = 0x4000
 const TRAY_COMMAND: u32 = 0x111
 const TRAY_SET_VERSION: u32 = 4
 const TRAY_OPEN: u64 = 1
@@ -98,12 +93,14 @@ priv fn handle(mut a: app.App, mut child: Option<worker.Child>, m: win.Msg) need
             return
         }
         if a.mode == .Idle {
-            a.quick_shot = m.wparam == QUICK_HOTKEY
+            a.quick_shot = m.wparam == app.QUICK_HOTKEY
             start(mut a)?
         } else if a.mode == .Countdown {
             app.close(mut a)
         } else if a.mode == .Record {
             app.stop_recording(mut a)?
+        } else {
+            app.set_shortcut(mut a, settings.Shortcut { mods: (m.lparam & 7).to_u32(), key: ((m.lparam >> 16) & 0xffff).to_u32() })
         }
         return
     }
@@ -213,9 +210,8 @@ priv fn run() needs { app.Running, win.Thunks, std.sys.Env } fails { com.Failed 
     let tray_hwnd = win.Api.create_window(0, win.wide("BloodsnapSurface"), win.wide("Bloodsnap"), 0x80000000, 0, 0, 0, 0, 0, 0, win.Api.module(0), 0)
     if tray_hwnd == 0 { fail com.Failed { what: "tray window", code: win.Api.last_error().to_i32() } }
     let tray = add_tray(tray_hwnd)
-    if win.Api.register_hotkey(0, QUICK_HOTKEY.to_i32(), MOD_NOREPEAT, VK_SNAPSHOT) == 0 || win.Api.register_hotkey(0, REGULAR_HOTKEY.to_i32(), MOD_CONTROL | MOD_NOREPEAT, VK_SNAPSHOT) == 0 {
-        remove_tray(mut tray)
-        fail com.Failed { what: "Print Screen is already used by another app", code: 0 }
+    if app.use_shortcuts(a.settings) is .Some(taken) {
+        app.complain(a, "${settings.shortcut_name(taken)} is already used by another app. Right-click the Bloodsnap icon and open Settings to pick another shortcut.")
     }
     let running = true
     while running {
