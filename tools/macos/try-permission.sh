@@ -26,4 +26,24 @@ step 4-shortcut-with-permission 0
 "$drive" key 53
 pgrep -x bloodsnap && echo "the same app is still running" | tee -a "$out/result.txt"
 killall bloodsnap
+sleep 1
+
+# Starts it again, and then an update: the same app with another version number, signed the same way.
+try() {
+  open -n "$2"
+  sleep 3
+  "$drive" key 18 cmd shift
+  "$drive" await > "$out/await.txt" && echo "$1: captures" | tee -a "$out/result.txt" || echo "$1: does not capture" | tee -a "$out/result.txt"
+  step "$1" 0
+  "$drive" key 53
+  killall bloodsnap
+  sleep 1
+}
+try 5-started-again "$app"
+cp -R "$app" "$out/../before-update.app"
+/usr/libexec/PlistBuddy -c 'Set :CFBundleVersion 99.0.0' "$app/Contents/Info.plist"
+codesign --force --sign - "$app"
+try 6-after-an-update "$app"
+rm -rf "$app"
+mv "$out/../before-update.app" "$app"
 exit $worked

@@ -67,6 +67,15 @@ Drag the capture bar or the recording bar to move it out of the way.
 
 ### macOS
 
+The app has no paid Apple signature, so macOS blocks a downloaded copy until you allow it:
+
+1. Unzip it, move `Bloodsnap.app` to Applications and open it. macOS says it can't check the app. Choose **Done**, not **Move to Trash**.
+2. Open **System Settings > Privacy & Security**, scroll down to Security and choose **Open Anyway**. The button is there for [about an hour](https://support.apple.com/guide/mac-help/mh40616/mac) after step 1.
+3. Confirm with your password.
+4. Bloodsnap asks to record the screen and audio. Turn it on under **Privacy & Security > Screen & System Audio Recording**, then press the shortcut again.
+
+After an update, repeat these steps. macOS [ties the permission to one exact build](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements) of an app without a paid signature. If Bloodsnap is already in the list but can't see the screen, remove it with the minus button and add it again.
+
 Bloodsnap sits in the menu bar. Click its icon for the menu.
 
 | Key | Action |
@@ -77,8 +86,6 @@ Bloodsnap sits in the menu bar. Click its icon for the menu.
 
 Shortcuts can use Command, Option and Shift, but not the Control key.
 
-- **Permission.** macOS asks for Screen & System Audio Recording the first time. Turn Bloodsnap on in System Settings, under Privacy & Security, and press the shortcut again.
-- **Opening it.** The app has no paid Apple signature, so macOS blocks a downloaded copy. Try to open it once, then choose **Open Anyway** in System Settings, under Privacy & Security. An update counts as a new app, so macOS asks for the permission again.
 - **Files.** Screenshots go to `Pictures/Screenshots`, recordings to `Movies/Screen Recordings`, and settings to `~/Library/Application Support/Bloodsnap`.
 - **HDR.** Screens are always captured in normal colors.
 
