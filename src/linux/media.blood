@@ -2,7 +2,7 @@ namespace linux
 
 @derive(Copy)
 @repr(C)
-pub struct Encoder { frames: Process, sound: Process, heard: i64 = 0, size: u64, path: u64, frames_path: u64, sound_path: u64 }
+pub struct Encoder { frames: Process, sound: Process, heard: i64 = 0, fps: i64, size: u64, last: u64 = 0, sent: i64 = -1, wanted: i64 = -1, path: u64, frames_path: u64, sound_path: u64 }
 
 @derive(Copy)
 @repr(C)
@@ -61,24 +61,50 @@ pub fn start_encoder(path: str, w: i32, h: i32, fps: i64, prefs: settings.Values
     let dir = "${user_folder(.AppData)?}/Bloodsnap/temp"
     if (try std.sys.Fs.make_dir_all(dir)).is_err() { fail os.Failed { what: dir, code: 0 } }
     let stem = "$dir/part_${ticks()}"
-    let args: Vec<str> = ["ffmpeg", "-loglevel", "error", "-y", "-f", "rawvideo", "-pixel_format", "bgr0", "-video_size", "${w}x$h", "-framerate", "$fps", "-i", "pipe:0", "-vf", "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p", "-c:v", name.clone()]
+    let args: Vec<str> = ["ffmpeg", "-loglevel", "error", "-y", "-f", "matroska", "-i", "pipe:0", "-vf", "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,fps=$fps", "-c:v", name.clone()]
     args.append_move(encoder_options(name, prefs.quality, video.rate_for(prefs.quality, w, h, fps)))
     args.append_move(["-g", "${fps * 2}", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv", "$stem.mp4"])
     let frames = start_process(args, true, false, false)?
     errdefer stop_process(frames)
+    if !send_bytes(frames.to, stream_head(w, h, fps)) { fail os.Failed { what: "The video encoder stopped", code: 0 } }
     let bits = if prefs.quality == .Compact { "96k" } else { "128k" }
     let sound = start_process(["ffmpeg", "-loglevel", "error", "-y", "-f", "s16le", "-ar", "48000", "-ac", "2", "-i", "pipe:0", "-c:a", "aac", "-b:a", bits, "$stem.m4a"], true, false, false)?
-    put(Encoder { frames, sound, size: w.to_u64() * h.to_u64() * 4, path: heap_text(path), frames_path: heap_text("$stem.mp4"), sound_path: heap_text("$stem.m4a") })
+    put(Encoder { frames, sound, fps, size: w.to_u64() * h.to_u64() * 4, path: heap_text(path), frames_path: heap_text("$stem.mp4"), sound_path: heap_text("$stem.m4a") })
 }
 
 priv fn encoder(at: u64) -> Encoder needs { std.Unsafe } { std.ffi.Ptr.from_raw<Encoder>(at).read() }
 
 priv fn keep_encoder(at: u64, e: Encoder) needs { std.Unsafe } { std.ffi.MutPtr.from_raw<Encoder>(at).write(e) }
 
-pub fn encode_frame(at: u64, texture: u64) needs { Processes, Cairo } fails { os.Failed } {
+/// A picture that was sent already carries the encoder's mark and is not sent again: `ffmpeg` repeats it until the next one.
+pub fn encode_frame(at: u64, texture: u64, n: i64) needs { Processes, Cairo } fails { os.Failed } {
     let e = encoder(at)
-    Cairo.flush(texture)
-    if !send_all(e.frames.to, Cairo.data(texture), e.size) { fail os.Failed { what: "The video encoder stopped", code: 0 } }
+    e.wanted = n
+    if Cairo.mark_of(texture, at) == 0 {
+        Cairo.flush(texture)
+        send_frame(e, texture, n)?
+        let _ = Cairo.mark(texture, at, at, 0)
+        if e.last != 0 { Cairo.drop_surface(e.last) }
+        e.last = Cairo.keep_surface(texture)
+        e.sent = n
+    }
+    keep_encoder(at, e)
+}
+
+priv fn send_frame(e: Encoder, texture: u64, n: i64) needs { Processes, Cairo } fails { os.Failed } {
+    if !send_bytes(e.frames.to, frame_head(n, e.fps, e.size)) || !send_all(e.frames.to, Cairo.data(texture), e.size) {
+        fail os.Failed { what: "The video encoder stopped", code: 0 }
+    }
+}
+
+priv fn send_bytes(fd: i32, bytes: std.bytes.Bytes) -> bool needs { C } {
+    let sent: u64 = 0
+    while sent < bytes.len() {
+        let n = C.write(fd, bytes.view_of()[sent..bytes.len()], bytes.len() - sent)
+        if n <= 0 { return false }
+        sent += n.to_u64()
+    }
+    true
 }
 
 pub fn encode_sound(at: u64, samples: Vec<i16>, position: i64) needs { Processes } fails { os.Failed } {
@@ -86,18 +112,14 @@ pub fn encode_sound(at: u64, samples: Vec<i16>, position: i64) needs { Processes
     let bytes = std.bytes.Bytes.new()
     for _ in 0..std.num.max(position - e.heard, 0) { bytes.push_u32_le(0) }
     for s in samples { bytes.push_u16_le((s.to_i32() & 0xffff).to_u16()) }
-    let sent: u64 = 0
-    while sent < bytes.len() {
-        let n = C.write(e.sound.to, bytes.view_of()[sent..bytes.len()], bytes.len() - sent)
-        if n <= 0 { fail os.Failed { what: "The sound encoder stopped", code: 0 } }
-        sent += n.to_u64()
-    }
+    if !send_bytes(e.sound.to, bytes) { fail os.Failed { what: "The sound encoder stopped", code: 0 } }
     e.heard = std.num.max(position, e.heard) + (samples.len() / 2).to_i64()
     keep_encoder(at, e)
 }
 
-pub fn finish_encoder(at: u64) needs { Processes, std.sys.Fs } fails { os.Failed } {
+pub fn finish_encoder(at: u64) needs { Processes, Cairo, std.sys.Fs } fails { os.Failed } {
     let e = encoder(at)
+    if e.wanted > e.sent { send_frame(e, e.last, e.wanted)? }
     shut(e.frames.to)
     shut(e.sound.to)
     let whole = join_process(e.frames)
@@ -111,8 +133,9 @@ pub fn finish_encoder(at: u64) needs { Processes, std.sys.Fs } fails { os.Failed
     drop_encoder(at)
 }
 
-pub fn drop_encoder(at: u64) needs { Processes, std.sys.Fs } {
+pub fn drop_encoder(at: u64) needs { Processes, Cairo, std.sys.Fs } {
     let e = encoder(at)
+    if e.last != 0 { Cairo.drop_surface(e.last) }
     stop_process(e.frames)
     stop_process(e.sound)
     for path in [e.frames_path, e.sound_path] {

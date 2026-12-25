@@ -1,13 +1,16 @@
 #!/bin/bash
-# Usage: package.sh EXE. Writes a .deb and a .tar.gz to dist/.
+# Builds Bloodsnap and writes a .deb and a .tar.gz to dist/.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-exe=$(realpath "$1")
 version=$(sed -n 's/.*NUMBER: str = "\(.*\)"/\1/p' src/version.blood)
 [ -n "$version" ]
 work=$(mktemp -d)
 trap 'rm -r "$work"' EXIT
 mkdir -p dist
+
+exe="$work/bloodsnap"
+# Packed relocations would need glibc 2.36, and Ubuntu 22.04 has 2.35.
+BLOOD_NO_RELR=1 blood build bloodsnap.main -o "$exe"
 
 deb="$work/deb"
 install -Dm755 "$exe" "$deb/usr/bin/bloodsnap"

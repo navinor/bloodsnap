@@ -74,9 +74,7 @@ jobs:
         run: blood test --skip-tag gpu --skip-tag windows
 
       - name: Package
-        run: |
-          blood build bloodsnap.main -o bloodsnap
-          bash tools/linux/package.sh bloodsnap
+        run: bash tools/linux/package.sh
 
       - name: Save compiled code
         if: github.ref == 'refs/heads/master'

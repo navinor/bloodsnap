@@ -131,8 +131,7 @@ On Linux you need Blood, Clang 16 or newer, and these packages on Debian and Ubu
 ```sh
 sudo apt install clang lld libx11-dev libx11-xcb-dev libxext-dev libxrandr-dev libxfixes-dev libxcomposite-dev libcairo2-dev libpango1.0-dev libdbus-1-dev libpulse-dev ffmpeg
 blood test --skip-tag gpu --skip-tag windows
-blood build bloodsnap.main -o bloodsnap
-bash tools/linux/package.sh bloodsnap
+bash tools/linux/package.sh
 ```
 
 `tools/linux/smoke.sh` drives the finished app on virtual desktops, so it never touches your own screen.
