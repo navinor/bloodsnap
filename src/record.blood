@@ -96,7 +96,8 @@ pub fn Recorder.step(mut r: Recorder, g: os.Device) needs { Recording } fails { 
     }
     if r.latest == 0 { return }
     if r.frames == 0 && r.clock.origin == 0 { r.clock.origin = os.Clock.now() }
-    r.clock.skip_sleep(os.Clock.now())
+    // The clock stops by itself while Linux sleeps, so there a gap is only a slow encoder.
+    if !(std.os.target() is .Linux) { r.clock.skip_sleep(os.Clock.now()) }
     let live = r.clock.paused.is_none()
     if r.system is .Some(i) {
         let input = i
