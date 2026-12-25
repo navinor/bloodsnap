@@ -79,6 +79,16 @@ jobs:
           wait $drive
           wait $retina
 
+      # Pull requests from forks have no certificate, so their builds are signed ad hoc.
+      - name: Check the signature
+        if: ${{ !cancelled() }}
+        env:
+          SIGNED: ${{ secrets.MACOS_CERTIFICATE != '' }}
+        run: |
+          codesign -d -r- dist/Bloodsnap.app | tee needs.txt
+          [ "$SIGNED" = false ] || grep -qi 'certificate leaf = H"827F92F47C7F9874A0652273A1FE054FA528BAFF"' needs.txt
+          [ ! -e .build/signing.p12 ] && [ ! -e .build/signing.keychain-db ]
+
       # A loopback sound device, so that a played sound comes in as the microphone.
       - name: Add a microphone
         if: ${{ !cancelled() }}

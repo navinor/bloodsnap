@@ -75,14 +75,15 @@ quit
 killall afplay
 rm -f "$settings"
 
-# An update: the same app with another version number, signed the same way. The README says that it needs permission again.
+# An update without the certificate: the same app with another version number, signed ad hoc. It needs permission again.
+# try-certificate.sh does the same with a certificate.
 cp -R "$app" "$out/../before-update.app"
 /usr/libexec/PlistBuddy -c 'Set :CFBundleVersion 99.0.0' "$app/Contents/Info.plist"
 codesign --force --sign - "$app"
 open -n "$app"
 sleep 3
 drive key 18 cmd shift
-"$driver" await && fail "an update kept its permission, so the README is wrong"
+"$driver" await && fail "an update signed ad hoc kept the permission"
 step 8-after-an-update 0
 quit
 rm -rf "$app"
