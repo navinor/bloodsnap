@@ -152,16 +152,17 @@ priv fn turn(mut a: app.App) -> bool needs { app.Running } fails { com.Failed, s
     } else if a.mode is .Countdown | .Record | .Trim {
         let _ = win.Api.wait_input(0, 0, 0, wait, 0x4ff)
     } else if a.mode == .Idle {
-        rest()
+        rest(a.g)
     } else {
         let _ = win.Api.wait_message()
     }
     true
 }
 
-priv fn rest() needs { win.Api } {
+priv fn rest(g: gpu.Device) needs { com.Windows } {
     let _ = win.Api.coarse_timer(1)
     if win.Api.wait_input(0, 0, 0, IDLE_AFTER, 0x4ff) == WAIT_TIMEOUT {
+        gpu.trim(g)
         let _ = win.Api.trim_memory(-1, -1, -1)
         let _ = win.Api.wait_message()
     }

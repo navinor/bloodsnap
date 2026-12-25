@@ -13,12 +13,12 @@ pub fn open_recorded_clip(mut a: App, done: record.Finished) needs { Running } f
 
 pub fn show_clip(mut a: App, move c: clip.Clip) needs { Running } fails { com.Failed } {
     let p = c.player
+    a.clip = .Some(c)
     a.picture = gpu.bitmap(a.g, p.texture, false)?
     a.bounds = geo.Rect { x: 0, y: 0, w: p.w, h: p.h }
     a.shot = a.bounds
     a.marks = []
     a.tool = .None
-    a.clip = .Some(c)
     a.mode = .Trim
     let u = a.scale
     let room = geo.Rect { x: ui.px(70, u), y: ui.px(28, u), w: a.area.w - ui.px(140, u), h: a.area.h - ui.px(108, u) }
@@ -101,8 +101,8 @@ pub fn export_gif(mut a: App, temp_only: bool) needs { Running } {
                 f.close()
             }
             let .Some(f) = picked else { break }
+            defer f.close()
             reader.show(f, a.g, texture)?
-            f.close()
             output.paint_scaled(a.g, rendered, picture, crop, size.w, size.h, a.marks, unit(a))?
             gif.sample(mut hist, gpu.read(a.g, rendered, size.w, size.h)?)
         }
@@ -116,11 +116,9 @@ pub fn export_gif(mut a: App, temp_only: bool) needs { Running } {
         let next_time = start_time
         while true {
             let .Some(f) = reader.frame()? else { break }
+            defer f.close()
             let n = (f.time * c.fps + 5_000_000) / 10_000_000
-            if n >= c.range.end {
-                f.close()
-                break
-            }
+            if n >= c.range.end { break }
             if n >= c.range.start && f.time + half_src >= next_time {
                 reader.show(f, a.g, texture)?
                 output.paint_scaled(a.g, rendered, picture, crop, size.w, size.h, a.marks, unit(a))?
@@ -128,7 +126,6 @@ pub fn export_gif(mut a: App, temp_only: bool) needs { Running } {
                 emitted += 1
                 next_time = start_time + emitted.to_i64() * 10_000_000 / target_fps
             }
-            f.close()
         }
         if emitted == 0 { fail com.Failed { what: "no frames in the selected range", code: 0 } }
         std.sys.Fs.write(out, writer.finish())?

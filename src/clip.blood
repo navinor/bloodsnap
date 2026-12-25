@@ -70,6 +70,7 @@ pub fn open(g: gpu.Device, path: str) -> Clip needs { Clipping } fails { com.Fai
     let count = std.num.max((r.length * fps + 5_000_000) / 10_000_000, 1)
     let strip = thumbs(g, r)?
     let p = player.open_fps(g, path, r.w, r.h, fps)?
+    errdefer p.close()
     Clip {
         path: path.clone(), player: p, range: Range { start: 0, end: count, count }, fps,
         strip, strip_picture: gpu.bitmap(g, strip, false)?,
@@ -81,6 +82,7 @@ pub fn open_recorded(g: gpu.Device, path: str, w: i32, h: i32, count: i64, fps: 
     defer com.release(first_frame)
     let rate = std.num.max(fps, 1)
     let p = player.open_fps(g, path, w, h, rate)?
+    errdefer p.close()
     if first_frame != 0 {
         gpu.copy(g, p.texture, first_frame, geo.Rect { x: 0, y: 0, w, h })
     }
@@ -120,8 +122,8 @@ priv fn thumbs(g: gpu.Device, r: video.Reader) -> u64 needs { Clipping } fails {
             f.close()
         }
         let .Some(f) = picked else { break }
+        defer f.close()
         r.show(f, g, tex)?
-        f.close()
         gpu.begin(g, strip)?
         let to = geo.Rect { x: n.to_i32() * THUMB_W, y: 0, w: THUMB_W, h: THUMB_H }
         draw.image(g, picture, draw.rectf(to), draw.RectF { l: x, t: y, r: x + w, b: y + h }, true)
@@ -193,6 +195,7 @@ pub fn Job.step(mut j: Job, g: gpu.Device, shot: geo.Rect, list: Vec<marks.Mark>
         return true
     }
     if next is .Some(f) {
+        defer f.close()
         if n >= j.range.start {
             j.reader.show(f, g, j.frame)?
             let out = gpu.texture(g, shot.w, shot.h)?
@@ -204,7 +207,6 @@ pub fn Job.step(mut j: Job, g: gpu.Device, shot: geo.Rect, list: Vec<marks.Mark>
             }
             sound(mut j, j.done * video.RATE / j.fps)?
         }
-        f.close()
     }
     false
 }

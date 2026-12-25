@@ -72,6 +72,8 @@ pub fn open(g: gpu.Device, path: str, w: i32, h: i32) -> Player needs { Playing 
 }
 
 pub fn open_fps(g: gpu.Device, path: str, w: i32, h: i32, fps: i64) -> Player needs { Playing } fails { com.Failed } {
+    video.start_media()?
+    errdefer video.stop_media()
     let factory: u64 = 0
     com.ok(com.Call.create(com.guid(0xb44392da, 0x499b, 0x446b, [0xa4, 0xcb, 0x00, 0x5f, 0xea, 0xd0, 0xe6, 0xd5]), 0, 1, com.guid(0x4d645ace, 0x26aa, 0x4688, [0x9b, 0xe1, 0xdf, 0x35, 0x16, 0x99, 0x0b, 0x93]), mut factory), "video player")?
     defer com.release(factory)
@@ -85,6 +87,10 @@ pub fn open_fps(g: gpu.Device, path: str, w: i32, h: i32, fps: i64) -> Player ne
     video.set(attrs, FORMAT, 87)?
     let engine: u64 = 0
     com.ok(com.Call.o2(com.method(factory, 3), factory, 0, attrs, mut engine), "video player")?
+    errdefer {
+        let _ = com.Call.r0(com.method(engine, 42), engine)
+        com.release(engine)
+    }
     let source = text(path)
     defer Engine.free_text(source)
     com.ok(com.Call.r1(com.method(engine, 6), engine, source), "playing the video")?
@@ -96,6 +102,7 @@ pub fn Player.close(p: Player) needs { Playing } {
     let _ = com.Call.r0(com.method(p.engine, 42), p.engine)
     com.release(p.engine)
     com.release(p.texture)
+    video.stop_media()
 }
 
 pub fn Player.is_ended(p: Player) -> bool needs { Playing } { com.Call.r0(com.method(p.engine, 27), p.engine) != 0 }

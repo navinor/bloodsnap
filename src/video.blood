@@ -21,6 +21,7 @@ pub struct Sound { samples: Vec<i16>, time: i64 }
 
 pub extern service Mf {
     fn startup(v: u32, f: u32) -> i32 = "MFStartup"
+    fn shutdown() -> i32 = "MFShutdown"
     fn attributes(mut out: u64, n: u32) -> i32 = "MFCreateAttributes"
     fn media_type(mut out: u64) -> i32 = "MFCreateMediaType"
     fn sample(mut out: u64) -> i32 = "MFCreateSample"
@@ -128,6 +129,12 @@ priv fn sound_type(sub: u32) -> u64 needs { Media } fails { com.Failed } {
     t
 }
 
+pub fn start_media() needs { Media } fails { com.Failed } {
+    com.ok(Mf.startup(0x20070, 0), "video system")?
+}
+
+pub fn stop_media() needs { Media } { let _ = Mf.shutdown() }
+
 pub fn manager(g: gpu.Device) -> u64 needs { Media } fails { com.Failed } {
     let token: u32 = 0
     let m: u64 = 0
@@ -138,7 +145,6 @@ pub fn manager(g: gpu.Device) -> u64 needs { Media } fails { com.Failed } {
 }
 
 priv fn options(g: gpu.Device, hardware: bool) -> u64 needs { Media } fails { com.Failed } {
-    com.ok(Mf.startup(0x20070, 0), "video system")?
     let attrs: u64 = 0
     com.ok(Mf.attributes(mut attrs, 4), "video options")?
     errdefer com.release(attrs)
@@ -197,6 +203,8 @@ pub fn create_configured(g: gpu.Device, path: str, w: i32, h: i32, prefs: settin
 }
 
 priv fn try_create(g: gpu.Device, path: str, w: i32, h: i32, fps: i64, q: settings.Quality, codec: u32, hdr: bool, p010: bool, hardware: bool) -> Writer needs { Media } fails { com.Failed } {
+    start_media()?
+    errdefer stop_media()
     let converter = if hdr { convert.encoding_hdr(g, w, h, p010)? } else { convert.encoding(g, w, h)? }
     errdefer converter.close()
     if p010 && converter.format != convert.P010 {
@@ -290,12 +298,12 @@ pub fn Writer.sound(w: Writer, samples: Vec<i16>, at: i64) needs { Media } fails
 pub fn Writer.abandon(w: Writer) needs { Media } {
     w.converter.close()
     com.release(w.raw)
+    stop_media()
 }
 
 pub fn Writer.finish(w: Writer) needs { Media } fails { com.Failed } {
-    defer com.release(w.raw)
-    defer w.converter.close()
     com.ok(com.Call.r0(com.method(w.raw, 11), w.raw), "finishing the video")?
+    w.abandon()
 }
 
 pub fn read(g: gpu.Device, path: str) -> Reader needs { Media } fails { com.Failed } {
@@ -308,7 +316,8 @@ pub fn read(g: gpu.Device, path: str) -> Reader needs { Media } fails { com.Fail
 }
 
 priv fn read_with(g: gpu.Device, path: str, hardware: bool) -> Reader needs { Media } fails { com.Failed } {
-    com.ok(Mf.startup(0x20070, 0), "video system")?
+    start_media()?
+    errdefer stop_media()
     let attrs: u64 = if hardware { options(g, true)? } else { 0 }
     defer com.release(attrs)
     let raw: u64 = 0
@@ -351,6 +360,7 @@ priv fn read_with(g: gpu.Device, path: str, hardware: bool) -> Reader needs { Me
 pub fn Reader.close(r: Reader) needs { Media } {
     r.converter.close()
     com.release(r.raw)
+    stop_media()
 }
 
 pub fn Reader.seek(r: Reader, time: i64) needs { Media } fails { com.Failed } {

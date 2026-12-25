@@ -61,6 +61,7 @@ pub fn start(g: gpu.Device, source: capture.Source, wanted: geo.Rect, path: str,
     if area.w < video.MIN_W || area.h < video.MIN_H { fail com.Failed { what: "That window is too small to record", code: 0 } }
     let actual_prefs = settings.Values { hdr: session.hdr, ..prefs }
     let writer = video.create_configured(g, path, area.w, area.h, actual_prefs)?
+    errdefer writer.abandon()
     let thumb_buf = gpu.texture(g, clip.THUMB_W * THUMB_SLOTS, clip.THUMB_H)?
     let system: Option<audio.Input> = if prefs.system_sound { (try audio.open(false)).ok() } else { .None }
     let mic: Option<audio.Input> = if prefs.microphone { (try audio.open(true)).ok() } else { .None }
@@ -219,6 +220,8 @@ pub fn Recorder.abandon(r: Recorder) needs { Recording } {
 
 pub fn Recorder.finish(mut r: Recorder, g: gpu.Device) -> Finished needs { Recording } fails { com.Failed } {
     stop_inputs(r)
+    let writer = r.writer
+    errdefer writer.abandon()
     if r.latest != 0 && r.thumb_count < THUMB_SLOTS {
         capture_thumb(mut r, g)?
     }
@@ -232,6 +235,6 @@ pub fn Recorder.finish(mut r: Recorder, g: gpu.Device) -> Finished needs { Recor
     if r.frames > 0 { sound(mut r, r.frames * video.RATE / r.fps)? }
     com.release(r.latest)
     r.latest = 0
-    r.writer.finish()?
+    writer.finish()?
     Finished { path: r.path.clone(), w: r.area.w, h: r.area.h, frames: r.frames, fps: r.fps, hdr: r.hdr, strip, first_frame }
 }

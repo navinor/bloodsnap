@@ -85,3 +85,21 @@ test "an export holds exactly the chosen frames, cropped" {
         }
     }
 }
+
+test "an export that fails while finishing is released once when the clip closes" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { win.Api, com.Call, gpu.D3, draw.D2, video.Mf, convert.Vp, player.Engine, player.Listener } {
+            let _ = com.Call.ro_init(1)
+            let g = gpu.open()?
+            let dir = std.r#test.TempDir.with_prefix("bloodsnap")?
+            defer std.r#test.TempDir.close_quiet(move dir)
+            let base = std.text.replace(dir.path(), "/", "\\")
+            write_sample(g, "$base\\a.mp4")?
+            let shot = geo.Rect { x: 0, y: 0, w: 320, h: 200 }
+            let c = open(g, "$base\\a.mp4")?
+            c.job = .Some(begin_export(g, "$base\\a.mp4", "$base\\b.mp4", Range { start: 0, end: 0, count: 90 }, shot)?)
+            assert (try c.export_step(g, shot, [], 1.0)).is_err()
+            c.close()
+        }
+    }
+}

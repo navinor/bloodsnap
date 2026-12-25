@@ -156,6 +156,13 @@ pub fn copy_at(g: Device, to: u64, x: i32, y: i32, from: u64, r: geo.Rect) needs
 
 pub fn is_lost(g: Device) -> bool needs { com.Windows } { com.Call.r0(com.method(g.d3d, 39), g.d3d) < 0 }
 
+pub fn trim(g: Device) needs { com.Windows } {
+    let device = com.query(g.dxgi, com.guid(0x6007896c, 0x3244, 0x4afd, [0xbf, 0x18, 0xa6, 0xd3, 0xbe, 0xda, 0x50, 0x23]), "graphics memory") ?? return
+    defer com.release(device)
+    com.Call.v0(com.method(g.context, 110), g.context)
+    com.Call.v0(com.method(device, 17), device)
+}
+
 pub fn finish(g: Device) needs { com.Windows, D3 } fails { com.Failed } {
     let query: u64 = 0
     com.ok(D3.query(com.method(g.d3d, 24), g.d3d, [0, 0], mut query), "graphics wait")?
