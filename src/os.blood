@@ -176,7 +176,7 @@ pub service Audio {
 
 pub service Desktop {
     fn start(session: bool) -> Option<u64> fails { Failed }
-    fn next_event() -> Option<Event>
+    fn next_event(idle: bool) -> Option<Event>
     fn wait(ms: u32)
     fn rest(g: Device, child: Option<Child>)
     fn settle()

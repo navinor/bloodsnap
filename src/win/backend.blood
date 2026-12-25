@@ -148,7 +148,7 @@ pub layer os.Audio.Windows: os.Audio needs { audio.Listening } {
 
 pub layer os.Desktop.Windows: os.Desktop needs { com.Windows, Thunks } {
     fn start(session: bool) -> Option<u64> fails { os.Failed } { start(session)? }
-    fn next_event() -> Option<os.Event> { next_event() }
+    fn next_event(idle: bool) -> Option<os.Event> { next_event(idle) }
     fn wait(ms: u32) { wait(ms) }
     fn rest(g: os.Device, child: Option<os.Child>) { if child is .Some(c) { wait_child(g.win, c.win) } else { rest(g.win) } }
     fn settle() {

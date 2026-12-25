@@ -228,7 +228,7 @@ pub fn run_session(spec_path: str) needs { app.Running } fails { os.Failed } {
         app.start_recording(mut a, spec.source, spec.wanted)?
         let running = true
         while running && a.mode != .Idle {
-            while os.Desktop.next_event() is .Some(e) {
+            while os.Desktop.next_event(false) is .Some(e) {
                 if e is .Quit {
                     running = false
                     break

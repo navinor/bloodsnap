@@ -35,7 +35,7 @@ pub fn start(session: bool) -> Option<u64> needs { com.Windows, Thunks } fails {
     let instance: u64 = 0
     if !session {
         instance = Api.create_mutex(0, 0, wide(INSTANCE))
-        if Api.last_error() == 183 { return .None }
+        if instance == 0 || Api.last_error() == 183 { return .None }
     }
     com.ok(com.Call.ro_init(0), "Windows runtime")?
     let _ = Api.fine_timer(1)
@@ -85,7 +85,7 @@ priv fn tray_icon(hwnd: u64) -> TrayIcon {
     }
 }
 
-priv fn tray_menu(hwnd: u64) needs { Api } {
+priv fn tray_menu(hwnd: u64, idle: bool) needs { Api } {
     let menu = Api.create_menu()
     if menu == 0 { return }
     let _ = Api.append_menu(menu, MF_GRAYED, 0, wide("Bloodsnap v${version.NUMBER}"))
@@ -93,7 +93,7 @@ priv fn tray_menu(hwnd: u64) needs { Api } {
     let _ = Api.append_menu(menu, 0, TRAY_OPEN, wide("Take a screenshot"))
     let _ = Api.append_menu(menu, 0, TRAY_RECORD, wide("Start recording"))
     let _ = Api.append_menu(menu, 0, TRAY_SETTINGS, wide("Settings"))
-    if Api.is_admin() == 0 { let _ = Api.append_menu(menu, 0, TRAY_ADMIN, wide("Restart as administrator")) }
+    if idle && Api.is_admin() == 0 { let _ = Api.append_menu(menu, 0, TRAY_ADMIN, wide("Restart as administrator")) }
     let _ = Api.append_menu(menu, 0, TRAY_QUIT, wide("Quit"))
     let p = geo.Point { x: 0, y: 0 }
     let _ = Api.cursor_pos(mut p)
@@ -127,18 +127,20 @@ pub fn Tray.restart_as_admin(mut t: Tray, v: settings.Values) -> bool needs { Ap
     false
 }
 
-pub fn next_event() -> Option<os.Event> needs { Api } {
+pub fn next_event(idle: bool) -> Option<os.Event> needs { Api } {
     let m = Msg { hwnd: 0, id: 0, wparam: 0, lparam: 0, time: 0, x: 0, y: 0 }
     while Api.peek(mut m, 0, 0, 0, 1) != 0 {
         if m.id == QUIT { return .Some(.Quit) }
-        let _ = Api.translate(m)
-        let _ = Api.dispatch(m)
-        if event_of(m) is .Some(e) { return .Some(e) }
+        if m.id != HOTKEY {
+            let _ = Api.translate(m)
+            let _ = Api.dispatch(m)
+        }
+        if event_of(m, idle) is .Some(e) { return .Some(e) }
     }
     .None
 }
 
-priv fn event_of(m: Msg) -> Option<os.Event> needs { Api } {
+priv fn event_of(m: Msg, idle: bool) -> Option<os.Event> needs { Api } {
     let at = geo.Point { x: m.lparam.to_i16().to_i32(), y: (m.lparam >> 16).to_i16().to_i32() }
     match m.id {
         0x200 => .Some(.Move { at })
@@ -155,12 +157,12 @@ priv fn event_of(m: Msg) -> Option<os.Event> needs { Api } {
         0x102 => .Some(.Typed { unit: m.wparam.to_u32() })
         HOTKEY => .Some(shortcut(m))
         MENU_HOTKEY => {
-            Api.sleep(os.MENU_FADE)
+            if idle { Api.sleep(os.MENU_FADE) }
             .Some(shortcut(m))
         }
         TRAY_EVENT => {
             let event = m.wparam.to_u32()
-            if event == WM_CONTEXTMENU { tray_menu(m.hwnd) }
+            if event == WM_CONTEXTMENU { tray_menu(m.hwnd, idle) }
             if event == WM_LBUTTONDBLCLK { let _ = Api.post(m.hwnd, TRAY_COMMAND, TRAY_OPEN, 0) }
             .None
         }

@@ -175,7 +175,7 @@ If `open` fails, the recording goes on without that sound.
 | Operation | Contract |
 |---|---|
 | `start(session) -> Option<u64>` | Called once, before anything else. `session` is true in the recorder process. Otherwise return `.None` if Bloodsnap already runs, and it quits. The number goes to `open_tray`. |
-| `next_event() -> Option<Event>` | The next waiting event, or `.None`. Never waits. See below. |
+| `next_event(idle) -> Option<Event>` | The next waiting event, or `.None`. Never waits. See below. `idle` is true while nothing is open or recording. Windows uses it to offer the admin restart, and to let its menu fade before a shortcut takes a screenshot. |
 | `wait(ms)` | Sleeps until there is an event or the time is up. `os.FOREVER` has no limit. |
 | `rest(g, child)` | The app is idle. Sleeps until there is an event or `child` ends. A good place to give back memory. |
 | `settle()` | Waits until closed overlays are gone from the screen, so a capture can't contain them. |
@@ -183,7 +183,7 @@ If `open` fails, the recording goes on without that sound.
 | `open_tray(instance) -> Tray` | The icon, its tooltip, and its menu: Take a screenshot, Start recording, Settings, Quit. The menu sends `Event.Tray`, and Quit sends `Event.Quit`. |
 | `close_tray(t)` | |
 | `use_shortcuts(t, v) -> Option<settings.Shortcut>` | Replaces both global shortcuts with `v.quick_key` and `v.full_key`. Returns one that couldn't be registered. |
-| `restart_as_admin(mut t, v) -> bool` | Windows only. The default body returns false. |
+| `restart_as_admin(mut t, v) -> bool` | Windows only. The default body returns false. True means the app must quit. |
 | `alert(owner, text)` | A message box. Waits until it's closed. |
 | `reveal(path)` | Shows a file in the file manager. |
 | `folder(kind) -> str` | An existing folder, without a separator at the end. `AppData` is for settings and temporary files. |
