@@ -18,7 +18,8 @@ pub fn window_proc(h: u64, id: u32, w: u64, l: i64) -> i64 {
             return 0
         }
         // The menu's own message loop delivers shortcuts here, and main's loop never sees them.
-        if id == HOTKEY && Api.end_menu() != 0 {
+        if id == HOTKEY {
+            let _ = Api.end_menu()
             let _ = Api.post(h, MENU_HOTKEY, w, l)
             return 0
         }

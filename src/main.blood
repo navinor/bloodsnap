@@ -57,7 +57,7 @@ priv fn remove_tray(mut data: win.TrayIcon) needs { win.Api } {
     let _ = win.Api.notify_icon(2, mut data)
 }
 
-priv fn tray_menu(hwnd: u64) needs { win.Api } {
+priv fn tray_menu(hwnd: u64, idle: bool) needs { win.Api } {
     let menu = win.Api.create_menu()
     if menu == 0 { return }
     let _ = win.Api.append_menu(menu, MF_GRAYED, 0, win.wide("Bloodsnap v${version.NUMBER}"))
@@ -65,7 +65,7 @@ priv fn tray_menu(hwnd: u64) needs { win.Api } {
     let _ = win.Api.append_menu(menu, 0, TRAY_OPEN, win.wide("Take a screenshot"))
     let _ = win.Api.append_menu(menu, 0, TRAY_RECORD, win.wide("Start recording"))
     let _ = win.Api.append_menu(menu, 0, TRAY_SETTINGS, win.wide("Settings"))
-    if win.Api.is_admin() == 0 { let _ = win.Api.append_menu(menu, 0, TRAY_ADMIN, win.wide("Restart as administrator")) }
+    if idle && win.Api.is_admin() == 0 { let _ = win.Api.append_menu(menu, 0, TRAY_ADMIN, win.wide("Restart as administrator")) }
     let _ = win.Api.append_menu(menu, 0, TRAY_QUIT, win.wide("Quit"))
     let p = geo.Point { x: 0, y: 0 }
     let _ = win.Api.cursor_pos(mut p)
@@ -79,7 +79,6 @@ priv fn tray_menu(hwnd: u64) needs { win.Api } {
 // Windows hides shortcuts without Ctrl or Alt from normal apps while an administrator window is in front.
 priv fn restart_as_admin(mut a: app.App) needs { app.Running } fails { com.Failed } {
     let exe = worker.current_exe()?
-    app.close(mut a)
     app.drop_shortcuts(a.tray)
     let _ = win.Api.close_handle(a.instance)
     if win.Api.shell_open(0, win.wide("runas"), win.wide(exe), [0], 0, 1) > 32 {
@@ -108,7 +107,6 @@ priv fn collect_if_done(mut a: app.App, mut child: Option<worker.Child>) needs {
 }
 
 priv fn handle(mut a: app.App, mut child: Option<worker.Child>, m: win.Msg) needs { app.Running } fails { com.Failed, std.sys.IoError } {
-    if m.id == win.MENU_HOTKEY { win.Api.sleep(MENU_FADE) }
     if m.id == HOTKEY || m.id == win.MENU_HOTKEY {
         collect_if_done(mut a, mut child)
         if child is .Some(c) {
@@ -116,6 +114,7 @@ priv fn handle(mut a: app.App, mut child: Option<worker.Child>, m: win.Msg) need
             return
         }
         if a.mode == .Idle {
+            if m.id == win.MENU_HOTKEY { win.Api.sleep(MENU_FADE) }
             a.quick_shot = m.wparam == app.QUICK_HOTKEY
             start(mut a)?
         } else if a.mode == .Countdown {
@@ -129,7 +128,7 @@ priv fn handle(mut a: app.App, mut child: Option<worker.Child>, m: win.Msg) need
     }
     if m.id == win.TRAY_EVENT {
         let event = m.wparam.to_u32()
-        if event == WM_CONTEXTMENU { tray_menu(m.hwnd) }
+        if event == WM_CONTEXTMENU { tray_menu(m.hwnd, a.mode == .Idle && child.is_none()) }
         if event == WM_LBUTTONDBLCLK { let _ = win.Api.post(m.hwnd, TRAY_COMMAND, TRAY_OPEN, 0) }
         return
     }
@@ -162,6 +161,7 @@ priv fn turn(mut a: app.App, mut child: Option<worker.Child>) -> bool needs { ap
     while win.Api.peek(mut m, 0, 0, 0, 1) != 0 {
         if m.id == QUIT { return false }
         handle(mut a, mut child, m)?
+        if m.id == HOTKEY { continue }
         let _ = win.Api.translate(m)
         let _ = win.Api.dispatch(m)
     }
@@ -226,7 +226,7 @@ priv fn run() needs { app.Running, win.Thunks, std.sys.Env } fails { com.Failed 
         return
     }
     let instance = win.Api.create_mutex(0, 0, win.wide(INSTANCE))
-    if win.Api.last_error() == 183 { return }
+    if instance == 0 || win.Api.last_error() == 183 { return }
     com.ok(com.Call.ro_init(0), "Windows runtime")?
     let _ = win.Api.fine_timer(1)
     let _ = output.cleanup_other_temp("")
