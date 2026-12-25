@@ -1,7 +1,11 @@
 namespace convert
 
 @derive(Copy)
-pub struct Converter { device: u64, context: u64, kinds: u64, processor: u64, w: i32, h: i32 }
+pub struct Converter { device: u64, context: u64, kinds: u64, processor: u64, w: i32, h: i32, format: u32 = NV12, fp16_in: bool = false }
+
+@derive(Copy)
+@repr(C)
+pub struct Subresource { data: u64, pitch: u32, slice_pitch: u32 = 0 }
 
 @derive(Copy)
 @repr(C)
@@ -37,6 +41,12 @@ pub extern service Vp {
     @indirect fn output(f: u64, me: u64, tex: u64, kinds: u64, d: OutputView, mut out: u64) -> i32
     @indirect fn output_color(f: u64, me: u64, processor: u64, @ptr color: [u32])
     @indirect fn input_color(f: u64, me: u64, processor: u64, stream: u32, @ptr color: [u32])
+    @indirect fn output_color1(f: u64, me: u64, processor: u64, color: u32)
+    @indirect fn input_color1(f: u64, me: u64, processor: u64, stream: u32, color: u32)
+    @indirect fn check_conversion(f: u64, me: u64, in_fmt: u32, in_cs: u32, out_fmt: u32, out_cs: u32, mut supported: i32) -> i32
+    @indirect fn tex_desc(f: u64, me: u64, mut d: gpu.TextureDesc)
+    @indirect fn texture_init(f: u64, me: u64, d: gpu.TextureDesc, init: Subresource, mut out: u64) -> i32
+    @indirect fn draw_bitmap(f: u64, me: u64, b: u64, to: draw.RectF, opacity: f32, mode: u32, from: draw.RectF)
     @indirect fn crop(f: u64, me: u64, processor: u64, stream: u32, on: i32, r: win.Bounds)
     @indirect fn automatic(f: u64, me: u64, processor: u64, stream: u32, on: i32)
     @indirect fn convert(f: u64, me: u64, processor: u64, view: u64, frame: u32, n: u32, s: Stream) -> i32
@@ -44,28 +54,63 @@ pub extern service Vp {
 
 pub bundle Converting = { com.Windows, gpu.D3, Vp }
 
-const NV12: u32 = 103
+pub const NV12: u32 = 103
+pub const P010: u32 = 104
+const FP16: u32 = 10
 const FULL_RGB: u32 = 0
 const VIDEO_709: u32 = 0x14
+const RGB_G10_P709: u32 = 1
+const YCBCR_G22_P709: u32 = 8
+const YCBCR_G2084_P2020: u32 = 13
+const SURFACE: com.Guid = com.Guid { a: 0xcafcb56c, b: 0x6ac3, c: 0x4889, d: [0xbf, 0x47, 0x9e, 0x23, 0xbb, 0xd2, 0x60, 0xec] }
 
-priv fn open(g: gpu.Device, w: i32, h: i32, from: u32, to: u32) -> Converter needs { Converting } fails { com.Failed } {
+priv fn open(g: gpu.Device, w: i32, h: i32, from: u32, to: u32, format: u32) -> Converter needs { Converting } fails { com.Failed } {
     let device = com.query(g.d3d, com.guid(0x10ec4d5b, 0x975a, 0x4689, [0xb9, 0xe4, 0xd0, 0xaa, 0xc3, 0x0f, 0xe3, 0x33]), "color converter")?
+    errdefer com.release(device)
     let context = com.query(g.context, com.guid(0x61f21c45, 0x3c0e, 0x4a74, [0x9c, 0xea, 0x67, 0x10, 0x0d, 0x9a, 0xd5, 0xe4]), "color converter")?
+    errdefer com.release(context)
     let kinds: u64 = 0
     let c = Content { layout: 0, in_rate: 60, in_per: 1, in_w: w.to_u32(), in_h: h.to_u32(), out_rate: 60, out_per: 1, out_w: w.to_u32(), out_h: h.to_u32(), usage: 2 }
     com.ok(Vp.kinds(com.method(device, 10), device, c, mut kinds), "color converter")?
+    errdefer com.release(kinds)
     let processor: u64 = 0
     com.ok(com.Call.o2(com.method(device, 4), device, kinds, 0, mut processor), "color converter")?
     Vp.automatic(com.method(context, 37), context, processor, 0, 0)
     Vp.input_color(com.method(context, 28), context, processor, 0, [from])
     Vp.output_color(com.method(context, 15), context, processor, [to])
     Vp.crop(com.method(context, 30), context, processor, 0, 1, win.Bounds { l: 0, t: 0, r: w, b: h })
-    Converter { device, context, kinds, processor, w, h }
+    Converter { device, context, kinds, processor, w, h, format }
 }
 
-pub fn encoding(g: gpu.Device, w: i32, h: i32) -> Converter needs { Converting } fails { com.Failed } { open(g, w, h, FULL_RGB, VIDEO_709)? }
+priv fn supports_conversion(kinds: u64, in_fmt: u32, in_cs: u32, out_fmt: u32, out_cs: u32) -> bool needs { Converting } {
+    let enum1 = com.query(kinds, com.guid(0x465217f2, 0x5568, 0x43cf, [0xb5, 0xb9, 0xf6, 0x1d, 0x54, 0x53, 0x1c, 0xa1]), "color converter") ?? 0
+    if enum1 == 0 { return false }
+    defer com.release(enum1)
+    let ok: i32 = 0
+    Vp.check_conversion(com.method(enum1, 13), enum1, in_fmt, in_cs, out_fmt, out_cs, mut ok) >= 0 && ok != 0
+}
 
-pub fn decoding(g: gpu.Device, w: i32, h: i32) -> Converter needs { Converting } fails { com.Failed } { open(g, w, h, VIDEO_709, FULL_RGB)? }
+pub fn encoding(g: gpu.Device, w: i32, h: i32) -> Converter needs { Converting } fails { com.Failed } { open(g, w, h, FULL_RGB, VIDEO_709, NV12)? }
+
+pub fn encoding_hdr(g: gpu.Device, w: i32, h: i32, p010: bool) -> Converter needs { Converting } fails { com.Failed } {
+    let c = open(g, w, h, FULL_RGB, VIDEO_709, NV12)?
+    let ctx1 = com.query(c.context, com.guid(0xa7f026da, 0xa5f8, 0x4487, [0xa5, 0x64, 0x15, 0xe3, 0x43, 0x57, 0x65, 0x1e]), "color converter") ?? 0
+    if ctx1 == 0 { return c }
+    defer com.release(ctx1)
+    if p010 && supports_conversion(c.kinds, FP16, RGB_G10_P709, P010, YCBCR_G2084_P2020) {
+        Vp.input_color1(com.method(ctx1, 74), ctx1, c.processor, 0, RGB_G10_P709)
+        Vp.output_color1(com.method(ctx1, 70), ctx1, c.processor, YCBCR_G2084_P2020)
+        return Converter { format: P010, fp16_in: true, ..c }
+    }
+    if supports_conversion(c.kinds, FP16, RGB_G10_P709, NV12, YCBCR_G22_P709) {
+        Vp.input_color1(com.method(ctx1, 74), ctx1, c.processor, 0, RGB_G10_P709)
+        Vp.output_color1(com.method(ctx1, 70), ctx1, c.processor, YCBCR_G22_P709)
+        return Converter { fp16_in: true, ..c }
+    }
+    c
+}
+
+pub fn decoding(g: gpu.Device, w: i32, h: i32) -> Converter needs { Converting } fails { com.Failed } { open(g, w, h, VIDEO_709, FULL_RGB, NV12)? }
 
 pub fn Converter.close(c: Converter) needs { Converting } {
     com.release(c.processor)
@@ -74,12 +119,43 @@ pub fn Converter.close(c: Converter) needs { Converting } {
     com.release(c.device)
 }
 
+priv fn fp16_to_bgra(g: gpu.Device, from: u64, w: i32, h: i32) -> u64 needs { Converting } fails { com.Failed } {
+    let surface = com.query(from, SURFACE, "hdr frame")?
+    defer com.release(surface)
+    let bmp: u64 = 0
+    let p = gpu.BitmapProps { format: FP16, alpha: 3, dpi_x: 96.0, dpi_y: 96.0, options: 0, color: 0 }
+    com.ok(gpu.D3.bitmap(com.method(g.dc, 62), g.dc, surface, p, mut bmp), "hdr bitmap")?
+    defer com.release(bmp)
+    let bgra = gpu.texture(g, w, h)?
+    errdefer com.release(bgra)
+    let r = draw.RectF { l: 0.0, t: 0.0, r: w.to_f32(), b: h.to_f32() }
+    gpu.begin(g, bgra)?
+    Vp.draw_bitmap(com.method(g.dc, 26), g.dc, bmp, r, 1.0, 0, r)
+    gpu.end(g)?
+    bgra
+}
+
+pub fn upload_nv12(g: gpu.Device, w: i32, h: i32, data: u64, pitch: u32) -> u64 needs { Converting } fails { com.Failed } {
+    let out: u64 = 0
+    let d = gpu.TextureDesc { w: w.to_u32(), h: h.to_u32(), format: NV12, usage: 0, bind: 0, cpu: 0 }
+    com.ok(Vp.texture_init(com.method(g.d3d, 5), g.d3d, d, Subresource { data, pitch }, mut out), "video frame")?
+    out
+}
+
 pub fn Converter.encode(c: Converter, g: gpu.Device, from: u64) -> u64 needs { Converting } fails { com.Failed } {
     let out: u64 = 0
-    let d = gpu.TextureDesc { w: c.w.to_u32(), h: c.h.to_u32(), format: NV12, usage: 0, bind: 0x20, cpu: 0 }
+    let d = gpu.TextureDesc { w: c.w.to_u32(), h: c.h.to_u32(), format: c.format, usage: 0, bind: 0x20, cpu: 0 }
     com.ok(gpu.D3.texture(com.method(g.d3d, 5), g.d3d, d, 0, mut out), "video frame")?
     errdefer com.release(out)
-    c.convert(g, out, from, 0)?
+    let src_desc = gpu.TextureDesc { w: 0, h: 0, usage: 0, bind: 0, cpu: 0 }
+    Vp.tex_desc(com.method(from, 10), from, mut src_desc)
+    if src_desc.format == FP16 && !c.fp16_in {
+        let bgra = fp16_to_bgra(g, from, c.w, c.h)?
+        defer com.release(bgra)
+        c.convert(g, out, bgra, 0)?
+    } else {
+        c.convert(g, out, from, 0)?
+    }
     out
 }
 
