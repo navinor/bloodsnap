@@ -10,8 +10,9 @@ trap 'rm -r "$work"' EXIT
 mkdir -p dist
 
 exe="$work/bloodsnap"
-# Packed relocations would need glibc 2.36, and Ubuntu 22.04 has 2.35.
-BLOOD_NO_RELR=1 blood build bloodsnap.main -o "$exe"
+# Packed relocations would need glibc 2.36, and Ubuntu 22.04 has 2.35. Blood's default processor is x86-64-v3, which has AVX.
+BLOOD_CPU=x86-64 BLOOD_NO_RELR=1 blood build bloodsnap.main -o "$exe"
+[ "$(objdump -d "$exe" | grep -c '%ymm')" = 0 ]
 
 deb="$work/deb"
 install -Dm755 "$exe" "$deb/usr/bin/bloodsnap"
