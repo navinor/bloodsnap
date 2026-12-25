@@ -86,6 +86,7 @@ kill $scene $pid
 wait $pid
 echo "app ended with $?" | tee -a "$out/app.txt"
 cat "$out/app.txt"
+rm "$HOME/Library/Application Support/Bloodsnap/settings.ini"
 grep -q "quick_key=Cmd+Option+K" "$out/settings.ini" || exit 1
 [ -f "$out/export.mp4" ] && [ -f "$out/export.gif" ] && [ -f "$out/saved.png" ] || exit 1
 [ $alive = 1 ]

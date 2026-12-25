@@ -1,0 +1,41 @@
+#!/bin/bash
+# Records a window and then the full screen on a CI runner, with the microphone on, and keeps the videos in $2.
+# The recording bar lies inside the full screen, so the video shows whether it was left out.
+set -u
+app=$1 out=$2 drive=$3
+settings="$HOME/Library/Application Support/Bloodsnap/settings.ini"
+mkdir -p "$out" "$(dirname "$settings")"
+echo "microphone=on" > "$settings"
+
+"$drive" scene 100 120 400 300 moving &
+scene=$!
+"$app" 2> "$out/app.txt" &
+pid=$!
+sleep 2
+
+record() {
+  "$drive" key 19 cmd shift
+  "$drive" await
+  "$drive" click 475 34
+  "$drive" click "$2" "$3"
+  sleep 5
+  screencapture -x "$out/$1-recording.png"
+  "$drive" key 19 cmd shift
+  sleep 2.5
+  "$drive" key 8 cmd
+  sleep 1.5
+  file=$("$drive" board "$out/none.png" | sed -n 's/^files: \["\(.*\)"\]$/\1/p')
+  cp "$file" "$out/$1.mp4"
+  "$drive" movie "$out/$1.mp4" "$out/$1" | tee "$out/$1.txt"
+}
+record window 300 270
+record screen 650 34
+
+alive=0
+kill -0 $pid && alive=1
+kill $scene $pid
+wait $pid
+echo "app ended with $?" | tee -a "$out/app.txt"
+cat "$out/app.txt"
+rm "$settings"
+[ $alive = 1 ] && [ -f "$out/window.mp4" ] && [ -f "$out/screen.mp4" ]
