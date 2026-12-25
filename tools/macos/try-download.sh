@@ -8,8 +8,10 @@ app=$RUNNER_TEMP/download/Bloodsnap.app
 xattr -w com.apple.quarantine "0081;$(printf %x "$(date +%s)");Safari;" "$app"
 spctl --status | tee "$out/gatekeeper.txt"
 spctl --assess --type execute -vv "$app" 2>&1 | tee -a "$out/gatekeeper.txt"
-open "$app" 2>&1 | tee -a "$out/gatekeeper.txt"
-sleep 5
+# open waits until somebody answers the warning.
+open "$app" >> "$out/gatekeeper.txt" 2>&1 &
+sleep 8
 screencapture -x "$out/opened.png"
+kill $!
 killall bloodsnap CoreServicesUIAgent 2> /dev/null
 true

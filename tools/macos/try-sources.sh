@@ -27,6 +27,8 @@ record() {
   file=$("$drive" board "$out/none.png" | sed -n 's/^files: \["\(.*\)"\]$/\1/p')
   cp "$file" "$out/$1.mp4"
   "$drive" movie "$out/$1.mp4" "$out/$1" | tee "$out/$1.txt"
+  "$drive" key 53
+  sleep 1
 }
 record window 300 270
 record screen 650 34
@@ -38,4 +40,4 @@ wait $pid
 echo "app ended with $?" | tee -a "$out/app.txt"
 cat "$out/app.txt"
 rm "$settings"
-[ $alive = 1 ] && [ -f "$out/window.mp4" ] && [ -f "$out/screen.mp4" ]
+[ $alive = 1 ] && grep -q "size (400.0, 300.0)" "$out/window.txt" && grep -q "size (1024.0, 768.0)" "$out/screen.txt"

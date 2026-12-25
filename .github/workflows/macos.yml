@@ -104,6 +104,7 @@ jobs:
 
       - name: See what Gatekeeper says
         if: ${{ !cancelled() }}
+        timeout-minutes: 2
         run: bash tools/macos/try-download.sh dist/*.zip "$PWD/out/download"
 
       - name: Keep crash reports
