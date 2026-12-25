@@ -70,6 +70,7 @@ const MICROPHONE: i64 = 2
 const ALLOWED: i64 = 3
 const UNDECIDED: i64 = 0
 const PLANAR: u32 = 0x20
+const ABANDONED: u64 = 2
 const SECOND: i64 = 10_000_000
 
 @target(os = "macos")
@@ -82,6 +83,14 @@ pub fn sample_arrived(me: u64, name: u64, stream: u64, sample: u64, kind: i64) {
         let seen = std.ffi.Ptr.from_raw<u64>(at)
         let held = Runtime.retain(sample)
         Samples.lock(at)
+        let ended = seen.read_at(ENDED)
+        if ended != 0 {
+            word.write_at(ENDED, 1)
+            Samples.unlock(at)
+            Runtime.release(held)
+            if ended == ABANDONED { Samples.stop(id(stream), 0) }
+            return
+        }
         let n = seen.read_at(WAITING)
         let extra: u64 = if kind == SCREEN && n == 1 { seen.read_at(FIRST) } else if n == ROOM { held } else { 0 }
         if kind == SCREEN {
@@ -128,6 +137,14 @@ priv fn take_samples(sink: u64) -> Vec<u64> needs { Streaming } {
     out
 }
 
+// The stream can still answer late. Its first sample then stops it.
+priv fn abandon(sink: u64) needs { Streaming } {
+    let at = Samples.extra(sink)
+    Samples.lock(at)
+    std.ffi.MutPtr.from_raw<u64>(at).write_at(ENDED, ABANDONED)
+    Samples.unlock(at)
+}
+
 priv fn has_stopped(sink: u64) -> bool needs { Streaming } {
     let at = Samples.extra(sink)
     Samples.lock(at)
@@ -155,7 +172,10 @@ priv fn begin_stream(stream: u64, sink: u64, look: u64) needs { Streaming } fail
     let r = new_failure()
     Samples.start(id(stream), r.block)
     if (try r.result("screen capture", 10)) is .Err(e) {
-        if e.code == TIMED_OUT { for part in [stream, sink, look] { let _ = Runtime.retain(part) } }
+        if e.code == TIMED_OUT {
+            for part in [stream, sink, look] { let _ = Runtime.retain(part) }
+            abandon(sink)
+        }
         fail os.Failed { what: e.what.clone(), code: e.code }
     }
 }
@@ -164,7 +184,10 @@ priv fn begin_stream(stream: u64, sink: u64, look: u64) needs { Streaming } fail
 priv fn stop_stream(stream: u64, sink: u64, look: u64) needs { Streaming } {
     let r = new_failure()
     Samples.stop(id(stream), r.block)
-    if (try r.result("screen capture", 5)) is .Err(e) && e.code == TIMED_OUT { return }
+    if (try r.result("screen capture", 5)) is .Err(e) && e.code == TIMED_OUT {
+        abandon(sink)
+        return
+    }
     for s in take_samples(sink) { release(s) }
     release(stream)
     release(sink)

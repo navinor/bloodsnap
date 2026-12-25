@@ -330,6 +330,12 @@ test "a stream that never says it started or stopped keeps its memory, and an an
             assert Counting.owners(stream) == 3 && Counting.owners(sink) == 2
             assert (try begin_stream(stream, sink, stream)) is .Err(_)
             assert Counting.owners(stream) == 5 && Counting.owners(sink) == 3
+            let stops = std.ffi.MutPtr.from_raw<u64>(Samples.extra(stream))
+            for want in [1u64, 0] {
+                stops.write_at(ENDED, 0)
+                sample_arrived(sink, 0, stream, stream, MICROPHONE)
+                assert std.ffi.Ptr.from_raw<u64>(Samples.extra(stream)).read_at(ENDED) == want && take_samples(sink).is_empty()
+            }
             let r = new_reply()
             let _ = Blocks.signal(std.ffi.Ptr.from_raw<u64>(r.block).read_at(4))
             let _ = r.result("answer", 1)?
