@@ -84,13 +84,16 @@ pub fn place_side(w: i32, h: i32, shot: Rect, screen: Rect, gap: i32, taken: Rec
     Rect { y: std.num.min(taken.bottom() + gap, screen.bottom() - gap - h), ..r }
 }
 
-pub fn place_side_pair(w: i32, top_h: i32, low_h: i32, shot: Rect, screen: Rect, gap: i32, taken: Rect) -> (Rect, Rect) {
-    let both = place_side(w, top_h + gap + low_h, shot, screen, gap, taken)
-    let top = Rect { h: top_h, ..both }
-    let close = Rect { y: top.bottom() + gap, h: low_h, ..both }
-    let lowest = screen.bottom() - gap - low_h
-    let low = Rect { y: std.num.min(std.num.max(shot.bottom() - low_h, close.y), lowest), ..close }
-    (top, if intersect(low, taken.inset(-gap)).is_empty() { low } else { close })
+pub fn place_tools(w: i32, tools_h: i32, extra_h: i32, inks_h: i32, shot: Rect, screen: Rect, gap: i32, taken: Rect) -> (Rect, Rect, Rect) {
+    let tools = place_side(w, tools_h, shot, screen, gap, taken)
+    let step = if tools.x >= shot.right() { -(w + gap) } else { w + gap }
+    let beside = Rect { x: tools.x + step, y: tools.bottom() - extra_h, w, h: extra_h }
+    let open = Rect { x: beside.x + step, h: inks_h, ..beside }
+    let clear = std.num.max(shot.bottom(), taken.bottom()) + gap
+    if beside.y >= clear && intersect(open, screen) == open && intersect(beside, screen) == beside { return (tools, beside, open) }
+    let both = place_side(w, tools_h + gap + extra_h, shot, screen, gap, taken)
+    let extra = Rect { y: both.bottom() - extra_h, h: extra_h, ..both }
+    (Rect { h: tools_h, ..both }, extra, place_side(w, inks_h, extra, screen, gap, taken))
 }
 
 pub fn grips(r: Rect) -> [(Grip, Point); 8] {

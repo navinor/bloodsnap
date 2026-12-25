@@ -227,16 +227,13 @@ pub fn layout(mut a: App) {
 }
 
 priv fn add_tools(mut a: App, view: geo.Rect, bottom: geo.Rect) {
-    let gap = ui.px(8, a.scale)
     let tools = ui.column(TOOLS.to_vec(), a.scale)
     let extra = ui.column([.Color, .Undo], a.scale)
-    let at = geo.place_side_pair(tools.rect.w, tools.rect.h, extra.rect.h, view, a.area, gap, bottom)
+    let inks = ui.column([.Ink(0), .Ink(1), .Ink(2), .Ink(3), .Ink(4), .Ink(5)], a.scale)
+    let at = geo.place_tools(tools.rect.w, tools.rect.h, extra.rect.h, inks.rect.h, view, a.area, ui.px(8, a.scale), bottom)
     a.panels.push(tools.at(at.0.x, at.0.y))
     a.panels.push(extra.at(at.1.x, at.1.y))
-    if !a.palette { return }
-    let inks = ui.column([.Ink(0), .Ink(1), .Ink(2), .Ink(3), .Ink(4), .Ink(5)], a.scale)
-    let p = geo.place_side(inks.rect.w, inks.rect.h, at.1, a.area, gap, bottom)
-    a.panels.push(inks.at(p.x, p.y))
+    if a.palette { a.panels.push(inks.at(at.2.x, at.2.y)) }
 }
 
 priv fn target(a: App) -> Option<geo.Rect> {
