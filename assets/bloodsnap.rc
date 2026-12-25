@@ -13,7 +13,7 @@ BEGIN
     BEGIN
         BLOCK "040904B0"
         BEGIN
-            VALUE "FileDescription", "Bloodsnap Screenshot & Screen Recorder"
+            VALUE "FileDescription", "Bloodsnap"
             VALUE "FileVersion", "0.0.0.0"
             VALUE "InternalName", "bloodsnap"
             VALUE "LegalCopyright", "MIT License"
