@@ -137,6 +137,7 @@ pub extern service Api {
     fn cursor_pos(mut p: geo.Point) -> i32 = "GetCursorPos"
     fn key_state(key: i32) -> i16 = "GetKeyState"
     fn monitor_at(p: u64, flags: u32) -> u64 = "MonitorFromPoint"
+    fn monitor_of(hwnd: u64, flags: u32) -> u64 = "MonitorFromWindow"
     fn monitor_info(m: u64, mut info: MonitorInfo) -> i32 = "GetMonitorInfoW"
     fn window_dpi(h: u64) -> u32 = "GetDpiForWindow"
     fn top_window(h: u64) -> u64 = "GetTopWindow"

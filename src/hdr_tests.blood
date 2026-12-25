@@ -175,3 +175,34 @@ test "capture.still_hdr captures a monitor frame and hdr flag matches texture fo
         }
     }
 }
+
+@tag("desktop")
+test "an HDR frame keeps its brightness in a standard H.264 video" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { win.Api, com.Call, gpu.D3, draw.D2, video.Mf, convert.Vp, Upload } {
+            let _ = com.Call.ro_init(1)
+            let g = gpu.open()?
+            let dir = std.r#test.TempDir.with_prefix("bloodsnap-grey")?
+            defer std.r#test.TempDir.close_quiet(move dir)
+            let path = std.text.replace("${dir.path()}/grey.mp4", "/", "\\")
+            let grey = gpu.texture_hdr(g, 320, 180)?
+            defer com.release(grey)
+            let src = Vec.filled<u8>(320 * 180 * 8, 0)
+            for i in 0u64..320 * 180 { put_fp16(mut src, i, 0.214, 0.214, 0.214, 1.0) }
+            upload_fp16(g, grey, src, 320)
+            let w = video.create_configured(g, path, 320, 180, settings.Values { hdr: true })?
+            for i in 0..15 { w.frame(g, grey, i.to_i64())? }
+            w.finish()?
+
+            let r = video.read(g, path)?
+            defer r.close()
+            let shown = gpu.texture(g, 320, 180)?
+            defer com.release(shown)
+            let .Some(f) = r.frame()? else { fail com.Failed { what: "no frame", code: 0 } }
+            defer f.close()
+            r.show(f, g, shown)?
+            let got = gpu.read(g, shown, 320, 180)?[(90 * 320 + 160) * 4].to_i32()
+            assert (got - 128).abs() <= 6
+        }
+    }
+}
