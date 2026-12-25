@@ -85,10 +85,22 @@ pub extern service D3 {
     @indirect fn clear(f: u64, me: u64, c: Color)
     @indirect fn solid(f: u64, me: u64, c: Color, props: u64, mut out: u64) -> i32
     @indirect fn stroke(f: u64, me: u64, p: StrokeProps, dashes: u64, n: u32, mut out: u64) -> i32
+    @indirect fn color_context(f: u64, me: u64, space: u32, profile: u64, size: u32, mut out: u64) -> i32
+    @indirect fn effect(f: u64, me: u64, id: com.Guid, mut out: u64) -> i32
+    @indirect fn effect_input(f: u64, me: u64, index: u32, image: u64, invalidate: i32)
+    @indirect fn effect_float(f: u64, me: u64, index: u32, kind: u32, @ptr v: [f32], n: u32) -> i32
+    @indirect fn effect_word(f: u64, me: u64, index: u32, kind: u32, @ptr v: [u32], n: u32) -> i32
+    @indirect fn effect_ptr(f: u64, me: u64, index: u32, kind: u32, @ptr v: [u64], n: u32) -> i32
+    @indirect fn effect_output(f: u64, me: u64, mut out: u64)
+    @indirect fn draw_image(f: u64, me: u64, image: u64, at: u64, from: u64, mode: u32, composite: u32)
 }
 
+pub const FORMAT_BGRA8: u32 = 87
+pub const FORMAT_FP16: u32 = 10
 pub const TEXTURE: com.Guid = com.Guid { a: 0x6f15aaf2, b: 0xd208, c: 0x4e89, d: [0x9a, 0xb4, 0x48, 0x95, 0x35, 0xd3, 0x4f, 0x9c] }
 const SURFACE: com.Guid = com.Guid { a: 0xcafcb56c, b: 0x6ac3, c: 0x4889, d: [0xbf, 0x47, 0x9e, 0x23, 0xbb, 0xd2, 0x60, 0xec] }
+const HDR_TONEMAP: com.Guid = com.Guid { a: 0x7b0b748d, b: 0x4610, c: 0x4486, d: [0xa9, 0x0c, 0x99, 0x9d, 0x9a, 0x2e, 0x2b, 0x11] }
+const COLOR_MGMT: com.Guid = com.Guid { a: 0x1a28524c, b: 0xfdd6, c: 0x4aa4, d: [0xae, 0x8f, 0x83, 0x7e, 0xb8, 0x26, 0x7b, 0x37] }
 
 pub fn open() -> Device needs { com.Windows, D3 } fails { com.Failed } {
     let d3d: u64 = 0
@@ -129,6 +141,10 @@ pub fn texture(g: Device, w: i32, h: i32) -> u64 needs { com.Windows, D3 } fails
     make(g, TextureDesc { w: w.to_u32(), h: h.to_u32(), usage: 0, bind: 0x28, cpu: 0 })?
 }
 
+pub fn texture_hdr(g: Device, w: i32, h: i32) -> u64 needs { com.Windows, D3 } fails { com.Failed } {
+    make(g, TextureDesc { w: w.to_u32(), h: h.to_u32(), format: FORMAT_FP16, usage: 0, bind: 0x28, cpu: 0 })?
+}
+
 pub fn copy(g: Device, to: u64, from: u64, r: geo.Rect) needs { com.Windows, D3 } {
     copy_at(g, to, 0, 0, from, r)
 }
@@ -155,12 +171,20 @@ pub fn finish(g: Device) needs { com.Windows, D3 } fails { com.Failed } {
 }
 
 pub fn bitmap(g: Device, tex: u64, target: bool) -> u64 needs { com.Windows, D3 } fails { com.Failed } {
+    bitmap_with(g, tex, FORMAT_BGRA8, target)?
+}
+
+pub fn bitmap_hdr(g: Device, tex: u64, target: bool) -> u64 needs { com.Windows, D3 } fails { com.Failed } {
+    bitmap_with(g, tex, FORMAT_FP16, target)?
+}
+
+priv fn bitmap_with(g: Device, tex: u64, format: u32, target: bool) -> u64 needs { com.Windows, D3 } fails { com.Failed } {
     let s = com.query(tex, SURFACE, "texture surface")?
     defer com.release(s)
     let options: u32 = if target { 3 } else { 0 }
     let alpha: u32 = if target { 1 } else { 3 }
     let out: u64 = 0
-    let p = BitmapProps { format: 87, alpha, dpi_x: 96.0, dpi_y: 96.0, options, color: 0 }
+    let p = BitmapProps { format, alpha, dpi_x: 96.0, dpi_y: 96.0, options, color: 0 }
     com.ok(D3.bitmap(com.method(g.dc, 62), g.dc, s, p, mut out), "bitmap")?
     out
 }
@@ -171,18 +195,85 @@ pub fn blacken(g: Device, tex: u64) needs { com.Windows, D3 } fails { com.Failed
     end(g)?
 }
 
+pub fn blacken_hdr(g: Device, tex: u64) needs { com.Windows, D3 } fails { com.Failed } {
+    begin_hdr(g, tex)?
+    D3.clear(com.method(g.dc, 47), g.dc, Color { r: 0.0, g: 0.0, b: 0.0, a: 1.0 })
+    end(g)?
+}
+
 pub fn read(g: Device, tex: u64, w: i32, h: i32) -> Vec<u8> needs { com.Windows, D3 } fails { com.Failed } {
-    let stage = make(g, TextureDesc { w: w.to_u32(), h: h.to_u32(), usage: 3, bind: 0, cpu: 0x20000 })?
+    read_with(g, tex, w, h, FORMAT_BGRA8, 4)?
+}
+
+pub fn read_hdr(g: Device, tex: u64, w: i32, h: i32) -> Vec<u8> needs { com.Windows, D3 } fails { com.Failed } {
+    read_with(g, tex, w, h, FORMAT_FP16, 8)?
+}
+
+priv fn read_with(g: Device, tex: u64, w: i32, h: i32, format: u32, bpp: u64) -> Vec<u8> needs { com.Windows, D3 } fails { com.Failed } {
+    let stage = make(g, TextureDesc { w: w.to_u32(), h: h.to_u32(), format, usage: 3, bind: 0, cpu: 0x20000 })?
     defer com.release(stage)
     com.Call.v2(com.method(g.context, 47), g.context, stage, tex)
     let m = Mapped { data: 0, pitch: 0, depth: 0 }
     com.ok(D3.map(com.method(g.context, 14), g.context, stage, 0, 1, 0, mut m), "read pixels")?
-    let row = w.to_u64() * 4
+    let row = w.to_u64() * bpp
     let out = Vec.filled<u8>(row * h.to_u64(), 0)
     for y in 0..h.to_u64() {
         win.Api.copy_in(mut out.items.slice_mut(y * row, (y + 1) * row), m.data + y * m.pitch.to_u64(), row)
     }
     com.Call.v2(com.method(g.context, 15), g.context, stage, 0)
+    out
+}
+
+pub fn half_to_f32(h: u16) -> f32 {
+    let sign = ((h >> 15) & 1).to_u32()
+    let exp = ((h >> 10) & 0x1f).to_u32()
+    let frac = (h & 0x3ff).to_u32()
+    if exp == 0 {
+        if frac == 0 { return std.f32.from_bits(sign << 31) }
+        let v = frac.to_f32() * 5.960464477539063e-8
+        return if sign != 0 { -v } else { v }
+    }
+    if exp == 31 {
+        return std.f32.from_bits((sign << 31) | 0x7f80_0000 | (frac << 13))
+    }
+    std.f32.from_bits((sign << 31) | ((exp + 112) << 23) | (frac << 13))
+}
+
+pub fn tonemap_to_sdr(g: Device, hdr_tex: u64, w: i32, h: i32) -> u64 needs { com.Windows, D3 } fails { com.Failed } {
+    let out = texture(g, w, h)?
+    errdefer com.release(out)
+    let src = bitmap_hdr(g, hdr_tex, false)?
+    defer com.release(src)
+    let tone: u64 = 0
+    com.ok(D3.effect(com.method(g.dc, 63), g.dc, HDR_TONEMAP, mut tone), "hdr tonemap")?
+    defer com.release(tone)
+    D3.effect_input(com.method(tone, 14), tone, 0, src, 1)
+    com.ok(D3.effect_float(com.method(tone, 9), tone, 0, 0, [1000.0], 4), "hdr input max")?
+    com.ok(D3.effect_float(com.method(tone, 9), tone, 1, 0, [80.0], 4), "hdr output max")?
+    com.ok(D3.effect_word(com.method(tone, 9), tone, 2, 0, [1], 4), "hdr display mode")?
+    let mapped: u64 = 0
+    D3.effect_output(com.method(tone, 18), tone, mut mapped)
+    defer com.release(mapped)
+    let scrgb: u64 = 0
+    com.ok(D3.color_context(com.method(g.dc, 59), g.dc, 2, 0, 0, mut scrgb), "scrgb context")?
+    defer com.release(scrgb)
+    let srgb: u64 = 0
+    com.ok(D3.color_context(com.method(g.dc, 59), g.dc, 1, 0, 0, mut srgb), "srgb context")?
+    defer com.release(srgb)
+    let cm: u64 = 0
+    com.ok(D3.effect(com.method(g.dc, 63), g.dc, COLOR_MGMT, mut cm), "color management")?
+    defer com.release(cm)
+    D3.effect_input(com.method(cm, 14), cm, 0, mapped, 1)
+    com.ok(D3.effect_ptr(com.method(cm, 9), cm, 0, 0, [scrgb], 8), "source color space")?
+    com.ok(D3.effect_ptr(com.method(cm, 9), cm, 2, 0, [srgb], 8), "dest color space")?
+    com.ok(D3.effect_word(com.method(cm, 9), cm, 4, 0, [1], 4), "color alpha mode")?
+    com.ok(D3.effect_word(com.method(cm, 9), cm, 5, 0, [1], 4), "color quality")?
+    let final_img: u64 = 0
+    D3.effect_output(com.method(cm, 18), cm, mut final_img)
+    defer com.release(final_img)
+    begin(g, out)?
+    D3.draw_image(com.method(g.dc, 83), g.dc, final_img, 0, 0, 0, 0)
+    end(g)?
     out
 }
 
@@ -227,7 +318,14 @@ pub fn Surface.end(s: Surface, g: Device, wait: bool) needs { com.Windows } fail
 }
 
 pub fn begin(g: Device, tex: u64) needs { com.Windows, D3 } fails { com.Failed } {
-    let b = bitmap(g, tex, true)?
+    begin_with(g, bitmap(g, tex, true)?)
+}
+
+pub fn begin_hdr(g: Device, tex: u64) needs { com.Windows, D3 } fails { com.Failed } {
+    begin_with(g, bitmap_hdr(g, tex, true)?)
+}
+
+priv fn begin_with(g: Device, b: u64) needs { com.Windows, D3 } {
     com.Call.v0(com.method(g.threads, 3), g.threads)
     com.Call.v1(com.method(g.dc, 74), g.dc, b)
     com.release(b)

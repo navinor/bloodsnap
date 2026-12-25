@@ -35,6 +35,7 @@ pub bundle Saving = { draw.Drawing, Wic, std.Unsafe }
 
 const PNG: com.Guid = com.Guid { a: 0x1b7cfaf4, b: 0x713f, c: 0x473c, d: [0xbb, 0xcd, 0x61, 0x37, 0x42, 0x5f, 0xae, 0xaf] }
 const BGR24: com.Guid = com.Guid { a: 0x6fddc324, b: 0x4e03, c: 0x4bfe, d: [0xb1, 0x85, 0x3d, 0x77, 0x76, 0x8d, 0xc9, 0x0c] }
+const RGB48: com.Guid = com.Guid { a: 0x6fddc324, b: 0x4e03, c: 0x4bfe, d: [0xb1, 0x85, 0x3d, 0x77, 0x76, 0x8d, 0xc9, 0x15] }
 pub const LOCAL_DATA: com.Guid = com.Guid { a: 0xf1b32785, b: 0x6fba, c: 0x4fcf, d: [0x9d, 0x55, 0x7b, 0x8e, 0x7f, 0x15, 0x70, 0x91] }
 const PICTURES: com.Guid = com.Guid { a: 0xb7bede81, b: 0xdf94, c: 0x4682, d: [0xa7, 0xd8, 0x57, 0xa5, 0x26, 0x20, 0xb8, 0x6f] }
 const VIDEOS: com.Guid = com.Guid { a: 0x18989b1d, b: 0x99b5, c: 0x455b, d: [0x84, 0x1c, 0xab, 0x7c, 0x74, 0xe4, 0xdd, 0xfc] }
@@ -67,6 +68,10 @@ pub fn render(g: gpu.Device, picture: u64, shot: geo.Rect, list: Vec<marks.Mark>
 }
 
 pub fn png(image: Image) -> Vec<u8> needs { Saving } fails { com.Failed } {
+    encode_png(opaque(image), image.w, image.h, BGR24, image.w.to_u32() * 3)?
+}
+
+priv fn encode_png(pixels: Vec<u8>, w: i32, h: i32, format: com.Guid, stride: u32) -> Vec<u8> needs { Saving } fails { com.Failed } {
     let factory: u64 = 0
     com.ok(com.Call.create(com.guid(0xcacaf262, 0x9370, 0x4615, [0xa1, 0x3b, 0x9f, 0x55, 0x39, 0xda, 0x4c, 0x0a]), 0, 1, com.guid(0xec5ec8a9, 0xc395, 0x4314, [0x9c, 0x77, 0x54, 0xd7, 0xa9, 0x35, 0xff, 0x70]), mut factory), "image writer")?
     defer com.release(factory)
@@ -81,11 +86,10 @@ pub fn png(image: Image) -> Vec<u8> needs { Saving } fails { com.Failed } {
     com.ok(Wic.frame(com.method(encoder, 10), encoder, mut frame, 0), "PNG frame")?
     defer com.release(frame)
     com.ok(com.Call.r1(com.method(frame, 3), frame, 0), "PNG frame")?
-    com.ok(com.Call.r2(com.method(frame, 4), frame, image.w.to_u64(), image.h.to_u64()), "PNG size")?
-    let kind = BGR24
+    com.ok(com.Call.r2(com.method(frame, 4), frame, w.to_u64(), h.to_u64()), "PNG size")?
+    let kind = format
     com.ok(Wic.format(com.method(frame, 6), frame, mut kind), "PNG format")?
-    let bgr = opaque(image)
-    com.ok(Wic.pixels(com.method(frame, 10), frame, image.h.to_u32(), image.w.to_u32() * 3, bgr.len().to_u32(), bgr), "PNG pixels")?
+    com.ok(Wic.pixels(com.method(frame, 10), frame, h.to_u32(), stride, pixels.len().to_u32(), pixels), "PNG pixels")?
     com.ok(com.Call.r0(com.method(frame, 12), frame), "PNG frame end")?
     com.ok(com.Call.r0(com.method(encoder, 11), encoder), "PNG end")?
     let mem: u64 = 0
@@ -96,6 +100,102 @@ pub fn png(image: Image) -> Vec<u8> needs { Saving } fails { com.Failed } {
     win.Api.copy_in(mut out, win.Api.global_lock(mem), end)
     let _ = win.Api.global_unlock(mem)
     out
+}
+
+priv fn linear_to_pq(y: f64) -> f64 {
+    if !(y > 0.0) { return 0.0 }
+    if y >= 1.0 { return 1.0 }
+    let m1 = 2610.0 / 16384.0
+    let m2 = 2523.0 / 4096.0 * 128.0
+    let c1 = 3424.0 / 4096.0
+    let c2 = 2413.0 / 4096.0 * 32.0
+    let c3 = 2392.0 / 4096.0 * 32.0
+    let ym = std.f64.pow(y, m1)
+    std.f64.pow((c1 + c2 * ym) / (1.0 + c3 * ym), m2)
+}
+
+priv fn pq_u16(y: f64) -> u16 {
+    let v = (linear_to_pq(y) * 65535.0 + 0.5).floor()
+    if v <= 0.0 { return 0 }
+    if v >= 65535.0 { return 65535 }
+    v.to_u16()
+}
+
+pub fn scrgb_to_pq16(r: f32, g: f32, b: f32) -> (u16, u16, u16) {
+    let rf = if r.is_finite() { r.to_f64() } else { 0.0 }
+    let gf = if g.is_finite() { g.to_f64() } else { 0.0 }
+    let bf = if b.is_finite() { b.to_f64() } else { 0.0 }
+    let r2020 = (0.6274039 * rf + 0.3292830 * gf + 0.0433131 * bf) * 0.008
+    let g2020 = (0.0690973 * rf + 0.9195404 * gf + 0.0113623 * bf) * 0.008
+    let b2020 = (0.0163914 * rf + 0.0880133 * gf + 0.8955953 * bf) * 0.008
+    (pq_u16(r2020), pq_u16(g2020), pq_u16(b2020))
+}
+
+priv fn be32(d: Vec<u8>, at: u64) -> u32 {
+    (d[at].to_u32() << 24) | (d[at + 1].to_u32() << 16) | (d[at + 2].to_u32() << 8) | d[at + 3].to_u32()
+}
+
+priv fn inject_cicp(png_bytes: Vec<u8>) -> Vec<u8> {
+    if png_bytes.len() < 33 { return png_bytes.clone() }
+    let body: [u8; 8] = [0x63, 0x49, 0x43, 0x50, 9, 16, 0, 1]
+    let crc = std.hash.crc32(body)
+    let out = Vec.with_capacity<u8>(png_bytes.len() + 16)
+    for i in 0..33 { out.push(png_bytes[i]) }
+    out.push(0)
+    out.push(0)
+    out.push(0)
+    out.push(4)
+    for b in body { out.push(b) }
+    out.push(((crc >> 24) & 0xff).to_u8())
+    out.push(((crc >> 16) & 0xff).to_u8())
+    out.push(((crc >> 8) & 0xff).to_u8())
+    out.push((crc & 0xff).to_u8())
+    let pos: u64 = 33
+    while pos + 12 <= png_bytes.len() {
+        let total = 12 + be32(png_bytes, pos).to_u64()
+        if pos + total > png_bytes.len() { break }
+        let kind = be32(png_bytes, pos + 4)
+        let skip = kind == 0x73524742 || kind == 0x67414d41 || kind == 0x6348524d || kind == 0x63494350
+        if !skip {
+            for i in pos..pos + total { out.push(png_bytes[i]) }
+        }
+        pos += total
+    }
+    out
+}
+
+pub fn png_hdr(g: gpu.Device, hdr_tex: u64, shot: geo.Rect, list: Vec<marks.Mark>, unit: f32) -> Vec<u8> needs { Saving } fails { com.Failed } {
+    let target = gpu.texture_hdr(g, shot.w, shot.h)?
+    defer com.release(target)
+    if list.is_empty() {
+        gpu.copy(g, target, hdr_tex, shot)
+    } else {
+        let picture = gpu.bitmap_hdr(g, hdr_tex, false)?
+        defer com.release(picture)
+        gpu.begin_hdr(g, target)?
+        let drawn = try paint_marks(g, picture, shot, shot.w, shot.h, list, unit)
+        draw.place(g, 1.0, 0.0, 0.0)
+        gpu.end(g)?
+        com.pass(drawn)?
+    }
+    let fp16 = gpu.read_hdr(g, target, shot.w, shot.h)?
+    let n = fp16.len() / 8
+    let rgb48 = Vec.filled<u8>(n * 6, 0)
+    for i in 0..n {
+        let off = i * 8
+        let rh = fp16[off].to_u16() | (fp16[off + 1].to_u16() << 8)
+        let gh = fp16[off + 2].to_u16() | (fp16[off + 3].to_u16() << 8)
+        let bh = fp16[off + 4].to_u16() | (fp16[off + 5].to_u16() << 8)
+        let pq = scrgb_to_pq16(gpu.half_to_f32(rh), gpu.half_to_f32(gh), gpu.half_to_f32(bh))
+        let dst = i * 6
+        rgb48[dst] = (pq.0 & 0xff).to_u8()
+        rgb48[dst + 1] = (pq.0 >> 8).to_u8()
+        rgb48[dst + 2] = (pq.1 & 0xff).to_u8()
+        rgb48[dst + 3] = (pq.1 >> 8).to_u8()
+        rgb48[dst + 4] = (pq.2 & 0xff).to_u8()
+        rgb48[dst + 5] = (pq.2 >> 8).to_u8()
+    }
+    inject_cicp(encode_png(rgb48, shot.w, shot.h, RGB48, shot.w.to_u32() * 6)?)
 }
 
 priv fn opaque(image: Image) -> Vec<u8> {
