@@ -136,7 +136,7 @@ pub fn cut_pane(p: Pane) needs { Running } {
     let from = std.ffi.Ptr.from_raw<u8>(p.shared.pixels)
     for y in 0..p.shared.h.to_u64() {
         for at in 0..p.shared.w.to_u64() {
-            if from.read_at(y * p.shared.stride.to_u64() + at * 4 + 3) >= 128 { bits[y * row + at / 8] |= 1u8 << (at % 8).to_u32() }
+            if from.read_at(y * p.shared.stride.to_u64() + at * 4 + 3) >= 128 { bits[y * row + at / 8] |= 1u8 << (at % 8).to_u8() }
         }
     }
     let mask = Shape.bitmap(x.raw, p.window, bits, p.shared.w.to_u32(), p.shared.h.to_u32())
@@ -162,9 +162,11 @@ pub fn show_pane(p: Pane) needs { Running } {
     put_pane(p)
 }
 
-pub fn show_pane_quietly(p: Pane) needs { Running } fails { os.Failed } {
-    remember(Pane { quiet: true, ..p })?
-    let x = Memory.get().x
+pub fn show_pane_quietly(p: Pane) needs { Running } {
+    let s = Memory.get()
+    for i in 0..QUIET_MAX { if s.shown[i].window == p.window { s.shown[i].quiet = true } }
+    Memory.set(s)
+    let x = s.x
     let _ = X.map_raised(x.raw, p.window)
     put_pane(p)
 }

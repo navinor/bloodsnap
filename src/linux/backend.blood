@@ -95,7 +95,7 @@ pub layer os.Screen.Linux: os.Screen needs { Capturing } {
         let area = monitor_list(Memory.get().x)[monitor]
         os.Still { texture: still(area)?, area: geo.Rect { x: 0, y: 0, ..area } }
     }
-    fn windows(screen: geo.Rect) -> Vec<os.Window> { window_list(screen) }
+    fn windows(screen: geo.Rect) -> Vec<windows.Window> { window_list(screen) }
     fn window_frame(handle: u64) -> geo.Rect { frame_of(handle) }
     fn is_minimized(handle: u64) -> bool { is_hidden(handle) }
     fn is_open(handle: u64) -> bool {
@@ -112,11 +112,11 @@ pub layer os.Screen.Linux: os.Screen needs { Capturing } {
     fn stop(s: os.Session) { stop_capture() }
 }
 
-pub layer os.Desktop.Linux: os.Desktop needs { Eventful, XCallbacks, std.sys.Env, std.sys.Fs } {
+pub layer os.Desktop.Linux: os.Desktop needs { Eventful, Running, XCallbacks, std.sys.Env, std.sys.Fs } {
     fn start(session: bool) -> Option<u64> fails { os.Failed } { start_desktop(session)? }
     fn next_event() -> Option<os.Event> { next_event() }
     fn wait(ms: u32) { wait_for(if ms == os.FOREVER { ANY_LENGTH } else { ms.to_i32() }, -1) }
-    fn rest(g: os.Device, child: Option<os.Child>) { rest(if child is .Some(c) { c.linux.from } else { -1 }) }
+    fn rest(g: os.Device, child: Option<os.Child>) { rest(if child is .Some(c) { c.linux.process.from } else { -1 }) }
     fn settle() {
         let _ = X.sync(Memory.get().x.raw, 0)
         let _ = C.sleep(SETTLE_US)
@@ -146,7 +146,7 @@ const SETTLE_US: u32 = 40_000
 
 pub layer os.Clipboard.Linux: os.Clipboard needs { Memory, Xlib, Cairo, PngCallbacks } {
     fn encode_png(pixels: Vec<u8>, w: i32, h: i32, deep: bool) -> Vec<u8> fails { os.Failed } { png_from(pixels, w, h, 3)? }
-    fn copy_image(owner: Option<os.Surface>, image: os.Image) fails { os.Failed } {
+    fn copy_image(owner: Option<os.Surface>, image: output.Image) fails { os.Failed } {
         if !copy_bytes(png_from(image.pixels, image.w, image.h, 4)?, false) { fail os.Failed { what: "the clipboard is busy", code: 0 } }
     }
     fn copy_file(owner: Option<os.Surface>, path: str) -> bool {
@@ -155,7 +155,55 @@ pub layer os.Clipboard.Linux: os.Clipboard needs { Memory, Xlib, Cairo, PngCallb
     }
 }
 
+pub layer os.Video.Linux: os.Video needs { Processes, Painting, std.sys.Env, std.sys.Fs } {
+    fn create(g: os.Device, path: str, w: i32, h: i32, prefs: settings.Values) -> os.Writer fails { os.Failed } {
+        os.Writer { linux: start_encoder(path, w, h, prefs.fps, prefs)?, fps: prefs.fps }
+    }
+    fn write_frame(w: os.Writer, g: os.Device, texture: u64, n: i64) fails { os.Failed } { encode_frame(w.linux, texture)? }
+    fn write_sound(w: os.Writer, samples: Vec<i16>, at: i64) fails { os.Failed } { encode_sound(w.linux, samples, at)? }
+    fn finish(w: os.Writer) fails { os.Failed } { finish_encoder(w.linux)? }
+    fn abandon(w: os.Writer) { drop_encoder(w.linux) }
+    fn open(g: os.Device, path: str) -> os.Reader fails { os.Failed } { start_decoder(path)? }
+    fn seek(r: os.Reader, time: i64) { seek_decoder(r.linux, time) }
+    fn next_frame(r: os.Reader) -> Option<video.Frame> fails { os.Failed } { decode_frame(r.linux)? }
+    fn next_sound(r: os.Reader) -> Option<video.Sound> fails { os.Failed } { decode_sound(r.linux)? }
+    fn show(r: os.Reader, f: video.Frame, g: os.Device, texture: u64) { copy_part(texture, 0, 0, f.sample, geo.Rect { x: 0, y: 0, w: r.w, h: r.h }) }
+    fn release_frame(f: video.Frame) { Cairo.drop_surface(f.sample) }
+    fn close(r: os.Reader) { drop_decoder(r.linux) }
+}
+
+pub layer os.Playback.Linux: os.Playback needs { Previewing } {
+    fn open(g: os.Device, path: str, w: i32, h: i32, fps: i64) -> os.Player fails { os.Failed } { open_preview(path, w, h, fps)? }
+    fn play(p: os.Player) { play_preview(p.linux) }
+    fn pause(p: os.Player) { pause_preview(p.linux) }
+    fn seek(p: os.Player, frame: i64) { seek_preview(p.linux, frame) }
+    fn frame(p: os.Player) -> i64 { preview_frame(p.linux) }
+    fn is_ended(p: os.Player) -> bool { preview_ended(p.linux) }
+    fn update(p: os.Player) -> bool { update_preview(p.linux) }
+    fn close(p: os.Player) { close_preview(p.linux) }
+}
+
+pub layer os.Audio.Linux: os.Audio needs { Sounding } {
+    fn open(microphone: bool) -> os.Input fails { os.Failed } { os.Input { linux: listen(microphone)? } }
+    fn drain(mut i: os.Input, mut m: mixer.Mixer, origin: i64, keep: bool) -> bool { drain_sound(mut i.linux, mut m, origin, keep) }
+    fn close(i: os.Input) { close_sound(i.linux) }
+}
+
+pub layer os.Worker.Linux: os.Worker needs { Eventful, std.sys.Env, std.sys.Fs, std.sys.Process } {
+    fn spawn(spec_path: str, stop: str) -> os.Child fails { os.Failed } { os.Child { linux: spawn_recorder(spec_path, stop)? } }
+    fn is_done(c: os.Child) -> bool { is_over(c.linux) }
+    fn stop(c: os.Child) { tell(c.linux, STOP) }
+    fn quit(c: os.Child) { tell(c.linux, QUIT) }
+    fn wait_exit(c: os.Child, ms: u32) -> bool { wait_over(c.linux, ms) }
+    fn kill(c: os.Child) { let _ = Spawn.kill(c.linux.process.pid, 9) }
+    fn close(c: os.Child) { forget_recorder(c.linux) }
+    fn open_stop(name: str) -> u64 { std.num.max(open_line(line_path(name)), 0).to_u64() }
+    fn wait_stop(stop: u64, ms: u32) -> bool { hear_stop(stop.to_i32(), ms) }
+    fn close_stop(stop: u64) { shut(stop.to_i32()) }
+}
+
 pub bundle Backend = {
-    C, Spawn, X, XCallbacks, Shm, Shape, Composite, Cairo, PngCallbacks, Dbus, Memory.Live,
-    os.Clock.Linux, os.Gpu.Linux, os.Draw.Linux, os.Overlay.Linux, os.Screen.Linux, os.Desktop.Linux, os.Clipboard.Linux,
+    C, Spawn, X, XCallbacks, Shm, Shape, Composite, Cairo, PngCallbacks, Dbus, Pulse, Memory.Live,
+    os.Clock.Linux, os.Gpu.Linux, os.Draw.Linux, os.Overlay.Linux, os.Screen.Linux, os.Video.Linux,
+    os.Playback.Linux, os.Audio.Linux, os.Desktop.Linux, os.Clipboard.Linux, os.Worker.Linux,
 }

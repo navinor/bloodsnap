@@ -111,8 +111,7 @@ priv fn give(s: State, to: u64, kind: u64, property: u64) -> bool needs { Memory
     if s.transfer.to != 0 { return false }
     let _ = X.select_input(d.raw, to, PROPERTY_EVENTS)
     let _ = X.set_property_words(d.raw, to, property, atom(d, c"INCR"), 32, REPLACE_PROPERTY, [s.offer.n], 1)
-    s.transfer = Transfer { to, property, kind, data: s.offer.data, n: s.offer.n }
-    Memory.set(s)
+    Memory.set(State { transfer: Transfer { to, property, kind, data: s.offer.data, n: s.offer.n }, ..s })
     true
 }
 

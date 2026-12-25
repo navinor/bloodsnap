@@ -16,7 +16,6 @@ pub struct State {
     held_at: i64 = 0
     cursor: os.Cursor = .Arrow
     bus: u64 = 0
-    stop: i32 = -1
     live: Live = Live {}
     offer: Offer = Offer {}
     transfer: Transfer = Transfer {}
