@@ -91,7 +91,7 @@ priv fn handle(mut a: app.App, mut child: Option<worker.Child>, m: win.Msg) need
     if m.id == HOTKEY {
         collect_if_done(mut a, mut child)
         if child is .Some(c) {
-            if m.wparam == REGULAR_HOTKEY { c.signal_stop() }
+            c.signal_stop()
             return
         }
         if a.mode == .Idle {
@@ -187,7 +187,7 @@ priv fn rest(g: gpu.Device) needs { com.Windows } {
     let _ = win.Api.fine_timer(1)
 }
 
-priv fn run() needs { app.Running, win.Thunks } fails { com.Failed } {
+priv fn run() needs { app.Running, win.Thunks, std.sys.Env } fails { com.Failed } {
     let users: [u32; 2] = [0; 2]
     if win.Api.console_users(mut users, 2) == 1 { let _ = win.Api.free_console() }
     let _ = win.Api.dpi_aware(-4)

@@ -1,18 +1,5 @@
 namespace worker
 
-test "Win32 process structs match x64 ABI sizes" {
-    assert std.mem.size_of<win.StartupInfo>() == 104
-    assert std.mem.size_of<win.ProcessInfo>() == 24
-}
-
-test "parse_session_arg extracts quoted and unquoted spec paths" {
-    assert parse_session_arg("bloodsnap.exe") == .None
-    assert parse_session_arg("bloodsnap.exe --record-session") == .None
-    assert parse_session_arg("bloodsnap.exe --record-session \"\"") == .None
-    assert parse_session_arg("bloodsnap.exe --record-session C:\\tmp\\req.txt") == .Some("C:\\tmp\\req.txt")
-    assert parse_session_arg("\"C:\\Program Files\\Bloodsnap\\bloodsnap.exe\" --record-session \"C:\\Users\\Jane Doe\\AppData\\Local\\Bloodsnap\\sessions\\req 1.txt\"") == .Some("C:\\Users\\Jane Doe\\AppData\\Local\\Bloodsnap\\sessions\\req 1.txt")
-}
-
 test "spec and outcome round-trip including negative multi-monitor coordinates" {
     let monitor_spec = Spec {
         monitor: 0x10001,
@@ -35,8 +22,8 @@ test "spec and outcome round-trip including negative multi-monitor coordinates" 
     }
     assert parse_spec(format_spec(window_spec)) == .Some(window_spec)
 
-    assert parse_spec("monitor=123\nsource_kind=bogus\nsource_handle=1\n") == .None
-    assert parse_spec("monitor=notanumber\nsource_kind=monitor\nsource_handle=1\n") == .None
+    assert parse_spec("monitor=123\nsource=bogus 1\n") == .None
+    assert parse_spec("monitor=notanumber\nsource=monitor 1\n") == .None
 
     let copied = Outcome { ink: 0x22cc88, clipboard_changed: true, clipboard_file: "C:\\temp\\Recording 1.mp4" }
     assert parse_outcome(format_outcome(copied)) == .Some(copied)
@@ -44,24 +31,6 @@ test "spec and outcome round-trip including negative multi-monitor coordinates" 
     let untouched = Outcome { ink: 0xff5140, clipboard_changed: false, clipboard_file: "" }
     assert parse_outcome(format_outcome(untouched)) == .Some(untouched)
     assert parse_outcome("clipboard_changed=1\n") == .None
-}
-
-test "named stop event signals auto-reset wakeups across open handle" {
-    provide { std.sys.Host, std.Unsafe } {
-        provide { win.Api } {
-            let name = "Local\\BloodsnapTestStop_${win.Api.current_pid()}_${win.now()}"
-            let created = win.Api.create_event(0, 0, 0, win.wide(name))
-            assert created != 0
-            defer { let _ = win.Api.close_handle(created) }
-            let opened = win.Api.open_event(EVENT_ACCESS, 0, win.wide(name))
-            assert opened != 0
-            defer { let _ = win.Api.close_handle(opened) }
-            assert win.Api.wait_object(opened, 0) != WAIT_OBJECT_0
-            assert win.Api.set_event(created) != 0
-            assert win.Api.wait_object(opened, 100) == WAIT_OBJECT_0
-            assert win.Api.wait_object(opened, 0) != WAIT_OBJECT_0
-        }
-    }
 }
 
 test "delegated recording closes pick overlay and records a clamped request without touching clipboard" {

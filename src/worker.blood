@@ -5,7 +5,6 @@ const QUIT: u32 = 0x12
 const CREATE_NO_WINDOW: u32 = 0x0800_0000
 const EVENT_ACCESS: u32 = 0x0010_0002
 const WAIT_OBJECT_0: u32 = 0
-const WAIT_INFINITE: u32 = 0xffff_ffff
 
 @derive(Eq)
 pub struct Spec {
@@ -31,49 +30,16 @@ pub struct Outcome {
 pub struct Child {
     process: u64
     thread: u64
+    pid: u32
     tid: u32
     stop_event: u64
     spec_path: str
     result_path: str
 }
 
-pub fn parse_session_arg(cmd: str) -> Option<str> {
-    let bytes = std.bytes.of_str(cmd)
-    let n = bytes.len()
-    let i: u64 = 0
-    let expect_path = false
-    while i < n {
-        while i < n && (bytes[i] == 32 || bytes[i] == 9) { i += 1 }
-        if i >= n { break }
-        let token = ""
-        let in_quotes = false
-        let seg_start = i
-        while i < n {
-            let b = bytes[i]
-            if b == 34 {
-                if i > seg_start { token.push(cmd[seg_start..i]) }
-                in_quotes = !in_quotes
-                i += 1
-                seg_start = i
-            } else if !in_quotes && (b == 32 || b == 9) {
-                break
-            } else {
-                i += 1
-            }
-        }
-        if i > seg_start { token.push(cmd[seg_start..i]) }
-        if expect_path {
-            return if token.is_empty() { .None } else { .Some(token) }
-        }
-        if token == SESSION_FLAG {
-            expect_path = true
-        }
-    }
-    .None
-}
-
-pub fn session_arg() -> Option<str> needs { win.Api, std.Unsafe } {
-    parse_session_arg(win.read_wide(win.Api.command_line()))
+pub fn session_arg() -> Option<str> needs { std.sys.Env } {
+    let args = std.os.args()
+    if args.len() == 2 && args[0] == SESSION_FLAG { .Some(args[1].clone()) } else { .None }
 }
 
 pub fn current_exe() -> str needs { win.Api } fails { com.Failed } {
@@ -82,9 +48,7 @@ pub fn current_exe() -> str needs { win.Api } fails { com.Failed } {
     if len == 0 || len >= 4096 {
         fail com.Failed { what: "executable path", code: win.Api.last_error().to_i32() }
     }
-    let trimmed: Vec<u16> = []
-    for i in 0..len.to_u64() { trimmed.push(buf[i]) }
-    let path = std.sys.utf16_to_utf8(trimmed) ?? ""
+    let path = std.sys.utf16_to_utf8(buf.slice(0, len.to_u64())) ?? ""
     if path.is_empty() { fail com.Failed { what: "executable path", code: 0 } }
     path
 }
@@ -93,146 +57,58 @@ pub fn sessions_dir() -> str needs { com.Windows } fails { com.Failed } {
     "${output.folder(output.LOCAL_DATA)?}\\Bloodsnap\\sessions"
 }
 
-priv fn parse_u64(s: str) -> Option<u64> {
-    let bytes = std.bytes.of_str(s)
-    if bytes.is_empty() { return .None }
-    let out: u64 = 0
-    for b in bytes {
-        if b < 48 || b > 57 { return .None }
-        let digit = (b - 48).to_u64()
-        if out > (0xffff_ffff_ffff_ffff - digit) / 10 { return .None }
-        out = out * 10 + digit
-    }
-    .Some(out)
-}
+priv fn show_rect(r: geo.Rect) -> str { "${r.x} ${r.y} ${r.w} ${r.h}" }
 
-priv fn parse_u32(s: str) -> Option<u32> {
-    let .Some(v) = parse_u64(s) else { return .None }
-    if v > 0xffff_ffff { return .None }
-    .Some(v.to_u32())
-}
-
-priv fn parse_i32(s: str) -> Option<i32> {
-    let bytes = std.bytes.of_str(s)
-    if bytes.is_empty() { return .None }
-    let neg = bytes[0] == 45
-    let start: u64 = if neg { 1 } else { 0 }
-    if start >= bytes.len() { return .None }
-    let mag: u64 = 0
-    for i in start..bytes.len() {
-        let b = bytes[i]
-        if b < 48 || b > 57 { return .None }
-        let digit = (b - 48).to_u64()
-        if mag > (2147483648 - digit) / 10 { return .None }
-        mag = mag * 10 + digit
-    }
-    if neg {
-        if mag == 2147483648 { return .Some(-2147483648) }
-        if mag > 2147483647 { return .None }
-        .Some(-mag.to_i32())
-    } else {
-        if mag > 2147483647 { return .None }
-        .Some(mag.to_i32())
-    }
+priv fn parse_rect(s: str) -> Option<geo.Rect> {
+    let n: Vec<i32> = []
+    for part in s.split(" ") { n.push(std.num.parse_i32(part) ?? return .None) }
+    if n.len() != 4 { return .None }
+    .Some(geo.Rect { x: n[0], y: n[1], w: n[2], h: n[3] })
 }
 
 pub fn format_spec(s: Spec) -> str {
-    let kind = match s.source {
-        .Monitor(_) => "monitor"
-        .Window(_) => "window"
+    let source = match s.source {
+        .Monitor(h) => "monitor $h"
+        .Window(h) => "window $h"
     }
-    let handle = match s.source {
-        .Monitor(h) => h
-        .Window(h) => h
-    }
-    let text = "monitor=${s.monitor}\n"
-    text.push("screen_x=${s.screen.x}\nscreen_y=${s.screen.y}\nscreen_w=${s.screen.w}\nscreen_h=${s.screen.h}\n")
-    text.push("area_x=${s.area.x}\narea_y=${s.area.y}\narea_w=${s.area.w}\narea_h=${s.area.h}\n")
-    text.push("dpi=${s.dpi}\nsource_kind=$kind\nsource_handle=$handle\n")
-    text.push("wanted_x=${s.wanted.x}\nwanted_y=${s.wanted.y}\nwanted_w=${s.wanted.w}\nwanted_h=${s.wanted.h}\n")
-    text.push("ink=${s.ink}\nsettings_path=${s.settings_path}\nstop_event=${s.stop_event}\nresult_path=${s.result_path}\n")
+    let text = "monitor=${s.monitor}\nscreen=${show_rect(s.screen)}\narea=${show_rect(s.area)}\nwanted=${show_rect(s.wanted)}\n"
+    text.push("source=$source\ndpi=${s.dpi}\nink=${s.ink}\n")
+    text.push("settings_path=${s.settings_path}\nstop_event=${s.stop_event}\nresult_path=${s.result_path}\n")
     text
 }
 
 pub fn parse_spec(text: str) -> Option<Spec> {
-    let monitor: u64 = 0
-    let sx: i32 = 0
-    let sy: i32 = 0
-    let sw: i32 = 0
-    let sh: i32 = 0
-    let ax: i32 = 0
-    let ay: i32 = 0
-    let aw: i32 = 0
-    let ah: i32 = 0
-    let dpi: u32 = 96
-    let source_kind = ""
-    let source_handle: u64 = 0
-    let wx: i32 = 0
-    let wy: i32 = 0
-    let ww: i32 = 0
-    let wh: i32 = 0
-    let ink: u32 = 0xff5140
-    let settings_path = ""
-    let stop_event = ""
-    let result_path = ""
-    let has_monitor = false
-    let has_source = false
+    let none = geo.Rect { x: 0, y: 0, w: 0, h: 0 }
+    let s = Spec {
+        monitor: 0, screen: none, area: none, dpi: 0, source: .Monitor { handle: 0 }, wanted: none,
+        ink: 0, settings_path: "", stop_event: "", result_path: "",
+    }
     for line in text.lines() {
         let pair = std.text.split_once(line, "=") ?? continue
-        let key = pair.before.trim()
         let val = pair.after.trim()
-        match key {
-            "monitor" => {
-                let .Some(v) = parse_u64(val) else { return .None }
-                monitor = v
-                has_monitor = true
+        match pair.before.trim() {
+            "monitor" => s.monitor = std.num.parse_u64(val) ?? return .None
+            "screen" => s.screen = parse_rect(val) ?? return .None
+            "area" => s.area = parse_rect(val) ?? return .None
+            "wanted" => s.wanted = parse_rect(val) ?? return .None
+            "source" => {
+                let source = std.text.split_once(val, " ") ?? return .None
+                let handle = std.num.parse_u64(source.after) ?? return .None
+                s.source = match source.before {
+                    "monitor" => .Monitor { handle }
+                    "window" => .Window { handle }
+                    _ => return .None
+                }
             }
-            "screen_x" => { let .Some(v) = parse_i32(val) else { return .None }; sx = v }
-            "screen_y" => { let .Some(v) = parse_i32(val) else { return .None }; sy = v }
-            "screen_w" => { let .Some(v) = parse_i32(val) else { return .None }; sw = v }
-            "screen_h" => { let .Some(v) = parse_i32(val) else { return .None }; sh = v }
-            "area_x" => { let .Some(v) = parse_i32(val) else { return .None }; ax = v }
-            "area_y" => { let .Some(v) = parse_i32(val) else { return .None }; ay = v }
-            "area_w" => { let .Some(v) = parse_i32(val) else { return .None }; aw = v }
-            "area_h" => { let .Some(v) = parse_i32(val) else { return .None }; ah = v }
-            "dpi" => { let .Some(v) = parse_u32(val) else { return .None }; dpi = v }
-            "source_kind" => source_kind = val.clone()
-            "source_handle" => {
-                let .Some(v) = parse_u64(val) else { return .None }
-                source_handle = v
-                has_source = true
-            }
-            "wanted_x" => { let .Some(v) = parse_i32(val) else { return .None }; wx = v }
-            "wanted_y" => { let .Some(v) = parse_i32(val) else { return .None }; wy = v }
-            "wanted_w" => { let .Some(v) = parse_i32(val) else { return .None }; ww = v }
-            "wanted_h" => { let .Some(v) = parse_i32(val) else { return .None }; wh = v }
-            "ink" => { let .Some(v) = parse_u32(val) else { return .None }; ink = v }
-            "settings_path" => settings_path = val.clone()
-            "stop_event" => stop_event = val.clone()
-            "result_path" => result_path = val.clone()
+            "dpi" => s.dpi = std.num.parse_u32(val) ?? return .None
+            "ink" => s.ink = std.num.parse_u32(val) ?? return .None
+            "settings_path" => s.settings_path = val.clone()
+            "stop_event" => s.stop_event = val.clone()
+            "result_path" => s.result_path = val.clone()
             _ => {}
         }
     }
-    if !has_monitor || !has_source { return .None }
-    let source = if source_kind == "monitor" {
-        capture.Source.Monitor { handle: source_handle }
-    } else if source_kind == "window" {
-        capture.Source.Window { handle: source_handle }
-    } else {
-        return .None
-    }
-    .Some(Spec {
-        monitor,
-        screen: geo.Rect { x: sx, y: sy, w: sw, h: sh },
-        area: geo.Rect { x: ax, y: ay, w: aw, h: ah },
-        dpi,
-        source,
-        wanted: geo.Rect { x: wx, y: wy, w: ww, h: wh },
-        ink,
-        settings_path,
-        stop_event,
-        result_path,
-    })
+    .Some(s)
 }
 
 pub fn format_outcome(o: Outcome) -> str {
@@ -251,8 +127,7 @@ pub fn parse_outcome(text: str) -> Option<Outcome> {
         let val = pair.after.trim()
         match key {
             "ink" => {
-                let .Some(v) = parse_u32(val) else { return .None }
-                ink = v
+                ink = std.num.parse_u32(val) ?? return .None
                 has_ink = true
             }
             "clipboard_changed" => clipboard_changed = val == "1"
@@ -337,7 +212,7 @@ pub fn spawn_with(exe: str, dir: str, req: app.RecordRequest, ink: u32, settings
         remove_quiet(spec_path)
         fail com.Failed { what: "recording worker", code: err }
     }
-    Child { process: pi.process, thread: pi.thread, tid: pi.tid, stop_event, spec_path, result_path }
+    Child { process: pi.process, thread: pi.thread, pid: pi.pid, tid: pi.tid, stop_event, spec_path, result_path }
 }
 
 pub fn Child.is_done(c: Child) -> bool needs { win.Api } {
@@ -345,7 +220,8 @@ pub fn Child.is_done(c: Child) -> bool needs { win.Api } {
 }
 
 pub fn Child.signal_stop(c: Child) needs { win.Api } {
-    if c.stop_event != 0 { let _ = win.Api.set_event(c.stop_event) }
+    let _ = win.Api.allow_foreground(c.pid)
+    let _ = win.Api.set_event(c.stop_event)
 }
 
 pub fn Child.request_quit(c: Child) needs { win.Api } {
