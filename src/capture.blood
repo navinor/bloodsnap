@@ -15,16 +15,22 @@ struct OutputDesc { name: [u16; 32], area: win.Bounds, attached: i32, rotation: 
 
 @derive(Copy)
 @repr(C)
+struct OutputDesc1 { basic: OutputDesc, bits: u32 = 0, color_space: u32 = 0, primaries: [f32; 8], luminance: [f32; 3] }
+
+@derive(Copy)
+@repr(C)
 struct FrameInfo { presented: i64 = 0, pointer_moved: i64 = 0, more: [u32; 8] }
 
 pub extern service Rt {
     @indirect fn output_desc(f: u64, me: u64, mut d: OutputDesc) -> i32
+    @indirect fn output_desc1(f: u64, me: u64, mut d: OutputDesc1) -> i32
     @indirect fn next_frame(f: u64, me: u64, ms: u32, mut info: FrameInfo, mut out: u64) -> i32
     fn device(dxgi: u64, mut out: u64) -> i32 = "CreateDirect3D11DeviceFromDXGIDevice"
 }
 
 pub bundle Capturing = { com.Windows, gpu.D3, Rt }
 
+const HDR10: u32 = 12
 const ITEM: com.Guid = com.Guid { a: 0x79c3f95b, b: 0x31f7, c: 0x4ec2, d: [0xa4, 0x64, 0x63, 0x2e, 0xf5, 0xd3, 0x07, 0x60] }
 
 pub fn open(g: gpu.Device, source: Source, cursor: bool) -> Session needs { Capturing } fails { com.Failed } {
@@ -139,6 +145,40 @@ pub fn still_hdr(g: gpu.Device, monitor: u64, hdr: bool) -> Still needs { Captur
     fail com.Failed { what: "screen capture timed out", code: 0 }
 }
 
+priv fn no_desc() -> OutputDesc { OutputDesc { name: [0; 32], area: win.Bounds { l: 0, t: 0, r: 0, b: 0 }, attached: 0, rotation: 0, monitor: 0 } }
+
+pub fn is_hdr_screen(source: Source) -> bool needs { Capturing } {
+    let monitor = match source {
+        .Monitor(handle) => handle
+        .Window(handle) => win.Api.monitor_of(handle, 2)
+    }
+    // A factory never sees HDR being switched on or off after it was made: https://learn.microsoft.com/windows/win32/api/dxgi1_6/nf-dxgi1_6-idxgioutput6-getdesc1
+    let factory: u64 = 0
+    if gpu.D3.create_factory(0, com.guid(0x50c83a1c, 0xe072, 0x4c48, [0x87, 0xb0, 0x36, 0x30, 0xfa, 0x36, 0xa6, 0xd0]), mut factory) < 0 { return false }
+    defer com.release(factory)
+    let i: u64 = 0
+    while true {
+        let adapter: u64 = 0
+        if com.Call.o1(com.method(factory, 7), factory, i, mut adapter) < 0 { return false }
+        defer com.release(adapter)
+        let n: u64 = 0
+        while true {
+            let out: u64 = 0
+            if com.Call.o1(com.method(adapter, 7), adapter, n, mut out) < 0 { break }
+            defer com.release(out)
+            let screen = com.query(out, com.guid(0x068346e8, 0xaaec, 0x4b84, [0xad, 0xd7, 0x13, 0x7f, 0x51, 0x3f, 0x77, 0xa1]), "monitor output") ?? 0
+            defer com.release(screen)
+            let d = OutputDesc1 { basic: no_desc(), primaries: [0.0; 8], luminance: [0.0; 3] }
+            if screen != 0 && Rt.output_desc1(com.method(screen, 27), screen, mut d) >= 0 && d.basic.monitor == monitor {
+                return d.color_space == HDR10
+            }
+            n += 1
+        }
+        i += 1
+    }
+    false
+}
+
 priv fn output_of(g: gpu.Device, monitor: u64) -> u64 needs { Capturing } fails { com.Failed } {
     let adapter: u64 = 0
     com.ok(com.Call.o0(com.method(g.dxgi, 7), g.dxgi, mut adapter), "graphics adapter")?
@@ -147,7 +187,7 @@ priv fn output_of(g: gpu.Device, monitor: u64) -> u64 needs { Capturing } fails 
     while true {
         let out: u64 = 0
         com.ok(com.Call.o1(com.method(adapter, 7), adapter, n, mut out), "monitor output")?
-        let d = OutputDesc { name: [0; 32], area: win.Bounds { l: 0, t: 0, r: 0, b: 0 }, attached: 0, rotation: 0, monitor: 0 }
+        let d = no_desc()
         let _ = Rt.output_desc(com.method(out, 7), out, mut d)
         if d.monitor == monitor && d.rotation <= 1 { return out }
         com.release(out)
@@ -164,7 +204,7 @@ pub fn instant(g: gpu.Device, monitor: u64) -> Still needs { Capturing } fails {
     let copy: u64 = 0
     com.ok(com.Call.o1(com.method(screen, 22), screen, g.d3d, mut copy), "screen copy")?
     defer com.release(copy)
-    let d = OutputDesc { name: [0; 32], area: win.Bounds { l: 0, t: 0, r: 0, b: 0 }, attached: 0, rotation: 0, monitor: 0 }
+    let d = no_desc()
     com.ok(Rt.output_desc(com.method(out, 7), out, mut d), "monitor output")?
     let area = geo.Rect { x: 0, y: 0, w: d.area.r - d.area.l, h: d.area.b - d.area.t }
     let started = win.now()

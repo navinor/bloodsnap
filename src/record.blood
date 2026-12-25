@@ -54,7 +54,7 @@ pub fn frames_due_at(elapsed: i64, fps: i64) -> i64 { elapsed * fps / 10_000_000
 pub fn frames_due(elapsed: i64) -> i64 { frames_due_at(elapsed, video.FPS) }
 
 pub fn start(g: gpu.Device, source: capture.Source, wanted: geo.Rect, path: str, prefs: settings.Values) -> Recorder needs { Recording } fails { com.Failed } {
-    let session = capture.open_hdr(g, source, true, prefs.hdr)?
+    let session = capture.open_hdr(g, source, true, prefs.hdr && capture.is_hdr_screen(source))?
     errdefer session.close()
     let whole = geo.Rect { x: 0, y: 0, w: session.w, h: session.h }
     let area = geo.even(if source is .Window(_) { whole } else { geo.intersect(wanted, whole) })
