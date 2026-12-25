@@ -265,3 +265,20 @@ test "a trimmed export keeps the sound with its picture" {
         }
     }
 }
+
+@tag("macos")
+test "the recorder hears a stop signal exactly once" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { Backend } {
+            let name = "test_${ticks()}"
+            let c = os.Child { macos: Child { pid: 0, signal: open_signal(name)? } }
+            let stop = os.Worker.open_stop(name)
+            assert !os.Worker.wait_stop(stop, 0)
+            os.Worker.stop(c)
+            assert os.Worker.wait_stop(stop, 0)
+            assert !os.Worker.wait_stop(stop, 0)
+            os.Worker.close_stop(stop)
+            os.Worker.close(c)
+        }
+    }
+}

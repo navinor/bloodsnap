@@ -15,7 +15,7 @@ pub extern service Processes {
     fn close_signal(signal: i32) -> u32 = "notify_cancel"
 }
 
-pub bundle Working = { Processes, Desk }
+pub bundle Working = { Processes, Desk, std.sys.Stdio }
 
 const NO_WAIT: i32 = 1
 const KILL: i32 = 9
@@ -62,9 +62,10 @@ pub fn Child.has_ended(c: Child) -> bool needs { Processes } {
     Processes.ended(c.pid, mut status, NO_WAIT) != 0
 }
 
-priv fn read_signal(signal: i32) -> u64 needs { Processes } {
+priv fn read_signal(signal: i32) -> u64 needs { Processes, std.sys.Stdio } {
     let value: u64 = 0
-    let _ = Processes.get_signal(signal, mut value)
+    let got = Processes.get_signal(signal, mut value)
+    if got != 0 || value != 0 { std.sys.Stdio.eprintln("DEBUG read signal $signal: code $got value $value") }
     if value != 0 { let _ = Processes.set_signal(signal, 0) }
     value
 }
@@ -78,7 +79,10 @@ pub layer os.Worker.MacOs: os.Worker needs { Working } {
 
     fn is_done(c: os.Child) -> bool { c.macos.has_ended() }
 
-    fn stop(c: os.Child) { let _ = Processes.set_signal(c.macos.signal, STOP) }
+    fn stop(c: os.Child) {
+        let code = Processes.set_signal(c.macos.signal, STOP)
+        std.sys.Stdio.eprintln("DEBUG stop sent on ${c.macos.signal}: code $code")
+    }
 
     fn quit(c: os.Child) { let _ = Processes.set_signal(c.macos.signal, QUIT) }
 

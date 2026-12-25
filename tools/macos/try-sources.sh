@@ -14,14 +14,21 @@ pid=$!
 sleep 2
 
 record() {
+  pbcopy < /dev/null
   "$drive" key 19 cmd shift
   "$drive" await
   "$drive" click 475 34
   "$drive" click "$2" "$3"
   sleep 5
   screencapture -x "$out/$1-recording.png"
+  "$drive" windows | grep -i bloodsnap
+  signal=bloodsnap.$(sed -n "s/^stop_event=//p" "$HOME/Library/Application Support/Bloodsnap/sessions"/req_*.txt | tail -1)
+  echo "before: $(notifyutil -g "$signal")"
   "$drive" key 19 cmd shift
+  echo "pressed: $(notifyutil -g "$signal")"
   sleep 5
+  echo "later: $(notifyutil -g "$signal")"
+  "$drive" windows | grep -i bloodsnap
   screencapture -x "$out/$1-clip.png"
   "$drive" key 8 cmd
   sleep 3

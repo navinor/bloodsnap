@@ -38,7 +38,7 @@ file=$(newest "$HOME/Pictures/Screenshots")
 echo "saved: $file" | tee "$out/saved.txt"
 [ -n "$file" ] && cp "$file" "$out/saved.png"
 
-# A save that fails: the message has to be in front of the overlay, and Esc has to close it.
+# A save that fails: the message has to be in front of the overlay, and Return has to close it.
 message() { "$drive" windows | grep -q "^Bloodsnap level 8 " && echo "$1: message open" || echo "$1: no message"; }
 chmod 555 "$HOME/Pictures/Screenshots"
 "$drive" key 19 cmd shift
@@ -48,9 +48,9 @@ sleep 0.4
 "$drive" key 1 cmd
 step 4-save-failed 2
 message "save failed" | tee "$out/message.txt"
-"$drive" key 53
+"$drive" key 36
 sleep 1
-message "after Esc" | tee -a "$out/message.txt"
+message "after Return" | tee -a "$out/message.txt"
 step 4-message-closed
 chmod 755 "$HOME/Pictures/Screenshots"
 "$drive" key 53
@@ -106,6 +106,6 @@ echo "app ended with $?" | tee -a "$out/app.txt"
 cat "$out/app.txt"
 rm "$HOME/Library/Application Support/Bloodsnap/settings.ini"
 grep -q "quick_key=Cmd+Option+K" "$out/settings.ini" || exit 1
-grep -q "save failed: message open" "$out/message.txt" && grep -q "after Esc: no message" "$out/message.txt" || exit 1
+grep -q "save failed: message open" "$out/message.txt" && grep -q "after Return: no message" "$out/message.txt" || exit 1
 [ -f "$out/export.mp4" ] && [ -f "$out/export.gif" ] && [ -f "$out/saved.png" ] || exit 1
 [ $alive = 1 ]
