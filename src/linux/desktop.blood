@@ -183,8 +183,10 @@ pub fn folder_from(text: str, home: str, name: str) -> Option<str> {
 }
 
 pub fn local_time() -> os.LocalTime needs { C } {
+    let now = Timespec {}
+    let _ = C.clock(REAL_TIME, mut now)
     let t = Tm {}
-    let _ = C.local_time(C.time(0), mut t)
+    let _ = C.local_time(now, mut t)
     os.LocalTime {
         year: t.year.to_i64() + 1900, month: t.month.to_i64() + 1, day: t.day.to_i64(),
         hour: t.hour.to_i64(), minute: t.min.to_i64(), second: t.sec.to_i64(),

@@ -14,8 +14,7 @@ pub struct Watch { fd: i32, events: i16 = READABLE, seen: i16 = 0 }
 
 pub extern service C {
     fn clock(kind: i32, mut t: Timespec) -> i32 = "clock_gettime"
-    fn time(out: u64) -> i64 = "time"
-    fn local_time(t: i64, mut out: Tm) -> u64 = "localtime_r"
+    fn local_time(t: Timespec, mut out: Tm) -> u64 = "localtime_r"
     fn poll(@ptr mut fds: [Watch], n: u64, ms: i32) -> i32 = "poll"
     fn sleep(us: u32) -> i32 = "usleep"
     fn copy_in(@ptr mut to: [u8], from: u64, n: u64) -> u64 = "memcpy"
@@ -41,6 +40,7 @@ pub extern service C {
 }
 
 pub const READABLE: i16 = 1
+const REAL_TIME: i32 = 0
 const MONOTONIC: i32 = 1
 
 pub fn ticks() -> i64 needs { C } {
