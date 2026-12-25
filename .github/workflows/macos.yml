@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  bench:
+  app:
     runs-on: macos-26
     timeout-minutes: 15
     steps:
@@ -54,14 +54,19 @@ jobs:
           key: store-macos-${{ steps.versions.outputs.blood }}-${{ github.sha }}
           restore-keys: store-macos-${{ steps.versions.outputs.blood }}-
 
-      - name: Build
-        run: bash tools/macos/bench.sh build bench.main -o "$RUNNER_TEMP/bench"
-
-      - name: Run
+      - name: Check and test
         run: |
-          mkdir -p out
-          "$RUNNER_TEMP/bench" canvas "$PWD/out" 2>&1 | tee out/canvas.txt
-          exit "${PIPESTATUS[0]}"
+          blood check
+          blood test --skip-tag gpu --skip-tag windows
+
+      - name: Build
+        run: |
+          blood build bloodsnap.main -o bloodsnap &
+          swiftc -O tools/macos/drive.swift -o drive
+          wait %1
+
+      - name: Take screenshots
+        run: bash tools/macos/try-screenshots.sh "$PWD/bloodsnap" "$PWD/out" "$PWD/drive"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()

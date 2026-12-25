@@ -6,7 +6,7 @@ pub struct Child { pid: i32 = 0, signal: i32 = 0 }
 pub extern service Processes {
     fn own_path(@ptr mut out: [u8], mut size: u32) -> i32 = "_NSGetExecutablePath"
     fn environment() -> u64 = "_NSGetEnviron"
-    fn start(mut pid: i32, path: std.ffi.CStr, actions: u64, attributes: u64, args: u64, environment: u64) -> i32 = "posix_spawn"
+    fn start(mut pid: i32, path: u64, actions: u64, attributes: u64, @ptr args: [u64], environment: u64) -> i32 = "posix_spawn"
     fn ended(pid: i32, mut status: i32, how: i32) -> i32 = "waitpid"
     fn end(pid: i32, signal: i32) -> i32 = "kill"
     fn open_signal(name: std.ffi.CStr, mut out: i32) -> u32 = "notify_register_check"
@@ -41,23 +41,20 @@ priv fn open_signal(name: str) -> i32 needs { Processes } fails { os.Failed } {
     out
 }
 
+priv fn c_text(s: str) -> u64 needs { Runtime } {
+    let bytes = std.bytes.of_str(s)
+    let at = Runtime.calloc(bytes.len() + 1, 1)
+    let _ = Runtime.copy_in(at, bytes, bytes.len())
+    at
+}
+
 priv fn start_copy(exe: str, spec_path: str) -> i32 needs { Working } fails { os.Failed } {
-    let bad = os.Failed { what: "recording worker", code: 0 }
-    let args = Runtime.calloc(4, 8)
-    defer Runtime.free(args)
-    provide { std.mem.Arena } {
-        let path = std.ffi.CStr.from_str(exe) ?? fail bad
-        let flag = std.ffi.CStr.from_str(worker.SESSION_FLAG) ?? fail bad
-        let spec = std.ffi.CStr.from_str(spec_path) ?? fail bad
-        let list = std.ffi.MutPtr.from_raw<u64>(args)
-        list.write_at(0, path.raw())
-        list.write_at(1, flag.raw())
-        list.write_at(2, spec.raw())
-        let pid: i32 = 0
-        let code = Processes.start(mut pid, path, 0, 0, args, std.ffi.Ptr.from_raw<u64>(Processes.environment()).read())
-        if code != 0 { fail os.Failed { what: "recording worker", code } }
-        pid
-    }
+    let words: [u64; 4] = [c_text(exe), c_text(worker.SESSION_FLAG), c_text(spec_path), 0]
+    let pid: i32 = 0
+    let code = Processes.start(mut pid, words[0], 0, 0, words, std.ffi.Ptr.from_raw<u64>(Processes.environment()).read())
+    for w in words { Runtime.free(w) }
+    if code != 0 { fail os.Failed { what: "recording worker", code } }
+    pid
 }
 
 pub fn Child.has_ended(c: Child) -> bool needs { Processes } {
@@ -75,12 +72,8 @@ priv fn read_signal(signal: i32) -> u64 needs { Processes } {
 pub layer os.Worker.MacOs: os.Worker needs { Working } {
     fn spawn(spec_path: str, stop: str) -> os.Child fails { os.Failed } {
         let signal = open_signal(stop)?
-        let started = try start_copy(own_path()?, spec_path)
-        if started is .Err(e) {
-            let _ = Processes.close_signal(signal)
-            fail os.Failed { what: e.what.clone(), code: e.code }
-        }
-        os.Child { macos: Child { pid: started ?? 0, signal } }
+        errdefer { let _ = Processes.close_signal(signal) }
+        os.Child { macos: Child { pid: start_copy(own_path()?, spec_path)?, signal } }
     }
 
     fn is_done(c: os.Child) -> bool { c.macos.has_ended() }
@@ -102,7 +95,7 @@ pub layer os.Worker.MacOs: os.Worker needs { Working } {
 
     fn close(c: os.Child) { let _ = Processes.close_signal(c.macos.signal) }
 
-    fn open_stop(name: str) -> u64 { (try open_signal(name)).ok().map({ n => n.to_u64() + 1 }) ?? 0 }
+    fn open_stop(name: str) -> u64 { (try open_signal(name)).ok().map({ move n => n.to_u64() + 1 }) ?? 0 }
 
     fn wait_stop(stop: u64, ms: u32) -> bool {
         if stop == 0 {

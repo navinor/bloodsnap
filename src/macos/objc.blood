@@ -25,6 +25,7 @@ pub extern service Runtime {
     fn calloc(n: u64, size: u64) -> u64 = "calloc"
     fn free(p: u64) = "free"
     fn copy(to: u64, from: u64, n: u64) -> u64 = "memmove"
+    fn copy_in(to: u64, @ptr from: [u8], n: u64) -> u64 = "memcpy"
     fn copy_out(@ptr mut to: [u8], from: u64, n: u64) -> u64 = "memcpy"
     fn symbol(from: i64, name: std.ffi.CStr) -> u64 = "dlsym"
     fn make_text(allocator: u64, @ptr bytes: [u8], n: i64, encoding: u32, external: u8) -> u64 = "CFStringCreateWithBytes"

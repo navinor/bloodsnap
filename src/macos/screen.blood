@@ -120,13 +120,13 @@ priv fn find_window(handle: u64) -> Option<(Rect, bool)> needs { Capturing } {
     .Some((read_bounds(entry), read_number(entry, constant(c"kCGWindowIsOnscreen")) != 0))
 }
 
-pub fn list_windows(screen: geo.Rect) -> Vec<os.Window> needs { Capturing } {
+pub fn list_windows(screen: geo.Rect) -> Vec<windows.Window> needs { Capturing } {
     let pool = Runtime.pool_push()
     defer Runtime.pool_pop(pool)
     let d = display_at(displays(), geo.Point { x: screen.x + screen.w / 2, y: screen.y + screen.h / 2 })
     let list = id(Sharing.windows(VISIBLE, 0))
     defer release(list.raw())
-    let out: Vec<os.Window> = []
+    let out: Vec<windows.Window> = []
     for i in 0..Sharing.count(list) {
         let entry = Sharing.at(list, i)
         let level = read_number(entry, constant(c"kCGWindowLayer"))
@@ -134,7 +134,7 @@ pub fn list_windows(screen: geo.Rect) -> Vec<os.Window> needs { Capturing } {
         if Sharing.decimal(id(Sharing.get(entry, constant(c"kCGWindowAlpha")))) == 0.0 { continue }
         let r = geo.intersect(d.to_pixels(read_bounds(entry)), screen)
         if r.w > 8 && r.h > 8 {
-            out.push(os.Window { handle: read_number(entry, constant(c"kCGWindowNumber")).to_u64(), rect: r.offset(-screen.x, -screen.y) })
+            out.push(windows.Window { handle: read_number(entry, constant(c"kCGWindowNumber")).to_u64(), rect: r.offset(-screen.x, -screen.y) })
         }
     }
     out
@@ -150,7 +150,7 @@ pub layer os.Screen.MacOs: os.Screen needs { Capturing } {
 
     fn still(g: os.Device, monitor: u64, hdr: bool) -> os.Still fails { os.Failed } { take_still(monitor)? }
 
-    fn windows(screen: geo.Rect) -> Vec<os.Window> { list_windows(screen) }
+    fn windows(screen: geo.Rect) -> Vec<windows.Window> { list_windows(screen) }
 
     fn window_frame(handle: u64) -> geo.Rect {
         let .Some(found) = find_window(handle) else { return geo.Rect { x: 0, y: 0, w: 0, h: 0 } }

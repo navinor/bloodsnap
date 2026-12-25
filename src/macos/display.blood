@@ -2,6 +2,7 @@ namespace macos
 
 pub extern service Displays {
     fn list(max: u32, @ptr mut ids: [u32], mut n: u32) -> i32 = "CGGetActiveDisplayList"
+    fn main() -> u32 = "CGMainDisplayID"
     fn bounds(display: u32) -> Rect = "CGDisplayBounds"
     fn mode(display: u32) -> u64 = "CGDisplayCopyDisplayMode"
     fn mode_pixels(mode: u64) -> u64 = "CGDisplayModeGetPixelWidth"
