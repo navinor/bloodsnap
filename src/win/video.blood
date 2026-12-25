@@ -1,10 +1,10 @@
 namespace video
 
 @derive(Copy)
-pub struct Writer { raw: u64, converter: convert.Converter, w: i32, h: i32, fps: i64 = FPS }
+pub struct Writer { raw: u64 = 0, converter: convert.Converter = convert.Converter {}, w: i32 = 0, h: i32 = 0, fps: i64 = FPS }
 
 @derive(Copy)
-pub struct Reader { raw: u64, converter: convert.Converter, w: i32, h: i32, length: i64, fps: i64 = FPS, has_audio: bool = true, buf_w: i32 = 0, buf_h: i32 = 0 }
+pub struct Reader { raw: u64 = 0, converter: convert.Converter = convert.Converter {}, w: i32 = 0, h: i32 = 0, length: i64 = 0, fps: i64 = FPS, has_audio: bool = true, buf_w: i32 = 0, buf_h: i32 = 0 }
 
 @derive(Copy)
 @repr(C)

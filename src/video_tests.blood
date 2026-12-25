@@ -1,0 +1,19 @@
+namespace video
+
+test "presets stay distinct for small regions and cap the rate for large screens" {
+    let sizes: [(i32, i32); 4] = [(320, 200), (1280, 720), (1920, 1080), (3840, 2160)]
+    for size in sizes {
+        let balanced = bitrate(.Balanced, size.0, size.1)
+        assert bitrate(.Compact, size.0, size.1) < balanced
+        assert balanced < bitrate(.High, size.0, size.1)
+        assert balanced < 6_000_000 || balanced < size.0.to_u64() * size.1.to_u64() * 9
+    }
+    assert bitrate(.High, 7680, 4320) <= 60_000_000
+}
+
+test "120 fps is kept up to 4K, and larger recordings stay at 60" {
+    assert fps_for(120, 3840, 2160) == 120
+    assert fps_for(120, 5120, 1440) == 120
+    assert fps_for(120, 5120, 2160) == 60
+    assert fps_for(30, 7680, 4320) == 30
+}

@@ -2,18 +2,18 @@ namespace gpu
 
 @derive(Copy)
 pub struct Device {
-    d3d: u64
-    context: u64
-    threads: u64
-    dxgi: u64
-    factory: u64
-    d2d: u64
-    dc: u64
-    brush: u64
-    text: u64
-    round: u64
-    comp: u64
-    accent: u32
+    d3d: u64 = 0
+    context: u64 = 0
+    threads: u64 = 0
+    dxgi: u64 = 0
+    factory: u64 = 0
+    d2d: u64 = 0
+    dc: u64 = 0
+    brush: u64 = 0
+    text: u64 = 0
+    round: u64 = 0
+    comp: u64 = 0
+    accent: u32 = 0
 }
 
 @derive(Copy)
@@ -235,21 +235,6 @@ priv fn read_with(g: Device, tex: u64, w: i32, h: i32, format: u32, bpp: u64) ->
     out
 }
 
-pub fn half_to_f32(h: u16) -> f32 {
-    let sign = ((h >> 15) & 1).to_u32()
-    let exp = ((h >> 10) & 0x1f).to_u32()
-    let frac = (h & 0x3ff).to_u32()
-    if exp == 0 {
-        if frac == 0 { return std.f32.from_bits(sign << 31) }
-        let v = frac.to_f32() * 5.960464477539063e-8
-        return if sign != 0 { -v } else { v }
-    }
-    if exp == 31 {
-        return std.f32.from_bits((sign << 31) | 0x7f80_0000 | (frac << 13))
-    }
-    std.f32.from_bits((sign << 31) | ((exp + 112) << 23) | (frac << 13))
-}
-
 pub fn tonemap_to_sdr(g: Device, hdr_tex: u64, w: i32, h: i32) -> u64 needs { com.Windows, D3 } fails { os.Failed } {
     let out = texture(g, w, h)?
     errdefer com.release(out)
@@ -289,7 +274,7 @@ pub fn tonemap_to_sdr(g: Device, hdr_tex: u64, w: i32, h: i32) -> u64 needs { co
 }
 
 @derive(Copy)
-pub struct Surface { hwnd: u64, swap: u64, target: u64, visual: u64, area: geo.Rect }
+pub struct Surface { hwnd: u64 = 0, swap: u64 = 0, target: u64 = 0, visual: u64 = 0 }
 
 pub const PASS_THROUGH: u32 = 0x8080020
 
@@ -306,7 +291,7 @@ pub fn surface(g: Device, area: geo.Rect, extra: u32) -> Surface needs { com.Win
     com.ok(com.Call.r1(com.method(visual, 15), visual, swap), "visual content")?
     com.ok(com.Call.r1(com.method(target, 3), target, visual), "visual root")?
     com.ok(com.Call.r0(com.method(g.comp, 3), g.comp), "composition")?
-    Surface { hwnd, swap, target, visual, area }
+    Surface { hwnd, swap, target, visual }
 }
 
 pub fn Surface.close(s: Surface) needs { com.Windows } {

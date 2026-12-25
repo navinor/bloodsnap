@@ -1,0 +1,214 @@
+namespace win
+
+@derive(Copy)
+pub struct Tray { hwnd: u64 = 0, instance: u64 = 0 }
+
+const QUIT: u32 = 0x12
+const TRAY_COMMAND: u32 = 0x111
+const TRAY_SET_VERSION: u32 = 4
+const TRAY_OPEN: u64 = 1
+const TRAY_QUIT: u64 = 2
+const TRAY_RECORD: u64 = 3
+const TRAY_SETTINGS: u64 = 4
+const TRAY_ADMIN: u64 = 5
+const INSTANCE: str = "BloodsnapInstance"
+const MF_GRAYED: u32 = 0x1
+const MF_SEPARATOR: u32 = 0x800
+const NIF_SHOWTIP: u32 = 0x80
+const WM_NULL: u32 = 0x0
+const WM_CONTEXTMENU: u32 = 0x7b
+const WM_LBUTTONDBLCLK: u32 = 0x203
+const TPM_RIGHTBUTTON: u32 = 0x2
+const TPM_RETURNCMD: u32 = 0x100
+const WAIT_TIMEOUT: u32 = 258
+const WAIT_INFINITE: u32 = 0xffff_ffff
+const ICON_ID: u64 = 101
+const IDLE_AFTER: u32 = 5000
+const QUICK_HOTKEY: u64 = 1
+const FULL_HOTKEY: u64 = 2
+const NO_REPEAT: u32 = 0x4000
+
+pub fn start(session: bool) -> Option<u64> needs { com.Windows, Thunks } fails { os.Failed } {
+    let users: [u32; 2] = [0; 2]
+    if Api.console_users(mut users, 2) == 1 { let _ = Api.free_console() }
+    let _ = Api.dpi_aware(-4)
+    let instance: u64 = 0
+    if !session {
+        instance = Api.create_mutex(0, 0, wide(INSTANCE))
+        if Api.last_error() == 183 { return .None }
+    }
+    com.ok(com.Call.ro_init(0), "Windows runtime")?
+    let _ = Api.fine_timer(1)
+    register_class("BloodsnapSurface")
+    .Some(instance)
+}
+
+priv fn register_class(class_name: str) needs { Api, Thunks, std.Unsafe } {
+    let name = wide(class_name)
+    let at = Api.global_alloc(0, name.len() * 2)
+    for i in 0..name.len() { std.ffi.MutPtr.from_raw<u16>(at).write_at(i, name[i]) }
+    let icon = Api.load_icon(Api.module(0), ICON_ID)
+    if icon == 0 { icon = Api.load_icon(0, 32512) }
+    let _ = Api.register_class(WndClass {
+        size: 80, style: 0, proc: Thunks.window_proc().raw(), class_extra: 0, window_extra: 0,
+        instance: Api.module(0), icon, cursor: 0, background: 0, menu: 0, name: at, small_icon: icon,
+    })
+}
+
+pub fn open_tray(instance: u64) -> Tray needs { Api } fails { os.Failed } {
+    let hwnd = Api.create_window(0, wide("BloodsnapSurface"), wide("Bloodsnap"), 0x80000000, 0, 0, 0, 0, 0, 0, Api.module(0), 0)
+    if hwnd == 0 { fail os.Failed { what: "tray window", code: Api.last_error().to_i32() } }
+    let tip = wide("Bloodsnap v${version.NUMBER}")
+    let icon = Api.load_icon(Api.module(0), ICON_ID)
+    if icon == 0 { icon = Api.load_icon(0, 32512) }
+    let data = tray_icon(hwnd)
+    data.icon = icon
+    for i in 0..tip.len() { data.tip[i] = tip[i] }
+    let _ = Api.notify_icon(0, mut data)
+    data.timeout = 4
+    let _ = Api.notify_icon(TRAY_SET_VERSION, mut data)
+    Tray { hwnd, instance }
+}
+
+pub fn Tray.close(t: Tray) needs { Api } {
+    let data = tray_icon(t.hwnd)
+    let _ = Api.notify_icon(2, mut data)
+    let _ = Api.destroy_window(t.hwnd)
+}
+
+priv fn tray_icon(hwnd: u64) -> TrayIcon {
+    TrayIcon {
+        size: 976, hwnd, id: 1, flags: 0x7 | NIF_SHOWTIP, callback: TRAY_MESSAGE,
+        icon: 0, tip: [0; 128], state: 0, state_mask: 0,
+        info: [0; 256], timeout: 0, info_title: [0; 64], info_flags: 0,
+        guid: com.Guid { a: 0, b: 0, c: 0, d: [0; 8] }, balloon_icon: 0,
+    }
+}
+
+priv fn tray_menu(hwnd: u64) needs { Api } {
+    let menu = Api.create_menu()
+    if menu == 0 { return }
+    let _ = Api.append_menu(menu, MF_GRAYED, 0, wide("Bloodsnap v${version.NUMBER}"))
+    let _ = Api.append_menu(menu, MF_SEPARATOR, 0, [0])
+    let _ = Api.append_menu(menu, 0, TRAY_OPEN, wide("Take a screenshot"))
+    let _ = Api.append_menu(menu, 0, TRAY_RECORD, wide("Start recording"))
+    let _ = Api.append_menu(menu, 0, TRAY_SETTINGS, wide("Settings"))
+    if Api.is_admin() == 0 { let _ = Api.append_menu(menu, 0, TRAY_ADMIN, wide("Restart as administrator")) }
+    let _ = Api.append_menu(menu, 0, TRAY_QUIT, wide("Quit"))
+    let p = geo.Point { x: 0, y: 0 }
+    let _ = Api.cursor_pos(mut p)
+    let _ = Api.set_foreground(hwnd)
+    let picked = Api.track_menu(menu, TPM_RIGHTBUTTON | TPM_RETURNCMD, p.x, p.y, 0, hwnd, 0)
+    let _ = Api.post(hwnd, WM_NULL, 0, 0)
+    if picked != 0 { let _ = Api.post(hwnd, TRAY_COMMAND, picked.to_u64(), 0) }
+    let _ = Api.destroy_menu(menu)
+}
+
+priv fn drop_shortcuts(hwnd: u64) needs { Api } {
+    let _ = Api.unregister_hotkey(hwnd, QUICK_HOTKEY.to_i32())
+    let _ = Api.unregister_hotkey(hwnd, FULL_HOTKEY.to_i32())
+}
+
+pub fn Tray.use_shortcuts(t: Tray, v: settings.Values) -> Option<settings.Shortcut> needs { Api } {
+    drop_shortcuts(t.hwnd)
+    let quick = Api.register_hotkey(t.hwnd, QUICK_HOTKEY.to_i32(), v.quick_key.mods | NO_REPEAT, v.quick_key.key) != 0
+    let full = Api.register_hotkey(t.hwnd, FULL_HOTKEY.to_i32(), v.full_key.mods | NO_REPEAT, v.full_key.key) != 0
+    if !quick { .Some(v.quick_key) } else if !full { .Some(v.full_key) } else { .None }
+}
+
+// Windows hides shortcuts without Ctrl or Alt from normal apps while an administrator window is in front.
+pub fn Tray.restart_as_admin(mut t: Tray, v: settings.Values) -> bool needs { Api } fails { os.Failed } {
+    let exe = current_exe()?
+    drop_shortcuts(t.hwnd)
+    let _ = Api.close_handle(t.instance)
+    if Api.shell_open(0, wide("runas"), wide(exe), [0], 0, 1) > 32 { return true }
+    t.instance = Api.create_mutex(0, 0, wide(INSTANCE))
+    let _ = t.use_shortcuts(v)
+    false
+}
+
+pub fn next_event() -> Option<os.Event> needs { Api } {
+    let m = Msg { hwnd: 0, id: 0, wparam: 0, lparam: 0, time: 0, x: 0, y: 0 }
+    while Api.peek(mut m, 0, 0, 0, 1) != 0 {
+        if m.id == QUIT { return .Some(.Quit) }
+        let _ = Api.translate(m)
+        let _ = Api.dispatch(m)
+        if event_of(m) is .Some(e) { return .Some(e) }
+    }
+    .None
+}
+
+priv fn event_of(m: Msg) -> Option<os.Event> needs { Api } {
+    let at = geo.Point { x: m.lparam.to_i16().to_i32(), y: (m.lparam >> 16).to_i16().to_i32() }
+    match m.id {
+        0x200 => .Some(.Move { at })
+        0x201 => {
+            let _ = Api.capture_mouse(m.hwnd)
+            .Some(.Down { at })
+        }
+        0x202 => {
+            let _ = Api.release_mouse()
+            .Some(.Up { at })
+        }
+        0x100 | 0x104 => .Some(.Key { code: m.wparam.to_u32(), mods: held_mods(), down: true })
+        0x101 | 0x105 => .Some(.Key { code: m.wparam.to_u32(), mods: held_mods(), down: false })
+        0x102 => .Some(.Typed { unit: m.wparam.to_u32() })
+        HOTKEY => .Some(shortcut(m))
+        MENU_HOTKEY => {
+            Api.sleep(os.MENU_FADE)
+            .Some(shortcut(m))
+        }
+        TRAY_EVENT => {
+            let event = m.wparam.to_u32()
+            if event == WM_CONTEXTMENU { tray_menu(m.hwnd) }
+            if event == WM_LBUTTONDBLCLK { let _ = Api.post(m.hwnd, TRAY_COMMAND, TRAY_OPEN, 0) }
+            .None
+        }
+        TRAY_COMMAND => match m.wparam & 0xffff {
+            TRAY_OPEN => .Some(.Tray { command: .Capture })
+            TRAY_RECORD => .Some(.Tray { command: .Record })
+            TRAY_SETTINGS => .Some(.Tray { command: .Settings })
+            TRAY_ADMIN => .Some(.Tray { command: .RestartAsAdmin })
+            TRAY_QUIT => .Some(.Quit)
+            _ => .None
+        }
+        _ => .None
+    }
+}
+
+priv fn shortcut(m: Msg) -> os.Event {
+    let keys = settings.Shortcut { mods: (m.lparam & 7).to_u32(), key: ((m.lparam >> 16) & 0xffff).to_u32() }
+    .Shortcut { quick: m.wparam == QUICK_HOTKEY, keys }
+}
+
+priv fn held_mods() -> u32 needs { Api } {
+    let mods: u32 = 0
+    if Api.key_state(17) < 0 { mods |= settings.CTRL }
+    if Api.key_state(18) < 0 { mods |= settings.ALT }
+    if Api.key_state(16) < 0 { mods |= settings.SHIFT }
+    mods
+}
+
+pub fn wait(ms: u32) needs { Api } {
+    if ms == os.FOREVER { let _ = Api.wait_message() } else { let _ = Api.wait_input(0, 0, 0, ms, 0x4ff) }
+}
+
+pub fn wait_child(g: gpu.Device, c: Child) needs { com.Windows } {
+    let _ = Api.coarse_timer(1)
+    if Api.wait_handles(1, [c.process], 0, IDLE_AFTER, 0x4ff) == WAIT_TIMEOUT {
+        gpu.trim(g)
+        let _ = Api.trim_memory(-1, -1, -1)
+        let _ = Api.wait_handles(1, [c.process], 0, WAIT_INFINITE, 0x4ff)
+    }
+    let _ = Api.fine_timer(1)
+}
+
+pub fn rest(g: gpu.Device) needs { com.Windows } {
+    let _ = Api.coarse_timer(1)
+    if Api.wait_input(0, 0, 0, IDLE_AFTER, 0x4ff) == WAIT_TIMEOUT {
+        gpu.trim(g)
+        let _ = Api.trim_memory(-1, -1, -1)
+        let _ = Api.wait_message()
+    }
+    let _ = Api.fine_timer(1)
+}

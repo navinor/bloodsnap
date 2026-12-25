@@ -2,35 +2,35 @@ namespace output
 
 pub struct Image { pixels: Vec<u8>, w: i32, h: i32 }
 
-pub fn paint(g: gpu.Device, target: u64, picture: u64, shot: geo.Rect, list: Vec<marks.Mark>, unit: f32) needs { draw.Drawing } fails { os.Failed } {
+pub fn paint(g: os.Device, target: u64, picture: u64, shot: geo.Rect, list: Vec<marks.Mark>, unit: f32) needs { os.Gpu, os.Draw } fails { os.Failed } {
     paint_scaled(g, target, picture, shot, shot.w, shot.h, list, unit)?
 }
 
-pub fn paint_scaled(g: gpu.Device, target: u64, picture: u64, shot: geo.Rect, out_w: i32, out_h: i32, list: Vec<marks.Mark>, unit: f32) needs { draw.Drawing } fails { os.Failed } {
-    gpu.begin(g, target)?
+pub fn paint_scaled(g: os.Device, target: u64, picture: u64, shot: geo.Rect, out_w: i32, out_h: i32, list: Vec<marks.Mark>, unit: f32) needs { os.Gpu, os.Draw } fails { os.Failed } {
+    os.Gpu.begin(g, target)?
     let drawn = try paint_marks(g, picture, shot, out_w, out_h, list, unit)
-    draw.place(g, 1.0, 0.0, 0.0)
-    gpu.end(g)?
-    com.pass(drawn)?
+    os.Draw.place(g, 1.0, 0.0, 0.0)
+    os.Gpu.end(g)?
+    os.pass(drawn)?
 }
 
-priv fn paint_marks(g: gpu.Device, picture: u64, shot: geo.Rect, out_w: i32, out_h: i32, list: Vec<marks.Mark>, unit: f32) needs { draw.Drawing } fails { os.Failed } {
+priv fn paint_marks(g: os.Device, picture: u64, shot: geo.Rect, out_w: i32, out_h: i32, list: Vec<marks.Mark>, unit: f32) needs { os.Draw } fails { os.Failed } {
     let sx = out_w.to_f32() / std.num.max(shot.w, 1).to_f32()
     let smooth = out_w != shot.w || out_h != shot.h
-    draw.place(g, sx, -shot.x.to_f32() * sx, -shot.y.to_f32() * sx)
-    draw.image(g, picture, draw.rectf(shot), draw.rectf(shot), smooth)
+    os.Draw.place(g, sx, -shot.x.to_f32() * sx, -shot.y.to_f32() * sx)
+    os.Draw.image(g, picture, draw.rectf(shot), draw.rectf(shot), smooth)
     for m in list { marks.draw_one(g, m, picture, unit)? }
 }
 
-pub fn render(g: gpu.Device, picture: u64, shot: geo.Rect, list: Vec<marks.Mark>, unit: f32) -> Image needs { draw.Drawing } fails { os.Failed } {
-    let target = gpu.texture(g, shot.w, shot.h)?
-    defer com.release(target)
+pub fn render(g: os.Device, picture: u64, shot: geo.Rect, list: Vec<marks.Mark>, unit: f32) -> Image needs { os.Gpu, os.Draw } fails { os.Failed } {
+    let target = os.Gpu.texture(g, shot.w, shot.h)?
+    defer os.Gpu.release(target)
     paint(g, target, picture, shot, list, unit)?
-    Image { pixels: gpu.read(g, target, shot.w, shot.h)?, w: shot.w, h: shot.h }
+    Image { pixels: os.Gpu.read(g, target, shot.w, shot.h)?, w: shot.w, h: shot.h }
 }
 
-pub fn png(image: Image) -> Vec<u8> needs { Saving } fails { os.Failed } {
-    encode_png(opaque(image), image.w, image.h, BGR24, image.w.to_u32() * 3)?
+pub fn png(image: Image) -> Vec<u8> needs { os.Clipboard } fails { os.Failed } {
+    os.Clipboard.encode_png(opaque(image), image.w, image.h, false)?
 }
 
 priv fn linear_to_pq(y: f64) -> f64 {
@@ -60,6 +60,21 @@ pub fn scrgb_to_pq16(r: f32, g: f32, b: f32) -> (u16, u16, u16) {
     let g2020 = (0.0690973 * rf + 0.9195404 * gf + 0.0113623 * bf) * 0.008
     let b2020 = (0.0163914 * rf + 0.0880133 * gf + 0.8955953 * bf) * 0.008
     (pq_u16(r2020), pq_u16(g2020), pq_u16(b2020))
+}
+
+pub fn half_to_f32(h: u16) -> f32 {
+    let sign = ((h >> 15) & 1).to_u32()
+    let exp = ((h >> 10) & 0x1f).to_u32()
+    let frac = (h & 0x3ff).to_u32()
+    if exp == 0 {
+        if frac == 0 { return std.f32.from_bits(sign << 31) }
+        let v = frac.to_f32() * 5.960464477539063e-8
+        return if sign != 0 { -v } else { v }
+    }
+    if exp == 31 {
+        return std.f32.from_bits((sign << 31) | 0x7f80_0000 | (frac << 13))
+    }
+    std.f32.from_bits((sign << 31) | ((exp + 112) << 23) | (frac << 13))
 }
 
 priv fn be32(d: Vec<u8>, at: u64) -> u32 {
@@ -95,21 +110,21 @@ priv fn inject_cicp(png_bytes: Vec<u8>) -> Vec<u8> {
     out
 }
 
-pub fn png_hdr(g: gpu.Device, hdr_tex: u64, shot: geo.Rect, list: Vec<marks.Mark>, unit: f32) -> Vec<u8> needs { Saving } fails { os.Failed } {
-    let target = gpu.texture_hdr(g, shot.w, shot.h)?
-    defer com.release(target)
+pub fn png_hdr(g: os.Device, hdr_tex: u64, shot: geo.Rect, list: Vec<marks.Mark>, unit: f32) -> Vec<u8> needs { os.Gpu, os.Draw, os.Clipboard } fails { os.Failed } {
+    let target = os.Gpu.texture_hdr(g, shot.w, shot.h)?
+    defer os.Gpu.release(target)
     if list.is_empty() {
-        gpu.copy(g, target, hdr_tex, shot)
+        os.Gpu.copy(g, target, 0, 0, hdr_tex, shot)
     } else {
-        let picture = gpu.bitmap_hdr(g, hdr_tex, false)?
-        defer com.release(picture)
-        gpu.begin_hdr(g, target)?
+        let picture = os.Gpu.picture_hdr(g, hdr_tex)?
+        defer os.Gpu.release(picture)
+        os.Gpu.begin_hdr(g, target)?
         let drawn = try paint_marks(g, picture, shot, shot.w, shot.h, list, unit)
-        draw.place(g, 1.0, 0.0, 0.0)
-        gpu.end(g)?
-        com.pass(drawn)?
+        os.Draw.place(g, 1.0, 0.0, 0.0)
+        os.Gpu.end(g)?
+        os.pass(drawn)?
     }
-    let fp16 = gpu.read_hdr(g, target, shot.w, shot.h)?
+    let fp16 = os.Gpu.read_hdr(g, target, shot.w, shot.h)?
     let n = fp16.len() / 8
     let rgb48 = Vec.filled<u8>(n * 6, 0)
     for i in 0..n {
@@ -117,7 +132,7 @@ pub fn png_hdr(g: gpu.Device, hdr_tex: u64, shot: geo.Rect, list: Vec<marks.Mark
         let rh = fp16[off].to_u16() | (fp16[off + 1].to_u16() << 8)
         let gh = fp16[off + 2].to_u16() | (fp16[off + 3].to_u16() << 8)
         let bh = fp16[off + 4].to_u16() | (fp16[off + 5].to_u16() << 8)
-        let pq = scrgb_to_pq16(gpu.half_to_f32(rh), gpu.half_to_f32(gh), gpu.half_to_f32(bh))
+        let pq = scrgb_to_pq16(half_to_f32(rh), half_to_f32(gh), half_to_f32(bh))
         let dst = i * 6
         rgb48[dst] = (pq.0 & 0xff).to_u8()
         rgb48[dst + 1] = (pq.0 >> 8).to_u8()
@@ -126,7 +141,7 @@ pub fn png_hdr(g: gpu.Device, hdr_tex: u64, shot: geo.Rect, list: Vec<marks.Mark
         rgb48[dst + 4] = (pq.2 & 0xff).to_u8()
         rgb48[dst + 5] = (pq.2 >> 8).to_u8()
     }
-    inject_cicp(encode_png(rgb48, shot.w, shot.h, RGB48, shot.w.to_u32() * 6)?)
+    inject_cicp(os.Clipboard.encode_png(rgb48, shot.w, shot.h, true)?)
 }
 
 priv fn opaque(image: Image) -> Vec<u8> {
@@ -140,38 +155,38 @@ priv fn opaque(image: Image) -> Vec<u8> {
     out
 }
 
-pub fn stamp(t: win.SystemTime) -> str {
-    let date = "${t.year}-${ui.two(t.month.to_i64())}-${ui.two(t.day.to_i64())}"
-    "$date ${ui.two(t.hour.to_i64())}${ui.two(t.minute.to_i64())}${ui.two(t.second.to_i64())}"
+pub fn stamp(t: os.LocalTime) -> str {
+    "${t.year}-${ui.two(t.month)}-${ui.two(t.day)} ${ui.two(t.hour)}${ui.two(t.minute)}${ui.two(t.second)}"
 }
 
-pub fn new_path(video: bool) -> str needs { com.Windows, std.sys.Fs } fails { os.Failed, std.sys.IoError } {
-    let base = folder(if video { VIDEOS } else { PICTURES })?
-    let dir = if video { "$base\\Screen Recordings" } else { "$base\\Screenshots" }
+pub fn new_path(video: bool) -> str needs { os.Desktop, std.sys.Fs } fails { os.Failed, std.sys.IoError } {
+    let base = os.Desktop.folder(if video { .Videos } else { .Pictures })?
+    let dir = os.join(base, if video { "Screen Recordings" } else { "Screenshots" })
     let name = if video { "Recording" } else { "Screenshot" }
     let kind = if video { "mp4" } else { "png" }
     stamped_path(dir, name, kind)?
 }
 
-pub fn new_gif_path() -> str needs { com.Windows, std.sys.Fs } fails { os.Failed, std.sys.IoError } {
-    let base = folder(VIDEOS)?
-    stamped_path("$base\\Screen Recordings", "Recording", "gif")?
+pub fn new_gif_path() -> str needs { os.Desktop, std.sys.Fs } fails { os.Failed, std.sys.IoError } {
+    stamped_path(os.join(os.Desktop.folder(.Videos)?, "Screen Recordings"), "Recording", "gif")?
 }
 
-pub fn temp_dir() -> str needs { com.Windows } fails { os.Failed } {
-    "${folder(LOCAL_DATA)?}\\Bloodsnap\\temp"
+pub fn app_dir(name: str) -> str needs { os.Desktop } fails { os.Failed } {
+    os.join(os.join(os.Desktop.folder(.AppData)?, "Bloodsnap"), name)
 }
 
-pub fn temp_path(name: str, kind: str) -> str needs { com.Windows, std.sys.Fs } fails { os.Failed, std.sys.IoError } {
+pub fn temp_dir() -> str needs { os.Desktop } fails { os.Failed } { app_dir("temp")? }
+
+pub fn temp_path(name: str, kind: str) -> str needs { os.Desktop, std.sys.Fs } fails { os.Failed, std.sys.IoError } {
     stamped_path(temp_dir()?, name, kind)?
 }
 
-pub fn cleanup_other_temp(keep: str) -> bool needs { com.Windows, std.sys.Fs } {
+pub fn cleanup_other_temp(keep: str) -> bool needs { os.Desktop, std.sys.Fs } {
     try {
         let dir = temp_dir()?
         if !std.sys.Fs.exists(dir)? { return true }
         for entry in std.sys.Fs.list(dir)? {
-            let full = "$dir\\${entry.name}"
+            let full = os.join(dir, entry.name)
             if full != keep { let _ = remove_file(full) }
         }
         true
@@ -190,11 +205,9 @@ priv fn remove_file(path: str) -> bool needs { std.sys.Fs } {
     }
 }
 
-priv fn stamped_path(dir: str, name: str, kind: str) -> str needs { com.Windows, std.sys.Fs } fails { std.sys.IoError } {
+priv fn stamped_path(dir: str, name: str, kind: str) -> str needs { os.Desktop, std.sys.Fs } fails { std.sys.IoError } {
     std.sys.Fs.make_dir_all(dir)?
-    let t = win.SystemTime { year: 0, month: 0, weekday: 0, day: 0, hour: 0, minute: 0, second: 0, ms: 0 }
-    win.Api.local_time(mut t)
-    free_name("$dir\\$name ${stamp(t)}", kind)?
+    free_name(os.join(dir, "$name ${stamp(os.Desktop.local_time())}"), kind)?
 }
 
 pub fn free_name(stem: str, kind: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {

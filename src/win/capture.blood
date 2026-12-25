@@ -1,10 +1,7 @@
 namespace capture
 
 @derive(Copy)
-pub struct Session { item: u64, pool: u64, session: u64, w: i32, h: i32, hdr: bool = false }
-
-@derive(Copy, Eq)
-pub enum Source { Monitor { handle: u64 }, Window { handle: u64 } }
+pub struct Session { item: u64 = 0, pool: u64 = 0, session: u64 = 0, w: i32 = 0, h: i32 = 0, hdr: bool = false }
 
 @derive(Copy)
 pub struct Still { texture: u64, area: geo.Rect, hdr: bool = false }
@@ -33,11 +30,11 @@ pub bundle Capturing = { com.Windows, gpu.D3, Rt }
 const HDR10: u32 = 12
 const ITEM: com.Guid = com.Guid { a: 0x79c3f95b, b: 0x31f7, c: 0x4ec2, d: [0xa4, 0x64, 0x63, 0x2e, 0xf5, 0xd3, 0x07, 0x60] }
 
-pub fn open(g: gpu.Device, source: Source, cursor: bool) -> Session needs { Capturing } fails { os.Failed } {
+pub fn open(g: gpu.Device, source: os.Source, cursor: bool) -> Session needs { Capturing } fails { os.Failed } {
     open_hdr(g, source, cursor, false)?
 }
 
-pub fn open_hdr(g: gpu.Device, source: Source, cursor: bool, hdr: bool) -> Session needs { Capturing } fails { os.Failed } {
+pub fn open_hdr(g: gpu.Device, source: os.Source, cursor: bool, hdr: bool) -> Session needs { Capturing } fails { os.Failed } {
     let interop = com.activation("Windows.Graphics.Capture.GraphicsCaptureItem", com.guid(0x3628e81b, 0x3cac, 0x4c60, [0xb7, 0xf4, 0x23, 0xce, 0x0e, 0x0c, 0x33, 0x56]))?
     defer com.release(interop)
     let item: u64 = 0
@@ -129,6 +126,17 @@ pub fn Session.newest(s: Session, g: gpu.Device, area: geo.Rect) -> Option<u64> 
     .Some(out)
 }
 
+pub fn best(g: gpu.Device, monitor: u64, hdr: bool) -> os.Still needs { Capturing } fails { os.Failed } {
+    let s = if hdr && is_hdr_screen(.Monitor(monitor)) {
+        still_hdr(g, monitor, true)?
+    } else {
+        instant(g, monitor) ?? still(g, monitor)?
+    }
+    if !s.hdr { return os.Still { texture: s.texture, area: s.area } }
+    errdefer com.release(s.texture)
+    os.Still { texture: gpu.tonemap_to_sdr(g, s.texture, s.area.w, s.area.h)?, hdr: s.texture, area: s.area }
+}
+
 pub fn still(g: gpu.Device, monitor: u64) -> Still needs { Capturing } fails { os.Failed } {
     still_hdr(g, monitor, false)?
 }
@@ -147,7 +155,7 @@ pub fn still_hdr(g: gpu.Device, monitor: u64, hdr: bool) -> Still needs { Captur
 
 priv fn no_desc() -> OutputDesc { OutputDesc { name: [0; 32], area: win.Bounds { l: 0, t: 0, r: 0, b: 0 }, attached: 0, rotation: 0, monitor: 0 } }
 
-pub fn is_hdr_screen(source: Source) -> bool needs { Capturing } {
+pub fn is_hdr_screen(source: os.Source) -> bool needs { Capturing } {
     let monitor = match source {
         .Monitor(handle) => handle
         .Window(handle) => win.Api.monitor_of(handle, 2)

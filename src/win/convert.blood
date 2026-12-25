@@ -1,7 +1,7 @@
 namespace convert
 
 @derive(Copy)
-pub struct Converter { device: u64, context: u64, kinds: u64, processor: u64, w: i32, h: i32, format: u32 = NV12, fp16_in: bool = false }
+pub struct Converter { device: u64 = 0, context: u64 = 0, kinds: u64 = 0, processor: u64 = 0, w: i32 = 0, h: i32 = 0, format: u32 = NV12, fp16_in: bool = false }
 
 @derive(Copy)
 @repr(C)

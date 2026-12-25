@@ -1,10 +1,11 @@
 namespace app
 
+@tag("windows")
 test "closing an overlay keeps the recording preferences for the next capture" {
     provide { std.sys.Host, std.Unsafe } {
-        provide { win.Api, com.Call, gpu.D3, draw.D2, capture.Rt, output.Wic, video.Mf, convert.Vp, audio.Wasapi, player.Engine, player.Listener } {
+        provide { win.Backend } {
             let _ = com.Call.ro_init(0)
-            let a = App { g: gpu.open()?, mode: .Settings }
+            let a = App { g: os.Gpu.open()?, mode: .Settings }
             a.settings.quality = .Compact
             a.settings.system_sound = false
             close(mut a)
@@ -34,15 +35,15 @@ priv fn cut(pixels: Vec<u8>, w: i32, r: geo.Rect) -> Vec<u8> {
     out
 }
 
-priv fn upload(g: gpu.Device, pixels: Vec<u8>, w: i32, h: i32) -> u64 needs { Running, Upload } fails { os.Failed } {
-    let tex = gpu.texture(g, w, h)?
-    Upload.pixels(com.method(g.context, 48), g.context, tex, 0, 0, pixels, w.to_u32() * 4, 0)
+priv fn upload(g: os.Device, pixels: Vec<u8>, w: i32, h: i32) -> u64 needs { Running, Upload, std.Unsafe } fails { os.Failed } {
+    let tex = os.Gpu.texture(g, w, h)?
+    Upload.pixels(com.method(g.win.context, 48), g.win.context, tex, 0, 0, pixels, w.to_u32() * 4, 0)
     tex
 }
 
-priv fn staged(g: gpu.Device, pixels: Vec<u8>, w: i32, h: i32) -> App needs { Running, Upload } fails { os.Failed } {
+priv fn staged(g: os.Device, pixels: Vec<u8>, w: i32, h: i32) -> App needs { Running, Upload, std.Unsafe } fails { os.Failed } {
     let still = upload(g, pixels, w, h)?
-    let a = App { g, still, picture: gpu.bitmap(g, still, false)?, area: geo.Rect { x: 0, y: 0, w, h }, bounds: geo.Rect { x: 0, y: 0, w, h }, mode: .Pick, scale: 1.5 }
+    let a = App { g, still, picture: os.Gpu.picture(g, still)?, area: geo.Rect { x: 0, y: 0, w, h }, bounds: geo.Rect { x: 0, y: 0, w, h }, mode: .Pick, scale: 1.5 }
     layout(mut a)
     a
 }
@@ -62,11 +63,12 @@ priv fn press(mut a: App, action: ui.Action) needs { Running } fails { os.Failed
     drag(mut a, x, y, x, y)?
 }
 
+@tag("windows")
 test "a dragged screenshot keeps every pixel, and marks change only what they cover" {
     provide { std.sys.Host, std.Unsafe } {
-        provide { win.Api, com.Call, gpu.D3, draw.D2, capture.Rt, output.Wic, video.Mf, convert.Vp, audio.Wasapi, player.Engine, player.Listener, Upload } {
+        provide { win.Backend, Upload } {
             let _ = com.Call.ro_init(0)
-            let g = gpu.open()?
+            let g = os.Gpu.open()?
             let pixels = noise(900, 700)
             let a = staged(g, pixels, 900, 700)?
             drag(mut a, 640, 560, 101, 203)?
@@ -87,11 +89,12 @@ test "a dragged screenshot keeps every pixel, and marks change only what they co
     }
 }
 
+@tag("windows")
 test "crop then undo brings back the shot and keeps marks in place" {
     provide { std.sys.Host, std.Unsafe } {
-        provide { win.Api, com.Call, gpu.D3, draw.D2, capture.Rt, output.Wic, video.Mf, convert.Vp, audio.Wasapi, player.Engine, player.Listener, Upload } {
+        provide { win.Backend, Upload } {
             let _ = com.Call.ro_init(0)
-            let a = staged(gpu.open()?, noise(900, 700), 900, 700)?
+            let a = staged(os.Gpu.open()?, noise(900, 700), 900, 700)?
             drag(mut a, 100, 200, 640, 560)?
             let first = a.shot
             act(mut a, .Arrow)?
@@ -107,11 +110,12 @@ test "crop then undo brings back the shot and keeps marks in place" {
     }
 }
 
+@tag("windows")
 test "quick screenshot hides the top toolbar in pick mode and schedules a copy even when automatic copy is off" {
     provide { std.sys.Host, std.Unsafe } {
-        provide { win.Api, com.Call, gpu.D3, draw.D2, capture.Rt, output.Wic, video.Mf, convert.Vp, audio.Wasapi, player.Engine, player.Listener, Upload } {
+        provide { win.Backend, Upload } {
             let _ = com.Call.ro_init(0)
-            let a = staged(gpu.open()?, noise(900, 700), 900, 700)?
+            let a = staged(os.Gpu.open()?, noise(900, 700), 900, 700)?
             assert !a.panels.is_empty()
             a.settings.copy_shot = false
             a.quick_shot = true
@@ -123,11 +127,12 @@ test "quick screenshot hides the top toolbar in pick mode and schedules a copy e
     }
 }
 
+@tag("windows")
 test "dragging the capture bar moves it, stays on screen, and never presses the button under it" {
     provide { std.sys.Host, std.Unsafe } {
-        provide { win.Api, com.Call, gpu.D3, draw.D2, capture.Rt, output.Wic, video.Mf, convert.Vp, audio.Wasapi, player.Engine, player.Listener, Upload } {
+        provide { win.Backend, Upload } {
             let _ = com.Call.ro_init(0)
-            let a = staged(gpu.open()?, noise(900, 700), 900, 700)?
+            let a = staged(os.Gpu.open()?, noise(900, 700), 900, 700)?
             let was = a.panels[0].rect
             let .Some(r) = ui.rect_of(a.panels, .Record) else { fail os.Failed { what: "no record button", code: 0 } }
             drag(mut a, r.x + 5, r.y + 5, r.x + 45, r.y + 205)?
@@ -153,13 +158,14 @@ test "recording countdown steps 3, 2, 1 across three full seconds before startin
     assert countdown_number(45_000_000) == 0
 }
 
+@tag("windows")
 test "temporary recordings are removed on close unless pinned on the clipboard" {
     provide { std.sys.Host, std.Unsafe } {
-        provide { win.Api, com.Call, gpu.D3, draw.D2, capture.Rt, output.Wic, video.Mf, convert.Vp, audio.Wasapi, player.Engine, player.Listener } {
+        provide { win.Backend } {
             let _ = com.Call.ro_init(0)
             let dir = std.r#test.TempDir.with_prefix("bloodsnap")?
             defer std.r#test.TempDir.close_quiet(move dir)
-            let g = gpu.open()?
+            let g = os.Gpu.open()?
 
             let discarded = "${dir.path()}/discarded.mp4"
             std.sys.Fs.write(discarded, [1, 2, 3])?
@@ -182,12 +188,13 @@ test "temporary recordings are removed on close unless pinned on the clipboard" 
     }
 }
 
+@tag("windows")
 test "record drag and trim crop resize clamp live to at least 48x48" {
     provide { std.sys.Host, std.Unsafe } {
-        provide { win.Api, com.Call, gpu.D3, draw.D2, capture.Rt, output.Wic, video.Mf, convert.Vp, audio.Wasapi, player.Engine, player.Listener, Upload } {
+        provide { win.Backend, Upload } {
             let _ = com.Call.ro_init(0)
-            let a = staged(gpu.open()?, noise(900, 700), 900, 700)?
-            a.windows = [windows.Window { hwnd: 1, rect: geo.Rect { x: 20, y: 20, w: 20, h: 15 } }]
+            let a = staged(os.Gpu.open()?, noise(900, 700), 900, 700)?
+            a.windows = [windows.Window { handle: 1, rect: geo.Rect { x: 20, y: 20, w: 20, h: 15 } }]
             a.recording = true
             pointer_move(mut a, geo.Point { x: 25, y: 25 })
             assert target(a) == .Some(geo.Rect { x: 20, y: 20, w: 48, h: 48 })

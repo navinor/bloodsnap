@@ -34,11 +34,11 @@ pub bundle Saving = { draw.Drawing, Wic, std.Unsafe }
 const PNG: com.Guid = com.Guid { a: 0x1b7cfaf4, b: 0x713f, c: 0x473c, d: [0xbb, 0xcd, 0x61, 0x37, 0x42, 0x5f, 0xae, 0xaf] }
 const BGR24: com.Guid = com.Guid { a: 0x6fddc324, b: 0x4e03, c: 0x4bfe, d: [0xb1, 0x85, 0x3d, 0x77, 0x76, 0x8d, 0xc9, 0x0c] }
 const RGB48: com.Guid = com.Guid { a: 0x6fddc324, b: 0x4e03, c: 0x4bfe, d: [0xb1, 0x85, 0x3d, 0x77, 0x76, 0x8d, 0xc9, 0x15] }
-pub const LOCAL_DATA: com.Guid = com.Guid { a: 0xf1b32785, b: 0x6fba, c: 0x4fcf, d: [0x9d, 0x55, 0x7b, 0x8e, 0x7f, 0x15, 0x70, 0x91] }
+const LOCAL_DATA: com.Guid = com.Guid { a: 0xf1b32785, b: 0x6fba, c: 0x4fcf, d: [0x9d, 0x55, 0x7b, 0x8e, 0x7f, 0x15, 0x70, 0x91] }
 const PICTURES: com.Guid = com.Guid { a: 0xb7bede81, b: 0xdf94, c: 0x4682, d: [0xa7, 0xd8, 0x57, 0xa5, 0x26, 0x20, 0xb8, 0x6f] }
 const VIDEOS: com.Guid = com.Guid { a: 0x18989b1d, b: 0x99b5, c: 0x455b, d: [0x84, 0x1c, 0xab, 0x7c, 0x74, 0xe4, 0xdd, 0xfc] }
 
-priv fn encode_png(pixels: Vec<u8>, w: i32, h: i32, format: com.Guid, stride: u32) -> Vec<u8> needs { Saving } fails { os.Failed } {
+pub fn encode_png(pixels: Vec<u8>, w: i32, h: i32, deep: bool) -> Vec<u8> needs { Saving } fails { os.Failed } {
     let factory: u64 = 0
     com.ok(com.Call.create(com.guid(0xcacaf262, 0x9370, 0x4615, [0xa1, 0x3b, 0x9f, 0x55, 0x39, 0xda, 0x4c, 0x0a]), 0, 1, com.guid(0xec5ec8a9, 0xc395, 0x4314, [0x9c, 0x77, 0x54, 0xd7, 0xa9, 0x35, 0xff, 0x70]), mut factory), "image writer")?
     defer com.release(factory)
@@ -54,7 +54,8 @@ priv fn encode_png(pixels: Vec<u8>, w: i32, h: i32, format: com.Guid, stride: u3
     defer com.release(frame)
     com.ok(com.Call.r1(com.method(frame, 3), frame, 0), "PNG frame")?
     com.ok(com.Call.r2(com.method(frame, 4), frame, w.to_u64(), h.to_u64()), "PNG size")?
-    let kind = format
+    let kind = if deep { RGB48 } else { BGR24 }
+    let stride = w.to_u32() * if deep { 6 } else { 3 }
     com.ok(Wic.format(com.method(frame, 6), frame, mut kind), "PNG format")?
     com.ok(Wic.pixels(com.method(frame, 10), frame, h.to_u32(), stride, pixels.len().to_u32(), pixels), "PNG pixels")?
     com.ok(com.Call.r0(com.method(frame, 12), frame), "PNG frame end")?
@@ -89,7 +90,7 @@ priv fn memory(head: Option<DibHeader>, data: Vec<u8>) -> u64 needs { com.Window
 
 pub fn to_clipboard(hwnd: u64, image: Image) needs { Saving } fails { os.Failed } {
     let flipped = dib(image)
-    let file = png(image)?
+    let file = encode_png(opaque(image), image.w, image.h, false)?
     let head = DibHeader { w: image.w, h: image.h, image: flipped.len().to_u32() }
     let tries: u64 = 0
     while win.Api.open_clipboard(hwnd) == 0 {
@@ -139,7 +140,12 @@ pub fn file_to_clipboard(hwnd: u64, path: str) -> bool needs { win.Api, com.Call
     }
 }
 
-pub fn folder(id: com.Guid) -> str needs { com.Windows } fails { os.Failed } {
+pub fn folder(kind: os.Folder) -> str needs { com.Windows } fails { os.Failed } {
+    let id = match kind {
+        .AppData => LOCAL_DATA
+        .Pictures => PICTURES
+        .Videos => VIDEOS
+    }
     let p: u64 = 0
     com.ok(win.Api.known_folder(id, 0, 0, mut p), "folder")?
     defer win.Api.co_free(p)

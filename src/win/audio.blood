@@ -5,7 +5,7 @@ namespace audio
 pub struct WaveFormat { tag: u16 = 1, channels: u16 = 2, rate: u32 = 48000, bytes: u32 = 192000, block: u16 = 4, bits: u16 = 16, extra: u16 = 0 }
 
 @derive(Copy)
-pub struct Input { client: u64, capture: u64, next: i64 }
+pub struct Input { client: u64 = 0, capture: u64 = 0, next: i64 = 0 }
 
 pub extern service Wasapi {
     @indirect fn activate(f: u64, me: u64, id: com.Guid, ctx: u32, params: u64, mut out: u64) -> i32

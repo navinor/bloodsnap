@@ -1,11 +1,6 @@
-param(
-    [Parameter(Mandatory)]
-    [ValidatePattern('^\d+\.\d+\.\d+$')]
-    [string]$Version
-)
-
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+$Version = & (Join-Path $PSScriptRoot 'version.ps1')
 $buildDir = Join-Path $root '.build'
 $distDir = Join-Path $root 'dist'
 $exePath = Join-Path $root 'bloodsnap.exe'
@@ -23,7 +18,7 @@ try {
     if (-not (Test-Path -LiteralPath $iscc)) { throw 'Inno Setup 6 is required: winget install JRSoftware.InnoSetup' }
 
     Write-Host 'Building bloodsnap.exe...'
-    & (Join-Path $PSScriptRoot 'build.ps1') -Version $Version
+    & (Join-Path $PSScriptRoot 'build.ps1')
     if ($LASTEXITCODE -ne 0) { throw "tools\build.ps1 failed with exit code $LASTEXITCODE" }
 
     if (-not (Test-Path -LiteralPath $exePath)) {

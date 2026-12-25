@@ -1,36 +1,37 @@
 namespace app
 
 @tag("gpu")
+@tag("windows")
 test "a trimmed clip plays only its range, and a cancelled export leaves no file" {
     provide { std.sys.Host, std.Unsafe } {
-        provide { win.Api, com.Call, gpu.D3, draw.D2, capture.Rt, output.Wic, video.Mf, convert.Vp, audio.Wasapi, player.Engine, player.Listener } {
+        provide { win.Backend } {
             let _ = com.Call.ro_init(1)
-            let g = gpu.open()?
+            let g = os.Gpu.open()?
             let dir = std.r#test.TempDir.with_prefix("bloodsnap")?
             defer std.r#test.TempDir.close_quiet(move dir)
             let path = std.text.replace("${dir.path()}/clip.mp4", "/", "\\")
             let all = geo.Rect { x: 0, y: 0, w: 2560, h: 1600 }
-            let w = video.create(g, path, 1920, 1200)?
+            let w = os.Video.create(g, path, 1920, 1200, settings.Values {})?
             for i in 0..180 {
-                let tex = gpu.texture(g, 1920, 1200)?
-                gpu.begin(g, tex)?
-                draw.clear(g, 0x336699, 1.0)
-                gpu.end(g)?
-                w.frame(g, tex, i.to_i64())?
-                com.release(tex)
-                w.sound(Vec.filled<i16>(1600, 0), i.to_i64() * 800)?
+                let tex = os.Gpu.texture(g, 1920, 1200)?
+                os.Gpu.begin(g, tex)?
+                os.Draw.clear(g, 0x336699, 1.0)
+                os.Gpu.end(g)?
+                os.Video.write_frame(w, g, tex, i.to_i64())?
+                os.Gpu.release(tex)
+                os.Video.write_sound(w, Vec.filled<i16>(1600, 0), i.to_i64() * 800)?
             }
-            w.finish()?
+            os.Video.finish(w)?
 
             let a = App { g, area: all, scale: 1.5 }
             show_clip(mut a, clip.open(g, path)?)?
             let .Some(c) = a.clip else { return }
             assert c.range.count == 180
-            let until = win.now() + 30_000_000
+            let until = os.Clock.now() + 30_000_000
             let shown = false
-            while !shown && win.now() < until {
-                if c.player.update() { shown = true }
-                win.Api.sleep(4)
+            while !shown && os.Clock.now() < until {
+                if os.Playback.update(c.player) { shown = true }
+                os.Clock.sleep(4)
             }
             assert shown
             let .Some(strip) = ui.rect_of(a.panels, .Strip) else { return }
@@ -46,12 +47,12 @@ test "a trimmed clip plays only its range, and a cancelled export leaves no file
             let .Some(d) = a.clip else { return }
             assert d.range.start == 45 && d.range.end == 135
             act(mut a, .Play)?
-            let began = win.now()
+            let began = os.Clock.now()
             let peak: i64 = 0
-            while a.playing && win.now() - began < 40_000_000 {
+            while a.playing && os.Clock.now() - began < 40_000_000 {
                 let _ = trim_tick(mut a)?
                 if a.clip is .Some(e) { peak = std.num.max(peak, e.at) }
-                win.Api.sleep(4)
+                os.Clock.sleep(4)
             }
             assert !a.playing && peak >= 130 && peak <= 140
             act(mut a, .Export)?
@@ -65,25 +66,25 @@ test "a trimmed clip plays only its range, and a cancelled export leaves no file
     }
 }
 
-priv fn write_video(g: gpu.Device, path: str, w: i32, h: i32, frames: i64, fps: i64) needs { Running } fails { os.Failed } {
+priv fn write_video(g: os.Device, path: str, w: i32, h: i32, frames: i64, fps: i64) needs { Running } fails { os.Failed } {
     let prefs = settings.Values { fps }
-    let writer = video.create_configured(g, path, w, h, prefs)?
+    let writer = os.Video.create(g, path, w, h, prefs)?
     let samples_per_frame = (video.RATE / fps).to_u64()
     for i in 0..frames {
-        let tex = gpu.texture(g, w, h)?
-        gpu.begin(g, tex)?
-        draw.clear(g, 0x1e2a38, 1.0)
+        let tex = os.Gpu.texture(g, w, h)?
+        os.Gpu.begin(g, tex)?
+        os.Draw.clear(g, 0x1e2a38, 1.0)
         let box_w = std.num.max(w / 6, 20)
         let box_h = std.num.max(h / 3, 20)
         let bx = (i.to_i32() * (w - box_w)) / std.num.max(frames.to_i32(), 1)
         let by = (h - box_h) / 2
-        draw.fill(g, geo.Rect { x: bx, y: by, w: box_w, h: box_h }, 0x4cc2ff, 1.0)
-        gpu.end(g)?
-        writer.frame(g, tex, i)?
-        com.release(tex)
-        writer.sound(Vec.filled<i16>(samples_per_frame * 2, 0), i * samples_per_frame.to_i64())?
+        os.Draw.fill(g, geo.Rect { x: bx, y: by, w: box_w, h: box_h }, 0x4cc2ff, 1.0)
+        os.Gpu.end(g)?
+        os.Video.write_frame(writer, g, tex, i)?
+        os.Gpu.release(tex)
+        os.Video.write_sound(writer, Vec.filled<i16>(samples_per_frame * 2, 0), i * samples_per_frame.to_i64())?
     }
-    writer.finish()?
+    os.Video.finish(writer)?
 }
 
 priv fn gif_stats(data: Vec<u8>) -> (i32, i32, u64, u64) {
@@ -106,11 +107,12 @@ priv fn gif_stats(data: Vec<u8>) -> (i32, i32, u64, u64) {
 }
 
 @tag("gpu")
+@tag("windows")
 test "copying edited MP4 and GIF writes to temp, pins clipboard, deletes raw clip, and respects GIF settings" {
     provide { std.sys.Host, std.Unsafe } {
-        provide { win.Api, com.Call, gpu.D3, draw.D2, capture.Rt, output.Wic, video.Mf, convert.Vp, audio.Wasapi, player.Engine, player.Listener } {
+        provide { win.Backend } {
             let _ = com.Call.ro_init(1)
-            let g = gpu.open()?
+            let g = os.Gpu.open()?
             let dir = std.r#test.TempDir.with_prefix("bloodsnap-trim")?
             defer std.r#test.TempDir.close_quiet(move dir)
             let temp_root = output.temp_dir()?
@@ -149,10 +151,10 @@ test "copying edited MP4 and GIF writes to temp, pins clipboard, deletes raw cli
             assert a.clipboard_file == copied_mp4
             assert std.sys.Fs.exists(copied_mp4)?
             assert !std.sys.Fs.exists(raw_mp4)?
-            let check = video.read(g, copied_mp4)?
+            let check = os.Video.open(g, copied_mp4)?
             assert check.w == 200 && check.h == 120 && check.fps == 30
             assert (check.length - 10_000_000).abs() < 400_000
-            check.close()
+            os.Video.close(check)
             track_clipboard(mut a, "")
             assert !std.sys.Fs.exists(copied_mp4)?
 

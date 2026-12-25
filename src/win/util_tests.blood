@@ -1,5 +1,6 @@
 namespace win
 
+@tag("windows")
 test "a tray right click sent straight to the window reaches the message loop" {
     provide { std.sys.Host, std.Unsafe } {
         provide { Api, Thunks } {
