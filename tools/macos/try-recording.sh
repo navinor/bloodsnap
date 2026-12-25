@@ -21,7 +21,9 @@ sleep 2
 step 1-record-chosen
 "$drive" drag 100 120 499 419
 step 2-countdown 1
-step 3-recording 3.5
+"$drive" apps > "$out/apps.txt"
+pgrep -lf bloodsnap >> "$out/apps.txt"
+step 3-recording 3
 "$drive" click 419 450
 step 4-paused 1
 "$drive" click 419 450
@@ -37,7 +39,7 @@ sleep 2
 file=$(copied)
 if [ -n "$file" ]; then
   cp "$file" "$out/recording.mp4"
-  "$drive" movie "$out/recording.mp4" "$out/7-frame.png" | tee "$out/recording.txt"
+  "$drive" movie "$out/recording.mp4" "$out/frame" | tee "$out/recording.txt"
 fi
 "$drive" windows > "$out/windows.txt"
 

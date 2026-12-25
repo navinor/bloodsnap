@@ -1,11 +1,13 @@
 namespace macos
 
 pub extern service Keyboard {
+    fn new_source(state: i32) -> u64 = "CGEventSourceCreate"
     fn key_event(source: u64, code: u16, down: u8) -> u64 = "CGEventCreateKeyboardEvent"
     fn key_text(event: u64, max: u64, mut n: u64, @ptr mut units: [u16]) = "CGEventKeyboardGetUnicodeString"
-    fn set_flags(event: u64, flags: u64) = "CGEventSetFlags"
 }
 
+// A private event source. The shared one adds the keys that are held, and Option turns K into another character.
+const NO_KEYS_HELD: i32 = -1
 const SHIFT_KEY: u64 = 0x2_0000
 const OPTION_KEY: u64 = 0x8_0000
 const COMMAND_KEY: u64 = 0x10_0000
@@ -44,8 +46,9 @@ priv fn letter(unit: u32) -> u32 {
 }
 
 priv fn typed_by(code: u16) -> u32 needs { Base, Keyboard } {
-    let event = Keyboard.key_event(0, code, 1)
-    Keyboard.set_flags(event, 0)
+    let source = Keyboard.new_source(NO_KEYS_HELD)
+    let event = Keyboard.key_event(source, code, 1)
+    release(source)
     let units: [u16; 4] = [0; 4]
     let n: u64 = 0
     Keyboard.key_text(event, 4, mut n, mut units)

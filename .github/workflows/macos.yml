@@ -14,7 +14,11 @@ concurrency:
 
 jobs:
   app:
-    runs-on: macos-26
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -51,8 +55,8 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/blood-store
-          key: store-macos-${{ steps.versions.outputs.blood }}-${{ github.sha }}
-          restore-keys: store-macos-${{ steps.versions.outputs.blood }}-
+          key: store-${{ matrix.os }}-${{ steps.versions.outputs.blood }}-${{ github.sha }}
+          restore-keys: store-${{ matrix.os }}-${{ steps.versions.outputs.blood }}-
 
       - name: Check
         run: blood check
@@ -101,13 +105,13 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
-          name: bloodsnap-macos
+          name: bloodsnap-${{ matrix.os }}
           path: dist/*.zip
           retention-days: 7
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
-          name: out
+          name: out-${{ matrix.os }}
           path: out
           retention-days: 7

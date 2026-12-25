@@ -38,7 +38,9 @@ test "drawing starts at the top left, keeps pixels exact and stays inside its cl
             os.Gpu.end(g)?
             let zoomed = os.Gpu.read(g, out, 40, 30)?
             assert pixel(zoomed, 40, 0, 0) == 0xffff0000 && pixel(zoomed, 40, 29, 19) == 0xffff0000 && pixel(zoomed, 40, 30, 19) == 0
-            assert pixel(zoomed, 40, 31, 21) == 0xff0000ff && pixel(zoomed, 40, 32, 22) == 0 && pixel(zoomed, 40, 36, 26) == 0xff0000ff
+            assert pixel(zoomed, 40, 31, 21) == 0xff0000ff
+            assert pixel(zoomed, 40, 36, 26) == 0xff0000ff
+            assert pixel(zoomed, 40, 32, 22) == 0
             os.Gpu.begin(g, out)?
             os.Draw.clear(g, 0, 1.0)
             os.Draw.place(g, 2.0, 4.0, 6.0)

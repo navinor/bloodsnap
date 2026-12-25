@@ -44,9 +44,9 @@ const DENIED: i32 = -3801
 const DOCK_LEVEL: i64 = 20
 pub const NEEDS_PERMISSION: str = "Bloodsnap can't see your screen yet. Turn it on in System Settings, under Privacy & Security, Screen & System Audio Recording. Then try again."
 
-pub fn content() -> u64 needs { Capturing } fails { os.Failed } {
+pub fn content(visible: bool) -> u64 needs { Capturing } fails { os.Failed } {
     let r = new_reply()
-    Sharing.load(Sharing.content_class(), 0, 1, r.block)
+    Sharing.load(Sharing.content_class(), 0, if visible { 1 } else { 0 }, r.block)
     try { r.result("screen capture", 10)? } catch {
         os.Failed { what, code } => {
             if code == DENIED { fail os.Failed { what: NEEDS_PERMISSION, code } }
@@ -79,7 +79,7 @@ priv fn take_still(monitor: u64) -> os.Still needs { Capturing } fails { os.Fail
     let list = displays()
     let d = list[0]
     for x in list { if x.id.to_u64() == monitor { d = x } }
-    let shared = content()?
+    let shared = content(true)?
     defer release(shared)
     let filter = display_filter(shared, d.id)?
     defer release(filter)

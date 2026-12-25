@@ -2,6 +2,7 @@
 // drive key 18 cmd shift, drive drag 10 10 200 100, drive click 5 5, drive type hello, drive board out, drive scene 100 120 400 300
 import AppKit
 import AVFoundation
+import ScreenCaptureKit
 
 let args = Array(CommandLine.arguments.dropFirst())
 func number(_ i: Int) -> Double { Double(args[i])! }
@@ -65,6 +66,7 @@ case "type":
             let e = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: down)!
             var unit = c
             e.keyboardSetUnicodeString(stringLength: 1, unicodeString: &unit)
+            e.flags = []
             e.post(tap: .cghidEventTap)
             pause(20)
         }
@@ -107,9 +109,9 @@ case "movie":
         for x in 0..<w { sum = sum &* 31 &+ Int(base.load(fromByteOffset: h / 2 * pitch + x * 4, as: UInt32.self)) }
         if frames == 0 || sum != last { different += 1 }
         last = sum
-        if frames == 30 {
+        if frames == 0 || frames == 30 {
             let image = CIContext().createCGImage(CIImage(cvPixelBuffer: pixels), from: CGRect(x: 0, y: 0, width: w, height: h))!
-            try! NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: args[2]))
+            try! NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: args[2] + "-\(frames).png"))
         }
         CVPixelBufferUnlockBaseAddress(pixels, .readOnly)
         frames += 1
@@ -136,6 +138,17 @@ case "await":
     }
     print("no overlay after 15 s")
     exit(1)
+case "apps":
+    for visible in [true, false] {
+        let done = DispatchSemaphore(value: 0)
+        SCShareableContent.getExcludingDesktopWindows(false, onScreenWindowsOnly: visible) { content, _ in
+            let own = content?.applications.filter { $0.applicationName.lowercased() == "bloodsnap" } ?? []
+            let windows = content?.windows.filter { $0.owningApplication?.applicationName.lowercased() == "bloodsnap" } ?? []
+            print("visible only \(visible): apps \(own.map { "\($0.processID) \($0.bundleIdentifier)" }) windows \(windows.map { "\($0.owningApplication!.processID) layer \($0.windowLayer) \($0.frame)" })")
+            done.signal()
+        }
+        done.wait()
+    }
 case "windows":
     for w in CGWindowListCopyWindowInfo(.optionOnScreenOnly, 0) as! [[String: Any]] {
         print("\(w["kCGWindowOwnerName"] ?? "?") level \(w["kCGWindowLayer"]!) \(w["kCGWindowBounds"]!)".replacingOccurrences(of: "\n", with: " "))

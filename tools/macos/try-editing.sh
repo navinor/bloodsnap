@@ -43,7 +43,7 @@ echo "saved: $file" | tee "$out/saved.txt"
 "$drive" await | tee -a "$out/speed.txt"
 "$drive" click 570 34
 step 5-settings
-"$drive" click 582 634
+"$drive" click 582 598
 step 6-listening 0.3
 "$drive" key 40 cmd option
 step 7-new-shortcut
@@ -76,7 +76,7 @@ step 10-after-gif
 "$drive" click 843 538
 sleep 6
 for file in "$HOME/Movies/Screen Recordings"/*; do cp "$file" "$out/export.${file##*.}"; done
-[ -f "$out/export.mp4" ] && "$drive" movie "$out/export.mp4" "$out/11-export-frame.png" | tee "$out/export.txt"
+[ -f "$out/export.mp4" ] && "$drive" movie "$out/export.mp4" "$out/export-frame" | tee "$out/export.txt"
 [ -f "$out/export.gif" ] && file "$out/export.gif" | tee -a "$out/export.txt"
 step 12-end
 
@@ -86,4 +86,6 @@ kill $scene $pid
 wait $pid
 echo "app ended with $?" | tee -a "$out/app.txt"
 cat "$out/app.txt"
+grep -q "quick_key=Cmd+Option+K" "$out/settings.ini" || exit 1
+[ -f "$out/export.mp4" ] && [ -f "$out/export.gif" ] && [ -f "$out/saved.png" ] || exit 1
 [ $alive = 1 ]

@@ -156,9 +156,15 @@ pub layer os.Overlay.MacOs: os.Overlay needs { Showing, os.Gpu } {
 
     fn scale(s: os.Surface) -> f32 { s.macos.scale.to_f32() }
 
-    fn show(s: os.Surface) { Windows.show_with_keys(id(s.macos.window), 0) }
+    fn show(s: os.Surface) {
+        Windows.show_with_keys(id(s.macos.window), 0)
+        Windows.flush(Windows.transaction_class())
+    }
 
-    fn show_quietly(s: os.Surface) { Windows.show(id(s.macos.window)) }
+    fn show_quietly(s: os.Surface) {
+        Windows.show(id(s.macos.window))
+        Windows.flush(Windows.transaction_class())
+    }
 
     fn move_to(s: os.Surface, to: geo.Rect) {
         let d = display_at(displays(), geo.Point { x: to.x + to.w / 2, y: to.y + to.h / 2 })

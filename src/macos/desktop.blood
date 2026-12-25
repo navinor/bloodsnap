@@ -77,6 +77,7 @@ pub extern service Session {
     @objc("setMessageText:") fn set_title(o: Id, s: u64)
     @objc("setInformativeText:") fn set_text(o: Id, s: u64)
     @objc("addButtonWithTitle:") fn add_button(o: Id, s: u64) -> u64
+    @objc("setKeyEquivalent:") fn set_key(o: Id, key: u64)
     @objc("setLevel:") fn set_level(o: Id, level: i64)
     @objc("runModal") fn run(o: Id) -> i64
     @objc("sharedWorkspace") fn workspace(c: Id) -> Id
@@ -322,7 +323,7 @@ priv fn show_alert(words: str) needs { Desk } {
     Session.set_text(box, text(if asks { NEEDS_PERMISSION } else { words }))
     if asks {
         let _ = Session.add_button(box, text("Open System Settings"))
-        let _ = Session.add_button(box, text("Not Now"))
+        Session.set_key(id(Session.add_button(box, text("Not Now"))), text("\u{1b}"))
     }
     Session.set_level(id(Session.window(box)), ABOVE_ALL + 1)
     Session.activate(shared_app(), 1)

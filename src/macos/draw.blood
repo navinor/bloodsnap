@@ -174,11 +174,19 @@ pub layer os.Draw.MacOs: os.Draw needs { Painting } {
         let e = w.to_f64() / 2.0
         let b = frame(r)
         let grown = Rect { at: Point { x: b.at.x - e, y: b.at.y - e }, size: Size { w: b.size.w + w.to_f64(), h: b.size.h + w.to_f64() } }
-        let to = pen(g, c, a, w)
         if radius == 0.0 {
-            Graphics.line_join(to, 0)
-            Graphics.stroke_rect(to, grown)
+            let to = ink(g, c, a)
+            let line = w.to_f64()
+            let left = b.at.x - line
+            let right = b.at.x + b.size.w
+            for y in [b.at.y - line, b.at.y + b.size.h] {
+                Graphics.fill_rect(to, Rect { at: Point { x: left, y }, size: Size { w: b.size.w + 2.0 * line, h: line } })
+            }
+            for x in [left, right] {
+                Graphics.fill_rect(to, Rect { at: Point { x, y: b.at.y }, size: Size { w: line, h: b.size.h } })
+            }
         } else {
+            let to = pen(g, c, a, w)
             add_round(to, grown, radius.to_f64() + e)
             Graphics.stroke_path(to)
         }

@@ -151,7 +151,7 @@ priv fn stop_stream(stream: u64, sink: u64, look: u64) needs { Streaming } {
 pub fn start_capture(source: os.Source) -> os.Session needs { Streaming } fails { os.Failed } {
     let pool = Runtime.pool_push()
     defer Runtime.pool_pop(pool)
-    let shared = content()?
+    let shared = content(false)?
     defer release(shared)
     let filter = match source {
         .Monitor(handle) => display_filter(shared, handle.to_u32())?
@@ -222,7 +222,7 @@ pub fn open_input(microphone: bool) -> os.Input needs { Streaming } fails { os.F
     let pool = Runtime.pool_push()
     defer Runtime.pool_pop(pool)
     if microphone { ask_microphone()? }
-    let shared = content()?
+    let shared = content(true)?
     defer release(shared)
     let filter = display_filter(shared, Displays.main())?
     defer release(filter)
