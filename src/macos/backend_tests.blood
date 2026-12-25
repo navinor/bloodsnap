@@ -78,6 +78,60 @@ test "blur keeps a hard edge and lets nothing in from outside" {
     }
 }
 
+@tag("macos")
+test "the magnifier in a corner of the screen leaves out what is past the edge and does not stretch the rest" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { Backend } {
+            let g = os.Gpu.open()?
+            let picture = painted(g, 40, 30, 0x102030)?
+            os.Gpu.begin(g, picture)?
+            os.Draw.fill(g, geo.Rect { x: 0, y: 0, w: 1, h: 1 }, 0xff0000, 1.0)
+            os.Draw.fill(g, geo.Rect { x: 39, y: 29, w: 1, h: 1 }, 0x00ff00, 1.0)
+            os.Gpu.end(g)?
+            let out = painted(g, 104, 104, 0x0000ff)?
+            let box = draw.RectF { l: 0.0, t: 0.0, r: 104.0, b: 104.0 }
+            os.Gpu.begin(g, out)?
+            os.Draw.image(g, picture, box, draw.rectf(geo.Rect { x: -6, y: -6, w: 13, h: 13 }), false)
+            os.Gpu.end(g)?
+            let first = os.Gpu.read(g, out, 104, 104)?
+            assert pixel(first, 104, 48, 48) == 0xffff0000 && pixel(first, 104, 55, 55) == 0xffff0000
+            assert pixel(first, 104, 47, 48) == 0xff0000ff && pixel(first, 104, 48, 47) == 0xff0000ff && pixel(first, 104, 56, 56) == 0xff102030
+            os.Gpu.begin(g, out)?
+            os.Draw.clear(g, 0x0000ff, 1.0)
+            os.Draw.image(g, picture, box, draw.rectf(geo.Rect { x: 33, y: 23, w: 13, h: 13 }), false)
+            os.Gpu.end(g)?
+            let last = os.Gpu.read(g, out, 104, 104)?
+            assert pixel(last, 104, 48, 48) == 0xff00ff00 && pixel(last, 104, 55, 55) == 0xff00ff00
+            assert pixel(last, 104, 47, 47) == 0xff102030 && pixel(last, 104, 56, 55) == 0xff0000ff && pixel(last, 104, 55, 56) == 0xff0000ff
+            for handle in [picture, out] { os.Gpu.release(handle) }
+            os.Gpu.close(g)
+        }
+    }
+}
+
+@tag("macos")
+test "a blur past the edge of a cropped picture follows the crop" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { Backend } {
+            let g = os.Gpu.open()?
+            let picture = painted(g, 60, 60, 0xffffff)?
+            let out = painted(g, 40, 40, 0xff0000)?
+            os.Gpu.begin(g, out)?
+            os.Draw.place(g, 1.0, -30.0, -30.0)
+            os.Draw.clip(g, geo.Rect { x: 30, y: 30, w: 20, h: 40 })
+            os.Draw.blur(g, picture, geo.Rect { x: 40, y: 40, w: 100, h: 100 }, 6.0)?
+            os.Draw.unclip(g)
+            os.Draw.place(g, 1.0, 0.0, 0.0)
+            os.Gpu.end(g)?
+            let pixels = os.Gpu.read(g, out, 40, 40)?
+            assert pixel(pixels, 40, 10, 10) == 0xffffffff && pixel(pixels, 40, 19, 29) == 0xffffffff
+            assert pixel(pixels, 40, 9, 10) == 0xffff0000 && pixel(pixels, 40, 20, 29) == 0xffff0000 && pixel(pixels, 40, 19, 30) == 0xffff0000
+            for handle in [picture, out] { os.Gpu.release(handle) }
+            os.Gpu.close(g)
+        }
+    }
+}
+
 priv fn near(a: u32, b: u32) -> bool {
     for shift in [0u32, 8, 16] {
         if (((a >> shift) & 255).to_i32() - ((b >> shift) & 255).to_i32()).abs() > 12 { return false }
@@ -87,6 +141,7 @@ priv fn near(a: u32, b: u32) -> bool {
 
 const SHADES: [u32; 3] = [0xc03030, 0x30c030, 0x3030c0]
 
+// Two seconds of changing colors. The sound starts after the first.
 priv fn film(g: os.Device, path: str, codec: settings.Codec) needs { Backend } fails { os.Failed } {
     let w = os.Video.create(g, path, 320, 240, settings.Values { fps: 30, codec })?
     for n in 0i64..60 {
@@ -95,7 +150,7 @@ priv fn film(g: os.Device, path: str, codec: settings.Codec) needs { Backend } f
         os.Gpu.release(picture)
         let tone: Vec<i16> = []
         for i in 0i64..1600 {
-            let v: i16 = if (n * 1600 + i) / 60 % 2 == 0 { 8000 } else { -8000 }
+            let v: i16 = if n < 30 { 0 } else if (n * 1600 + i) / 60 % 2 == 0 { 8000 } else { -8000 }
             tone.push(v)
             tone.push(v)
         }
@@ -167,6 +222,43 @@ test "the player shows the exact frame it was sent to while paused" {
                 assert seen && os.Playback.frame(p) == want
             }
             os.Playback.close(p)
+            os.Gpu.close(g)
+        }
+    }
+}
+
+@tag("macos")
+test "a trimmed export keeps the sound with its picture" {
+    provide { std.sys.Host, std.Unsafe } {
+        let dir = std.r#test.TempDir.with_prefix("bloodsnap")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        provide { Backend } {
+            let g = os.Gpu.open()?
+            let whole = "${dir.path()}/whole.mp4"
+            let cut = "${dir.path()}/cut.mp4"
+            film(g, whole, .H264)?
+            let shot = geo.Rect { x: 0, y: 0, w: 320, h: 240 }
+            let j = clip.begin_export_configured(g, whole, cut, clip.Range { start: 16, end: 50, count: 60 }, shot, settings.Values {})?
+            while !j.step(g, shot, [], 1.0)? {}
+            let r = os.Video.open(g, cut)?
+            let shown = os.Gpu.texture(g, 320, 240)?
+            let n: i64 = 0
+            while os.Video.next_frame(r)? is .Some(f) {
+                os.Video.show(r, f, g, shown)?
+                assert near(pixel(os.Gpu.read(g, shown, 320, 240)?, 320, 160, 120), SHADES[((n + 16) % 3).to_u64()])
+                os.Video.release_frame(f)
+                n += 1
+            }
+            assert n == 34
+            let starts: i64 = -1
+            while os.Video.next_sound(r)? is .Some(s) {
+                for i in 0..s.samples.len() / 2 {
+                    if starts < 0 && s.samples[i * 2].abs() > 2000 { starts = s.time * 48 / 10_000 + i.to_i64() }
+                }
+            }
+            assert (starts - 14 * 1600).abs() < 1600
+            os.Video.close(r)
+            os.Gpu.release(shown)
             os.Gpu.close(g)
         }
     }
