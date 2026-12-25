@@ -1,5 +1,10 @@
 namespace macos
 
+pub extern service Counting {
+    fn owners(o: u64) -> i64 = "CFGetRetainCount"
+    fn size(p: u64) -> u64 = "malloc_size"
+}
+
 priv fn pixel(pixels: Vec<u8>, w: i32, x: i32, y: i32) -> u32 {
     let at = ((y * w + x) * 4).to_u64()
     (pixels[at + 3].to_u32() << 24) | (pixels[at + 2].to_u32() << 16) | (pixels[at + 1].to_u32() << 8) | pixels[at].to_u32()
@@ -279,6 +284,52 @@ test "the recorder hears a stop signal exactly once" {
             assert !os.Worker.wait_stop(stop, 0)
             os.Worker.close_stop(stop)
             os.Worker.close(c)
+        }
+    }
+}
+
+@tag("macos")
+test "a screen that is gone is an error, not another screen" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { Backend } {
+            let g = os.Gpu.open()?
+            assert (try os.Screen.still(g, 987654, false)) is .Err(e) && e.what == "That screen is gone"
+            os.Gpu.close(g)
+        }
+    }
+}
+
+@tag("macos")
+test "finishing a video that already failed is an error, not a crash" {
+    provide { std.sys.Host, std.Unsafe } {
+        let dir = std.r#test.TempDir.with_prefix("bloodsnap")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        provide { Backend } {
+            let g = os.Gpu.open()?
+            let w = os.Video.create(g, "${dir.path()}/clip.mp4", 320, 240, settings.Values {})?
+            Movies.cancel(id(w.macos.file))
+            assert (try os.Video.finish(w)) is .Err(_)
+            os.Video.abandon(w)
+            os.Gpu.close(g)
+        }
+    }
+}
+
+@tag("macos")
+test "a stream that never says it stopped keeps its memory, and an answered block is freed" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { Backend, Counting } {
+            let class = id(Windows.allocate_class(Windows.object_class(), c"BloodsnapDeafStream", 0))
+            let _ = Windows.add_method(class, Windows.selector(c"stopCaptureWithCompletionHandler:"), Samples.ended().raw(), c"v@:@")
+            Windows.register_class(class)
+            let stream = Runtime.retain(Samples.make_object(class, 64))
+            let sink = Runtime.retain(new_sink())
+            stop_stream(stream, sink, Runtime.retain(stream))
+            assert Counting.owners(stream) == 3 && Counting.owners(sink) == 2
+            let r = new_reply()
+            let _ = Blocks.signal(std.ffi.Ptr.from_raw<u64>(r.block).read_at(4))
+            let _ = r.result("answer", 1)?
+            assert Counting.size(r.block) == 0
         }
     }
 }

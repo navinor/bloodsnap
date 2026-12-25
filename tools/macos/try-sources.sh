@@ -1,48 +1,50 @@
 #!/bin/bash
-# Records a window and then the full screen on a CI runner, with the microphone on, and keeps the videos in $2.
-# The recording bar lies inside the full screen, so the video shows whether it was left out.
-# Esc belongs to the app below, so it must not end the recording. The shortcut must.
-set -u
-app=$1 out=$2 drive=$3
-settings="$HOME/Library/Application Support/Bloodsnap/settings.ini"
-mkdir -p "$out" "$(dirname "$settings")"
+# Records a window and then the full screen, with the microphone on. Then the app crashes during a recording and starts again.
+# Esc belongs to the app below, so it must not end a recording. The shortcut must.
+source "$(dirname "$0")/checks.sh"
 echo "microphone=on" > "$settings"
 
-"$drive" scene 100 120 400 300 moving &
-scene=$!
-"$app" 2> "$out/app.txt" &
-pid=$!
-sleep 2
+drive scene 100 120 400 300 moving &
+start_app
 
 record() {
   pbcopy < /dev/null
-  "$drive" key 19 cmd shift
-  "$drive" await
-  "$drive" click 475 34
-  "$drive" click "$2" "$3"
+  drive key 19 cmd shift
+  drive await
+  drive click 475 34
+  drive click "$2" "$3"
   sleep 5
   screencapture -x "$out/$1-recording.png"
-  "$drive" key 53
+  drive key 53
   sleep 1
-  "$drive" key 19 cmd shift
+  drive key 19 cmd shift
   sleep 5
   screencapture -x "$out/$1-clip.png"
-  "$drive" key 8 cmd
+  drive key 8 cmd
   sleep 3
-  file=$("$drive" board "$out/none.png" | sed -n 's/^files: \["\(.*\)"\]$/\1/p')
-  cp "$file" "$out/$1.mp4"
-  "$drive" movie "$out/$1.mp4" "$out/$1" | tee "$out/$1.txt"
-  "$drive" key 53
+  cp "$(copied)" "$out/$1.mp4" || fail "no video of the $1 was copied"
+  film "$1" "$out/$1.mp4" "$4" 0.5 5
+  drive key 53
   sleep 1
 }
-record window 300 270
-record screen 650 34
+record window 300 270 400x300
+record screen 650 34 1024x768
+pixels "the bar on the screen" "$out/screen-recording.png" 749 708 275 60 255 107 94 20 1500 4000
+pixels "the bar in the video" "$out/screen-0.png" 749 708 275 60 255 107 94 20 0 60
+pixels "the border on the screen" "$out/screen-recording.png" 0 60 3 600 255 107 94 20 1700 1800
+pixels "the border in the video" "$out/screen-0.png" 0 60 3 600 255 107 94 20 0 0
 
-alive=0
-kill -0 $pid && alive=1
-kill $scene $pid
-wait $pid
-echo "app ended with $?" | tee -a "$out/app.txt"
-cat "$out/app.txt"
-rm "$settings"
-[ $alive = 1 ] && grep -q "size (400.0, 300.0)" "$out/window.txt" && grep -q "size (1024.0, 768.0)" "$out/screen.txt"
+drive key 19 cmd shift
+drive await
+drive click 475 34
+drive drag 100 120 499 419
+sleep 4.5
+kill -9 $pid
+sleep 1
+start_app
+drive key 19 cmd shift
+drive await
+step after-a-crash 0
+drive key 53
+pkill -f record-session
+finish

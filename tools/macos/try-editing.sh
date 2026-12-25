@@ -1,113 +1,117 @@
 #!/bin/bash
-# Uses every drawing tool, the settings and the clip editor on a CI runner, and keeps the results in $2.
+# Uses every drawing tool, a save that fails, the settings and the clip editor.
 # The buttons are where the app puts them on a 1024 x 768 screen.
-set -u
-app=$1 out=$2 drive=$3
-mkdir -p "$out"
-step() { sleep "${2:-0.5}"; screencapture -x "$out/$1.png"; }
+source "$(dirname "$0")/checks.sh"
 newest() { ls -t "$1"/* 2> /dev/null | head -1; }
+ink="255 81 64 20"
 
-"$drive" scene 100 120 400 300 moving &
+drive scene 100 120 400 300 &
 scene=$!
-"$app" 2> "$out/app.txt" &
-pid=$!
-sleep 2
+start_app
 
 # The tools next to a shot of the test window: pen, highlighter, arrow, box, text, blur, crop, color, undo.
-"$drive" key 19 cmd shift
-"$drive" await | tee -a "$out/speed.txt"
-"$drive" click 300 270
+drive key 19 cmd shift
+drive await
+drive click 300 270
 sleep 0.4
-"$drive" click 69 139; "$drive" drag 120 140 240 180
-"$drive" click 69 172; "$drive" drag 120 220 280 220
-"$drive" click 69 205; "$drive" drag 320 150 460 240
-"$drive" click 69 381
+drive click 69 139; drive drag 120 140 240 180
+drive click 69 172; drive drag 120 220 280 220
+drive click 69 205; drive drag 320 150 460 240
+drive click 69 381
 step 1-colors 0.3
-"$drive" click 69 381
-"$drive" click 69 238; "$drive" drag 120 300 220 380
-"$drive" click 69 304; "$drive" drag 260 230 340 310
-"$drive" click 69 271; "$drive" click 330 330; "$drive" type "Hello é"
+drive click 69 381
+drive click 69 238; drive drag 120 300 220 380
+drive click 69 304; drive drag 260 230 340 310
+drive click 69 271; drive click 330 330; drive type "Hello é"
 step 2-all-tools
-"$drive" key 6 cmd
+shot=$out/2-all-tools.png
+pixels "the pen" "$shot" 115 135 130 50 $ink 200 400
+pixels "the highlighter" "$shot" 130 215 120 10 255 34 27 12 1000 1200
+pixels "the arrow" "$shot" 315 145 150 100 $ink 450 800
+pixels "the box" "$shot" 115 295 110 90 $ink 900 1200
+pixels "the text" "$shot" 325 325 80 40 $ink 200 500
+pixels "pure colors in the middle of the blur" "$shot" 290 260 20 20 255 255 255 5 0 0
+drive key 6 cmd
 step 3-undone
-"$drive" click 69 337; "$drive" drag 110 130 480 400
+pixels "the text after undo" "$out/3-undone.png" 325 325 80 40 $ink 0 0
+drive click 69 337; drive drag 110 130 480 400
 step 4-cropped
-"$drive" key 1 cmd
+drive key 1 cmd
 sleep 1
-file=$(newest "$HOME/Pictures/Screenshots")
-echo "saved: $file" | tee "$out/saved.txt"
-[ -n "$file" ] && cp "$file" "$out/saved.png"
+cp "$(newest "$HOME/Pictures/Screenshots")" "$out/saved.png" || fail "nothing was saved"
+saved=$out/saved.png
+same "saved size" "$(sips -g pixelWidth -g pixelHeight "$saved" | awk '/pixel/ { printf "%s ", $2 }')" "371 271 "
+same "saved corners" "$(drive pixels "$saved" 2 2 368 2 2 268 368 268 | sed 's/.*: //' | tr '\n' ',')" "255 0 0,0 255 0,0 0 255,255 255 255,"
+pixels "the pen in the saved picture" "$saved" 5 5 130 50 $ink 200 400
+pixels "the arrow in the saved picture" "$saved" 205 15 150 100 $ink 450 800
 
 # A save that fails: the message has to be in front of the overlay, and Return has to close it.
-message() { "$drive" windows | grep -q "^Bloodsnap level 8 " && echo "$1: message open" || echo "$1: no message"; }
 chmod 555 "$HOME/Pictures/Screenshots"
-"$drive" key 19 cmd shift
-"$drive" await | tee -a "$out/speed.txt"
-"$drive" click 300 270
+drive key 19 cmd shift
+drive await
+drive click 300 270
 sleep 0.4
-"$drive" key 1 cmd
+drive key 1 cmd
 step 4-save-failed 2
-message "save failed" | tee "$out/message.txt"
-"$drive" key 36
+same "messages after a failed save" "$(windows 8)" 1
+pixels "the message in front of the overlay" "$out/4-save-failed.png" 400 332 220 16 0 122 255 40 1500 3520
+drive key 36
 sleep 1
-message "after Return" | tee -a "$out/message.txt"
-step 4-message-closed
+same "messages after Return" "$(windows 8)" 0
 chmod 755 "$HOME/Pictures/Screenshots"
-"$drive" key 53
+drive key 53
 sleep 0.5
-"$drive" windows | grep -q "^Bloodsnap level 1000 " && echo "after Esc: overlay open" | tee -a "$out/message.txt"
+same "overlays after Esc" "$(windows 1000)" 0
 
 # The settings, and a new shortcut for quick copy: Cmd+Option+K.
-"$drive" key 19 cmd shift
-"$drive" await | tee -a "$out/speed.txt"
-"$drive" click 570 34
+drive key 19 cmd shift
+drive await
+drive click 570 34
 step 5-settings
-"$drive" click 582 598
+drive click 582 598
 step 6-listening 0.3
-"$drive" key 40 cmd option
+drive key 40 cmd option
 step 7-new-shortcut
-cp "$HOME/Library/Application Support/Bloodsnap/settings.ini" "$out/"
-grep key "$out/settings.ini"
-"$drive" key 53
+grep -q "quick_key=Cmd+Option+K" "$settings" || fail "the new shortcut was not saved"
+drive key 53
 sleep 0.3
-"$drive" key 53
+drive key 53
 sleep 0.5
-"$drive" key 40 cmd option
-"$drive" await | tee -a "$out/speed.txt"
+drive key 40 cmd option
+drive await
 step 8-new-shortcut-works 0
-"$drive" key 53
+drive key 53
 
-# A short clip: cut off its first quarter, draw a box, save it as MP4 and GIF.
-"$drive" key 19 cmd shift
-"$drive" await | tee -a "$out/speed.txt"
-"$drive" click 475 34
-"$drive" drag 100 120 499 419
+# A short clip: cut off its first quarter, draw a box, save it as GIF and MP4.
+kill $scene
+drive scene 100 120 400 300 moving &
+sleep 1
+rm -f "$HOME/Movies/Screen Recordings"/*
+drive key 19 cmd shift
+drive await
+drive click 475 34
+drive drag 100 120 499 419
 sleep 6.5
-"$drive" click 468 450
+drive click 468 450
 sleep 2.5
-"$drive" drag 138 538 216 538
-"$drive" click 281 326; "$drive" drag 400 260 600 420
+drive key 8 cmd
+sleep 1.5
+cp "$(copied)" "$out/whole.mp4" || fail "no video was copied"
+film "the whole clip" "$out/whole.mp4" 400x300 1.5 5
+whole=$length
+drive drag 138 538 216 538
+drive click 281 326; drive drag 400 260 600 420
 step 9-trimmed
-"$drive" click 754 538
+drive click 754 538
 sleep 8
-"$drive" board "$out/none.png" | tee "$out/gif.txt"
 step 10-after-gif
-"$drive" click 843 538
+drive click 843 538
 sleep 6
 for file in "$HOME/Movies/Screen Recordings"/*; do cp "$file" "$out/export.${file##*.}"; done
-[ -f "$out/export.mp4" ] && "$drive" movie "$out/export.mp4" "$out/export-frame" | tee "$out/export.txt"
-[ -f "$out/export.gif" ] && file "$out/export.gif" | tee -a "$out/export.txt"
+film "the trimmed clip" "$out/export.mp4" 400x300 "$(echo "$whole * 0.6" | bc)" "$(echo "$whole * 0.9" | bc)"
+pixels "the box in the trimmed clip" "$out/export-0.png" 85 45 215 175 255 81 64 40 500 1500
+read -r size frames < <(drive gif "$out/export.gif")
+same "GIF size" "$size" 400x300
+within "GIF frames" "$frames" "$(echo "$length * 15 - 5" | bc)" "$(echo "$length * 15 + 5" | bc)"
 step 12-end
-
-alive=0
-kill -0 $pid && alive=1 && echo "app is still running" | tee -a "$out/app.txt"
-kill $scene $pid
-wait $pid
-echo "app ended with $?" | tee -a "$out/app.txt"
-cat "$out/app.txt"
-rm "$HOME/Library/Application Support/Bloodsnap/settings.ini"
-grep -q "quick_key=Cmd+Option+K" "$out/settings.ini" || exit 1
-grep -q "save failed: message open" "$out/message.txt" && grep -q "after Return: no message" "$out/message.txt" || exit 1
-grep -q "overlay open" "$out/message.txt" && exit 1
-[ -f "$out/export.mp4" ] && [ -f "$out/export.gif" ] && [ -f "$out/saved.png" ] || exit 1
-[ $alive = 1 ]
+finish

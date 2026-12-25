@@ -1,55 +1,79 @@
 #!/bin/bash
 # Starts the app the way a person does, without Screen Recording permission, then allows it while the app runs.
 # The permission database is only edited here, on a throwaway CI machine. The app never touches it.
-set -u
-app=$1 out=$2 drive=$3
+source "$(dirname "$0")/checks.sh"
 id=io.github.navinor.bloodsnap
-db="/Library/Application Support/com.apple.TCC/TCC.db"
-mkdir -p "$out"
-step() { sleep "${2:-0.6}"; screencapture -x "$out/$1.png"; }
-running() { pgrep -x bloodsnap > /dev/null && echo "$1: running" || echo "$1: not running"; }
+allow() { sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" "INSERT OR REPLACE INTO access (service,client,client_type,auth_value,auth_reason,auth_version,csreq,flags) VALUES ('$1','$id',0,2,4,1,X'$(xxd -p "$out/requirement.bin" | tr -d '\n')',0)"; }
+running() { pgrep -x bloodsnap > /dev/null || fail "the app is not running: $1"; }
+quit() { killall bloodsnap; sleep 1; }
 
+drive scene 100 120 400 300 moving &
 open -n --stderr "$out/app.txt" "$app"
 step 1-first-start 4
-running "first start" | tee "$out/result.txt"
-"$drive" key 18 cmd shift
+running "after the first start"
+drive key 18 cmd shift
 step 2-shortcut-without-permission 3
-"$drive" windows > "$out/windows.txt"
-"$drive" key 53
+same "messages without permission" "$(windows 8)" 1
+drive key 53
 step 3-message-closed 2
-running "message closed" | tee -a "$out/result.txt"
+same "messages after Esc" "$(windows 8)" 0
+running "after the message"
 
 codesign -d -r- "$app" 2> /dev/null | sed -n 's/^.*designated => //p' | csreq -r- -b "$out/requirement.bin"
-sudo sqlite3 "$db" "INSERT OR REPLACE INTO access (service,client,client_type,auth_value,auth_reason,auth_version,csreq,flags) VALUES ('kTCCServiceScreenCapture','$id',0,2,4,1,X'$(xxd -p "$out/requirement.bin" | tr -d '\n')',0)"
+allow kTCCServiceScreenCapture
 sleep 1
-"$drive" key 18 cmd shift
-"$drive" await | tee -a "$out/result.txt"
-worked=${PIPESTATUS[0]}
+drive key 18 cmd shift
+drive await
 step 4-shortcut-with-permission 0
-"$drive" key 53
-running "permission given" | tee -a "$out/result.txt"
-cat "$out/app.txt"
-killall bloodsnap
-sleep 1
+drive key 53
+running "after permission was given"
+quit
 
-# Starts it again, and then an update: the same app with another version number, signed the same way.
-try() {
-  open -n "$2"
-  sleep 3
-  "$drive" key 18 cmd shift
-  "$drive" await > "$out/await.txt" && echo "$1: captures" | tee -a "$out/result.txt" || echo "$1: does not capture" | tee -a "$out/result.txt"
-  running "$1" | tee -a "$out/result.txt"
-  step "$1" 0
-  "$drive" windows > "$out/$1.txt"
-  "$drive" key 53
-  killall bloodsnap
-  sleep 1
-}
-try 5-started-again "$app"
+open -n "$app"
+sleep 3
+drive key 18 cmd shift
+drive await
+step 5-started-again 0
+drive key 53
+quit
+
+# macOS asks about the microphone. The recording has to go on without it, and Mic has to work once it is allowed.
+echo "microphone=on" > "$settings"
+pbcopy < /dev/null
+open -n "$app"
+sleep 3
+drive key 19 cmd shift
+drive await
+drive click 475 34
+drive drag 100 120 499 419
+step 6-microphone-question 6
+pixels "the line through Mic while macOS asks" "$out/6-microphone-question.png" 357 438 22 24 255 107 94 40 10 100
+allow kTCCServiceMicrophone
+sleep 1
+drive click 366 450
+drive move 300 300
+step 7-microphone-on 2.5
+pixels "the line through Mic once it is on" "$out/7-microphone-on.png" 357 438 22 24 255 107 94 40 0 0
+drive key 19 cmd shift
+sleep 4
+drive key 8 cmd
+sleep 2
+cp "$(copied)" "$out/no-microphone.mp4" || fail "nothing was recorded while macOS asked about the microphone"
+film "the recording without a microphone" "$out/no-microphone.mp4" 400x300 3 9
+quit
+rm -f "$settings"
+
+# An update: the same app with another version number, signed the same way. The README says that it needs permission again.
 cp -R "$app" "$out/../before-update.app"
 /usr/libexec/PlistBuddy -c 'Set :CFBundleVersion 99.0.0' "$app/Contents/Info.plist"
 codesign --force --sign - "$app"
-try 6-after-an-update "$app"
+open -n "$app"
+sleep 3
+drive key 18 cmd shift
+"$driver" await && fail "an update kept its permission, so the README is wrong"
+step 8-after-an-update 0
+quit
 rm -rf "$app"
 mv "$out/../before-update.app" "$app"
-exit $worked
+kill $(jobs -p)
+[ ! -e "$out/failed.txt" ]

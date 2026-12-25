@@ -21,7 +21,7 @@ jobs:
       matrix:
         os: [macos-15, macos-26]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -53,8 +53,9 @@ jobs:
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
           echo "BLOOD_DB=$HOME/blood-store" >> "$GITHUB_ENV"
 
-      - name: Cache compiled code
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Restore compiled code
+        id: store
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/blood-store
           key: store-${{ matrix.os }}-${{ steps.versions.outputs.blood }}-${{ github.sha }}
@@ -87,31 +88,58 @@ jobs:
         if: ${{ !cancelled() }}
         run: bash tools/macos/try-editing.sh "$PWD/dist/Bloodsnap.app/Contents/MacOS/bloodsnap" "$PWD/out/editing" "$PWD/drive"
 
-      - name: Record a window and the full screen
+      - name: Record a window and the full screen, and restart after a crash
         if: ${{ !cancelled() }}
         run: bash tools/macos/try-sources.sh "$PWD/dist/Bloodsnap.app/Contents/MacOS/bloodsnap" "$PWD/out/sources" "$PWD/drive"
 
+      - name: Use a Russian keyboard
+        if: ${{ !cancelled() }}
+        run: bash tools/macos/try-layout.sh "$PWD/dist/Bloodsnap.app/Contents/MacOS/bloodsnap" "$PWD/out/layout" "$PWD/drive"
+
+      - name: Fill the disk during a recording
+        if: ${{ !cancelled() }}
+        run: bash tools/macos/try-full-disk.sh "$PWD/dist/Bloodsnap.app/Contents/MacOS/bloodsnap" "$PWD/out/full-disk" "$PWD/drive"
+
+      - name: Watch the memory
+        if: ${{ !cancelled() }}
+        run: bash tools/macos/try-memory.sh "$PWD/dist/Bloodsnap.app/Contents/MacOS/bloodsnap" "$PWD/out/memory" "$PWD/drive"
+
       - name: See what Gatekeeper says
         if: ${{ !cancelled() }}
-        timeout-minutes: 2
-        run: bash tools/macos/try-download.sh dist/*.zip "$PWD/out/download"
+        run: bash tools/macos/try-download.sh dist/*.zip "$PWD/out/download" "$PWD/drive"
 
       - name: Ask for permission, then work after it is given
         if: ${{ !cancelled() }}
         run: bash tools/macos/try-permission.sh "$PWD/dist/Bloodsnap.app" "$PWD/out/permission" "$PWD/drive"
 
-      - name: Use a Retina display
+      - name: Add a Retina display
         if: ${{ !cancelled() }}
         run: |
-          mkdir -p out/retina
-          ./retina 40 > out/retina/display.txt &
-          for i in $(seq 30); do grep -q ready out/retina/display.txt && break; sleep 0.5; done
-          cat out/retina/display.txt
-          bash tools/macos/try-screenshots.sh "$PWD/dist/Bloodsnap.app/Contents/MacOS/bloodsnap" "$PWD/out/retina" "$PWD/drive"
+          mkdir -p out
+          failed=0
+          ./retina 90 > out/displays.txt &
+          for i in $(seq 30); do grep -q ready out/displays.txt && break; sleep 0.5; done
+          cat out/displays.txt
+          grep -q "scale 2.0" out/displays.txt
+          bash tools/macos/try-screenshots.sh "$PWD/dist/Bloodsnap.app/Contents/MacOS/bloodsnap" "$PWD/out/retina" "$PWD/drive" 2 || failed=1
+          bash tools/macos/try-displays.sh "$PWD/dist/Bloodsnap.app/Contents/MacOS/bloodsnap" "$PWD/out/displays" "$PWD/drive" || failed=1
+          kill %1
+          exit $failed
 
-      - name: Keep crash reports
+      - name: Look for crashes
         if: ${{ !cancelled() }}
-        run: cp ~/Library/Logs/DiagnosticReports/bloodsnap* out/ || echo "No crashes"
+        run: |
+          reports=$(ls ~/Library/Logs/DiagnosticReports/bloodsnap* 2> /dev/null) || exit 0
+          cp ~/Library/Logs/DiagnosticReports/bloodsnap* out/
+          echo "$reports"
+          exit 1
+
+      - name: Save compiled code
+        if: github.ref == 'refs/heads/master'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/blood-store
+          key: ${{ steps.store.outputs.cache-primary-key }}
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}

@@ -1,0 +1,46 @@
+# Shared by the try-*.sh scripts, which get the app, a folder for their results and the test driver.
+# A failed check or a failed use of the driver fails the script, but the rest still runs, because runners are scarce.
+set -uo pipefail
+app=$1 out=$2 driver=$3
+support="$HOME/Library/Application Support/Bloodsnap"
+settings="$support/settings.ini"
+mkdir -p "$out" "$support"
+rm -f "$out/failed.txt" "$settings"
+
+fail() { echo "FAILED: $1" | tee -a "$out/failed.txt" >&2; }
+drive() { "$driver" "$@" || fail "drive $*"; }
+same() { if [ "$2" = "$3" ]; then echo "ok: $1 is $2"; else fail "$1 is '$2', not '$3'"; fi; }
+within() {
+  if awk -v n="$2" -v low="$3" -v high="$4" 'BEGIN { exit !(n != "" && n + 0 >= low && n + 0 <= high) }'; then echo "ok: $1 is $2"
+  else fail "$1 is '$2', not $3 to $4"; fi
+}
+step() { sleep "${2:-0.6}"; screencapture -x "$out/$1.png"; }
+
+# Counts the pixels of a color in a part of a picture: name, picture, x y w h, r g b, tolerance, lowest and highest count.
+pixels() { within "$1" "$(drive count "${@:2:9}")" "${11}" "${12}"; }
+windows() { drive windows | grep -c "^Bloodsnap level $1 "; }
+
+# Reads a whole video: name, file, size, shortest and longest length. Leaves its length, frames and loudest sound behind.
+film() {
+  read -r size length frames different peak < <(drive movie "$2" "${2%.mp4}")
+  echo "$1: size $size, $length s, $frames frames, $different of them new, sound peak $peak"
+  same "$1 size" "$size" "$3"
+  within "$1 length" "$length" "$4" "$5"
+  within "$1 frames" "$frames" "$(echo "$length * 60 - 3" | bc)" "$(echo "$length * 60 + 3" | bc)"
+  within "$1 new frames" "$different" 10 "$frames"
+}
+copied() { drive board "$out/none.png" | sed -n 's/^files: \["\(.*\)"\]$/\1/p'; }
+
+start_app() {
+  "$app" 2>> "$out/app.txt" &
+  pid=$!
+  sleep 2
+}
+finish() {
+  kill -0 "$pid" || fail "the app ended by itself"
+  kill $(jobs -p) 2> /dev/null
+  wait 2> /dev/null
+  rm -f "$settings"
+  cat "$out/app.txt"
+  [ ! -e "$out/failed.txt" ]
+}

@@ -2,7 +2,7 @@
 // drive key 18 cmd shift, drive drag 10 10 200 100, drive click 5 5, drive type hello, drive board out, drive scene 100 120 400 300
 import AppKit
 import AVFoundation
-import ScreenCaptureKit
+import Carbon
 
 let args = Array(CommandLine.arguments.dropFirst())
 func number(_ i: Int) -> Double { Double(args[i])! }
@@ -20,6 +20,19 @@ func key(_ code: Int, _ flags: CGEventFlags) {
         e.post(tap: .cghidEventTap)
         pause(25)
     }
+}
+
+// The app's own windows on the screen, with their level.
+func appWindows() -> [(level: Int, frame: CGRect)] {
+    (CGWindowListCopyWindowInfo(.optionOnScreenOnly, 0) as! [[String: Any]])
+        .filter { ($0["kCGWindowOwnerName"] as? String)?.lowercased() == "bloodsnap" }
+        .map { ($0["kCGWindowLayer"] as! Int, CGRect(dictionaryRepresentation: $0["kCGWindowBounds"] as! CFDictionary)!) }
+}
+
+func screens() -> [CGRect] {
+    var ids = [CGDirectDisplayID](repeating: 0, count: 8), n: UInt32 = 0
+    CGGetActiveDisplayList(8, &ids, &n)
+    return ids.prefix(Int(n)).map(CGDisplayBounds)
 }
 
 final class Quarters: NSView {
@@ -85,21 +98,31 @@ case "pixels":
         let c = image.colorAt(x: Int(args[i])!, y: Int(args[i + 1])!)!
         print("\(args[i]),\(args[i + 1]): \(Int(c.redComponent * 255 + 0.5)) \(Int(c.greenComponent * 255 + 0.5)) \(Int(c.blueComponent * 255 + 0.5))")
     }
+case "count":
+    let image = NSBitmapImageRep(data: try! Data(contentsOf: URL(fileURLWithPath: args[1])))!
+    let want = [number(6), number(7), number(8)], reach = number(9)
+    var found = 0
+    for y in Int(args[3])!..<Int(args[3])! + Int(args[5])! {
+        for x in Int(args[2])!..<Int(args[2])! + Int(args[4])! {
+            let c = image.colorAt(x: x, y: y)!
+            let is_near = zip([c.redComponent, c.greenComponent, c.blueComponent], want).allSatisfy { abs($0 * 255 - $1) <= reach }
+            if is_near { found += 1 }
+        }
+    }
+    print(found)
+case "gif":
+    let gif = CGImageSourceCreateWithURL(URL(fileURLWithPath: args[1]) as CFURL, nil)!
+    let first = CGImageSourceCreateImageAtIndex(gif, 0, nil)!
+    print("\(first.width)x\(first.height) \(CGImageSourceGetCount(gif))")
 case "movie":
     let asset = AVURLAsset(url: URL(fileURLWithPath: args[1]))
-    for track in asset.tracks {
-        let format = track.formatDescriptions[0] as! CMFormatDescription
-        let code = CMFormatDescriptionGetMediaSubType(format)
-        let name = String(bytes: [24, 16, 8, 0].map { UInt8((code >> $0) & 255) }, encoding: .ascii)!
-        print("\(track.mediaType.rawValue) \(name) size \(track.naturalSize) fps \(track.nominalFrameRate) length \(track.timeRange.duration.seconds)")
-    }
     let reader = try! AVAssetReader(asset: asset)
     let pictures = AVAssetReaderTrackOutput(track: asset.tracks(withMediaType: .video)[0], outputSettings: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA])
     let sounds = asset.tracks(withMediaType: .audio).first.map { AVAssetReaderTrackOutput(track: $0, outputSettings: [AVFormatIDKey: kAudioFormatLinearPCM, AVLinearPCMBitDepthKey: 16, AVLinearPCMIsFloatKey: false]) }
     reader.add(pictures)
     if let sounds { reader.add(sounds) }
     reader.startReading()
-    var frames = 0, different = 0, last = 0, peak = 0, loud = 0.0
+    var frames = 0, different = 0, last = 0, peak = 0
     while let sample = pictures.copyNextSampleBuffer() {
         guard let pixels = CMSampleBufferGetImageBuffer(sample) else { continue }
         CVPixelBufferLockBaseAddress(pixels, .readOnly)
@@ -120,16 +143,15 @@ case "movie":
         guard let block = CMSampleBufferGetDataBuffer(sample) else { continue }
         var values = [Int16](repeating: 0, count: CMBlockBufferGetDataLength(block) / 2)
         CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: values.count * 2, destination: &values)
-        let top = values.map { abs(Int($0)) }.max() ?? 0
-        if top > 300 && loud == 0 { loud = CMSampleBufferGetPresentationTimeStamp(sample).seconds }
-        peak = max(peak, top)
+        peak = max(peak, values.map { abs(Int($0)) }.max() ?? 0)
     }
-    print("decoded \(frames) frames, \(different) of them different, sound peak \(peak), first heard at \(loud) s")
+    if reader.status != .completed { exit(1) }
+    let track = asset.tracks(withMediaType: .video)[0]
+    print("\(Int(track.naturalSize.width))x\(Int(track.naturalSize.height)) \(track.timeRange.duration.seconds) \(frames) \(different) \(peak)")
 case "await":
     let start = Date()
     while Date().timeIntervalSince(start) < 15 {
-        let list = CGWindowListCopyWindowInfo(.optionOnScreenOnly, 0) as! [[String: Any]]
-        if list.contains(where: { ($0["kCGWindowOwnerName"] as? String)?.lowercased() == "bloodsnap" && $0["kCGWindowLayer"] as? Int == 1000 }) {
+        if appWindows().contains(where: { w in w.level == 1000 && screens().contains(w.frame) }) {
             print("overlay up after \(Int(Date().timeIntervalSince(start) * 1000)) ms")
             pause(400)
             exit(0)
@@ -138,17 +160,28 @@ case "await":
     }
     print("no overlay after 15 s")
     exit(1)
-case "apps":
-    for visible in [true, false] {
-        let done = DispatchSemaphore(value: 0)
-        SCShareableContent.getExcludingDesktopWindows(false, onScreenWindowsOnly: visible) { content, _ in
-            let own = content?.applications.filter { $0.applicationName.lowercased() == "bloodsnap" } ?? []
-            let windows = content?.windows.filter { $0.owningApplication?.applicationName.lowercased() == "bloodsnap" } ?? []
-            print("visible only \(visible): apps \(own.map { "\($0.processID) \($0.bundleIdentifier)" }) windows \(windows.map { "\($0.owningApplication!.processID) layer \($0.windowLayer) \($0.frame)" })")
-            done.signal()
-        }
-        done.wait()
+case "bar":
+    guard let bar = appWindows().filter({ $0.level == 1000 }).map(\.frame).min(by: { $0.width * $0.height < $1.width * $1.height }) else { exit(1) }
+    print("\(Int(bar.minX)) \(Int(bar.minY)) \(Int(bar.width)) \(Int(bar.height))")
+case "wander":
+    for i in 0..<Int(args[1])! {
+        CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: CGPoint(x: 100 + i * 7 % 700, y: 100 + i * 3 % 500), mouseButton: .left)!.post(tap: .cghidEventTap)
+        pause(20)
     }
+case "memory":
+    var use = rusage_info_v4()
+    let code = withUnsafeMutablePointer(to: &use) {
+        $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(Int32(args[1])!, RUSAGE_INFO_V4, $0) }
+    }
+    if code != 0 { exit(1) }
+    print(String(format: "%.1f", Double(use.ri_phys_footprint) / 1_048_576))
+case "now":
+    print(Date().timeIntervalSince1970)
+case "layout":
+    let look = [kTISPropertyInputSourceID as String: "com.apple.keylayout.\(args[1])"] as CFDictionary
+    let list = TISCreateInputSourceList(look, true).takeRetainedValue() as! [TISInputSource]
+    if list.isEmpty || TISEnableInputSource(list[0]) != noErr || TISSelectInputSource(list[0]) != noErr { exit(1) }
+    pause(500)
 case "windows":
     for w in CGWindowListCopyWindowInfo(.optionOnScreenOnly, 0) as! [[String: Any]] {
         print("\(w["kCGWindowOwnerName"] ?? "?") level \(w["kCGWindowLayer"]!) \(w["kCGWindowBounds"]!)".replacingOccurrences(of: "\n", with: " "))
