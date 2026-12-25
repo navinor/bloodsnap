@@ -2,7 +2,7 @@ namespace linux
 
 /// An X11 image whose pixels live in memory shared with the X server.
 @derive(Copy)
-pub struct Shared { image: u64 = 0, info: u64 = 0, pixels: u64 = 0, stride: i32 = 0, w: i32 = 0, h: i32 = 0 }
+pub struct Shared { image: u64 = 0, info: u64 = 0, pixels: u64 = 0, stride: i32 = 0, depth: i32 = 0, w: i32 = 0, h: i32 = 0 }
 
 @derive(Copy)
 pub struct Pane { window: u64 = 0, pen: u64 = 0, picture: u64 = 0, shared: Shared = Shared {}, typing: u64 = 0, click_through: bool = false, quiet: bool = false }
@@ -59,7 +59,7 @@ pub fn share(x: XDisplay, visual: u64, depth: i32, w: i32, h: i32) -> Shared nee
     std.ffi.MutPtr.from_raw<i64>(image + IMAGE_PIXELS).write(pixels)
     let _ = Shm.attach(x.raw, info)
     let _ = X.sync(x.raw, 0)
-    Shared { image, info, pixels: pixels.to_u64(), stride, w, h }
+    Shared { image, info, pixels: pixels.to_u64(), stride, depth, w, h }
 }
 
 pub fn unshare(x: XDisplay, s: Shared) needs { Xlib, Shm } {

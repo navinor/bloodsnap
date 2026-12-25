@@ -1,6 +1,7 @@
 namespace linux
 
 /// The trim preview. `at` is the frame on show and `want` a frame that was asked for but isn't there yet.
+/// `busy` lets a new decoder show its first frame before the next seek replaces it, so dragging stays live.
 @derive(Copy)
 @repr(C)
 pub struct Preview {
@@ -14,6 +15,7 @@ pub struct Preview {
     back: u64
     filled: u64 = 0
     decoding: i64 = 0
+    busy: bool = false
     at: i64 = 0
     want: i64 = 0
     playing: bool = false
@@ -110,6 +112,7 @@ priv fn begin_decoding(mut p: Preview, n: i64) needs { Previewing } fails { os.F
     p.frames = Process {}
     p.filled = 0
     p.decoding = n
+    p.busy = true
     p.frames = frames_from(text_at(p.path), n, p.fps)?
     let _ = Spawn.pipe_size(p.frames.from, SET_FLAGS, NON_BLOCKING)
 }
@@ -139,6 +142,12 @@ pub fn update_preview(at: u64) -> bool needs { Previewing } {
 
 priv fn step_preview(mut p: Preview) -> bool needs { Previewing } {
     let loading = p.want != NO_FRAME && p.frames.pid != 0 && p.decoding == p.want && !p.ended
+    if p.want != NO_FRAME && !loading && p.busy {
+        let done = read_part(mut p)
+        if done { show_back(mut p) }
+        if p.ended { p.busy = false }
+        return done
+    }
     if p.want != NO_FRAME && !loading {
         if (try begin_decoding(mut p, p.want)).is_err() {
             p.want = NO_FRAME
@@ -181,6 +190,7 @@ priv fn show_back(mut p: Preview) needs { Previewing } {
     let whole = geo.Rect { x: 0, y: 0, w: Cairo.width(p.back), h: Cairo.height(p.back) }
     Cairo.dirty(p.back)
     copy_part(p.texture, 0, 0, p.back, whole)
+    p.busy = false
     p.at = p.decoding
     p.decoding += 1
     p.filled = 0
