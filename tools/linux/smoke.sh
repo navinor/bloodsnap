@@ -1,5 +1,5 @@
 #!/bin/bash
-# Usage: smoke.sh EXE OUTDIR [part ...]. Runs each part of smoke.py on a virtual desktop of its own, all at once.
+# Usage: smoke.sh EXE OUTDIR [part ...]. Runs each part of smoke.py on a virtual desktop of its own, one per processor core at a time.
 # COMPOSITED=1 runs picom on them, like most real desktops.
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
@@ -43,11 +43,15 @@ desktop() {
     return $code
 }
 
-running=()
-for part in "${parts[@]}"; do
-    desktop "$part" &
-    running+=($!)
-done
+running=0
 failed=0
-for job in "${running[@]}"; do wait "$job" || failed=1; done
+for part in "${parts[@]}"; do
+    if [ $running -ge "$(nproc)" ]; then
+        wait -n || failed=1
+        running=$((running - 1))
+    fi
+    desktop "$part" &
+    running=$((running + 1))
+done
+for _ in $(seq $running); do wait -n || failed=1; done
 exit $failed

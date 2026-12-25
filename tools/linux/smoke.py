@@ -311,6 +311,15 @@ def sound_on():
     return bool(text("pactl", "info"))
 
 
+def recording():
+    """The countdown is over: the red Stop button is on the bar."""
+    bar = small_window()
+    if not bar:
+        return False
+    rgb = text("import", "-window", "root", "-crop", f"1x1+{bar[0] + 215}+{bar[1] + 18}", "-depth", "8", "-format", "%[fx:int(255*r)] %[fx:int(255*g)]", "info:").split()
+    return len(rgb) == 2 and int(rgb[0]) > 220 and int(rgb[1]) < 150
+
+
 def begin(area=None):
     keys("ctrl+Print")
     click(605, 34)
@@ -355,7 +364,7 @@ def record():
     check("the recording bar opens", bar is not None, str(bar))
     time.sleep(0.4)
     shot("14-countdown")
-    time.sleep(3.0)
+    check("it records after the countdown", wait_until(recording, 15))
     shot("15-recording")
     shake(4)
     click(bar[0] + 186, bar[1] + 30)
@@ -394,7 +403,7 @@ def full_screen():
     bar = wait_until(small_window, 3) and small_window()
     check("a full-screen recording starts", bool(bar))
     move(640, 700)
-    time.sleep(3.4)
+    wait_until(recording, 15)
     if sound_on():
         click(bar[0] + 135, bar[1] + 30)
         move(640, 700)
@@ -422,7 +431,7 @@ def window():
     click(605, 34)
     click(850, 520)
     check("a window recording starts", wait_until(small_window, 3))
-    time.sleep(3.4)
+    wait_until(recording, 15)
     shake(2)
     keys("Print")
     wait_until(viewable, 10)
@@ -438,7 +447,7 @@ def window():
 
 def trim():
     begin((300, 200, 899, 599))
-    time.sleep(3.4)
+    wait_until(recording, 15)
     shake(4)
     keys("Print")
     wait_until(viewable, 10)
@@ -479,7 +488,7 @@ def trim():
 
 def gif():
     begin((300, 200, 899, 599))
-    time.sleep(3.4)
+    wait_until(recording, 15)
     shake(2)
     keys("Print")
     wait_until(viewable, 10)
