@@ -10,6 +10,7 @@ pub const TRAY_EVENT: u32 = 0x8002
 pub const MENU_HOTKEY: u32 = 0x8003
 const HOTKEY: u32 = 0x312
 
+@target(os = "windows")
 @c_fn("bloodsnap_window_proc")
 pub fn window_proc(h: u64, id: u32, w: u64, l: i64) -> i64 {
     provide { Api } {

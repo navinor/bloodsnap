@@ -54,23 +54,42 @@ jobs:
           key: store-macos-${{ steps.versions.outputs.blood }}-${{ github.sha }}
           restore-keys: store-macos-${{ steps.versions.outputs.blood }}-
 
-      - name: Check and test
-        run: |
-          blood check
-          blood test --skip-tag gpu --skip-tag windows
+      - name: Check
+        run: blood check
 
-      - name: Build
-        run: |
-          blood build bloodsnap.main -o bloodsnap &
-          swiftc -O tools/macos/drive.swift -o drive
-          wait %1
+      - name: Test
+        run: blood test --skip-tag gpu --skip-tag windows
+
+      - name: Package
+        if: ${{ !cancelled() }}
+        run: bash tools/macos/package.sh
+
+      - name: Build the test driver
+        if: ${{ !cancelled() }}
+        run: swiftc -O tools/macos/drive.swift -o drive
 
       - name: Take screenshots
-        run: bash tools/macos/try-screenshots.sh "$PWD/bloodsnap" "$PWD/out" "$PWD/drive"
+        if: ${{ !cancelled() }}
+        run: bash tools/macos/try-screenshots.sh "$PWD/dist/Bloodsnap.app/Contents/MacOS/bloodsnap" "$PWD/out/screenshots" "$PWD/drive"
+
+      - name: Make a recording
+        if: ${{ !cancelled() }}
+        run: bash tools/macos/try-recording.sh "$PWD/dist/Bloodsnap.app/Contents/MacOS/bloodsnap" "$PWD/out/recording" "$PWD/drive"
+
+      - name: Keep crash reports
+        if: ${{ !cancelled() }}
+        run: cp ~/Library/Logs/DiagnosticReports/bloodsnap* out/ || echo "No crashes"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
+        if: ${{ !cancelled() }}
+        with:
+          name: bloodsnap-macos
+          path: dist/*.zip
+          retention-days: 7
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
         with:
           name: out
           path: out
-          retention-days: 3
+          retention-days: 7

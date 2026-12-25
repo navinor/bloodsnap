@@ -1,7 +1,7 @@
 // Presses keys, moves the mouse and reads the clipboard, so CI can use the app like a person would.
 // drive key 18 cmd shift, drive drag 10 10 200 100, drive click 5 5, drive type hello, drive board out, drive scene 100 120 400 300
 import AppKit
-import Carbon.HIToolbox
+import AVFoundation
 
 let args = Array(CommandLine.arguments.dropFirst())
 func number(_ i: Int) -> Double { Double(args[i])! }
@@ -22,6 +22,7 @@ func key(_ code: Int, _ flags: CGEventFlags) {
 }
 
 final class Quarters: NSView {
+    var step = 0
     override var isFlipped: Bool { true }
     override func draw(_ r: NSRect) {
         let w = bounds.width / 2, h = bounds.height / 2
@@ -29,6 +30,10 @@ final class Quarters: NSView {
         for i in 0..<4 {
             colors[i].setFill()
             NSRect(x: CGFloat(i % 2) * w, y: CGFloat(i / 2) * h, width: w, height: h).fill()
+        }
+        if step > 0 {
+            NSColor.black.setFill()
+            NSRect(x: CGFloat(step * 4 % Int(bounds.width)), y: 0, width: 8, height: bounds.height).fill()
         }
     }
 }
@@ -78,6 +83,46 @@ case "pixels":
         let c = image.colorAt(x: Int(args[i])!, y: Int(args[i + 1])!)!
         print("\(args[i]),\(args[i + 1]): \(Int(c.redComponent * 255 + 0.5)) \(Int(c.greenComponent * 255 + 0.5)) \(Int(c.blueComponent * 255 + 0.5))")
     }
+case "movie":
+    let asset = AVURLAsset(url: URL(fileURLWithPath: args[1]))
+    for track in asset.tracks {
+        let format = track.formatDescriptions[0] as! CMFormatDescription
+        let code = CMFormatDescriptionGetMediaSubType(format)
+        let name = String(bytes: [24, 16, 8, 0].map { UInt8((code >> $0) & 255) }, encoding: .ascii)!
+        print("\(track.mediaType.rawValue) \(name) size \(track.naturalSize) fps \(track.nominalFrameRate) length \(track.timeRange.duration.seconds)")
+    }
+    let reader = try! AVAssetReader(asset: asset)
+    let pictures = AVAssetReaderTrackOutput(track: asset.tracks(withMediaType: .video)[0], outputSettings: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA])
+    let sounds = asset.tracks(withMediaType: .audio).first.map { AVAssetReaderTrackOutput(track: $0, outputSettings: [AVFormatIDKey: kAudioFormatLinearPCM, AVLinearPCMBitDepthKey: 16, AVLinearPCMIsFloatKey: false]) }
+    reader.add(pictures)
+    if let sounds { reader.add(sounds) }
+    reader.startReading()
+    var frames = 0, different = 0, last = 0, peak = 0, loud = 0.0
+    while let sample = pictures.copyNextSampleBuffer() {
+        guard let pixels = CMSampleBufferGetImageBuffer(sample) else { continue }
+        CVPixelBufferLockBaseAddress(pixels, .readOnly)
+        let base = CVPixelBufferGetBaseAddress(pixels)!, pitch = CVPixelBufferGetBytesPerRow(pixels)
+        let w = CVPixelBufferGetWidth(pixels), h = CVPixelBufferGetHeight(pixels)
+        var sum = 0
+        for x in 0..<w { sum = sum &* 31 &+ Int(base.load(fromByteOffset: h / 2 * pitch + x * 4, as: UInt32.self)) }
+        if frames == 0 || sum != last { different += 1 }
+        last = sum
+        if frames == 30 {
+            let image = CIContext().createCGImage(CIImage(cvPixelBuffer: pixels), from: CGRect(x: 0, y: 0, width: w, height: h))!
+            try! NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: args[2]))
+        }
+        CVPixelBufferUnlockBaseAddress(pixels, .readOnly)
+        frames += 1
+    }
+    while let sample = sounds?.copyNextSampleBuffer() {
+        guard let block = CMSampleBufferGetDataBuffer(sample) else { continue }
+        var values = [Int16](repeating: 0, count: CMBlockBufferGetDataLength(block) / 2)
+        CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: values.count * 2, destination: &values)
+        let top = values.map { abs(Int($0)) }.max() ?? 0
+        if top > 300 && loud == 0 { loud = CMSampleBufferGetPresentationTimeStamp(sample).seconds }
+        peak = max(peak, top)
+    }
+    print("decoded \(frames) frames, \(different) of them different, sound peak \(peak), first heard at \(loud) s")
 case "windows":
     for w in CGWindowListCopyWindowInfo(.optionOnScreenOnly, 0) as! [[String: Any]] {
         print("\(w["kCGWindowOwnerName"] ?? "?") level \(w["kCGWindowLayer"]!) \(w["kCGWindowBounds"]!)".replacingOccurrences(of: "\n", with: " "))
@@ -88,8 +133,15 @@ case "scene":
     let top = NSScreen.screens[0].frame.height
     let w = NSWindow(contentRect: NSRect(x: number(1), y: top - number(2) - number(4), width: number(3), height: number(4)), styleMask: [.borderless], backing: .buffered, defer: false)
     w.colorSpace = .sRGB
-    w.contentView = Quarters()
+    let view = Quarters()
+    w.contentView = view
     w.orderFrontRegardless()
+    if args.contains("moving") {
+        Timer.scheduledTimer(withTimeInterval: 1.0 / 60, repeats: true) { _ in
+            view.step += 1
+            view.needsDisplay = true
+        }
+    }
     app.run()
 default:
     print("unknown: \(args)")
