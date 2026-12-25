@@ -1,6 +1,6 @@
 Package {
-    name: "bloodshot"
-    entry: "bloodshot.main"
+    name: "bloodsnap"
+    entry: "bloodsnap.main"
     src: "src"
     toolchain: "0.0.22"
     ffi: Ffi {

@@ -283,7 +283,7 @@ pub struct Surface { hwnd: u64, swap: u64, target: u64, visual: u64, area: geo.R
 pub const PASS_THROUGH: u32 = 0x8080020
 
 pub fn surface(g: Device, area: geo.Rect, extra: u32) -> Surface needs { com.Windows, D3 } fails { com.Failed } {
-    let hwnd = win.Api.create_window(0x200088 | extra, win.wide("BloodshotSurface"), win.wide("Bloodshot"), 0x80000000, area.x, area.y, area.w, area.h, 0, 0, win.Api.module(0), 0)
+    let hwnd = win.Api.create_window(0x200088 | extra, win.wide("BloodsnapSurface"), win.wide("Bloodsnap"), 0x80000000, area.x, area.y, area.w, area.h, 0, 0, win.Api.module(0), 0)
     if hwnd == 0 { fail com.Failed { what: "window", code: win.Api.last_error().to_i32() } }
     let swap: u64 = 0
     let d = SwapDesc { w: area.w.to_u32(), h: area.h.to_u32() }

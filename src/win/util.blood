@@ -1,11 +1,11 @@
 namespace win
 
 pub extern service Thunks {
-    @c_symbol("bloodshot_window_proc")
+    @c_symbol("bloodsnap_window_proc")
     fn window_proc() -> std.ffi.CFn<fn(u64, u32, u64, i64) -> i64>
 }
 
-@c_fn("bloodshot_window_proc")
+@c_fn("bloodsnap_window_proc")
 pub fn window_proc(h: u64, id: u32, w: u64, l: i64) -> i64 {
     provide { Api } { Api.default_proc(h, id, w, l) }
 }

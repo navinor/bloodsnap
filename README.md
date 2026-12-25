@@ -1,6 +1,6 @@
-# Bloodshot
+# Bloodsnap
 
-Bloodshot is a fast, lightweight screenshot and screen recording tool for Windows 11, written solely in [Blood](https://github.com/anomalyco/blood).
+Bloodsnap is a fast, lightweight screenshot and screen recording tool for Windows 11, written solely in [Blood](https://github.com/anomalyco/blood).
 
 ## Features
 
@@ -8,11 +8,11 @@ Bloodshot is a fast, lightweight screenshot and screen recording tool for Window
 - **Full capture & editor (`Ctrl+PrtSc`):** Select a region, click a window, or capture a full screen. Crop, annotate, copy, or save.
 - **Screen recording with MP4 and GIF output:** Capture system audio and microphone, trim timelines, crop, draw annotations, and copy or save as MP4 or animated GIF.
 - **Temporary staging by default:** Neither screenshots nor recordings/GIFs are saved to your Pictures or Videos folders unless you explicitly choose Save.
-- **Low-memory daemon (~1.5 MB idle):** Background tray process stays tiny and only loads graphics and media libraries inside short-lived capture sessions.
+- **Instant and light:** The graphics device stays open, so the overlay is ready almost as soon as you press the key. After five idle seconds Bloodsnap hands its RAM back to Windows.
 
 ## Quick Start
 
-1. Run `bloodshot.exe`. Bloodshot stays in the Windows notification area (check the hidden-icons flyout if Windows hides it).
+1. Run `bloodsnap.exe`. Bloodsnap stays in the Windows notification area (check the hidden-icons flyout if Windows hides it).
 2. Press **PrtSc** for a direct quick-copy screenshot with no toolbar.
 3. Press **Ctrl+PrtSc** to open the full capture and editor overlay.
 4. Right-click the tray icon for **Take a screenshot**, **Start recording**, **Settings**, or **Quit** (double-clicking the tray icon opens the capture overlay).
@@ -22,9 +22,9 @@ Bloodshot is a fast, lightweight screenshot and screen recording tool for Window
 - **Screenshot:** Drag a rectangle, click a window, or pick the full screen. By default the shot copies to the clipboard immediately and stays out of your folders unless you press Save (`Ctrl+S`), which writes a PNG to `Pictures\Screenshots`.
 - **Record:** Choose Record, then pick a region, window, or screen. A minimal 3-second countdown appears at the center of the recording area before capture begins. Press Stop or **Ctrl+PrtSc** to finish (press **Esc** during the countdown to cancel).
 - **Trim, Annotate & Output:** Drag the trim handles, crop the frame, or draw annotations on the recording.
-  - **Copy MP4** and **Copy GIF** render your trims, crop, and annotations into a temporary file under `%LOCALAPPDATA%\Bloodshot\temp` and place it on the clipboard for pasting into apps without cluttering your Videos folder.
+  - **Copy MP4** and **Copy GIF** render your trims, crop, and annotations into a temporary file under `%LOCALAPPDATA%\Bloodsnap\temp` and place it on the clipboard for pasting into apps without cluttering your Videos folder.
   - **Save MP4** (`Ctrl+S`) and **Save GIF** write the final file to `Videos\Screen Recordings`.
-  - Temporary staged files are cleaned up automatically when starting new sessions and when Bloodshot starts or quits.
+  - Temporary staged files are cleaned up automatically when starting new sessions and when Bloodsnap starts or quits.
 
 ### Keyboard Shortcuts
 
@@ -41,7 +41,7 @@ Bloodshot is a fast, lightweight screenshot and screen recording tool for Window
 
 ## Settings
 
-Open Settings from the gear button or the tray menu. Preferences persist in `%LOCALAPPDATA%\Bloodshot\settings.ini`.
+Open Settings from the gear button or the tray menu. Preferences persist in `%LOCALAPPDATA%\Bloodsnap\settings.ini`.
 
 ### Video
 
@@ -64,13 +64,15 @@ Open Settings from the gear button or the tray menu. Preferences persist in `%LO
 
 ## Architecture
 
-Bloodshot splits into a resident tray daemon and ephemeral capture sessions using the same `bloodshot.exe` binary. Direct3D, Direct2D, DirectWrite, DirectComposition, DWM, Media Foundation, WinRT, COM/OLE, and WinMM DLLs are delay-loaded via linker flags in `tools\build.ps1`. While idle in the tray, the daemon only holds a hidden message window, global hotkeys, and the tray icon, using roughly 1.5 MB of memory. Pressing a hotkey spawns a child session process that exits and returns all GPU and media memory to Windows once the capture closes.
+Bloodsnap is a single background process. It opens Direct3D once at startup and keeps it open, because creating the device takes about 160 ms and would otherwise delay every shot. A hotkey reads the next frame Windows presents through desktop duplication. HDR capture, rotated monitors and monitors attached to another graphics card use Windows Graphics Capture instead, which is slower. Media Foundation loads on the first recording.
+
+After five idle seconds the process trims its working set, so it occupies very little RAM. The memory stays reserved (commit), and Windows pages it back in on the next hotkey.
 
 ## Limits
 
 - Recordings support regions down to `48 x 48` pixels (the selection bounding box enforces this minimum live). Regions above `146 x 66` use hardware-accelerated encoding; smaller regions fall back to the built-in software H.264 encoder.
 - A capture selection stays on a single monitor.
-- HEVC encoding requires Windows HEVC encoder support; if unavailable on the system, Bloodshot falls back to H.264.
+- HEVC encoding requires Windows HEVC encoder support; if unavailable on the system, Bloodsnap falls back to H.264.
 
 ## Build & Release
 
@@ -90,7 +92,7 @@ powershell -ExecutionPolicy Bypass -File tools\build.ps1
 powershell -ExecutionPolicy Bypass -File tools\release.ps1 -Version "1.0.0"
 ```
 
-The release script runs `blood check` and `blood test`, builds `bloodshot.exe` with embedded icon and version metadata (`assets\bloodshot.rc`), verifies idle startup stability, packages `dist\Bloodshot-v<Version>-win64.zip` (`bloodshot.exe`, `README.md`, `LICENSE`), writes `dist\SHA256SUMS.txt`, and cleans up `.build`.
+The release script runs `blood check` and `blood test`, builds `bloodsnap.exe` with embedded icon and version metadata (`assets\bloodsnap.rc`), verifies idle startup stability, packages `dist\Bloodsnap-v<Version>-win64.zip` (`bloodsnap.exe`, `README.md`, `LICENSE`), writes `dist\SHA256SUMS.txt`, and cleans up `.build`.
 
 ## License
 

@@ -16,7 +16,7 @@ test "settings handle CRLF, ignore bad values and never enable the mic by accide
 
 test "all recording choices survive saving and reopening" {
     provide { std.sys.Host } {
-        let dir = std.r#test.TempDir.with_prefix("bloodshot")?
+        let dir = std.r#test.TempDir.with_prefix("bloodsnap")?
         defer std.r#test.TempDir.close_quiet(move dir)
         let path = "${dir.path()}/settings.ini"
         let v = Values {
@@ -60,7 +60,7 @@ test "invalid values for every field fall back to defaults" {
 
 test "settings accept Windows-style paths" {
     provide { std.sys.Host } {
-        let dir = std.r#test.TempDir.with_prefix("bloodshot")?
+        let dir = std.r#test.TempDir.with_prefix("bloodsnap")?
         defer std.r#test.TempDir.close_quiet(move dir)
         let path = std.text.replace("${dir.path()}/settings.ini", "/", "\\")
         let v = Values { quality: .Compact, fps: 30, codec: .Hevc, gif_fps: 30, gif_max_dim: 1920, hdr: true, copy_video: true }

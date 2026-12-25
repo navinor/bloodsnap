@@ -9,7 +9,17 @@ pub enum Source { Monitor { handle: u64 }, Window { handle: u64 } }
 @derive(Copy)
 pub struct Still { texture: u64, area: geo.Rect, hdr: bool = false }
 
+@derive(Copy)
+@repr(C)
+struct OutputDesc { name: [u16; 32], area: win.Bounds, attached: i32, rotation: u32, monitor: u64 }
+
+@derive(Copy)
+@repr(C)
+struct FrameInfo { presented: i64 = 0, pointer_moved: i64 = 0, more: [u32; 8] }
+
 pub extern service Rt {
+    @indirect fn output_desc(f: u64, me: u64, mut d: OutputDesc) -> i32
+    @indirect fn next_frame(f: u64, me: u64, ms: u32, mut info: FrameInfo, mut out: u64) -> i32
     fn device(dxgi: u64, mut out: u64) -> i32 = "CreateDirect3D11DeviceFromDXGIDevice"
 }
 
@@ -121,4 +131,51 @@ pub fn still_hdr(g: gpu.Device, monitor: u64, hdr: bool) -> Still needs { Captur
         win.Api.sleep(1)
     }
     fail com.Failed { what: "screen capture timed out", code: 0 }
+}
+
+priv fn output_of(g: gpu.Device, monitor: u64) -> u64 needs { Capturing } fails { com.Failed } {
+    let adapter: u64 = 0
+    com.ok(com.Call.o0(com.method(g.dxgi, 7), g.dxgi, mut adapter), "graphics adapter")?
+    defer com.release(adapter)
+    let n: u64 = 0
+    while true {
+        let out: u64 = 0
+        com.ok(com.Call.o1(com.method(adapter, 7), adapter, n, mut out), "monitor output")?
+        let d = OutputDesc { name: [0; 32], area: win.Bounds { l: 0, t: 0, r: 0, b: 0 }, attached: 0, rotation: 0, monitor: 0 }
+        let _ = Rt.output_desc(com.method(out, 7), out, mut d)
+        if d.monitor == monitor && d.rotation <= 1 { return out }
+        com.release(out)
+        n += 1
+    }
+    0
+}
+
+pub fn instant(g: gpu.Device, monitor: u64) -> Still needs { Capturing } fails { com.Failed } {
+    let out = output_of(g, monitor)?
+    defer com.release(out)
+    let screen = com.query(out, com.guid(0x00cddea8, 0x939b, 0x4b83, [0xa3, 0x40, 0xa6, 0x85, 0x22, 0x66, 0x66, 0xcc]), "monitor output")?
+    defer com.release(screen)
+    let copy: u64 = 0
+    com.ok(com.Call.o1(com.method(screen, 22), screen, g.d3d, mut copy), "screen copy")?
+    defer com.release(copy)
+    let d = OutputDesc { name: [0; 32], area: win.Bounds { l: 0, t: 0, r: 0, b: 0 }, attached: 0, rotation: 0, monitor: 0 }
+    com.ok(Rt.output_desc(com.method(out, 7), out, mut d), "monitor output")?
+    let area = geo.Rect { x: 0, y: 0, w: d.area.r - d.area.l, h: d.area.b - d.area.t }
+    let started = win.now()
+    while win.now() - started < 1_000_000 {
+        let info = FrameInfo { more: [0; 8] }
+        let frame: u64 = 0
+        com.ok(Rt.next_frame(com.method(copy, 8), copy, 100, mut info, mut frame), "screen copy")?
+        defer com.release(frame)
+        // Frames that were never presented are black: https://learn.microsoft.com/windows/win32/api/dxgi1_2/ns-dxgi1_2-dxgi_outdupl_frame_info
+        if info.presented != 0 {
+            let from = com.query(frame, gpu.TEXTURE, "screen copy")?
+            defer com.release(from)
+            let texture = gpu.texture(g, area.w, area.h)?
+            gpu.copy(g, texture, from, area)
+            return Still { texture, area }
+        }
+        let _ = com.Call.r0(com.method(copy, 14), copy)
+    }
+    fail com.Failed { what: "screen copy timed out", code: 0 }
 }

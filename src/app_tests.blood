@@ -139,7 +139,7 @@ test "temporary recordings are removed on close unless pinned on the clipboard" 
     provide { std.sys.Host, std.Unsafe } {
         provide { win.Api, com.Call, gpu.D3, draw.D2, capture.Rt, output.Wic, video.Mf, convert.Vp, audio.Wasapi, player.Engine, player.Listener } {
             let _ = com.Call.ro_init(0)
-            let dir = std.r#test.TempDir.with_prefix("bloodshot")?
+            let dir = std.r#test.TempDir.with_prefix("bloodsnap")?
             defer std.r#test.TempDir.close_quiet(move dir)
             let g = gpu.open()?
 

@@ -61,7 +61,7 @@ test "an export holds exactly the chosen frames, cropped" {
         provide { win.Api, com.Call, gpu.D3, draw.D2, video.Mf, convert.Vp, player.Engine, player.Listener } {
             let _ = com.Call.ro_init(1)
             let g = gpu.open()?
-            let dir = std.r#test.TempDir.with_prefix("bloodshot")?
+            let dir = std.r#test.TempDir.with_prefix("bloodsnap")?
             defer std.r#test.TempDir.close_quiet(move dir)
             let base = std.text.replace(dir.path(), "/", "\\")
             write_sample(g, "$base\\a.mp4")?

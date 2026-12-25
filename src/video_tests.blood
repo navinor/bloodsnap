@@ -37,7 +37,7 @@ test "a written video reads back with every frame in order and its sound" {
         provide { win.Api, com.Call, gpu.D3, draw.D2, Mf, convert.Vp } {
             let _ = com.Call.ro_init(1)
             let g = gpu.open()?
-            let dir = std.r#test.TempDir.with_prefix("bloodshot")?
+            let dir = std.r#test.TempDir.with_prefix("bloodsnap")?
             defer std.r#test.TempDir.close_quiet(move dir)
             let path = std.text.replace("${dir.path()}/clip.mp4", "/", "\\")
             let w = create(g, path, 640, 360)?
@@ -84,7 +84,7 @@ test "minimum 48x48 video writes and reads back cleanly" {
         provide { win.Api, com.Call, gpu.D3, draw.D2, Mf, convert.Vp } {
             let _ = com.Call.ro_init(1)
             let g = gpu.open()?
-            let dir = std.r#test.TempDir.with_prefix("bloodshot-min")?
+            let dir = std.r#test.TempDir.with_prefix("bloodsnap-min")?
             defer std.r#test.TempDir.close_quiet(move dir)
             let path = std.text.replace("${dir.path()}/tiny.mp4", "/", "\\")
             let prefs = settings.Values { codec: .Hevc, fps: 30 }
@@ -125,7 +125,7 @@ test "30 fps video records and reads back with 30 fps timestamps" {
         provide { win.Api, com.Call, gpu.D3, draw.D2, Mf, convert.Vp } {
             let _ = com.Call.ro_init(1)
             let g = gpu.open()?
-            let dir = std.r#test.TempDir.with_prefix("bloodshot-30fps")?
+            let dir = std.r#test.TempDir.with_prefix("bloodsnap-30fps")?
             defer std.r#test.TempDir.close_quiet(move dir)
             let path = std.text.replace("${dir.path()}/clip30.mp4", "/", "\\")
             let prefs = settings.Values { fps: 30, quality: .Balanced }
@@ -160,7 +160,7 @@ test "HEVC SDR and HDR10 videos write and read back cleanly" {
         provide { win.Api, com.Call, gpu.D3, draw.D2, Mf, convert.Vp } {
             let _ = com.Call.ro_init(1)
             let g = gpu.open()?
-            let dir = std.r#test.TempDir.with_prefix("bloodshot-hevc")?
+            let dir = std.r#test.TempDir.with_prefix("bloodsnap-hevc")?
             defer std.r#test.TempDir.close_quiet(move dir)
 
             let sdr_path = std.text.replace("${dir.path()}/hevc_sdr.mp4", "/", "\\")

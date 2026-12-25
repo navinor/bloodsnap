@@ -305,21 +305,11 @@ pub fn new_gif_path() -> str needs { com.Windows, std.sys.Fs } fails { com.Faile
 }
 
 pub fn temp_dir() -> str needs { com.Windows } fails { com.Failed } {
-    "${folder(LOCAL_DATA)?}\\Bloodshot\\temp"
+    "${folder(LOCAL_DATA)?}\\Bloodsnap\\temp"
 }
 
 pub fn temp_path(name: str, kind: str) -> str needs { com.Windows, std.sys.Fs } fails { com.Failed, std.sys.IoError } {
     stamped_path(temp_dir()?, name, kind)?
-}
-
-pub fn cleanup_temp_env() -> bool needs { std.sys.Env, std.sys.Fs } {
-    let .Some(local) = std.sys.Env.var("LOCALAPPDATA") else { return false }
-    try {
-        std.sys.Fs.remove_tree("$local\\Bloodshot\\temp")?
-        true
-    } catch {
-        std.sys.IoError { .. } => false
-    }
 }
 
 pub fn cleanup_other_temp(keep: str) -> bool needs { com.Windows, std.sys.Fs } {

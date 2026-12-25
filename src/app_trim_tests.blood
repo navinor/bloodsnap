@@ -5,7 +5,7 @@ test "a trimmed clip plays only its range, and a cancelled export leaves no file
         provide { win.Api, com.Call, gpu.D3, draw.D2, capture.Rt, output.Wic, video.Mf, convert.Vp, audio.Wasapi, player.Engine, player.Listener } {
             let _ = com.Call.ro_init(1)
             let g = gpu.open()?
-            let dir = std.r#test.TempDir.with_prefix("bloodshot")?
+            let dir = std.r#test.TempDir.with_prefix("bloodsnap")?
             defer std.r#test.TempDir.close_quiet(move dir)
             let path = std.text.replace("${dir.path()}/clip.mp4", "/", "\\")
             let all = geo.Rect { x: 0, y: 0, w: 2560, h: 1600 }
@@ -109,7 +109,7 @@ test "copying edited MP4 and GIF writes to temp, pins clipboard, deletes raw cli
         provide { win.Api, com.Call, gpu.D3, draw.D2, capture.Rt, output.Wic, video.Mf, convert.Vp, audio.Wasapi, player.Engine, player.Listener } {
             let _ = com.Call.ro_init(1)
             let g = gpu.open()?
-            let dir = std.r#test.TempDir.with_prefix("bloodshot-trim")?
+            let dir = std.r#test.TempDir.with_prefix("bloodsnap-trim")?
             defer std.r#test.TempDir.close_quiet(move dir)
             let temp_root = output.temp_dir()?
 

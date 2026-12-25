@@ -50,7 +50,7 @@ pub fn paint_settings(a: App) needs { Running } fails { com.Failed } {
     let label_w = ui.px(112, s)
     let row_h = ui.px(32, s)
     let title = geo.Rect { x: left, y: r.y + ui.px(14, s), w: r.w - ui.px(70, s), h: ui.px(30, s) }
-    draw.caption(a.g, "Bloodshot settings", title, 19.0 * s, 650, 0xffffff)?
+    draw.caption(a.g, "Bloodsnap settings", title, 19.0 * s, 650, 0xffffff)?
     draw.caption(a.g, "Video", geo.Rect { x: left, y: r.y + ui.px(54, s), w: inner_w, h: ui.px(20, s) }, 13.0 * s, 600, 0xbcbcbc)?
     draw.caption(a.g, "Quality", geo.Rect { x: left, y: r.y + ui.px(80, s), w: label_w, h: row_h }, 14.0 * s, 450, 0xf2f2f2)?
     draw.caption(a.g, "Frame rate", geo.Rect { x: left, y: r.y + ui.px(118, s), w: label_w, h: row_h }, 14.0 * s, 450, 0xf2f2f2)?

@@ -66,8 +66,11 @@ pub fn open(mut a: App) needs { Running } fails { com.Failed } {
     let _ = win.Api.monitor_info(a.monitor, mut info)
     let m = info.monitor
     a.screen = geo.Rect { x: m.l, y: m.t, w: m.r - m.l, h: m.b - m.t }
-    a.windows = windows.list(a.screen)
-    let still = capture.still_hdr(a.g, a.monitor, a.settings.hdr)?
+    let still = if a.settings.hdr {
+        capture.still_hdr(a.g, a.monitor, true)?
+    } else {
+        capture.instant(a.g, a.monitor) ?? capture.still(a.g, a.monitor)?
+    }
     if still.hdr {
         a.hdr_still = still.texture
         a.still = gpu.tonemap_to_sdr(a.g, still.texture, still.area.w, still.area.h)?
@@ -75,6 +78,7 @@ pub fn open(mut a: App) needs { Running } fails { com.Failed } {
         a.hdr_still = 0
         a.still = still.texture
     }
+    a.windows = windows.list(a.screen)
     a.area = still.area
     a.bounds = still.area
     a.picture = gpu.bitmap(a.g, a.still, false)?
@@ -461,6 +465,12 @@ pub fn copy(mut a: App) -> bool needs { Running } {
     }
 }
 
+pub fn finish_quick_shot(mut a: App) needs { Running } {
+    if a.overlay is .Some(s) { let _ = win.Api.show_window(s.hwnd, 0) }
+    let _ = copy(mut a)
+    close(mut a)
+}
+
 priv fn save(a: App) -> bool needs { Running } {
     try {
         let bytes = if a.hdr_still != 0 {
@@ -484,7 +494,7 @@ priv fn save(a: App) -> bool needs { Running } {
 
 pub fn complain(a: App, text: str) needs { win.Api } {
     let owner = if a.overlay is .Some(s) { s.hwnd } else { 0 }
-    let _ = win.Api.message_box(owner, win.wide(text), win.wide("Bloodshot"), 0x10030)
+    let _ = win.Api.message_box(owner, win.wide(text), win.wide("Bloodsnap"), 0x10030)
 }
 
 pub fn key(mut a: App, code: u64) needs { Running } fails { com.Failed, std.sys.IoError } {

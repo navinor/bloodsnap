@@ -17,17 +17,17 @@ pub extern service Engine {
 }
 
 pub extern service Listener {
-    @c_symbol("bloodshot_listener_query")
+    @c_symbol("bloodsnap_listener_query")
     fn query() -> std.ffi.CFn<fn(u64, u64, u64) -> i32>
-    @c_symbol("bloodshot_listener_count")
+    @c_symbol("bloodsnap_listener_count")
     fn count() -> std.ffi.CFn<fn(u64) -> u32>
-    @c_symbol("bloodshot_listener_event")
+    @c_symbol("bloodsnap_listener_event")
     fn event() -> std.ffi.CFn<fn(u64, u32, u64, u32) -> i32>
 }
 
 pub bundle Playing = { video.Media, Engine, Listener }
 
-@c_fn("bloodshot_listener_query")
+@c_fn("bloodsnap_listener_query")
 pub fn listener_query(me: u64, id: u64, out: u64) -> i32 {
     provide { std.Unsafe } {
         let kind = std.ffi.Ptr.from_raw<u32>(id).read()
@@ -37,10 +37,10 @@ pub fn listener_query(me: u64, id: u64, out: u64) -> i32 {
     }
 }
 
-@c_fn("bloodshot_listener_count")
+@c_fn("bloodsnap_listener_count")
 pub fn listener_count(me: u64) -> u32 { 1 }
 
-@c_fn("bloodshot_listener_event")
+@c_fn("bloodsnap_listener_event")
 pub fn listener_event(me: u64, event: u32, a: u64, b: u32) -> i32 { 0 }
 
 const CALLBACK: com.Guid = com.Guid { a: 0xc60381b8, b: 0x83a4, c: 0x41f8, d: [0xa3, 0xd0, 0xde, 0x05, 0x07, 0x68, 0x49, 0xa9] }

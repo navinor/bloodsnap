@@ -1,0 +1,27 @@
+namespace capture
+
+test "the instant capture is never black and matches the slower one wherever the screen holds still" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { win.Api, com.Call, gpu.D3, Rt } {
+            let _ = com.Call.ro_init(1)
+            let g = gpu.open()?
+            let monitor = win.Api.monitor_at(0, 2)
+            let first = instant(g, monitor)?
+            let slow = still(g, monitor)?
+            let second = instant(g, monitor)?
+            assert first.area == slow.area
+            let a = gpu.read(g, first.texture, first.area.w, first.area.h)?
+            let b = gpu.read(g, second.texture, second.area.w, second.area.h)?
+            let want = gpu.read(g, slow.texture, slow.area.w, slow.area.h)?
+            let steady: u64 = 0
+            let wrong: u64 = 0
+            for n in 0..a.len() / 388 {
+                let at = n * 388
+                if a[at] != b[at] || a[at + 1] != b[at + 1] || a[at + 2] != b[at + 2] { continue }
+                steady += 1
+                if a[at] != want[at] || a[at + 1] != want[at + 1] || a[at + 2] != want[at + 2] { wrong += 1 }
+            }
+            assert steady > 0 && wrong * 100 <= steady
+        }
+    }
+}
