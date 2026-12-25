@@ -92,7 +92,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: bash tools/macos/try-sources.sh "$PWD/dist/Bloodsnap.app/Contents/MacOS/bloodsnap" "$PWD/out/sources" "$PWD/drive"
 
-      - name: Use a Russian keyboard
+      - name: Use a Russian and a French keyboard
         if: ${{ !cancelled() }}
         run: bash tools/macos/try-layout.sh "$PWD/dist/Bloodsnap.app/Contents/MacOS/bloodsnap" "$PWD/out/layout" "$PWD/drive"
 

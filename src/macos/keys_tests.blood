@@ -18,7 +18,8 @@ test "a layout that moves letters has each letter in one place only" {
     assert key_on(dvorak, 6) == 0 && key_on(dvorak, 1) == 0
 }
 
-test "a layout that types digits with Shift still has them as shortcuts" {
-    let french = typing([(0, 0x51), (12, 0x41), (6, 0x57), (13, 0x5a)])
-    assert key_on(french, 18) == 0x31 && key_on(french, 29) == 0x30 && key_on(french, 12) == 0x41
+test "a layout that types digits with Shift still has them as shortcuts, next to a keypad" {
+    let french = typing([(0, 0x51), (12, 0x41), (6, 0x57), (13, 0x5a), (82, 0x30), (83, 0x31), (84, 0x32)])
+    assert key_on(french, 18) == 0x31 && key_on(french, 19) == 0x32 && key_on(french, 29) == 0x30
+    assert key_on(french, 12) == 0x41 && key_on(french, 83) == 0x61
 }

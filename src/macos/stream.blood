@@ -146,10 +146,18 @@ priv fn start_stream(filter: u64, look: Id, kind: i64) -> (u64, u64) needs { Str
     let added = Samples.listen(id(stream), sink, kind, queue, mut error) != 0
     Blocks.drop(queue)
     if !added { fail os.Failed { what: "screen capture", code: if error != 0 { Errors.code(id(error)).to_i32() } else { 0 } } }
+    begin_stream(stream, sink, look.raw())?
+    (stream, sink)
+}
+
+// A stream that starts too late still needs all three, so each gets an owner that never lets go.
+priv fn begin_stream(stream: u64, sink: u64, look: u64) needs { Streaming } fails { os.Failed } {
     let r = new_failure()
     Samples.start(id(stream), r.block)
-    let _ = r.result("screen capture", 10)?
-    (stream, sink)
+    if (try r.result("screen capture", 10)) is .Err(e) {
+        if e.code == TIMED_OUT { for part in [stream, sink, look] { let _ = Runtime.retain(part) } }
+        fail os.Failed { what: e.what.clone(), code: e.code }
+    }
 }
 
 // Without an answer the stream can still send samples to the sink, so both stay.

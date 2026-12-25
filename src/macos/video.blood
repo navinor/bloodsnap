@@ -279,6 +279,7 @@ pub layer os.Video.MacOs: os.Video needs { Filming } {
         let r = Reader { asset, tracks: Runtime.calloc(1, 32) }
         let started = try r.start_at(0)
         if started is .Err(e) {
+            close_tracks(r.now())
             Runtime.free(r.tracks)
             release(asset)
             fail os.Failed { what: e.what.clone(), code: e.code }

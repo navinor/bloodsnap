@@ -316,16 +316,20 @@ test "finishing a video that already failed is an error, not a crash" {
 }
 
 @tag("macos")
-test "a stream that never says it stopped keeps its memory, and an answered block is freed" {
+test "a stream that never says it started or stopped keeps its memory, and an answered block is freed" {
     provide { std.sys.Host, std.Unsafe } {
         provide { Backend, Counting } {
             let class = id(Windows.allocate_class(Windows.object_class(), c"BloodsnapDeafStream", 0))
-            let _ = Windows.add_method(class, Windows.selector(c"stopCaptureWithCompletionHandler:"), Samples.ended().raw(), c"v@:@")
+            for name in [Windows.selector(c"startCaptureWithCompletionHandler:"), Windows.selector(c"stopCaptureWithCompletionHandler:")] {
+                let _ = Windows.add_method(class, name, Samples.ended().raw(), c"v@:@")
+            }
             Windows.register_class(class)
             let stream = Runtime.retain(Samples.make_object(class, 64))
             let sink = Runtime.retain(new_sink())
             stop_stream(stream, sink, Runtime.retain(stream))
             assert Counting.owners(stream) == 3 && Counting.owners(sink) == 2
+            assert (try begin_stream(stream, sink, stream)) is .Err(_)
+            assert Counting.owners(stream) == 5 && Counting.owners(sink) == 3
             let r = new_reply()
             let _ = Blocks.signal(std.ffi.Ptr.from_raw<u64>(r.block).read_at(4))
             let _ = r.result("answer", 1)?
