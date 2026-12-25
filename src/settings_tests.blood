@@ -60,8 +60,18 @@ test "a shortcut needs a key that is safe to take over everywhere" {
     assert v == Values {}
     assert parse("quick_key=Ctrl+\nfull_key=Hyper+S\n") == Values {}
     assert parse("quick_key=F12\nfull_key=Ctrl+F12\n") == Values {}
-    assert parse("quick_key=Alt+S\n").quick_key == Shortcut { mods: ALT, key: 0x53 }
     assert parse("full_key=F9\n").full_key == Shortcut { mods: 0, key: 0x78 }
+}
+
+test "every combination of modifiers is shown the way the system names it, and loads back" {
+    let want = if std.os.target() is .MacOs { "Cmd+Option+Shift+S" } else { "Ctrl+Alt+Shift+S" }
+    assert shortcut_name(Shortcut { mods: CTRL | ALT | SHIFT, key: 0x53 }) == want
+    for mods in 0u32..8 {
+        let keys = Shortcut { mods, key: 0x78 }
+        assert parse("full_key=${shortcut_name(keys)}\n").full_key == keys
+    }
+    let v = Values {}
+    assert v.quick_key != v.full_key && is_usable(v.quick_key) && is_usable(v.full_key)
 }
 
 test "choosing the other action's shortcut swaps the two" {

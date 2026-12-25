@@ -1,7 +1,17 @@
 namespace app
 
 const PANEL_W: i32 = 480
-const PANEL_H: i32 = 636
+const SWITCHES_Y: i32 = 330
+const SWITCH_H: i32 = 36
+
+priv fn switches() -> Vec<ui.Action> {
+    match std.os.target() {
+        .Windows => [.Hdr, .SystemSound, .Microphone, .AutoCopy, .CopyShot]
+        _ => [.SystemSound, .Microphone, .AutoCopy, .CopyShot]
+    }
+}
+
+priv fn switches_end() -> i32 { SWITCHES_Y + SWITCH_H * switches().len().to_i32() }
 
 priv fn push_segment(mut buttons: Vec<ui.Button>, actions: Vec<ui.Action>, x: i32, y: i32, total_w: i32, h: i32, gap: i32) {
     let n = actions.len().to_i32()
@@ -17,7 +27,8 @@ priv fn push_segment(mut buttons: Vec<ui.Button>, actions: Vec<ui.Action>, x: i3
 pub fn settings_panel(a: App) -> ui.Panel {
     let s = a.scale
     let w = ui.px(PANEL_W, s)
-    let h = ui.px(PANEL_H, s)
+    let end = switches_end()
+    let h = ui.px(end + 126, s)
     let x = (a.area.w - w) / 2
     let y = if a.picture == 0 { (a.area.h - h) / 2 } else { ui.px(66, s) }
     let ctrl_x = ui.px(140, s)
@@ -30,13 +41,13 @@ pub fn settings_panel(a: App) -> ui.Panel {
     push_segment(mut buttons, [.Codec { codec: .H264 }, .Codec { codec: .Hevc }], ctrl_x, ui.px(156, s), ctrl_w, row_h, gap)
     push_segment(mut buttons, [.GifFps { value: 10 }, .GifFps { value: 15 }, .GifFps { value: 24 }, .GifFps { value: 30 }], ctrl_x, ui.px(238, s), ctrl_w, row_h, gap)
     push_segment(mut buttons, [.GifSize { max_dim: 1280 }, .GifSize { max_dim: 1920 }, .GifSize { max_dim: 0 }], ctrl_x, ui.px(276, s), ctrl_w, row_h, gap)
-    let switches: [ui.Action; 5] = [.Hdr, .SystemSound, .Microphone, .AutoCopy, .CopyShot]
-    for i in 0..switches.len() {
-        let rect = geo.Rect { x: ui.px(10, s), y: ui.px(330 + 36 * i.to_i32(), s), w: w - ui.px(20, s), h: ui.px(34, s) }
-        buttons.push(ui.Button { action: switches[i], rect })
+    let rows = switches()
+    for i in 0..rows.len() {
+        let rect = geo.Rect { x: ui.px(10, s), y: ui.px(SWITCHES_Y + SWITCH_H * i.to_i32(), s), w: w - ui.px(20, s), h: ui.px(34, s) }
+        buttons.push(ui.Button { action: rows[i], rect })
     }
-    push_segment(mut buttons, [.Shortcut { quick: true, keys: a.settings.quick_key }], ctrl_x, ui.px(552, s), ctrl_w, row_h, gap)
-    push_segment(mut buttons, [.Shortcut { quick: false, keys: a.settings.full_key }], ctrl_x, ui.px(590, s), ctrl_w, row_h, gap)
+    push_segment(mut buttons, [.Shortcut { quick: true, keys: a.settings.quick_key }], ctrl_x, ui.px(end + 42, s), ctrl_w, row_h, gap)
+    push_segment(mut buttons, [.Shortcut { quick: false, keys: a.settings.full_key }], ctrl_x, ui.px(end + 80, s), ctrl_w, row_h, gap)
     if a.picture == 0 {
         let rect = geo.Rect { x: w - ui.px(46, s), y: ui.px(12, s), w: ui.px(36, s), h: ui.px(32, s) }
         buttons.push(ui.Button { action: .Close, rect })
@@ -51,6 +62,7 @@ pub fn paint_settings(a: App) needs { Running } fails { os.Failed } {
     let inner_w = r.w - ui.px(40, s)
     let label_w = ui.px(112, s)
     let row_h = ui.px(32, s)
+    let end = switches_end()
     let title = geo.Rect { x: left, y: r.y + ui.px(14, s), w: r.w - ui.px(70, s), h: ui.px(30, s) }
     os.Draw.caption(a.g, "Bloodsnap v${version.NUMBER}", title, 19.0 * s, 650, 0xffffff)?
     os.Draw.caption(a.g, "Video", geo.Rect { x: left, y: r.y + ui.px(54, s), w: inner_w, h: ui.px(20, s) }, 13.0 * s, 600, 0xbcbcbc)?
@@ -62,10 +74,10 @@ pub fn paint_settings(a: App) needs { Running } fails { os.Failed } {
     os.Draw.caption(a.g, "Frame rate", geo.Rect { x: left, y: r.y + ui.px(238, s), w: label_w, h: row_h }, 14.0 * s, 450, 0xf2f2f2)?
     os.Draw.caption(a.g, "Max size", geo.Rect { x: left, y: r.y + ui.px(276, s), w: label_w, h: row_h }, 14.0 * s, 450, 0xf2f2f2)?
     os.Draw.fill(a.g, geo.Rect { x: left, y: r.y + ui.px(322, s), w: inner_w, h: 1 }, 0xffffff, 0.12)
-    os.Draw.fill(a.g, geo.Rect { x: left, y: r.y + ui.px(518, s), w: inner_w, h: 1 }, 0xffffff, 0.12)
-    os.Draw.caption(a.g, "Shortcuts", geo.Rect { x: left, y: r.y + ui.px(526, s), w: inner_w, h: ui.px(20, s) }, 13.0 * s, 600, 0xbcbcbc)?
-    os.Draw.caption(a.g, "Quick copy", geo.Rect { x: left, y: r.y + ui.px(552, s), w: label_w, h: row_h }, 14.0 * s, 450, 0xf2f2f2)?
-    os.Draw.caption(a.g, "Full capture", geo.Rect { x: left, y: r.y + ui.px(590, s), w: label_w, h: row_h }, 14.0 * s, 450, 0xf2f2f2)?
+    os.Draw.fill(a.g, geo.Rect { x: left, y: r.y + ui.px(end + 8, s), w: inner_w, h: 1 }, 0xffffff, 0.12)
+    os.Draw.caption(a.g, "Shortcuts", geo.Rect { x: left, y: r.y + ui.px(end + 16, s), w: inner_w, h: ui.px(20, s) }, 13.0 * s, 600, 0xbcbcbc)?
+    os.Draw.caption(a.g, "Quick copy", geo.Rect { x: left, y: r.y + ui.px(end + 42, s), w: label_w, h: row_h }, 14.0 * s, 450, 0xf2f2f2)?
+    os.Draw.caption(a.g, "Full capture", geo.Rect { x: left, y: r.y + ui.px(end + 80, s), w: label_w, h: row_h }, 14.0 * s, 450, 0xf2f2f2)?
 }
 
 pub fn change_setting(mut a: App, action: ui.Action) needs { Running } {

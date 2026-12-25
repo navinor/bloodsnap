@@ -97,7 +97,8 @@ priv fn run() needs { app.Running, std.sys.Env } fails { os.Failed } {
     let a = app.App { g, settings: settings.load(settings_path), settings_path, tray: os.Desktop.open_tray(instance)?, delegate_record: true }
     let child: Option<worker.Child> = .None
     if os.Desktop.use_shortcuts(a.tray, a.settings) is .Some(taken) {
-        app.complain(a, "${settings.shortcut_name(taken)} is already used by another app. Right-click the Bloodsnap icon and open Settings to pick another shortcut.")
+        let click = if std.os.target() is .MacOs { "Click the Bloodsnap icon in the menu bar" } else { "Right-click the Bloodsnap icon" }
+        app.complain(a, "${settings.shortcut_name(taken)} is already used by another app. $click and open Settings to pick another shortcut.")
     }
     let running = true
     while running {
