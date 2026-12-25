@@ -2,6 +2,8 @@ namespace linux
 
 pub bundle Eventful = { Running, Bus, Processes }
 
+const BROKEN_PIPE: i32 = 13
+const IGNORE: u64 = 1
 const LEFT: i32 = 1
 const REPEAT_WITHIN: i64 = 10_000_000
 const IDLE_AFTER: i32 = 5000
@@ -106,13 +108,14 @@ pub fn rest(also: i32) needs { Eventful } {
 }
 
 pub fn start_desktop(session: bool) -> Option<u64> needs { Eventful, XCallbacks, std.sys.Env } fails { os.Failed } {
-    let _ = C.signal(13, 1)
+    let _ = C.signal(BROKEN_PIPE, IGNORE)
+    if std.sys.Env.var("WAYLAND_DISPLAY").is_some() {
+        if (try open_display()) is .Ok(d) { Memory.set(State { x: d }) }
+        fail os.Failed { what: "Bloodsnap doesn't work on Wayland yet. Log out, choose an X11 (Xorg) session on the login screen, and start Bloodsnap again", code: 0 }
+    }
     let d = open_display()?
     let app = X.create_window(d.raw, d.root, -10, -10, 1, 1, 0, 0, 2, 0, 0x800, WindowSetup { events: PROPERTY_EVENTS })
     Memory.set(State { x: d, app, is_session: session })
-    if std.sys.Env.var("WAYLAND_DISPLAY").is_some() {
-        fail os.Failed { what: "Bloodsnap needs an X11 session, and this one runs Wayland. Log out, pick an X11 or Xorg session on the login screen, and start Bloodsnap again", code: 0 }
-    }
     if session { return .Some(app) }
     let name = atom(d, c"_BLOODSNAP")
     let other = X.owner(d.raw, name)
@@ -138,7 +141,7 @@ pub fn use_shortcuts(quick: settings.Shortcut, full: settings.Shortcut) -> Optio
 }
 
 /// Asks the file manager over D-Bus to select the file, which every desktop's file manager answers.
-pub fn reveal(path: str) needs { Memory, Bus } {
+pub fn reveal(path: str) needs { Bus } {
     let c = open_bus()
     if c == 0 { return }
     let m = Dbus.call(c"org.freedesktop.FileManager1", c"/org/freedesktop/FileManager1", c"org.freedesktop.FileManager1", c"ShowItems")

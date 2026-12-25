@@ -1,4 +1,4 @@
-"""Drives the real app on a virtual desktop. Usage: xvfb-run or a running DISPLAY, then smoke.py EXE OUTDIR [part ...]"""
+"""Drives the real app on the desktop smoke.sh sets up. Usage: smoke.py EXE OUTDIR PART"""
 import json
 import os
 import re
@@ -10,7 +10,7 @@ import time
 from pathlib import Path
 
 EXE, OUT = Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve()
-PARTS = sys.argv[3:]
+PART = sys.argv[3]
 HOME = Path(tempfile.mkdtemp(prefix="bloodsnap-home-"))
 RUN = Path(tempfile.mkdtemp(prefix="bloodsnap-run-"))
 W, H = 1280, 800
@@ -52,7 +52,7 @@ def wait_until(test, seconds=10):
 
 
 def shot(name):
-    path = OUT / f"{name}.png"
+    path = (RUN if name.startswith("00") else OUT) / f"{name}.png"
     sh("import", "-window", "root", path)
     return path
 
@@ -84,7 +84,7 @@ def drag(x, y, x2, y2):
 
 
 def crop(path, x, y, w, h):
-    out = OUT / "crop.tmp.png"
+    out = RUN / "crop.png"
     sh("convert", path, "-crop", f"{w}x{h}+{x}+{y}", "+repage", out)
     return out
 
@@ -126,7 +126,14 @@ def viewable():
 
 
 def processes():
-    return sum(not state.startswith("Z") for state in text("ps", "-C", EXE.name[:15], "-o", "stat=").split())
+    """Live copies of the app that belong to this test."""
+    count = 0
+    for proc in Path("/proc").glob("[0-9]*"):
+        try:
+            count += (proc / "exe").resolve() == EXE and str(HOME).encode() in (proc / "environ").read_bytes()
+        except OSError:
+            pass
+    return count
 
 
 def launch():
@@ -211,7 +218,7 @@ def editor():
 
 
 def crop_again(path, x, y, w, h):
-    out = OUT / "crop2.tmp.png"
+    out = RUN / "crop2.png"
     sh("convert", path, "-crop", f"{w}x{h}+{x}+{y}", "+repage", out)
     return out
 
@@ -370,7 +377,7 @@ def record():
         check("the microphone is not, while it is off", loudness(path, 1000) < -60, f"{loudness(path, 1000)} dB")
 
 
-def record_more():
+def full_screen():
     before = shot("00-desktop")
     keys("ctrl+Print")
     click(605, 34)
@@ -397,6 +404,10 @@ def record_more():
     check("the recording bar is not in the video", score < 0.06, f"difference {score:.3f}")
     if sound_on():
         check("the microphone is recorded when it is on", loudness(path, 1000) > -40, f"{loudness(path, 1000)} dB")
+
+
+def window():
+    before = shot("00-desktop")
     keys("ctrl+Print")
     click(605, 34)
     click(850, 520)
@@ -469,7 +480,8 @@ def gif():
     path = sorted((HOME / "Videos/Screen Recordings").glob("*.gif"))[0]
     streams, length = probe(path)
     v = streams["video"]
-    check("the GIF moves at 15 fps", (v["width"], v["height"]) == (600, 400) and abs(int(v["nb_read_frames"]) - length * 15) <= 2 and int(v["nb_read_frames"]) > 20, f"{v['width']}x{v['height']} {v['nb_read_frames']} frames {length:.2f} s")
+    # Frames that look the same are merged, so a GIF can have fewer than 15 per second.
+    check("the GIF moves at up to 15 fps", (v["width"], v["height"]) == (600, 400) and 20 < int(v["nb_read_frames"]) <= length * 15 + 2, f"{v['width']}x{v['height']} {v['nb_read_frames']} frames {length:.2f} s")
     frame(path, 1, "26-gif-frame")
     click(794, 604)
     check("Copy GIF closes the window", wait_until(lambda: processes() == 1, 25))
@@ -477,7 +489,7 @@ def gif():
     check("the GIF is on the clipboard", copied is not None and copied.suffix == ".gif" and copied.exists(), str(copied))
 
 
-ALL = {"quick": quick, "editor": editor, "preferences": preferences, "tray": tray, "record": record, "record_more": record_more, "trim": trim, "gif": gif}
+ALL = {"quick": quick, "editor": editor, "preferences": preferences, "tray": tray, "record": record, "full_screen": full_screen, "window": window, "trim": trim, "gif": gif}
 
 
 def main():
@@ -490,15 +502,11 @@ def main():
         tone(1000, "room")
     launch()
     try:
-        for name in PARTS or ALL:
-            print(f"-- {name}", flush=True)
-            ALL[name]()
-            move(10, H - 10)
+        print(f"-- {PART}", flush=True)
+        ALL[PART]()
     finally:
         for p in reversed(running):
             p.kill()
-        for path in OUT.glob("*.tmp.png"):
-            path.unlink()
         shutil.rmtree(HOME, ignore_errors=True)
         shutil.rmtree(RUN, ignore_errors=True)
     print(f"{sum(results)} of {len(results)} checks passed")

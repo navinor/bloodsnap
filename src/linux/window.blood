@@ -162,15 +162,6 @@ pub fn show_pane(p: Pane) needs { Running } {
     put_pane(p)
 }
 
-pub fn show_pane_quietly(p: Pane) needs { Running } {
-    let s = Memory.get()
-    for i in 0..QUIET_MAX { if s.shown[i].window == p.window { s.shown[i].quiet = true } }
-    Memory.set(s)
-    let x = s.x
-    let _ = X.map_raised(x.raw, p.window)
-    put_pane(p)
-}
-
 const CURSORS: [u32; 9] = [68, 60, 34, 152, 52, 134, 136, 108, 116]
 
 pub fn use_cursor(c: os.Cursor) needs { Running } {

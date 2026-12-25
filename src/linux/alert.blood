@@ -1,11 +1,17 @@
 namespace linux
 
 const ALERT_W: i32 = 440
+const STDERR: i32 = 2
 
 /// A message in a window of its own, because the overlay covers every notification.
 pub fn alert(message: str) needs { Eventful } {
     let s = Memory.get()
-    if s.x.raw == 0 { return }
+    if s.x.raw == 0 {
+        let line = std.bytes.of_str("Bloodsnap: $message\n")
+        let n = line.len()
+        let _ = C.write(STDERR, line, n)
+        return
+    }
     let u = display_scale(s.x)
     let screen = nearest_monitor(pointer_at(s.x))
     let w = ui.px(ALERT_W, u)

@@ -38,7 +38,24 @@ If you prefer no installer, take the `.zip` and run `bloodsnap.exe` from anywher
 |---|---|
 | Windows 11, x64 | Available |
 | macOS | Planned |
-| Linux | Planned |
+| Linux, x86-64, X11 only | Builds from source, [see below](#linux) |
+
+### Linux
+
+Bloodsnap runs in an X11 session. It doesn't work on Wayland yet, which is the default session on current Ubuntu and Fedora, and it tells you so when you start it. Choose an X11 or Xorg session on the login screen if your desktop still has one.
+
+There is no Linux release yet. Every CI run has a `.deb` and a `.tar.gz` in its `bloodsnap-linux` artifact, or you can [build it](#build).
+
+- The `.deb` is for Ubuntu 22.04 or newer and Debian 12 or newer: `sudo apt install ./bloodsnap_*_amd64.deb`.
+- The `.tar.gz` is for other systems with glibc 2.34 or newer, such as Fedora. It needs libX11, libXrandr, libXcomposite, cairo, pango, D-Bus and libpulse, which most desktops have.
+- Recording needs the `ffmpeg` program. The `.deb` installs it for you. HEVC needs an `ffmpeg` with libx265; without it, recordings are H.264.
+- You need a processor from about 2013 or newer (x86-64-v3).
+
+The tray icon needs a desktop that shows app indicators. KDE Plasma, Cinnamon, Xfce, MATE and Ubuntu do; plain GNOME needs the AppIndicator extension. Without an icon, start Bloodsnap a second time to open the capture bar.
+
+If another program already uses Print Screen, as GNOME does, Bloodsnap says so. Free the key in your desktop's keyboard settings, or start Bloodsnap a second time and pick another shortcut in its settings.
+
+Saved files go to your Pictures and Videos folders. Settings are in `~/.local/share/Bloodsnap/settings.ini`.
 
 ## Use
 
@@ -108,6 +125,17 @@ powershell -ExecutionPolicy Bypass -File tools\build.ps1
 Tests tagged `gpu` make real videos, so they need a graphics card. Plain `blood test` runs them too, and it replaces what is on your clipboard.
 
 To publish a release, set the version in `src/version.blood` and push the matching tag, such as `v1.0.1`. CI builds the installer and the zip, installs and removes the result once, and attaches both files to a new GitHub release.
+
+On Linux you need Blood, Clang 16 or newer, and these packages on Debian and Ubuntu:
+
+```sh
+sudo apt install clang lld libx11-dev libx11-xcb-dev libxext-dev libxrandr-dev libxfixes-dev libxcomposite-dev libcairo2-dev libpango1.0-dev libdbus-1-dev libpulse-dev ffmpeg
+blood test --skip-tag gpu --skip-tag windows
+blood build bloodsnap.main -o bloodsnap
+bash tools/linux/package.sh bloodsnap
+```
+
+`tools/linux/smoke.sh` drives the finished app on virtual desktops, so it never touches your own screen.
 
 ## License
 

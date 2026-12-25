@@ -17,6 +17,7 @@ pub struct State {
     cursor: os.Cursor = .Arrow
     bus: u64 = 0
     live: Live = Live {}
+    backdrop: Backdrop = Backdrop {}
     offer: Offer = Offer {}
     transfer: Transfer = Transfer {}
 }

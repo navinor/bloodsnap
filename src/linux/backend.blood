@@ -63,9 +63,9 @@ pub layer os.Draw.Linux: os.Draw needs { Memory, Painting } {
     }
 }
 
-pub layer os.Overlay.Linux: os.Overlay needs { Running } {
+pub layer os.Overlay.Linux: os.Overlay needs { Capturing } {
     fn open(g: os.Device, area: geo.Rect, click_through: bool) -> os.Surface fails { os.Failed } { os.Surface { linux: open_pane(area, click_through)?, area } }
-    fn close(s: os.Surface) { close_pane(s.linux) }
+    fn close(s: os.Surface) { close_quiet_pane(s.linux) }
     fn begin(s: os.Surface, g: os.Device) { aim(s.linux.picture) }
     fn end(s: os.Surface, g: os.Device, wait: bool) fails { os.Failed } {
         lift()?
@@ -74,7 +74,7 @@ pub layer os.Overlay.Linux: os.Overlay needs { Running } {
     }
     fn scale(s: os.Surface) -> f32 { display_scale(Memory.get().x) }
     fn show(s: os.Surface) { show_pane(s.linux) }
-    fn show_quietly(s: os.Surface) { show_pane_quietly(s.linux) }
+    fn show_quietly(s: os.Surface) { show_quietly(s.linux) }
     fn move_to(s: os.Surface, to: geo.Rect) {
         let d = Memory.get().x
         let _ = X.move_window(d.raw, s.linux.window, to.x, to.y)
@@ -114,7 +114,7 @@ pub layer os.Screen.Linux: os.Screen needs { Capturing } {
 
 pub layer os.Desktop.Linux: os.Desktop needs { Eventful, Running, XCallbacks, std.sys.Env, std.sys.Fs } {
     fn start(session: bool) -> Option<u64> fails { os.Failed } { start_desktop(session)? }
-    fn next_event() -> Option<os.Event> { next_event() }
+    fn next_event(idle: bool) -> Option<os.Event> { next_event() }
     fn wait(ms: u32) { wait_for(if ms == os.FOREVER { ANY_LENGTH } else { ms.to_i32() }, -1) }
     fn rest(g: os.Device, child: Option<os.Child>) { rest(if child is .Some(c) { c.linux.process.from } else { -1 }) }
     fn settle() {
