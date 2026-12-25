@@ -1,4 +1,4 @@
-# Dependabot does not know Blood, so this opens the pull request for new releases.
+# Opens a pull request when a new Blood release is out.
 name: Update Blood
 
 on:
