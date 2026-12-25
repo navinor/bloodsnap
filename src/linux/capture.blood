@@ -1,5 +1,9 @@
 namespace linux
 
+/// The screen as it was before our recording windows covered part of it.
+@derive(Copy)
+pub struct Backdrop { picture: u64 = 0, area: geo.Rect = geo.Rect { x: 0, y: 0, w: 0, h: 0 } }
+
 /// What a running capture remembers between frames.
 @derive(Copy)
 pub struct Live { source: u64 = 0, top: u64 = 0, area: geo.Rect = geo.Rect { x: 0, y: 0, w: 0, h: 0 }, shared: Shared = Shared {}, pixmap: u64 = 0, w: i32 = 0, h: i32 = 0, redirected: bool = false, gap: i64 = 0, last: i64 = 0 }
@@ -91,6 +95,29 @@ pub fn window_list(screen: geo.Rect) -> Vec<windows.Window> needs { Running } {
         if r.w > 8 && r.h > 8 { out.push(windows.Window { handle: w, rect: r.offset(-screen.x, -screen.y) }) }
     }
     out
+}
+
+/// Shows a window that never ends up in a recording.
+pub fn show_quietly(p: Pane) needs { Capturing } {
+    let s = Memory.get()
+    if s.backdrop.picture == 0 {
+        let r = window_place(s.x, p.window)
+        let area = nearest_monitor(geo.Point { x: r.x + r.w / 2, y: r.y + r.h / 2 })
+        s.backdrop = Backdrop { picture: still(area) ?? 0, area }
+    }
+    for i in 0..QUIET_MAX { if s.shown[i].window == p.window { s.shown[i].quiet = true } }
+    Memory.set(s)
+    let _ = X.map_raised(s.x.raw, p.window)
+    put_pane(p)
+}
+
+pub fn close_quiet_pane(p: Pane) needs { Running } {
+    close_pane(p)
+    let s = Memory.get()
+    for other in s.shown { if other.quiet { return } }
+    if s.backdrop.picture != 0 { Cairo.drop_surface(s.backdrop.picture) }
+    s.backdrop = Backdrop {}
+    Memory.set(s)
 }
 
 priv fn top_of(d: XDisplay, w: u64) -> u64 needs { Xlib } {
@@ -189,9 +216,8 @@ priv fn remove_pane(d: XDisplay, p: Pane, on_screen: geo.Rect, pen: u64) needs {
         let hole = geo.intersect(part, on_screen)
         if hole.is_empty() { continue }
         let to = Area { x: (hole.x - on_screen.x).to_f64(), y: (hole.y - on_screen.y).to_f64(), w: hole.w.to_f64(), h: hole.h.to_f64() }
-        fill(pen, to, 0, 1.0)
-        let paper = words(d, d.root, c"_XROOTPMAP_ID")
-        if paper.len() == 1 && paper[0] != 0 { let _ = grab(paper[0], d.visual, d.depth, hole, pen, hole.x - on_screen.x, hole.y - on_screen.y)? }
+        let old = Memory.get().backdrop
+        if old.picture != 0 { draw_picture(pen, old.picture, to, area_of(hole.offset(-old.area.x, -old.area.y)), false) }
         for w in children_of_root(d) {
             if pane_of(w) is .Some(ours) { if ours.quiet { continue } }
             let a = Attributes {}

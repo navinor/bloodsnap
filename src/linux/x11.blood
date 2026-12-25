@@ -235,6 +235,12 @@ pub fn display_scale(d: XDisplay) -> f32 needs { Xlib } {
     1.0
 }
 
+pub fn window_place(d: XDisplay, w: u64) -> geo.Rect needs { Xlib } {
+    let a = Attributes {}
+    let _ = X.attributes(d.raw, w, mut a)
+    geo.Rect { x: a.x, y: a.y, w: a.w, h: a.h }
+}
+
 pub fn window_bounds(d: XDisplay, w: u64) -> Option<geo.Rect> needs { Xlib } {
     let a = Attributes {}
     if X.attributes(d.raw, w, mut a) == 0 || a.map_state != VIEWABLE { return .None }

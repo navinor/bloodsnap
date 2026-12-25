@@ -1,0 +1,46 @@
+#!/bin/bash
+# Usage: smoke.sh EXE OUTDIR [part ...]. Runs each part of smoke.py on a virtual desktop of its own, all at once.
+set -u
+here=$(cd "$(dirname "$0")" && pwd)
+exe=$(realpath "$1")
+out=$(realpath -m "$2")
+shift 2
+parts=("$@")
+[ ${#parts[@]} -gt 0 ] || parts=(quick editor preferences tray record full_screen window trim gif)
+
+desktop() {
+    local part=$1 dir
+    dir=$(mktemp -d /tmp/bloodsnap-desk.XXXXXX)
+    exec 3>"$dir/display"
+    Xvfb -displayfd 3 -screen 0 1280x800x24 +extension Composite >/dev/null 2>&1 &
+    local jobs=($!)
+    for _ in $(seq 100); do [ -s "$dir/display" ] && break; sleep 0.05; done
+    export DISPLAY=":$(cat "$dir/display")" PULSE_RUNTIME_PATH="$dir/pulse"
+    export DBUS_SESSION_BUS_ADDRESS="unix:path=$dir/bus"
+    dbus-daemon --session --address="$DBUS_SESSION_BUS_ADDRESS" --nofork >/dev/null 2>&1 &
+    jobs+=($!)
+    # The stock openbox settings use Print Screen themselves.
+    echo '<openbox_config xmlns="http://openbox.org/3.4/rc"><keyboard></keyboard></openbox_config>' >"$dir/rc.xml"
+    openbox --config-file "$dir/rc.xml" >/dev/null 2>&1 &
+    jobs+=($!)
+    mkdir -p "$dir/pulse"
+    pulseaudio --exit-idle-time=-1 -n -F "$here/pulse.pa" >/dev/null 2>&1 &
+    jobs+=($!)
+    convert -size 1280x800 -seed 7 plasma:tomato-steelblue -fill white -pointsize 40 -annotate +100+200 'Known wallpaper' "$dir/wall.png"
+    display -window root "$dir/wall.png"
+    [ -z "${COMPOSITOR:-}" ] || { "$COMPOSITOR" >/dev/null 2>&1 & jobs+=($!); sleep 0.5; }
+    timeout 100 python3 "$here/smoke.py" "$exe" "$out" "$part" >"$dir/log" 2>&1
+    local code=$?
+    kill "${jobs[@]}" 2>/dev/null
+    cat "$dir/log"
+    return $code
+}
+
+running=()
+for part in "${parts[@]}"; do
+    desktop "$part" &
+    running+=($!)
+done
+failed=0
+for job in "${running[@]}"; do wait "$job" || failed=1; done
+exit $failed

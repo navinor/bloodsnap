@@ -1,0 +1,60 @@
+namespace linux
+
+test "every shortcut key the settings can name has one X11 key, and it maps back" {
+    for key in 1u32..256 {
+        if !settings.is_usable(settings.Shortcut { mods: settings.CTRL, key }) { continue }
+        assert sym_of(key) != 0
+        assert key_of(sym_of(key)) == key
+    }
+}
+
+test "modifiers survive the trip to X11, and Caps Lock and Num Lock are ignored" {
+    for mods in 0u32..8 { assert mods_of(mask_of(mods) | 2 | 16) == mods }
+}
+
+test "a copied path is escaped byte by byte" {
+    assert file_uri("/home/me/Screen Recordings/50% ä#1.mp4") == "file:///home/me/Screen%20Recordings/50%25%20%C3%A4%231.mp4"
+}
+
+test "the pictures folder comes from user-dirs.dirs" {
+    let text = "# comment\nXDG_VIDEOS_DIR=\"$$HOME/Videos\"\nXDG_PICTURES_DIR=\"$$HOME/Bilder/\"\n"
+    assert folder_from(text, "/home/me", "XDG_PICTURES_DIR") == .Some("/home/me/Bilder")
+    assert folder_from("XDG_PICTURES_DIR=\"/mnt/photos\"\n", "/home/me", "XDG_PICTURES_DIR") == .Some("/mnt/photos")
+}
+
+test "a folder that was turned off, which is the home folder itself, is not used" {
+    assert folder_from("XDG_PICTURES_DIR=\"$$HOME/\"\n", "/home/me", "XDG_PICTURES_DIR") == .None
+    assert folder_from("", "/home/me", "XDG_PICTURES_DIR") == .None
+}
+
+test "ffprobe's answer gives the video's own rate and length, not the sound's" {
+    let c = parse_clip("codec_type=video\nwidth=600\nheight=400\nr_frame_rate=60/1\nduration=6.600000\ncodec_type=audio\nr_frame_rate=0/0\nduration=6.616000\n")
+    assert c.w == 600 && c.h == 400 && c.fps == 60 && c.length == 66_000_000 && c.has_sound
+    assert parse_clip("codec_type=video\nwidth=2\nheight=2\nr_frame_rate=30000/1001\nduration=1.0\n").fps == 30
+}
+
+test "HEVC falls back to H.264, and no encoder at all is noticed" {
+    let fedora = " V....D libopenh264          OpenH264 (codec h264)\n A....D aac   AAC\n"
+    let debian = " V....D libx264              H.264\n V....D libx264rgb           H.264 RGB\n V....D libx265              H.265\n"
+    assert pick_encoder(debian, .Hevc) == .Some("libx265")
+    assert pick_encoder(debian, .H264) == .Some("libx264")
+    assert pick_encoder(fedora, .Hevc) == .Some("libopenh264")
+    assert pick_encoder(" A....D aac   AAC\n", .H264) == .None
+}
+
+test "a window's frame grows by its title bar and shrinks by its shadow" {
+    let r = geo.Rect { x: 100, y: 100, w: 200, h: 100 }
+    let sides: Vec<u64> = [1, 2, 20, 5]
+    assert grow(r, sides, 1) == geo.Rect { x: 99, y: 80, w: 203, h: 125 }
+    assert grow(grow(r, sides, 1), sides, -1) == r
+}
+
+test "blurring keeps an even area even and spreads a dot without losing light" {
+    let flat = Vec.filled<u8>(9 * 4, 255)
+    for i in 0u64..9 { flat[i * 4 + 1] = 100 }
+    assert box_blur(flat, 9, 1, 4, 36) == flat
+    let dot = Vec.filled<u8>(15 * 4, 255)
+    for i in 0u64..15 { dot[i * 4] = if i == 7 { 210 } else { 0 } }
+    let out = box_blur(dot, 15, 1, 4, 60)
+    for i in 0u64..15 { assert out[i * 4] == if i >= 4 && i <= 10 { 30 } else { 0 } }
+}

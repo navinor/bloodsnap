@@ -52,7 +52,7 @@ priv fn serve(c: u64, m: u64) needs { Traying } {
         "Introspect" => answer(c, m) { mut i => put_string(mut i, describe(is_menu)) }
         "Activate" => {
             Memory.push(.Tray { command: .Capture })
-            answer(c, m) { mut i => {} }
+            answer(c, m) { mut _ => {} }
         }
         "GetLayout" => answer(c, m) { mut i =>
             put_number(mut i, UINT, 1)
@@ -73,15 +73,15 @@ priv fn serve(c: u64, m: u64) needs { Traying } {
             let id = number_arg(mut args)
             let _ = Dbus.next(mut args)
             if text_arg(mut args) == "clicked" { click(id) }
-            answer(c, m) { mut i => {} }
+            answer(c, m) { mut _ => {} }
         }
         "EventGroup" => {
             click_group(mut args)
-            answer(c, m) { mut i => inside(mut i, ARRAY, "i") { mut list => {} } }
+            answer(c, m) { mut i => inside(mut i, ARRAY, "i") { mut _ => {} } }
         }
         "AboutToShowGroup" => answer(c, m) { mut i =>
-            inside(mut i, ARRAY, "i") { mut list => {} }
-            inside(mut i, ARRAY, "i") { mut list => {} }
+            inside(mut i, ARRAY, "i") { mut _ => {} }
+            inside(mut i, ARRAY, "i") { mut _ => {} }
         }
         _ => {
             let e = Dbus.error(m, c"org.freedesktop.DBus.Error.UnknownMethod", c"Unknown method")
@@ -137,7 +137,7 @@ priv fn put_field(mut i: Cursor, name: str) needs { Traying } {
         "Version" => inside(mut i, VARIANT, "u") { mut v => put_number(mut v, UINT, 3) }
         "ItemIsMenu" => inside(mut i, VARIANT, "b") { mut v => put_number(mut v, BOOL, 0) }
         "Menu" => inside(mut i, VARIANT, "o") { mut v => put_text(mut v, PATH, MENU_PATH) }
-        "IconThemePath" => inside(mut i, VARIANT, "as") { mut v => inside(mut v, ARRAY, "s") { mut list => {} } }
+        "IconThemePath" => inside(mut i, VARIANT, "as") { mut v => inside(mut v, ARRAY, "s") { mut _ => {} } }
         "IconPixmap" => inside(mut i, VARIANT, "a(iiay)") { mut v => put_icons(mut v) }
         _ => put_variant(mut i, "")
     }
@@ -171,7 +171,7 @@ priv fn put_layout(mut i: Cursor) needs { Bus } {
                     inside(mut v, STRUCT, "") { mut s =>
                         put_number(mut s, INT, e.0.to_i64())
                         put_label(mut s, e.1)
-                        inside(mut s, ARRAY, "v") { mut none => {} }
+                        inside(mut s, ARRAY, "v") { mut _ => {} }
                     }
                 }
             }

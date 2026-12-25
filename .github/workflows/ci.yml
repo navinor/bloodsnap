@@ -113,6 +113,11 @@ jobs:
           echo "$HOME/blood" >> "$GITHUB_PATH"
           echo "BLOOD_DB=$HOME/blood-store" >> "$GITHUB_ENV"
 
+      - name: Install libraries
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends libx11-dev libx11-xcb-dev libxext-dev libxrandr-dev libxfixes-dev libxcomposite-dev libcairo2-dev libpango1.0-dev libdbus-1-dev libpulse-dev
+
       - name: Check
         run: blood check
 
