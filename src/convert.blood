@@ -1,7 +1,7 @@
 namespace convert
 
 @derive(Copy)
-pub struct Converter { device: u64, context: u64, kinds: u64, processor: u64, w: i32, h: i32, format: u32 = NV12, fp16_in: bool = false }
+pub struct Converter { device: u64, context: u64, kinds: u64, processor: u64, query: u64, w: i32, h: i32, format: u32 = NV12, fp16_in: bool = false }
 
 @derive(Copy)
 @repr(C)
@@ -75,11 +75,13 @@ priv fn open(g: gpu.Device, w: i32, h: i32, from: u32, to: u32, format: u32) -> 
     errdefer com.release(kinds)
     let processor: u64 = 0
     com.ok(com.Call.o2(com.method(device, 4), device, kinds, 0, mut processor), "color converter")?
+    errdefer com.release(processor)
+    let query = gpu.event_query(g)?
     Vp.automatic(com.method(context, 37), context, processor, 0, 0)
     Vp.input_color(com.method(context, 28), context, processor, 0, [from])
     Vp.output_color(com.method(context, 15), context, processor, [to])
     Vp.crop(com.method(context, 30), context, processor, 0, 1, win.Bounds { l: 0, t: 0, r: w, b: h })
-    Converter { device, context, kinds, processor, w, h, format }
+    Converter { device, context, kinds, processor, query, w, h, format }
 }
 
 priv fn supports_conversion(kinds: u64, in_fmt: u32, in_cs: u32, out_fmt: u32, out_cs: u32) -> bool needs { Converting } {
@@ -113,6 +115,7 @@ pub fn encoding_hdr(g: gpu.Device, w: i32, h: i32, p010: bool) -> Converter need
 pub fn decoding(g: gpu.Device, w: i32, h: i32) -> Converter needs { Converting } fails { com.Failed } { open(g, w, h, VIDEO_709, FULL_RGB, NV12)? }
 
 pub fn Converter.close(c: Converter) needs { Converting } {
+    com.release(c.query)
     com.release(c.processor)
     com.release(c.kinds)
     com.release(c.context)
@@ -160,7 +163,6 @@ pub fn Converter.encode(c: Converter, g: gpu.Device, from: u64) -> u64 needs { C
 }
 
 pub fn Converter.convert(c: Converter, g: gpu.Device, out: u64, from: u64, slice: u32) needs { Converting } fails { com.Failed } {
-    gpu.finish(g)?
     let input: u64 = 0
     com.ok(Vp.input(com.method(c.device, 8), c.device, from, c.kinds, InputView { slice }, mut input), "video frame input")?
     defer com.release(input)
@@ -168,5 +170,5 @@ pub fn Converter.convert(c: Converter, g: gpu.Device, out: u64, from: u64, slice
     com.ok(Vp.output(com.method(c.device, 9), c.device, out, c.kinds, OutputView {}, mut output), "video frame output")?
     defer com.release(output)
     com.ok(Vp.convert(com.method(c.context, 53), c.context, c.processor, output, 0, 1, Stream { view: input }), "color conversion")?
-    gpu.finish(g)?
+    gpu.wait_query(g, c.query)?
 }

@@ -72,8 +72,7 @@ pub fn start(g: gpu.Device, source: capture.Source, wanted: geo.Rect, path: str,
 }
 
 pub fn Recorder.warmup(mut r: Recorder, g: gpu.Device) needs { Recording } fails { com.Failed } {
-    if r.session.newest(g, r.area)? is .Some(tex) {
-        com.release(r.latest)
+    if r.session.newest_into(g, r.area, r.latest)? is .Some(tex) {
         r.latest = tex
     }
     if r.system is .Some(i) {
@@ -89,8 +88,7 @@ pub fn Recorder.warmup(mut r: Recorder, g: gpu.Device) needs { Recording } fails
 }
 
 pub fn Recorder.step(mut r: Recorder, g: gpu.Device) needs { Recording } fails { com.Failed } {
-    if r.session.newest(g, r.area)? is .Some(tex) {
-        com.release(r.latest)
+    if r.session.newest_into(g, r.area, r.latest)? is .Some(tex) {
         r.latest = tex
     }
     if r.latest == 0 { return }

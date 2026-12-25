@@ -204,3 +204,29 @@ test "record drag and trim crop resize clamp live to at least 48x48" {
         }
     }
 }
+
+test "crop-only screenshot uses direct readback and dib_memory writes flipped rows" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { win.Api, com.Call, gpu.D3, draw.D2, capture.Rt, output.Wic, video.Mf, convert.Vp, audio.Wasapi, player.Engine, player.Listener, Upload } {
+            let _ = com.Call.ro_init(0)
+            let g = gpu.open()?
+            let pixels = noise(320, 240)
+            let a = staged(g, pixels, 320, 240)?
+            let shot = geo.Rect { x: 37, y: 19, w: 123, h: 89 }
+            let want = cut(pixels, 320, shot)
+            let img = output.render(g, a.picture, shot, [.Crop(a.bounds)], 1.0)?
+            assert img.pixels == want
+            let flipped = output.dib(img)
+            let mem = output.dib_memory(img)
+            defer { let _ = win.Api.global_free(mem) }
+            let at = win.Api.global_lock(mem)
+            let head = std.ffi.Ptr.from_raw<output.DibHeader>(at).read()
+            assert head.w == shot.w && head.h == shot.h && head.image == flipped.len().to_u32()
+            let got = Vec.filled<u8>(flipped.len(), 0)
+            win.Api.copy_in(mut got, at + 40, flipped.len())
+            let _ = win.Api.global_unlock(mem)
+            assert got == flipped
+            close(mut a)
+        }
+    }
+}

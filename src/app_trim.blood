@@ -12,17 +12,19 @@ pub fn open_recorded_clip(mut a: App, done: record.Finished) needs { Running } f
 }
 
 pub fn show_clip(mut a: App, move c: clip.Clip) needs { Running } fails { com.Failed } {
-    let p = c.player
+    let preview = c.preview
+    let w = c.w
+    let h = c.h
     a.clip = .Some(c)
-    a.picture = gpu.bitmap(a.g, p.texture, false)?
-    a.bounds = geo.Rect { x: 0, y: 0, w: p.w, h: p.h }
+    a.picture = gpu.bitmap(a.g, preview, false)?
+    a.bounds = geo.Rect { x: 0, y: 0, w, h }
     a.shot = a.bounds
     a.marks = []
     a.tool = .None
     a.mode = .Trim
     let u = a.scale
     let room = geo.Rect { x: ui.px(70, u), y: ui.px(28, u), w: a.area.w - ui.px(140, u), h: a.area.h - ui.px(108, u) }
-    a.fit = geo.fit(p.w, p.h, room)
+    a.fit = geo.fit(w, h, room)
     a.time = ui.clock(0)
     layout(mut a)
 }
@@ -56,10 +58,80 @@ priv fn gif_delay(index: u64, fps: i64) -> u16 {
     std.num.max(next - prev, 1).to_u16()
 }
 
+pub fn write_gif(g: gpu.Device, path: str, out: str, range: clip.Range, bounds: geo.Rect, shot: geo.Rect, fps: i64, gif_fps: i64, max_dim: i32, list: Vec<marks.Mark>, unit_px: f32) -> (u64, u64) needs { Running } fails { com.Failed, std.sys.IoError } {
+    let crop = geo.even(shot)
+    let size = gif.size_for(crop.w, crop.h, max_dim)
+    let reader = video.read(g, path)?
+    defer reader.close()
+    let texture = gpu.texture(g, bounds.w, bounds.h)?
+    defer com.release(texture)
+    let picture = gpu.bitmap(g, texture, false)?
+    defer com.release(picture)
+    let rendered = gpu.texture(g, size.w, size.h)?
+    defer com.release(rendered)
+    let stage = gpu.staging(g, size.w, size.h)?
+    defer com.release(stage)
+    let pixels = Vec.filled<u8>((size.w * size.h).to_u64() * 4, 0)
+    let hist = gif.new_histogram()
+    let span = std.num.max(range.end - range.start, 1)
+    let samples = std.num.min(span, 8)
+    let last_sampled: i64 = -1
+    for s in 0..samples {
+        let at = range.start + span * s / samples
+        if last_sampled < 0 || at > last_sampled + fps * 2 {
+            reader.seek(video.frame_time_at(at, fps))?
+        }
+        let picked: Option<video.Frame> = .None
+        while true {
+            let .Some(f) = reader.frame()? else { break }
+            let n = (f.time * fps + 5_000_000) / 10_000_000
+            if n >= at {
+                picked = .Some(f)
+                last_sampled = n
+                break
+            }
+            f.close()
+        }
+        let .Some(f) = picked else { break }
+        defer f.close()
+        reader.show(f, g, texture)?
+        output.paint_scaled(g, rendered, picture, crop, size.w, size.h, list, unit_px)?
+        gpu.read_staged(g, stage, rendered, size.w, size.h, mut pixels)?
+        gif.sample(mut hist, pixels)
+    }
+    let palette = gif.build_palette(hist)
+    let target_fps = std.num.clamp(gif_fps, 1, fps)
+    let start_time = video.frame_time_at(range.start, fps)
+    let half_src = 5_000_000 / std.num.max(fps, 1)
+    reader.seek(start_time)?
+    let writer = gif.start_with_palette(size.w, size.h, gif_delay(0, target_fps), palette)
+    let emitted: u64 = 0
+    let next_time = start_time
+    while true {
+        let .Some(f) = reader.frame()? else { break }
+        defer f.close()
+        let n = (f.time * fps + 5_000_000) / 10_000_000
+        if n >= range.end { break }
+        if n >= range.start && f.time + half_src >= next_time {
+            reader.show(f, g, texture)?
+            output.paint_scaled(g, rendered, picture, crop, size.w, size.h, list, unit_px)?
+            gpu.read_staged(g, stage, rendered, size.w, size.h, mut pixels)?
+            writer.frame_exact(pixels, gif_delay(emitted, target_fps))
+            emitted += 1
+            next_time = start_time + emitted.to_i64() * 10_000_000 / target_fps
+        }
+    }
+    if emitted == 0 { fail com.Failed { what: "no frames in the selected range", code: 0 } }
+    let bytes = writer.finish()
+    let len = bytes.len()
+    std.sys.Fs.write(out, bytes)?
+    (emitted, len)
+}
+
 pub fn export_gif(mut a: App, temp_only: bool) needs { Running } {
     let .Some(held) = a.clip.take() else { return }
     let c = held
-    c.player.pause()
+    c.close_player()
     a.playing = false
     let should_close = false
     try {
@@ -70,65 +142,7 @@ pub fn export_gif(mut a: App, temp_only: bool) needs { Running } {
         } else {
             output.new_gif_path()?
         }
-        let crop = geo.even(a.shot)
-        let size = gif.size_for(crop.w, crop.h, a.settings.gif_max_dim)
-        let reader = video.read(a.g, c.path)?
-        defer reader.close()
-        let texture = gpu.texture(a.g, a.bounds.w, a.bounds.h)?
-        defer com.release(texture)
-        let picture = gpu.bitmap(a.g, texture, false)?
-        defer com.release(picture)
-        let rendered = gpu.texture(a.g, size.w, size.h)?
-        defer com.release(rendered)
-        let hist = gif.new_histogram()
-        let span = std.num.max(c.range.end - c.range.start, 1)
-        let samples = std.num.min(span, 8)
-        let last_sampled: i64 = -1
-        for s in 0..samples {
-            let at = c.range.start + span * s / samples
-            if last_sampled < 0 || at > last_sampled + c.fps * 2 {
-                reader.seek(video.frame_time_at(at, c.fps))?
-            }
-            let picked: Option<video.Frame> = .None
-            while true {
-                let .Some(f) = reader.frame()? else { break }
-                let n = (f.time * c.fps + 5_000_000) / 10_000_000
-                if n >= at {
-                    picked = .Some(f)
-                    last_sampled = n
-                    break
-                }
-                f.close()
-            }
-            let .Some(f) = picked else { break }
-            defer f.close()
-            reader.show(f, a.g, texture)?
-            output.paint_scaled(a.g, rendered, picture, crop, size.w, size.h, a.marks, unit(a))?
-            gif.sample(mut hist, gpu.read(a.g, rendered, size.w, size.h)?)
-        }
-        let palette = gif.build_palette(hist)
-        let target_fps = std.num.clamp(a.settings.gif_fps, 1, c.fps)
-        let start_time = video.frame_time_at(c.range.start, c.fps)
-        let half_src = 5_000_000 / std.num.max(c.fps, 1)
-        reader.seek(start_time)?
-        let writer = gif.start_with_palette(size.w, size.h, gif_delay(0, target_fps), palette)
-        let emitted: u64 = 0
-        let next_time = start_time
-        while true {
-            let .Some(f) = reader.frame()? else { break }
-            defer f.close()
-            let n = (f.time * c.fps + 5_000_000) / 10_000_000
-            if n >= c.range.end { break }
-            if n >= c.range.start && f.time + half_src >= next_time {
-                reader.show(f, a.g, texture)?
-                output.paint_scaled(a.g, rendered, picture, crop, size.w, size.h, a.marks, unit(a))?
-                writer.frame_exact(gpu.read(a.g, rendered, size.w, size.h)?, gif_delay(emitted, target_fps))
-                emitted += 1
-                next_time = start_time + emitted.to_i64() * 10_000_000 / target_fps
-            }
-        }
-        if emitted == 0 { fail com.Failed { what: "no frames in the selected range", code: 0 } }
-        std.sys.Fs.write(out, writer.finish())?
+        let _ = write_gif(a.g, c.path, out, c.range, a.bounds, a.shot, c.fps, a.settings.gif_fps, a.settings.gif_max_dim, a.marks, unit(a))?
         let owner = if a.overlay is .Some(s) { s.hwnd } else { 0 }
         if temp_only {
             if output.file_to_clipboard(owner, out) {
@@ -192,32 +206,52 @@ priv fn trim_tick(mut a: App) -> u32 needs { Running } fails { com.Failed } {
         }
         return 0
     }
-    if c.player.update() { a.dirty = true }
-    let at = c.player.frame()
-    if a.playing && (at >= c.range.end || c.player.is_ended()) {
-        c.player.pause()
-        c.player.seek(c.range.start)
-        a.playing = false
-        layout(mut a)
+    if c.player.is_none() {
+        a.clip = .Some(c)
+        return 50
     }
-    if at != c.at {
-        c.at = at
-        a.time = ui.clock(video.frame_time_at(std.num.max(at - c.range.start, 0), c.fps))
-        a.dirty = true
+    c.apply_pending_seek()
+    if c.player is .Some(p) {
+        if p.update() { a.dirty = true }
+        if c.pending_seek.is_none() {
+            let at = p.frame()
+            if a.playing && (at >= c.range.end || p.is_ended()) {
+                p.pause()
+                p.seek(c.range.start)
+                a.playing = false
+                layout(mut a)
+            }
+            if at != c.at {
+                c.at = at
+                a.time = ui.clock(video.frame_time_at(std.num.max(at - c.range.start, 0), c.fps))
+                a.dirty = true
+            }
+        }
     }
     a.clip = .Some(c)
     4
 }
 
 pub fn toggle_play(mut a: App) needs { Running } {
-    let .Some(c) = a.clip else { return }
+    let .Some(held) = a.clip.take() else { return }
+    let c = held
     if a.playing {
-        c.player.pause()
+        if c.player is .Some(p) { p.pause() }
+        a.playing = false
     } else {
-        if c.at < c.range.start || c.at >= c.range.end - 1 { c.player.seek(c.range.start) }
-        c.player.play()
+        let start_at = if c.at < c.range.start || c.at >= c.range.end - 1 { c.range.start } else { c.at }
+        let opened = try c.ensure_player(a.g)
+        if opened is .Ok(p) {
+            if start_at > 0 || c.at < c.range.start || c.at >= c.range.end - 1 {
+                let _ = try c.seek(a.g, start_at)
+            }
+            p.play()
+            a.playing = true
+        } else if opened is .Err(e) {
+            complain(a, "Could not play the video: ${e.what} (${e.code})")
+        }
     }
-    a.playing = !a.playing
+    a.clip = .Some(c)
     layout(mut a)
 }
 
@@ -227,17 +261,20 @@ priv fn drag_strip(mut a: App, starting: bool) needs { Running } {
     let c = held
     if starting {
         a.grab = .Some(clip.grab_at(a.pointer.x, strip, c.range, ui.px(12, a.scale)))
-        c.player.pause()
+        if c.player is .Some(p) { p.pause() }
         a.playing = false
     }
     if a.grab is .Some(grab) {
         let at = clip.frame_at(a.pointer.x, strip, c.range.count)
         c.range = c.range.trim(grab, at)
-        c.player.seek(match grab {
+        let target = match grab {
             .Start => c.range.start
             .End => c.range.end - 1
             .Seek => std.num.clamp(at, c.range.start, c.range.end - 1)
-        })
+        }
+        c.at = target
+        a.time = ui.clock(video.frame_time_at(std.num.max(target - c.range.start, 0), c.fps))
+        let _ = try c.seek(a.g, target)
     }
     a.clip = .Some(c)
     layout(mut a)
@@ -279,7 +316,7 @@ priv fn export(mut a: App, temp_only: bool) needs { Running } {
         close(mut a)
         return
     }
-    c.player.pause()
+    c.close_player()
     a.playing = false
     a.export_temp = temp_only
     let out = try {

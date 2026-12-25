@@ -11,7 +11,11 @@ pub struct Writer {
     palette: Vec<u8>
     palette_len: u64
     lut: Vec<u8>
+    has_prev: bool = false
     prev: Vec<u8> = []
+    curr: Vec<u8> = []
+    delta: Vec<u8> = []
+    lzw: Lzw = Lzw {}
     last_delay_at: Option<u64> = .None
 }
 
@@ -170,9 +174,14 @@ priv fn measure_box(buckets: Vec<Bucket>, start: u64, end: u64) -> ColorBox {
 
 pub fn start_with_palette(w: i32, h: i32, delay: u16, colors: Vec<u8>) -> Writer {
     let pal = if colors.len() >= 768 { colors } else { default_palette() }
+    let total = w.to_u64() * h.to_u64()
     let e = Writer {
         data: [], w, h, delay, palette: pal.clone(), palette_len: MAX_COLORS,
         lut: Vec.filled<u8>(HIST_LEN, TRANSPARENT),
+        prev: Vec.filled<u8>(total, 0),
+        curr: Vec.filled<u8>(total, 0),
+        delta: [],
+        lzw: Lzw { keys: Vec.filled<u32>(8192, EMPTY), values: Vec.filled<u32>(8192, 0) },
     }
     let header: [u8; 6] = [71, 73, 70, 56, 57, 97]
     for b in header { e.data.push(b) }
@@ -189,12 +198,11 @@ pub fn start_with_palette(w: i32, h: i32, delay: u16, colors: Vec<u8>) -> Writer
 
 pub fn Writer.frame_exact(mut e: Writer, source: Vec<u8>, delay: u16) {
     let total = e.w.to_u64() * e.h.to_u64()
-    let image = Vec.filled<u8>(total, 0)
     for i in 0..total {
         let at = i * 4
-        image[i] = map_pixel(mut e, source[at + 2], source[at + 1], source[at])
+        e.curr[i] = map_pixel(mut e, source[at + 2], source[at + 1], source[at])
     }
-    emit_indexed(mut e, move image, delay)
+    emit_indexed(mut e, delay)
 }
 
 priv fn map_pixel(mut e: Writer, r: u8, g: u8, b: u8) -> u8 {
@@ -224,8 +232,14 @@ priv fn map_pixel(mut e: Writer, r: u8, g: u8, b: u8) -> u8 {
     best
 }
 
-priv fn emit_indexed(mut e: Writer, move curr: Vec<u8>, delay: u16) {
-    if e.prev.is_empty() {
+priv fn swap_frames(mut e: Writer) {
+    let prev = std.mem.replace(mut e.prev, [])
+    let curr = std.mem.replace(mut e.curr, move prev)
+    e.prev = curr
+}
+
+priv fn emit_indexed(mut e: Writer, delay: u16) {
+    if !e.has_prev {
         e.data.push(33)
         e.data.push(249)
         e.data.push(4)
@@ -240,8 +254,10 @@ priv fn emit_indexed(mut e: Writer, move curr: Vec<u8>, delay: u16) {
         word(mut e.data, e.w.to_u16())
         word(mut e.data, e.h.to_u16())
         e.data.push(0)
-        blocks(mut e.data, compress(curr))
-        e.prev = curr
+        compress_into(mut e.lzw, e.curr)
+        blocks(mut e.data, e.lzw.data)
+        swap_frames(mut e)
+        e.has_prev = true
         return
     }
     let min_x = e.w
@@ -252,7 +268,7 @@ priv fn emit_indexed(mut e: Writer, move curr: Vec<u8>, delay: u16) {
         let row = (y * e.w).to_u64()
         for x in 0..e.w {
             let idx = row + x.to_u64()
-            if curr[idx] != e.prev[idx] {
+            if e.curr[idx] != e.prev[idx] {
                 if x < min_x { min_x = x }
                 if x > max_x { max_x = x }
                 if y < min_y { min_y = y }
@@ -277,14 +293,13 @@ priv fn emit_indexed(mut e: Writer, move curr: Vec<u8>, delay: u16) {
     }
     let bw = max_x - min_x + 1
     let bh = max_y - min_y + 1
-    let delta = Vec.filled<u8>(bw.to_u64() * bh.to_u64(), TRANSPARENT)
+    e.delta.clear()
     for y in 0..bh {
         let src_row = ((min_y + y) * e.w + min_x).to_u64()
-        let dst_row = (y * bw).to_u64()
         for x in 0..bw {
-            let xu = x.to_u64()
-            let px = curr[src_row + xu]
-            if px != e.prev[src_row + xu] { delta[dst_row + xu] = px }
+            let idx = src_row + x.to_u64()
+            let px = e.curr[idx]
+            e.delta.push(if px != e.prev[idx] { px } else { TRANSPARENT })
         }
     }
     e.data.push(33)
@@ -301,8 +316,9 @@ priv fn emit_indexed(mut e: Writer, move curr: Vec<u8>, delay: u16) {
     word(mut e.data, bw.to_u16())
     word(mut e.data, bh.to_u16())
     e.data.push(0)
-    blocks(mut e.data, compress(delta))
-    e.prev = curr
+    compress_into(mut e.lzw, e.delta)
+    blocks(mut e.data, e.lzw.data)
+    swap_frames(mut e)
 }
 
 pub fn Writer.finish(move e: Writer) -> Vec<u8> {
@@ -350,8 +366,11 @@ priv fn blocks(mut out: Vec<u8>, compressed: Vec<u8>) {
     out.push(0)
 }
 
-priv fn compress(image: Vec<u8>) -> Vec<u8> {
-    let l = Lzw { keys: Vec.filled<u32>(8192, EMPTY), values: Vec.filled<u32>(8192, 0) }
+priv fn compress_into(mut l: Lzw, image: Vec<u8>) {
+    l.data.clear()
+    l.pending = 0
+    l.bits = 0
+    l.reset()
     l.put(CLEAR)
     if image.is_empty() {
         l.put(0)
@@ -395,7 +414,7 @@ priv fn compress(image: Vec<u8>) -> Vec<u8> {
         l.put(prefix)
     }
     l.put(END)
-    l.finish()
+    if l.bits > 0 { l.data.push((l.pending & 255).to_u8()) }
 }
 
 priv fn Lzw.reset(mut l: Lzw) {
@@ -412,11 +431,6 @@ priv fn Lzw.put(mut l: Lzw, code: u32) {
         l.pending >>= 8
         l.bits -= 8
     }
-}
-
-priv fn Lzw.finish(move l: Lzw) -> Vec<u8> {
-    if l.bits > 0 { l.data.push((l.pending & 255).to_u8()) }
-    move l.data
 }
 
 test "gif emits a looping indexed animation" {
@@ -470,4 +484,37 @@ test "size_for scales down to the configured max dimension or preserves original
     assert small.w == 800 && small.h == 600
     let compat = size(3840, 2160)
     assert compat.w == 1280 && compat.h == 720
+}
+
+test "gif writer reuses scratch buffers across growing, shrinking, and identical deltas" {
+    let e = start_with_palette(8, 8, 5, default_palette())
+    let white = Vec.filled<u8>(8 * 8 * 4, 255)
+    e.frame_exact(white, 5)
+
+    let tiny = white.clone()
+    tiny[0] = 0
+    tiny[1] = 0
+    tiny[2] = 0
+    e.frame_exact(tiny, 5)
+    assert e.delta.len() == 1
+
+    let dark = Vec.filled<u8>(8 * 8 * 4, 0)
+    for i in 0..64 { dark[i * 4 + 3] = 255 }
+    e.frame_exact(dark, 5)
+    assert e.delta.len() == 64
+
+    let before_dup = e.data.len()
+    e.frame_exact(dark, 5)
+    assert e.data.len() == before_dup
+
+    let corner = dark.clone()
+    corner[63 * 4] = 255
+    corner[63 * 4 + 1] = 255
+    corner[63 * 4 + 2] = 255
+    e.frame_exact(corner, 5)
+    assert e.delta.len() == 1
+
+    let out = e.finish()
+    assert out[0] == 71 && out[1] == 73 && out[2] == 70
+    assert out[out.len() - 1] == 59
 }

@@ -1,7 +1,7 @@
 namespace player
 
 @derive(Copy)
-pub struct Player { engine: u64, texture: u64, w: i32, h: i32, fps: i64 = video.FPS }
+pub struct Player { engine: u64, texture: u64, w: i32, h: i32, fps: i64 = video.FPS, owns_texture: bool = true }
 
 @derive(Copy)
 @repr(C)
@@ -10,6 +10,7 @@ pub struct Target { l: i32, t: i32, r: i32, b: i32 }
 pub extern service Engine {
     fn alloc_text(s: u64) -> u64 = "SysAllocString"
     fn free_text(s: u64) = "SysFreeString"
+    @indirect fn ready_state(f: u64, me: u64) -> u16
     @indirect fn seconds(f: u64, me: u64) -> f64
     @indirect fn seek(f: u64, me: u64, at: f64) -> i32
     @indirect fn tick(f: u64, me: u64, mut time: i64) -> i32
@@ -72,6 +73,13 @@ pub fn open(g: gpu.Device, path: str, w: i32, h: i32) -> Player needs { Playing 
 }
 
 pub fn open_fps(g: gpu.Device, path: str, w: i32, h: i32, fps: i64) -> Player needs { Playing } fails { com.Failed } {
+    let texture = gpu.texture(g, w, h)?
+    errdefer com.release(texture)
+    let p = open_into(g, path, texture, w, h, fps)?
+    Player { owns_texture: true, ..p }
+}
+
+pub fn open_into(g: gpu.Device, path: str, texture: u64, w: i32, h: i32, fps: i64) -> Player needs { Playing } fails { com.Failed } {
     video.start_media()?
     errdefer video.stop_media()
     let factory: u64 = 0
@@ -95,15 +103,17 @@ pub fn open_fps(g: gpu.Device, path: str, w: i32, h: i32, fps: i64) -> Player ne
     defer Engine.free_text(source)
     com.ok(com.Call.r1(com.method(engine, 6), engine, source), "playing the video")?
     let rate = if fps > 0 { fps } else { video.FPS }
-    Player { engine, texture: gpu.texture(g, w, h)?, w, h, fps: rate }
+    Player { engine, texture, w, h, fps: rate, owns_texture: false }
 }
 
 pub fn Player.close(p: Player) needs { Playing } {
     let _ = com.Call.r0(com.method(p.engine, 42), p.engine)
     com.release(p.engine)
-    com.release(p.texture)
+    if p.owns_texture { com.release(p.texture) }
     video.stop_media()
 }
+
+pub fn Player.is_ready(p: Player) -> bool needs { Playing } { Engine.ready_state(com.method(p.engine, 14), p.engine) >= 1 }
 
 pub fn Player.is_ended(p: Player) -> bool needs { Playing } { com.Call.r0(com.method(p.engine, 27), p.engine) != 0 }
 

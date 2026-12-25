@@ -60,7 +60,19 @@ priv fn paint_marks(g: gpu.Device, picture: u64, shot: geo.Rect, out_w: i32, out
     for m in list { marks.draw_one(g, m, picture, unit)? }
 }
 
+priv fn has_drawn_marks(list: Vec<marks.Mark>) -> bool {
+    for m in list {
+        if !(m is .Crop(_)) { return true }
+    }
+    false
+}
+
 pub fn render(g: gpu.Device, picture: u64, shot: geo.Rect, list: Vec<marks.Mark>, unit: f32) -> Image needs { draw.Drawing } fails { com.Failed } {
+    if !has_drawn_marks(list) {
+        let src = gpu.bitmap_texture(picture)?
+        defer com.release(src)
+        return Image { pixels: gpu.read_rect(g, src, shot)?, w: shot.w, h: shot.h }
+    }
     let target = gpu.texture(g, shot.w, shot.h)?
     defer com.release(target)
     paint(g, target, picture, shot, list, unit)?
@@ -164,12 +176,12 @@ priv fn inject_cicp(png_bytes: Vec<u8>) -> Vec<u8> {
     out
 }
 
-pub fn png_hdr(g: gpu.Device, hdr_tex: u64, shot: geo.Rect, list: Vec<marks.Mark>, unit: f32) -> Vec<u8> needs { Saving } fails { com.Failed } {
-    let target = gpu.texture_hdr(g, shot.w, shot.h)?
-    defer com.release(target)
-    if list.is_empty() {
-        gpu.copy(g, target, hdr_tex, shot)
+priv fn read_hdr_rgb48(g: gpu.Device, hdr_tex: u64, shot: geo.Rect, list: Vec<marks.Mark>, unit: f32) -> Vec<u8> needs { Saving } fails { com.Failed } {
+    let fp16 = if !has_drawn_marks(list) {
+        gpu.read_hdr_rect(g, hdr_tex, shot)?
     } else {
+        let target = gpu.texture_hdr(g, shot.w, shot.h)?
+        defer com.release(target)
         let picture = gpu.bitmap_hdr(g, hdr_tex, false)?
         defer com.release(picture)
         gpu.begin_hdr(g, target)?
@@ -177,8 +189,8 @@ pub fn png_hdr(g: gpu.Device, hdr_tex: u64, shot: geo.Rect, list: Vec<marks.Mark
         draw.place(g, 1.0, 0.0, 0.0)
         gpu.end(g)?
         com.pass(drawn)?
+        gpu.read_hdr(g, target, shot.w, shot.h)?
     }
-    let fp16 = gpu.read_hdr(g, target, shot.w, shot.h)?
     let n = fp16.len() / 8
     let rgb48 = Vec.filled<u8>(n * 6, 0)
     for i in 0..n {
@@ -195,7 +207,16 @@ pub fn png_hdr(g: gpu.Device, hdr_tex: u64, shot: geo.Rect, list: Vec<marks.Mark
         rgb48[dst + 4] = (pq.2 & 0xff).to_u8()
         rgb48[dst + 5] = (pq.2 >> 8).to_u8()
     }
-    inject_cicp(encode_png(rgb48, shot.w, shot.h, RGB48, shot.w.to_u32() * 6)?)
+    rgb48
+}
+
+priv fn encode_hdr_png(g: gpu.Device, hdr_tex: u64, shot: geo.Rect, list: Vec<marks.Mark>, unit: f32) -> Vec<u8> needs { Saving } fails { com.Failed } {
+    let rgb48 = read_hdr_rgb48(g, hdr_tex, shot, list, unit)?
+    encode_png(rgb48, shot.w, shot.h, RGB48, shot.w.to_u32() * 6)?
+}
+
+pub fn png_hdr(g: gpu.Device, hdr_tex: u64, shot: geo.Rect, list: Vec<marks.Mark>, unit: f32) -> Vec<u8> needs { Saving } fails { com.Failed } {
+    inject_cicp(encode_hdr_png(g, hdr_tex, shot, list, unit)?)
 }
 
 priv fn opaque(image: Image) -> Vec<u8> {
@@ -227,10 +248,32 @@ priv fn memory(head: Option<DibHeader>, data: Vec<u8>) -> u64 needs { com.Window
     mem
 }
 
-pub fn to_clipboard(hwnd: u64, image: Image) needs { Saving } fails { com.Failed } {
-    let flipped = dib(image)
+pub fn dib_memory(image: Image) -> u64 needs { com.Windows } {
+    let row = image.w.to_u64() * 4
+    let rows = image.h.to_u64()
+    let bytes = row * rows
+    let head = DibHeader { w: image.w, h: image.h, image: bytes.to_u32() }
+    let mem = win.Api.global_alloc(2, 40 + bytes)
+    let at = win.Api.global_lock(mem)
+    std.ffi.MutPtr.from_raw<DibHeader>(at).write(head)
+    for y in 0..rows {
+        let src = (rows - 1 - y) * row
+        win.Api.copy_out(at + 40 + y * row, image.pixels.items.slice(src, src + row), row)
+    }
+    let _ = win.Api.global_unlock(mem)
+    mem
+}
+
+pub fn png_memory(image: Image) -> u64 needs { Saving } fails { com.Failed } {
     let file = png(image)?
-    let head = DibHeader { w: image.w, h: image.h, image: flipped.len().to_u32() }
+    memory(.None, file)
+}
+
+pub fn to_clipboard(hwnd: u64, image: Image) needs { Saving } fails { com.Failed } {
+    let png_mem = png_memory(image)?
+    errdefer { let _ = win.Api.global_free(png_mem) }
+    let dib_mem = dib_memory(image)
+    errdefer { let _ = win.Api.global_free(dib_mem) }
     let tries: u64 = 0
     while win.Api.open_clipboard(hwnd) == 0 {
         tries += 1
@@ -238,8 +281,12 @@ pub fn to_clipboard(hwnd: u64, image: Image) needs { Saving } fails { com.Failed
         win.Api.sleep(5)
     }
     let _ = win.Api.empty_clipboard()
-    let _ = win.Api.set_clipboard(win.Api.clipboard_format(win.wide("PNG")), memory(.None, file))
-    let _ = win.Api.set_clipboard(8, memory(.Some(head), flipped))
+    if win.Api.set_clipboard(win.Api.clipboard_format(win.wide("PNG")), png_mem) == 0 {
+        let _ = win.Api.global_free(png_mem)
+    }
+    if win.Api.set_clipboard(8, dib_mem) == 0 {
+        let _ = win.Api.global_free(dib_mem)
+    }
     let _ = win.Api.close_clipboard()
 }
 

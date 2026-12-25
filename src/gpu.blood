@@ -163,10 +163,13 @@ pub fn trim(g: Device) needs { com.Windows } {
     com.Call.v0(com.method(device, 17), device)
 }
 
-pub fn finish(g: Device) needs { com.Windows, D3 } fails { com.Failed } {
+pub fn event_query(g: Device) -> u64 needs { com.Windows, D3 } fails { com.Failed } {
     let query: u64 = 0
     com.ok(D3.query(com.method(g.d3d, 24), g.d3d, [0, 0], mut query), "graphics wait")?
-    defer com.release(query)
+    query
+}
+
+pub fn wait_query(g: Device, query: u64) needs { com.Windows, D3 } fails { com.Failed } {
     com.Call.v1(com.method(g.context, 28), g.context, query)
     let done: u32 = 0
     while true {
@@ -175,6 +178,19 @@ pub fn finish(g: Device) needs { com.Windows, D3 } fails { com.Failed } {
         if code == 0 { return }
         win.Api.sleep(0)
     }
+}
+
+pub fn finish(g: Device) needs { com.Windows, D3 } fails { com.Failed } {
+    let query = event_query(g)?
+    defer com.release(query)
+    wait_query(g, query)?
+}
+
+pub fn bitmap_texture(bmp: u64) -> u64 needs { com.Windows } fails { com.Failed } {
+    let surface: u64 = 0
+    com.ok(com.Call.o0(com.method(bmp, 13), bmp, mut surface), "bitmap surface")?
+    defer com.release(surface)
+    com.query(surface, TEXTURE, "bitmap texture")?
 }
 
 pub fn bitmap(g: Device, tex: u64, target: bool) -> u64 needs { com.Windows, D3 } fails { com.Failed } {
@@ -208,6 +224,15 @@ pub fn blacken_hdr(g: Device, tex: u64) needs { com.Windows, D3 } fails { com.Fa
     end(g)?
 }
 
+pub fn staging(g: Device, w: i32, h: i32) -> u64 needs { com.Windows, D3 } fails { com.Failed } {
+    make(g, TextureDesc { w: w.to_u32(), h: h.to_u32(), format: FORMAT_BGRA8, usage: 3, bind: 0, cpu: 0x20000 })?
+}
+
+pub fn read_staged(g: Device, stage: u64, tex: u64, w: i32, h: i32, mut out: Vec<u8>) needs { com.Windows, D3 } fails { com.Failed } {
+    com.Call.v2(com.method(g.context, 47), g.context, stage, tex)
+    map_pixels_into(g, stage, w, h, 4, mut out)?
+}
+
 pub fn read(g: Device, tex: u64, w: i32, h: i32) -> Vec<u8> needs { com.Windows, D3 } fails { com.Failed } {
     read_with(g, tex, w, h, FORMAT_BGRA8, 4)?
 }
@@ -216,19 +241,43 @@ pub fn read_hdr(g: Device, tex: u64, w: i32, h: i32) -> Vec<u8> needs { com.Wind
     read_with(g, tex, w, h, FORMAT_FP16, 8)?
 }
 
+pub fn read_rect(g: Device, tex: u64, r: geo.Rect) -> Vec<u8> needs { com.Windows, D3 } fails { com.Failed } {
+    read_rect_with(g, tex, r, FORMAT_BGRA8, 4)?
+}
+
+pub fn read_hdr_rect(g: Device, tex: u64, r: geo.Rect) -> Vec<u8> needs { com.Windows, D3 } fails { com.Failed } {
+    read_rect_with(g, tex, r, FORMAT_FP16, 8)?
+}
+
+priv fn read_rect_with(g: Device, tex: u64, r: geo.Rect, format: u32, bpp: u64) -> Vec<u8> needs { com.Windows, D3 } fails { com.Failed } {
+    let stage = make(g, TextureDesc { w: r.w.to_u32(), h: r.h.to_u32(), format, usage: 3, bind: 0, cpu: 0x20000 })?
+    defer com.release(stage)
+    copy(g, stage, tex, r)
+    map_pixels(g, stage, r.w, r.h, bpp)?
+}
+
 priv fn read_with(g: Device, tex: u64, w: i32, h: i32, format: u32, bpp: u64) -> Vec<u8> needs { com.Windows, D3 } fails { com.Failed } {
     let stage = make(g, TextureDesc { w: w.to_u32(), h: h.to_u32(), format, usage: 3, bind: 0, cpu: 0x20000 })?
     defer com.release(stage)
     com.Call.v2(com.method(g.context, 47), g.context, stage, tex)
+    map_pixels(g, stage, w, h, bpp)?
+}
+
+priv fn map_pixels(g: Device, stage: u64, w: i32, h: i32, bpp: u64) -> Vec<u8> needs { com.Windows, D3 } fails { com.Failed } {
+    let row = w.to_u64() * bpp
+    let out = Vec.filled<u8>(row * h.to_u64(), 0)
+    map_pixels_into(g, stage, w, h, bpp, mut out)?
+    out
+}
+
+priv fn map_pixels_into(g: Device, stage: u64, w: i32, h: i32, bpp: u64, mut out: Vec<u8>) needs { com.Windows, D3 } fails { com.Failed } {
     let m = Mapped { data: 0, pitch: 0, depth: 0 }
     com.ok(D3.map(com.method(g.context, 14), g.context, stage, 0, 1, 0, mut m), "read pixels")?
     let row = w.to_u64() * bpp
-    let out = Vec.filled<u8>(row * h.to_u64(), 0)
     for y in 0..h.to_u64() {
         win.Api.copy_in(mut out.items.slice_mut(y * row, (y + 1) * row), m.data + y * m.pitch.to_u64(), row)
     }
     com.Call.v2(com.method(g.context, 15), g.context, stage, 0)
-    out
 }
 
 pub fn half_to_f32(h: u16) -> f32 {

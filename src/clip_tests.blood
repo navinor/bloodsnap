@@ -103,3 +103,38 @@ test "an export that fails while finishing is released once when the clip closes
         }
     }
 }
+
+test "open_recorded defers player creation, preserves preview across player close, and reopens cleanly" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { win.Api, com.Call, gpu.D3, draw.D2, video.Mf, convert.Vp, player.Engine, player.Listener } {
+            let _ = com.Call.ro_init(1)
+            let g = gpu.open()?
+            let dir = std.r#test.TempDir.with_prefix("bloodsnap-lazy")?
+            defer std.r#test.TempDir.close_quiet(move dir)
+            let base = std.text.replace(dir.path(), "/", "\\")
+            let path = "$base\\rec.mp4"
+            write_sample(g, path)?
+            let strip = gpu.texture(g, STRIP_W, THUMB_H)?
+            let first = gpu.texture(g, 640, 360)?
+            gpu.begin(g, first)?
+            draw.clear(g, 0x336699, 1.0)
+            gpu.end(g)?
+            let c = open_recorded(g, path, 640, 360, 90, 60, strip, first)?
+            assert c.player.is_none()
+            assert c.preview == first && c.w == 640 && c.h == 360
+            let px0 = gpu.read(g, c.preview, 640, 360)?
+            assert px0[0] == 0x99 && px0[1] == 0x66 && px0[2] == 0x33
+
+            let _ = c.ensure_player(g)?
+            assert c.player.is_some()
+            c.close_player()
+            assert c.player.is_none()
+            let px1 = gpu.read(g, c.preview, 640, 360)?
+            assert px1[0] == 0x99 && px1[1] == 0x66 && px1[2] == 0x33
+
+            let _ = c.ensure_player(g)?
+            assert c.player.is_some()
+            c.close()
+        }
+    }
+}

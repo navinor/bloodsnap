@@ -28,7 +28,7 @@ test "a trimmed clip plays only its range, and a cancelled export leaves no file
             let until = win.now() + 30_000_000
             let shown = false
             while !shown && win.now() < until {
-                if c.player.update() { shown = true }
+                if c.player is .Some(p) { if p.update() { shown = true } }
                 win.Api.sleep(4)
             }
             assert shown

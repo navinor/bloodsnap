@@ -25,3 +25,34 @@ test "the instant capture is never black and matches the slower one wherever the
         }
     }
 }
+
+test "newest_into reuses the caller texture across frames" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { win.Api, com.Call, gpu.D3, Rt } {
+            let _ = com.Call.ro_init(1)
+            let g = gpu.open()?
+            let monitor = win.Api.monitor_at(0, 2)
+            let s = open(g, .Monitor(monitor), false)?
+            defer s.close()
+            let area = geo.Rect { x: 0, y: 0, w: std.num.min(s.w, 320), h: std.num.min(s.h, 240) }
+            let tex: u64 = 0
+            let started = win.now()
+            while tex == 0 && win.now() - started < 20_000_000 {
+                if s.newest_into(g, area, 0)? is .Some(t) { tex = t } else { win.Api.sleep(1) }
+            }
+            assert tex != 0
+            defer com.release(tex)
+            let reused = false
+            started = win.now()
+            while !reused && win.now() - started < 20_000_000 {
+                if s.newest_into(g, area, tex)? is .Some(t) {
+                    assert t == tex
+                    reused = true
+                } else {
+                    win.Api.sleep(1)
+                }
+            }
+            assert reused
+        }
+    }
+}

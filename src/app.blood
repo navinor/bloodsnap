@@ -74,6 +74,10 @@ pub fn open(mut a: App) needs { Running } fails { com.Failed } {
     if still.hdr {
         a.hdr_still = still.texture
         a.still = gpu.tonemap_to_sdr(a.g, still.texture, still.area.w, still.area.h)?
+        if a.quick_shot {
+            com.release(a.hdr_still)
+            a.hdr_still = 0
+        }
     } else {
         a.hdr_still = 0
         a.still = still.texture
@@ -251,7 +255,10 @@ pub fn pointer_move(mut a: App, p: geo.Point) needs { Running } {
                 layout(mut a)
             } else {
                 let held = std.mem.replace(mut a.draft, .None)
-                if held is .Some(m) { a.draft = .Some(marks.stretch(m.clone(), a.fit.to_source(from), spot(a))) }
+                a.draft = match move held {
+                    .Some(m) => .Some(marks.stretch(move m, a.fit.to_source(from), spot(a)))
+                    .None => .None
+                }
             }
         }
     }
@@ -357,7 +364,7 @@ priv fn big_enough(a: App, r: geo.Rect) -> geo.Rect {
 
 priv fn finish_draft(mut a: App) {
     let held = std.mem.replace(mut a.draft, .None)
-    if held is .Some(m) { if !marks.is_blank(m) { a.marks.push(m.clone()) } }
+    if move held is .Some(m) { if !marks.is_blank(m) { a.marks.push(move m) } }
 }
 
 pub fn take(mut a: App, r: geo.Rect) {

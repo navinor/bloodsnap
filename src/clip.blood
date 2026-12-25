@@ -8,7 +8,11 @@ pub struct Range { start: i64, end: i64, count: i64 }
 
 pub struct Clip {
     path: str
-    player: player.Player
+    preview: u64
+    w: i32
+    h: i32
+    player: Option<player.Player> = .None
+    pending_seek: Option<i64> = .None
     range: Range
     fps: i64 = video.FPS
     at: i64 = 0
@@ -18,7 +22,7 @@ pub struct Clip {
 }
 
 @derive(Copy)
-pub struct Job { reader: video.Reader, writer: video.Writer, range: Range, fps: i64 = video.FPS, frame: u64, picture: u64, done: i64 = 0, sound: i64 = 0, sound_over: bool = false }
+pub struct Job { reader: video.Reader, writer: video.Writer, range: Range, fps: i64 = video.FPS, frame: u64, picture: u64, out: u64, done: i64 = 0, sound: i64 = 0, sound_over: bool = false }
 
 pub bundle Clipping = { player.Playing, draw.D2 }
 
@@ -69,27 +73,64 @@ pub fn open(g: gpu.Device, path: str) -> Clip needs { Clipping } fails { com.Fai
     let fps = std.num.max(r.fps, 1)
     let count = std.num.max((r.length * fps + 5_000_000) / 10_000_000, 1)
     let strip = thumbs(g, r)?
-    let p = player.open_fps(g, path, r.w, r.h, fps)?
+    errdefer com.release(strip)
+    let preview = gpu.texture(g, r.w, r.h)?
+    errdefer com.release(preview)
+    let p = player.open_into(g, path, preview, r.w, r.h, fps)?
     errdefer p.close()
     Clip {
-        path: path.clone(), player: p, range: Range { start: 0, end: count, count }, fps,
+        path: path.clone(), preview, w: r.w, h: r.h, player: .Some(p),
+        range: Range { start: 0, end: count, count }, fps,
         strip, strip_picture: gpu.bitmap(g, strip, false)?,
     }
 }
 
 pub fn open_recorded(g: gpu.Device, path: str, w: i32, h: i32, count: i64, fps: i64, strip: u64, first_frame: u64) -> Clip needs { Clipping } fails { com.Failed } {
     errdefer com.release(strip)
-    defer com.release(first_frame)
+    let preview = if first_frame != 0 { first_frame } else { gpu.texture(g, w, h)? }
+    errdefer com.release(preview)
     let rate = std.num.max(fps, 1)
-    let p = player.open_fps(g, path, w, h, rate)?
-    errdefer p.close()
-    if first_frame != 0 {
-        gpu.copy(g, p.texture, first_frame, geo.Rect { x: 0, y: 0, w, h })
-    }
     let frames = std.num.max(count, 1)
     Clip {
-        path: path.clone(), player: p, range: Range { start: 0, end: frames, count: frames }, fps: rate,
+        path: path.clone(), preview, w, h, player: .None,
+        range: Range { start: 0, end: frames, count: frames }, fps: rate,
         strip, strip_picture: gpu.bitmap(g, strip, false)?,
+    }
+}
+
+pub fn Clip.ensure_player(mut c: Clip, g: gpu.Device) -> player.Player needs { Clipping } fails { com.Failed } {
+    if c.player is .Some(p) { return p }
+    let p = player.open_into(g, c.path, c.preview, c.w, c.h, c.fps)?
+    c.player = .Some(p)
+    p
+}
+
+pub fn Clip.close_player(mut c: Clip) needs { Clipping } {
+    if c.player.take() is .Some(p) {
+        p.pause()
+        p.close()
+    }
+    c.pending_seek = .None
+}
+
+pub fn Clip.seek(mut c: Clip, g: gpu.Device, frame: i64) needs { Clipping } fails { com.Failed } {
+    let p = c.ensure_player(g)?
+    if p.is_ready() {
+        p.seek(frame)
+        c.pending_seek = .None
+    } else {
+        c.pending_seek = .Some(frame)
+    }
+}
+
+pub fn Clip.apply_pending_seek(mut c: Clip) needs { Clipping } {
+    if c.pending_seek is .Some(target) {
+        if c.player is .Some(p) {
+            if p.is_ready() {
+                p.seek(target)
+                c.pending_seek = .None
+            }
+        }
     }
 }
 
@@ -137,7 +178,8 @@ pub fn Clip.close(c: Clip) needs { Clipping } {
         j.writer.abandon()
         j.close()
     }
-    c.player.close()
+    if c.player is .Some(p) { p.close() }
+    com.release(c.preview)
     com.release(c.strip_picture)
     com.release(c.strip)
 }
@@ -175,10 +217,14 @@ pub fn begin_export_configured(g: gpu.Device, from: str, to: str, range: Range, 
     errdefer writer.abandon()
     let frame = gpu.texture(g, reader.w, reader.h)?
     errdefer com.release(frame)
-    Job { reader, writer, range, fps, frame, picture: gpu.bitmap(g, frame, false)? }
+    let picture = gpu.bitmap(g, frame, false)?
+    errdefer com.release(picture)
+    let out = gpu.texture(g, shot.w, shot.h)?
+    Job { reader, writer, range, fps, frame, picture, out }
 }
 
 priv fn Job.close(j: Job) needs { Clipping } {
+    com.release(j.out)
     com.release(j.picture)
     com.release(j.frame)
     j.reader.close()
@@ -198,11 +244,9 @@ pub fn Job.step(mut j: Job, g: gpu.Device, shot: geo.Rect, list: Vec<marks.Mark>
         defer f.close()
         if n >= j.range.start {
             j.reader.show(f, g, j.frame)?
-            let out = gpu.texture(g, shot.w, shot.h)?
-            defer com.release(out)
-            output.paint(g, out, j.picture, shot, list, unit)?
+            output.paint(g, j.out, j.picture, shot, list, unit)?
             while j.done <= n - j.range.start {
-                j.writer.frame(g, out, j.done)?
+                j.writer.frame(g, j.out, j.done)?
                 j.done += 1
             }
             sound(mut j, j.done * video.RATE / j.fps)?
