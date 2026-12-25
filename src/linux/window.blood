@@ -1,0 +1,193 @@
+namespace linux
+
+/// An X11 image whose pixels live in memory shared with the X server.
+@derive(Copy)
+pub struct Shared { image: u64 = 0, info: u64 = 0, pixels: u64 = 0, stride: i32 = 0, w: i32 = 0, h: i32 = 0 }
+
+@derive(Copy)
+pub struct Pane { window: u64 = 0, pen: u64 = 0, picture: u64 = 0, shared: Shared = Shared {}, typing: u64 = 0, click_through: bool = false, quiet: bool = false }
+
+pub extern service Shm {
+    fn create(d: u64, visual: u64, depth: u32, format: i32, data: u64, info: u64, w: u32, h: u32) -> u64 = "XShmCreateImage"
+    fn attach(d: u64, info: u64) -> i32 = "XShmAttach"
+    fn detach(d: u64, info: u64) -> i32 = "XShmDetach"
+    fn get(d: u64, from: u64, image: u64, x: i32, y: i32, planes: u64) -> i32 = "XShmGetImage"
+    fn put(d: u64, to: u64, gc: u64, image: u64, sx: i32, sy: i32, x: i32, y: i32, w: u32, h: u32, event: i32) -> i32 = "XShmPutImage"
+    fn new_gc(d: u64, on: u64, mask: u64, values: u64) -> u64 = "XCreateGC"
+    fn free_gc(d: u64, gc: u64) -> i32 = "XFreeGC"
+}
+
+pub extern service Shape {
+    fn rectangles(d: u64, w: u64, kind: i32, x: i32, y: i32, list: u64, n: i32, op: i32, order: i32) = "XShapeCombineRectangles"
+    fn mask(d: u64, w: u64, kind: i32, x: i32, y: i32, mask: u64, op: i32) = "XShapeCombineMask"
+    fn bitmap(d: u64, on: u64, @ptr bits: [u8], w: u32, h: u32) -> u64 = "XCreateBitmapFromData"
+    fn free_pixmap(d: u64, p: u64) -> i32 = "XFreePixmap"
+}
+
+const SHAPE_BOUNDING: i32 = 0
+const SHAPE_INPUT: i32 = 2
+const SHAPE_SET: i32 = 0
+const ZPIXMAP: i32 = 2
+const NEW_KEY: i32 = 0
+const CREATE: i32 = 896
+const REMOVE: i32 = 0
+const IMAGE_PIXELS: u64 = 16
+const IMAGE_STRIDE: u64 = 44
+const INFO_SHMID: u64 = 8
+const INFO_ADDRESS: u64 = 16
+const INFO_BYTES: u64 = 32
+const WINDOW_FIELDS: u64 = 0x2a08
+const WINDOW_EVENTS: i64 = 0x804f
+const POINTER_EVENTS: u32 = 0x4c
+const GRAB_TRIES: i32 = 50
+const IM_STYLE: u64 = 0x408
+
+pub fn share(x: XDisplay, visual: u64, depth: i32, w: i32, h: i32) -> Shared needs { Xlib, Shm } fails { os.Failed } {
+    let info = C.allocate(1, INFO_BYTES)
+    errdefer C.free(info)
+    let image = Shm.create(x.raw, visual, depth.to_u32(), ZPIXMAP, 0, info, w.to_u32(), h.to_u32())
+    if image == 0 { fail os.Failed { what: "picture memory", code: 0 } }
+    errdefer C.free(image)
+    let stride = std.ffi.Ptr.from_raw<i32>(image + IMAGE_STRIDE).read()
+    let id = C.shm_get(NEW_KEY, stride.to_u64() * h.to_u64(), CREATE)
+    if id < 0 { fail os.Failed { what: "shared picture memory", code: id } }
+    let pixels = C.shm_attach(id, 0, 0)
+    let _ = C.shm_control(id, REMOVE, 0)
+    if pixels == -1 { fail os.Failed { what: "shared picture memory", code: 0 } }
+    std.ffi.MutPtr.from_raw<i32>(info + INFO_SHMID).write(id)
+    std.ffi.MutPtr.from_raw<i64>(info + INFO_ADDRESS).write(pixels)
+    std.ffi.MutPtr.from_raw<i64>(image + IMAGE_PIXELS).write(pixels)
+    let _ = Shm.attach(x.raw, info)
+    let _ = X.sync(x.raw, 0)
+    Shared { image, info, pixels: pixels.to_u64(), stride, w, h }
+}
+
+pub fn unshare(x: XDisplay, s: Shared) needs { Xlib, Shm } {
+    if s.image == 0 { return }
+    let _ = Shm.detach(x.raw, s.info)
+    let _ = X.sync(x.raw, 0)
+    let _ = C.shm_detach(s.pixels)
+    C.free(s.image)
+    C.free(s.info)
+}
+
+pub fn pane_of(w: u64) -> Option<Pane> needs { Memory } {
+    for p in Memory.get().shown { if p.window == w && w != 0 { return .Some(p) } }
+    .None
+}
+
+priv fn remember(p: Pane) needs { Memory } fails { os.Failed } {
+    let s = Memory.get()
+    for i in 0..QUIET_MAX {
+        if s.shown[i].window == 0 || s.shown[i].window == p.window {
+            s.shown[i] = p
+            Memory.set(s)
+            return
+        }
+    }
+    fail os.Failed { what: "too many windows", code: 0 }
+}
+
+priv fn forget(p: Pane) needs { Memory } {
+    let s = Memory.get()
+    for i in 0..QUIET_MAX { if s.shown[i].window == p.window { s.shown[i] = Pane {} } }
+    if s.typing == p.typing { s.typing = 0 }
+    Memory.set(s)
+}
+
+pub fn open_pane(area: geo.Rect, click_through: bool) -> Pane needs { Running } fails { os.Failed } {
+    let x = Memory.get().x
+    let shared = share(x, x.argb, 32, area.w, area.h)?
+    errdefer unshare(x, shared)
+    let setup = WindowSetup { events: WINDOW_EVENTS, colormap: x.argb_map }
+    let window = X.create_window(x.raw, x.root, area.x, area.y, area.w.to_u32(), area.h.to_u32(), 0, 32, 1, x.argb, WINDOW_FIELDS, setup)
+    if window == 0 { fail os.Failed { what: "window", code: 0 } }
+    let pen = Shm.new_gc(x.raw, window, 0, 0)
+    let picture = Cairo.image_over(shared.pixels, ARGB, area.w, area.h, shared.stride)
+    let typing = if x.im == 0 || click_through { 0 } else { X.create_ic(x.im, c"inputStyle", IM_STYLE, c"clientWindow", window, 0) }
+    if click_through { Shape.rectangles(x.raw, window, SHAPE_INPUT, 0, 0, 0, 0, SHAPE_SET, 0) }
+    let p = Pane { window, pen, picture, shared, typing, click_through }
+    remember(p)?
+    p
+}
+
+pub fn close_pane(p: Pane) needs { Running } {
+    let x = Memory.get().x
+    forget(p)
+    if p.typing != 0 { X.destroy_ic(p.typing) }
+    Cairo.drop_surface(p.picture)
+    let _ = Shm.free_gc(x.raw, p.pen)
+    let _ = X.destroy_window(x.raw, p.window)
+    unshare(x, p.shared)
+}
+
+pub fn put_pane(p: Pane) needs { Running } {
+    let x = Memory.get().x
+    let _ = Shm.put(x.raw, p.window, p.pen, p.shared.image, 0, 0, 0, 0, p.shared.w.to_u32(), p.shared.h.to_u32(), 0)
+    let _ = X.sync(x.raw, 0)
+}
+
+/// Without a compositor a transparent window is drawn on black, so the window is cut to its visible pixels.
+pub fn cut_pane(p: Pane) needs { Running } {
+    let x = Memory.get().x
+    if is_composited(x) { return }
+    let row = ((p.shared.w + 7) / 8).to_u64()
+    let bits = Vec.filled<u8>(row * p.shared.h.to_u64(), 0)
+    let from = std.ffi.Ptr.from_raw<u8>(p.shared.pixels)
+    for y in 0..p.shared.h.to_u64() {
+        for at in 0..p.shared.w.to_u64() {
+            if from.read_at(y * p.shared.stride.to_u64() + at * 4 + 3) >= 128 { bits[y * row + at / 8] |= 1u8 << (at % 8).to_u32() }
+        }
+    }
+    let mask = Shape.bitmap(x.raw, p.window, bits, p.shared.w.to_u32(), p.shared.h.to_u32())
+    Shape.mask(x.raw, p.window, SHAPE_BOUNDING, 0, 0, mask, SHAPE_SET)
+    let _ = Shape.free_pixmap(x.raw, mask)
+}
+
+/// Window managers never give an override-redirect window the keyboard, so it is grabbed.
+pub fn show_pane(p: Pane) needs { Running } {
+    let x = Memory.get().x
+    let _ = X.map_raised(x.raw, p.window)
+    let _ = X.sync(x.raw, 0)
+    for _ in 0..GRAB_TRIES {
+        let keys = X.grab_keyboard(x.raw, p.window, 1, 1, 1, 0)
+        let mouse = X.grab_pointer(x.raw, p.window, 1, POINTER_EVENTS, 1, 1, 0, 0, 0)
+        if keys == 0 && mouse == 0 { break }
+        let _ = C.sleep(10_000)
+    }
+    if p.typing != 0 { X.focus_ic(p.typing) }
+    let s = Memory.get()
+    s.typing = p.typing
+    Memory.set(s)
+    put_pane(p)
+}
+
+pub fn show_pane_quietly(p: Pane) needs { Running } fails { os.Failed } {
+    remember(Pane { quiet: true, ..p })?
+    let x = Memory.get().x
+    let _ = X.map_raised(x.raw, p.window)
+    put_pane(p)
+}
+
+const CURSORS: [u32; 9] = [68, 60, 34, 152, 52, 134, 136, 108, 116]
+
+pub fn use_cursor(c: os.Cursor) needs { Running } {
+    let s = Memory.get()
+    if s.cursor == c { return }
+    s.cursor = c
+    Memory.set(s)
+    let i: u64 = match c {
+        .Arrow => 0
+        .Hand => 1
+        .Cross => 2
+        .Text => 3
+        .Move => 4
+        .NwSe => 5
+        .NeSw => 6
+        .WestEast => 7
+        .NorthSouth => 8
+    }
+    let shape = X.font_cursor(s.x.raw, CURSORS[i])
+    for p in s.shown { if p.window != 0 { let _ = X.define_cursor(s.x.raw, p.window, shape) } }
+    let _ = X.free_cursor(s.x.raw, shape)
+}

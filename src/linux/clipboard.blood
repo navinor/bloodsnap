@@ -1,0 +1,148 @@
+namespace linux
+
+/// What Bloodsnap offers while it owns the clipboard. X11 apps ask the owner for the data each time.
+@derive(Copy)
+pub struct Offer { data: u64 = 0, n: u64 = 0, is_file: bool = false }
+
+/// A copy that is too large for one X11 request and goes out in pieces.
+@derive(Copy)
+pub struct Transfer { to: u64 = 0, property: u64 = 0, kind: u64 = 0, data: u64 = 0, n: u64 = 0, sent: u64 = 0 }
+
+const REPLACE_PROPERTY: i32 = 0
+const ATOM: u64 = 4
+const INTEGER: u64 = 19
+const PROPERTY_EVENTS: i64 = 0x40_0000
+const DELETED: i32 = 1
+const HAND_OVER_TRIES: i32 = 100
+
+priv fn clipboard(d: XDisplay) -> u64 needs { X } { atom(d, c"CLIPBOARD") }
+
+pub fn copy_bytes(bytes: Vec<u8>, is_file: bool) -> bool needs { Memory, Xlib } {
+    let s = Memory.get()
+    if s.offer.data != 0 && s.offer.data != s.transfer.data { C.free(s.offer.data) }
+    let data = C.allocate(bytes.len() + 1, 1)
+    let _ = C.copy_out(data, bytes, bytes.len())
+    s.offer = Offer { data, n: bytes.len(), is_file }
+    Memory.set(s)
+    let _ = X.own(s.x.raw, clipboard(s.x), s.app, 0)
+    let _ = X.flush(s.x.raw)
+    X.owner(s.x.raw, clipboard(s.x)) == s.app
+}
+
+/// A selection ends with its process, so the recorder gives its file to the Bloodsnap that stays.
+pub fn hand_over(path: str) -> bool needs { Memory, Xlib } {
+    let s = Memory.get()
+    let main = X.owner(s.x.raw, atom(s.x, c"_BLOODSNAP"))
+    if main == 0 { return false }
+    let _ = X.set_property(s.x.raw, main, atom(s.x, c"_BLOODSNAP_COPY"), atom(s.x, c"UTF8_STRING"), 8, REPLACE_PROPERTY, std.bytes.of_str(path), path.len().to_i32())
+    let _ = X.flush(s.x.raw)
+    for _ in 0..HAND_OVER_TRIES {
+        if X.owner(s.x.raw, clipboard(s.x)) == main && words(s.x, main, c"_BLOODSNAP_COPY").is_empty() && !has_property(s.x, main, c"_BLOODSNAP_COPY") { return true }
+        let _ = C.sleep(10_000)
+    }
+    false
+}
+
+priv fn has_property(d: XDisplay, w: u64, name: std.ffi.CStr) -> bool needs { Xlib } { !property_text(d, w, name).is_empty() }
+
+pub fn property_text(d: XDisplay, w: u64, name: std.ffi.CStr) -> str needs { Xlib } {
+    let kind: u64 = 0
+    let format: i32 = 0
+    let n: u64 = 0
+    let left: u64 = 0
+    let data: u64 = 0
+    if X.property(d.raw, w, atom(d, name), 0, 4096, 0, 0, mut kind, mut format, mut n, mut left, mut data) != 0 || data == 0 { return "" }
+    let out = if format == 8 { text_at(data) } else { "" }
+    let _ = X.free(data)
+    out
+}
+
+pub fn file_uri(path: str) -> str {
+    let out = "file://"
+    for b in std.bytes.of_str(path) {
+        let plain = (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '/' || b == '-' || b == '_' || b == '.' || b == '~'
+        if plain { out.push(std.text.from_scalar(b.to_u32())) } else { out.push("%${hex(b >> 4)}${hex(b & 15)}") }
+    }
+    out
+}
+
+priv fn hex(n: u8) -> str { std.text.from_scalar(if n < 10 { 48 + n.to_u32() } else { 55 + n.to_u32() }) }
+
+pub fn serve_selection(e: XEvent) needs { Memory, Xlib } {
+    let s = Memory.get()
+    let d = s.x
+    let to = e.words[5].to_u64()
+    let kind = e.words[7].to_u64()
+    let property = if e.words[8] == 0 { kind } else { e.words[8].to_u64() }
+    let answer = XEvent { words: [0; 24] }
+    answer.words[0] = 31
+    answer.words[4] = e.words[5]
+    answer.words[5] = e.words[6]
+    answer.words[6] = e.words[7]
+    answer.words[8] = e.words[9]
+    if give(s, to, kind, property) { answer.words[7] = property.to_i64() }
+    let _ = X.send_event(d.raw, to, 0, 0, mut answer)
+    let _ = X.flush(d.raw)
+}
+
+priv fn give(s: State, to: u64, kind: u64, property: u64) -> bool needs { Memory, Xlib } {
+    let d = s.x
+    if s.offer.data == 0 { return false }
+    let image = atom(d, c"image/png")
+    let list = atom(d, c"text/uri-list")
+    let nautilus = atom(d, c"x-special/gnome-copied-files")
+    if kind == atom(d, c"TARGETS") {
+        let all: Vec<u64> = if s.offer.is_file { [kind, list, nautilus] } else { [kind, image] }
+        let _ = X.set_property_words(d.raw, to, property, ATOM, 32, REPLACE_PROPERTY, all, all.len().to_i32())
+        return true
+    }
+    if s.offer.is_file {
+        let uri = file_uri(text_at(s.offer.data))
+        if kind != list && kind != nautilus { return false }
+        let text = std.bytes.of_str(if kind == list { "$uri\r\n" } else { "copy\n$uri" })
+        let _ = X.set_property(d.raw, to, property, kind, 8, REPLACE_PROPERTY, text, text.len().to_i32())
+        return true
+    }
+    if kind != image { return false }
+    if s.offer.n <= piece(d) {
+        let _ = X.set_property_from(d.raw, to, property, kind, 8, REPLACE_PROPERTY, s.offer.data, s.offer.n.to_i32())
+        return true
+    }
+    if s.transfer.to != 0 { return false }
+    let _ = X.select_input(d.raw, to, PROPERTY_EVENTS)
+    let _ = X.set_property_words(d.raw, to, property, atom(d, c"INCR"), 32, REPLACE_PROPERTY, [s.offer.n], 1)
+    s.transfer = Transfer { to, property, kind, data: s.offer.data, n: s.offer.n }
+    Memory.set(s)
+    true
+}
+
+priv fn piece(d: XDisplay) -> u64 needs { X } { X.max_request(d.raw).to_u64() * 4 - 256 }
+
+pub fn property_changed(e: XEvent) needs { Memory, Xlib } {
+    let s = Memory.get()
+    let d = s.x
+    let w = e.words[4].to_u64()
+    let name = e.words[5].to_u64()
+    let is_deleted = low(e.words[7]) == DELETED
+    if w == s.app && !is_deleted {
+        if name == atom(d, c"_BLOODSNAP_COPY") {
+            let _ = copy_bytes(std.bytes.of_str(property_text(d, w, c"_BLOODSNAP_COPY")), true)
+            let _ = X.delete_property(d.raw, w, name)
+            let _ = X.flush(d.raw)
+        }
+        if name == atom(d, c"_BLOODSNAP_OPEN") { Memory.push(.Tray { command: .Capture }) }
+        return
+    }
+    let t = s.transfer
+    if t.to != w || t.property != name || !is_deleted || w == 0 { return }
+    let n = std.num.min(t.n - t.sent, piece(d))
+    let _ = X.set_property_from(d.raw, w, name, t.kind, 8, REPLACE_PROPERTY, t.data + t.sent, n.to_i32())
+    let _ = X.flush(d.raw)
+    t.sent += n
+    if n == 0 {
+        if t.data != s.offer.data { C.free(t.data) }
+        t = Transfer {}
+    }
+    s.transfer = t
+    Memory.set(s)
+}
