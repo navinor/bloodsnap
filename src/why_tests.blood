@@ -1,0 +1,19 @@
+namespace video
+
+test "why video fails here" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { win.Api, com.Call, gpu.D3, draw.D2, Mf, convert.Vp } {
+            let _ = com.Call.ro_init(1)
+            let g = gpu.open()?
+            try { convert.encoding(g, 320, 180)?.close(); std.sys.Stdio.eprintln("converter ok") } catch {
+                com.Failed { what, code } => std.sys.Stdio.eprintln("converter: $what $code")
+            }
+            try { start_media()?; stop_media(); std.sys.Stdio.eprintln("media ok") } catch {
+                com.Failed { what, code } => std.sys.Stdio.eprintln("media: $what $code")
+            }
+            try { create(g, "why.mp4", 320, 180)?.finish()?; std.sys.Stdio.eprintln("writer ok") } catch {
+                com.Failed { what, code } => std.sys.Stdio.eprintln("writer: $what $code")
+            }
+        }
+    }
+}
