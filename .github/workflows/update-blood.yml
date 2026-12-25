@@ -1,0 +1,36 @@
+# Dependabot does not know Blood, so this opens the pull request for new releases.
+name: Update Blood
+
+on:
+  schedule:
+    - cron: '0 9 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Open a pull request for a new release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          current=$(sed -n 's/.*toolchain: "\([0-9.]*\)".*/\1/p' package.blood)
+          latest=$(gh api repos/anomalyco/blood/releases/latest --jq .tag_name)
+          latest=${latest#v}
+          [[ $latest =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Unexpected version: $latest"; exit 1; }
+          branch=blood-$latest
+          if [ "$latest" = "$current" ] || git ls-remote --exit-code origin "refs/heads/$branch"; then
+            echo "Nothing to do: using $current, latest is $latest"
+            exit 0
+          fi
+          sed -i "s/${current//./\\.}/$latest/g" package.blood README.md
+          git switch -c "$branch"
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -am "Update Blood to $latest"
+          git push origin "$branch"
+          gh pr create --head "$branch" --title "Update Blood to $latest" --body "Blood $latest is out. Read its [upgrade notes](https://github.com/anomalyco/blood/releases/tag/v$latest) before merging. CI starts after you select **Approve workflows to run**."

@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="https://github.com/navinor/bloodsnap/releases/latest"><img src="https://img.shields.io/github/v/release/navinor/bloodsnap?color=e8233f&labelColor=0b090c" alt="Latest release"></a>
-  <a href="https://github.com/anomalyco/blood"><img src="https://img.shields.io/badge/blood-0.0.22-e8233f?labelColor=0b090c" alt="Blood 0.0.22"></a>
+  <a href="https://github.com/anomalyco/blood"><img src="https://img.shields.io/badge/blood-0.0.23-e8233f?labelColor=0b090c" alt="Blood 0.0.23"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-e8233f?labelColor=0b090c" alt="MIT license"></a>
 </p>
 
@@ -93,7 +93,7 @@ Recording and trimming run in a second process that exits when the clip closes, 
 
 ## Build
 
-You need [Blood](https://github.com/anomalyco/blood) `0.0.22`, Clang 16 or newer with `llvm-rc`, the MSVC build tools and the Windows SDK. If Blood can't find Clang, set `BLOOD_CC` to the full path of `clang.exe`.
+You need [Blood](https://github.com/anomalyco/blood) `0.0.23`, Clang 16 or newer with `llvm-rc`, the MSVC build tools and the Windows SDK. If Blood can't find Clang, set `BLOOD_CC` to the full path of `clang.exe`.
 
 ```powershell
 blood check
