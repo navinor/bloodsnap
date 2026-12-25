@@ -151,7 +151,6 @@ test "png_hdr produces valid 16-bit HDR10 PNG with cICP chunk, no sRGB/gAMA conf
     }
 }
 
-@tag("desktop")
 test "capture.still_hdr captures a monitor frame and hdr flag matches texture format" {
     provide { std.sys.Host, std.Unsafe } {
         provide { win.Api, com.Call, gpu.D3, capture.Rt } {
@@ -174,7 +173,7 @@ test "capture.still_hdr captures a monitor frame and hdr flag matches texture fo
     }
 }
 
-@tag("desktop")
+@tag("gpu")
 test "an HDR frame keeps its brightness in a standard H.264 video" {
     provide { std.sys.Host, std.Unsafe } {
         provide { win.Api, com.Call, gpu.D3, draw.D2, video.Mf, convert.Vp, Upload } {

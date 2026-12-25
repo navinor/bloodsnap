@@ -97,11 +97,11 @@ You need [Blood](https://github.com/anomalyco/blood) `0.0.23`, Clang 16 or newer
 
 ```powershell
 blood check
-blood test --skip-tag desktop
+blood test --skip-tag gpu
 powershell -ExecutionPolicy Bypass -File tools\build.ps1
 ```
 
-Tests tagged `desktop` need a real screen, graphics card and audio device. Plain `blood test` runs them too, and it replaces what is on your clipboard.
+Tests tagged `gpu` make real videos, so they need a graphics card. Plain `blood test` runs them too, and it replaces what is on your clipboard.
 
 To publish a release, push a tag such as `v1.0.0`. CI builds the installer and the zip, installs and removes the result once, and attaches both files to a new GitHub release.
 

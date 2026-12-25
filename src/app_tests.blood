@@ -153,7 +153,6 @@ test "recording countdown steps 3, 2, 1 across three full seconds before startin
     assert countdown_number(45_000_000) == 0
 }
 
-@tag("desktop")
 test "temporary recordings are removed on close unless pinned on the clipboard" {
     provide { std.sys.Host, std.Unsafe } {
         provide { win.Api, com.Call, gpu.D3, draw.D2, capture.Rt, output.Wic, video.Mf, convert.Vp, audio.Wasapi, player.Engine, player.Listener } {

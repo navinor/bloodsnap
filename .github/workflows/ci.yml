@@ -68,7 +68,7 @@ jobs:
         run: blood check
 
       - name: Test
-        run: blood test "video.why video fails here" --show-output
+        run: blood test --skip-tag gpu
 
       - name: Package
         env:

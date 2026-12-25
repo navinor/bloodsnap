@@ -1,6 +1,6 @@
 namespace app
 
-@tag("desktop")
+@tag("gpu")
 test "a trimmed clip plays only its range, and a cancelled export leaves no file" {
     provide { std.sys.Host, std.Unsafe } {
         provide { win.Api, com.Call, gpu.D3, draw.D2, capture.Rt, output.Wic, video.Mf, convert.Vp, audio.Wasapi, player.Engine, player.Listener } {
@@ -105,7 +105,7 @@ priv fn gif_stats(data: Vec<u8>) -> (i32, i32, u64, u64) {
     (w, h, frames, total_delay)
 }
 
-@tag("desktop")
+@tag("gpu")
 test "copying edited MP4 and GIF writes to temp, pins clipboard, deletes raw clip, and respects GIF settings" {
     provide { std.sys.Host, std.Unsafe } {
         provide { win.Api, com.Call, gpu.D3, draw.D2, capture.Rt, output.Wic, video.Mf, convert.Vp, audio.Wasapi, player.Engine, player.Listener } {
