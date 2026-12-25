@@ -53,12 +53,54 @@ pub struct TrayIcon {
     balloon_icon: u64
 }
 
+@derive(Copy)
+@repr(C)
+pub struct StartupInfo {
+    cb: u32 = 104
+    reserved: u64 = 0
+    desktop: u64 = 0
+    title: u64 = 0
+    x: u32 = 0
+    y: u32 = 0
+    x_size: u32 = 0
+    y_size: u32 = 0
+    x_chars: u32 = 0
+    y_chars: u32 = 0
+    fill: u32 = 0
+    flags: u32 = 0
+    show: u16 = 0
+    reserved2_len: u16 = 0
+    reserved2: u64 = 0
+    std_in: u64 = 0
+    std_out: u64 = 0
+    std_err: u64 = 0
+}
+
+@derive(Copy)
+@repr(C)
+pub struct ProcessInfo {
+    process: u64 = 0
+    thread: u64 = 0
+    pid: u32 = 0
+    tid: u32 = 0
+}
+
 pub extern service Api {
     fn module(name: u64) -> u64 = "GetModuleHandleW"
+    fn module_path(module: u64, @ptr mut buf: [u16], n: u32) -> u32 = "GetModuleFileNameW"
+    fn command_line() -> u64 = "GetCommandLineW"
+    fn current_pid() -> u32 = "GetCurrentProcessId"
     fn console_users(@ptr mut ids: [u32], n: u32) -> u32 = "GetConsoleProcessList"
     fn free_console() -> i32 = "FreeConsole"
     fn dpi_aware(ctx: i64) -> i32 = "SetProcessDpiAwarenessContext"
     fn create_mutex(attrs: u64, own: i32, @ptr name: [u16]) -> u64 = "CreateMutexW"
+    fn create_event(attrs: u64, manual: i32, init: i32, @ptr name: [u16]) -> u64 = "CreateEventW"
+    fn open_event(access: u32, inherit: i32, @ptr name: [u16]) -> u64 = "OpenEventW"
+    fn set_event(h: u64) -> i32 = "SetEvent"
+    fn wait_object(h: u64, ms: u32) -> u32 = "WaitForSingleObject"
+    fn close_handle(h: u64) -> i32 = "CloseHandle"
+    fn create_process(@ptr app: [u16], @ptr mut cmd: [u16], proc_attrs: u64, thread_attrs: u64, inherit: i32, flags: u32, env: u64, dir: u64, mut si: StartupInfo, mut pi: ProcessInfo) -> i32 = "CreateProcessW"
+    fn terminate_process(h: u64, code: u32) -> i32 = "TerminateProcess"
     fn last_error() -> u32 = "GetLastError"
     fn register_class(c: WndClass) -> u16 = "RegisterClassExW"
     fn load_icon(instance: u64, id: u64) -> u64 = "LoadIconW"
@@ -75,6 +117,7 @@ pub extern service Api {
     fn dispatch(m: Msg) -> i64 = "DispatchMessageW"
     fn wait_message() -> i32 = "WaitMessage"
     fn wait_input(n: u32, handles: u64, all: i32, ms: u32, mask: u32) -> u32 = "MsgWaitForMultipleObjects"
+    fn wait_handles(n: u32, @ptr handles: [u64], all: i32, ms: u32, mask: u32) -> u32 = "MsgWaitForMultipleObjects"
     fn fine_timer(ms: u32) -> u32 = "timeBeginPeriod"
     fn coarse_timer(ms: u32) -> u32 = "timeEndPeriod"
     fn trim_memory(process: i64, low: i64, high: i64) -> i32 = "SetProcessWorkingSetSize"
@@ -86,6 +129,7 @@ pub extern service Api {
     fn track_menu(menu: u64, flags: u32, x: i32, y: i32, reserved: u32, hwnd: u64, rect: u64) -> i32 = "TrackPopupMenu"
     fn destroy_menu(menu: u64) -> i32 = "DestroyMenu"
     fn post(h: u64, id: u32, w: u64, l: i64) -> i32 = "PostMessageW"
+    fn post_thread(tid: u32, id: u32, w: u64, l: i64) -> i32 = "PostThreadMessageW"
     fn capture_mouse(h: u64) -> u64 = "SetCapture"
     fn release_mouse() -> i32 = "ReleaseCapture"
     fn load_cursor(instance: u64, id: u64) -> u64 = "LoadCursorW"

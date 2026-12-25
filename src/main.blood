@@ -21,6 +21,7 @@ const WM_RBUTTONUP: u32 = 0x205
 const WM_LBUTTONDBLCLK: u32 = 0x203
 const TPM_RIGHTBUTTON: u32 = 0x2
 const WAIT_TIMEOUT: u32 = 258
+const WAIT_INFINITE: u32 = 0xffff_ffff
 const ICON_ID: u64 = 101
 const MENU_FADE: u32 = 300
 const IDLE_AFTER: u32 = 5000
@@ -78,9 +79,21 @@ priv fn start(mut a: app.App) needs { app.Running } fails { com.Failed } {
     app.open(mut a)?
 }
 
-priv fn handle(mut a: app.App, m: win.Msg) needs { app.Running } fails { com.Failed, std.sys.IoError } {
-    let p = geo.Point { x: m.lparam.to_i16().to_i32(), y: (m.lparam >> 16).to_i16().to_i32() }
+priv fn collect_if_done(mut a: app.App, mut child: Option<worker.Child>) needs { app.Running } {
+    if child is .Some(c) && c.is_done() {
+        if child.take() is .Some(done) {
+            worker.apply_outcome(mut a, done.collect())
+        }
+    }
+}
+
+priv fn handle(mut a: app.App, mut child: Option<worker.Child>, m: win.Msg) needs { app.Running } fails { com.Failed, std.sys.IoError } {
     if m.id == HOTKEY {
+        collect_if_done(mut a, mut child)
+        if child is .Some(c) {
+            if m.wparam == REGULAR_HOTKEY { c.signal_stop() }
+            return
+        }
         if a.mode == .Idle {
             a.quick_shot = m.wparam == QUICK_HOTKEY
             start(mut a)?
@@ -103,6 +116,8 @@ priv fn handle(mut a: app.App, m: win.Msg) needs { app.Running } fails { com.Fai
             let _ = win.Api.post(0, QUIT, 0, 0)
             return
         }
+        collect_if_done(mut a, mut child)
+        if child.is_some() { return }
         if a.mode == .Idle {
             win.Api.sleep(MENU_FADE)
             start(mut a)?
@@ -111,33 +126,22 @@ priv fn handle(mut a: app.App, m: win.Msg) needs { app.Running } fails { com.Fai
         if command == TRAY_SETTINGS && a.mode == .Pick { app.act(mut a, .Settings)? }
         return
     }
-    if a.mode == .Idle { return }
-    match m.id {
-        0x200 => app.pointer_move(mut a, p)
-        0x201 => {
-            let _ = win.Api.capture_mouse(m.hwnd)
-            app.pointer_move(mut a, p)
-            app.pointer_down(mut a)
-        }
-        0x202 => {
-            let _ = win.Api.release_mouse()
-            app.pointer_move(mut a, p)
-            app.pointer_up(mut a)?
-        }
-        0x100 => app.key(mut a, m.wparam)?
-        0x102 => app.typed(mut a, m.wparam.to_u32())
-        _ => {}
-    }
+    app.handle_input(mut a, m)?
 }
 
-priv fn turn(mut a: app.App) -> bool needs { app.Running } fails { com.Failed, std.sys.IoError } {
+priv fn turn(mut a: app.App, mut child: Option<worker.Child>) -> bool needs { app.Running } fails { com.Failed, std.sys.IoError } {
+    collect_if_done(mut a, mut child)
     let m = win.Msg { hwnd: 0, id: 0, wparam: 0, lparam: 0, time: 0, x: 0, y: 0 }
     while win.Api.peek(mut m, 0, 0, 0, 1) != 0 {
         if m.id == QUIT { return false }
-        handle(mut a, m)?
+        handle(mut a, mut child, m)?
         let _ = win.Api.translate(m)
         let _ = win.Api.dispatch(m)
     }
+    if a.record_request.take() is .Some(req) {
+        child = .Some(worker.spawn(req, a.ink, a.settings_path)?)
+    }
+    collect_if_done(mut a, mut child)
     let wait = app.tick(mut a)?
     if a.copy_soon {
         a.copy_soon = false
@@ -152,11 +156,25 @@ priv fn turn(mut a: app.App) -> bool needs { app.Running } fails { com.Failed, s
     } else if a.mode is .Countdown | .Record | .Trim {
         let _ = win.Api.wait_input(0, 0, 0, wait, 0x4ff)
     } else if a.mode == .Idle {
-        rest(a.g)
+        if child is .Some(c) {
+            wait_child(a.g, c)
+        } else {
+            rest(a.g)
+        }
     } else {
         let _ = win.Api.wait_message()
     }
     true
+}
+
+priv fn wait_child(g: gpu.Device, c: worker.Child) needs { com.Windows } {
+    let _ = win.Api.coarse_timer(1)
+    if win.Api.wait_handles(1, [c.process], 0, IDLE_AFTER, 0x4ff) == WAIT_TIMEOUT {
+        gpu.trim(g)
+        let _ = win.Api.trim_memory(-1, -1, -1)
+        let _ = win.Api.wait_handles(1, [c.process], 0, WAIT_INFINITE, 0x4ff)
+    }
+    let _ = win.Api.fine_timer(1)
 }
 
 priv fn rest(g: gpu.Device) needs { com.Windows } {
@@ -173,6 +191,13 @@ priv fn run() needs { app.Running, win.Thunks } fails { com.Failed } {
     let users: [u32; 2] = [0; 2]
     if win.Api.console_users(mut users, 2) == 1 { let _ = win.Api.free_console() }
     let _ = win.Api.dpi_aware(-4)
+    if worker.session_arg() is .Some(spec_path) {
+        com.ok(com.Call.ro_init(0), "Windows runtime")?
+        let _ = win.Api.fine_timer(1)
+        register_class("BloodsnapSurface")
+        worker.run_session(spec_path)?
+        return
+    }
     let _ = win.Api.create_mutex(0, 0, win.wide("BloodsnapInstance"))
     if win.Api.last_error() == 183 { return }
     com.ok(com.Call.ro_init(0), "Windows runtime")?
@@ -180,7 +205,8 @@ priv fn run() needs { app.Running, win.Thunks } fails { com.Failed } {
     let _ = output.cleanup_other_temp("")
     register_class("BloodsnapSurface")
     let settings_path = "${output.folder(output.LOCAL_DATA)?}\\Bloodsnap\\settings.ini"
-    let a = app.App { g: gpu.open()?, settings: settings.load(settings_path), settings_path }
+    let a = app.App { g: gpu.open()?, settings: settings.load(settings_path), settings_path, delegate_record: true }
+    let child: Option<worker.Child> = .None
     let tray_hwnd = win.Api.create_window(0, win.wide("BloodsnapSurface"), win.wide("Bloodsnap"), 0x80000000, 0, 0, 0, 0, 0, 0, win.Api.module(0), 0)
     if tray_hwnd == 0 { fail com.Failed { what: "tray window", code: win.Api.last_error().to_i32() } }
     let tray = add_tray(tray_hwnd)
@@ -190,7 +216,7 @@ priv fn run() needs { app.Running, win.Thunks } fails { com.Failed } {
     }
     let running = true
     while running {
-        try { running = turn(mut a)? } catch {
+        try { running = turn(mut a, mut child)? } catch {
             com.Failed { what, code } => {
                 app.close(mut a)
                 app.complain(a, "$what ($code)")
@@ -200,6 +226,14 @@ priv fn run() needs { app.Running, win.Thunks } fails { com.Failed } {
                 app.complain(a, "Could not write $path")
             }
         }
+    }
+    if child.take() is .Some(c) {
+        c.request_quit()
+        if !c.wait_exit(2000) {
+            c.terminate()
+            let _ = c.wait_exit(1000)
+        }
+        let _ = c.collect()
     }
     app.close(mut a)
     let _ = output.cleanup_other_temp("")
