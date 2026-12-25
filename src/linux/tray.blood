@@ -1,6 +1,5 @@
 namespace linux
 
-const ITEM_PATH: str = "/StatusNotifierItem"
 const MENU_PATH: str = "/Menu"
 const ITEM: str = "org.kde.StatusNotifierItem"
 const MENU: str = "com.canonical.dbusmenu"
@@ -28,14 +27,19 @@ pub fn watch_tray(c: u64) needs { Bus } {
 }
 
 pub fn read_bus(c: u64) needs { Traying } {
-    let _ = Dbus.read_write(c, 0)
+    let is_open = Dbus.read_write(c, 0) != 0
     while true {
         let m = Dbus.pop(c)
-        if m == 0 { return }
+        if m == 0 { break }
         if Dbus.kind(m) == SIGNAL && text_at(Dbus.member(m)) == "NameOwnerChanged" { register_tray(c) }
         if Dbus.kind(m) == CALL { serve(c, m) }
         Dbus.drop_message(m)
     }
+    if is_open { return }
+    close_bus(c)
+    let s = Memory.get()
+    s.bus = 0
+    Memory.set(s)
 }
 
 priv fn serve(c: u64, m: u64) needs { Traying } {
@@ -43,11 +47,15 @@ priv fn serve(c: u64, m: u64) needs { Traying } {
     let _ = Dbus.reader(m, mut args)
     let is_menu = text_at(Dbus.path(m)) == MENU_PATH
     match text_at(Dbus.member(m)) {
-        "GetAll" => answer(c, m) { mut i => put_fields(mut i, if is_menu { MENU_FIELDS.to_vec() } else { ITEM_FIELDS.to_vec() }) }
+        "GetAll" => answer(c, m) { mut i => put_fields(mut i, fields_of(is_menu), is_menu) }
         "Get" => {
             let _ = Dbus.next(mut args)
             let name = text_arg(mut args)
-            answer(c, m) { mut i => put_field(mut i, name) }
+            if fields_of(is_menu).contains(name) {
+                answer(c, m) { mut i => put_field(mut i, name, is_menu) }
+            } else {
+                refuse(c, m, c"org.freedesktop.DBus.Error.UnknownProperty", c"Unknown property")
+            }
         }
         "Introspect" => answer(c, m) { mut i => put_string(mut i, describe(is_menu)) }
         "Activate" => {
@@ -83,14 +91,18 @@ priv fn serve(c: u64, m: u64) needs { Traying } {
             inside(mut i, ARRAY, "i") { mut _ => {} }
             inside(mut i, ARRAY, "i") { mut _ => {} }
         }
-        _ => {
-            let e = Dbus.error(m, c"org.freedesktop.DBus.Error.UnknownMethod", c"Unknown method")
-            let _ = Dbus.send(c, e, 0)
-            Dbus.flush(c)
-            Dbus.drop_message(e)
-        }
+        _ => refuse(c, m, c"org.freedesktop.DBus.Error.UnknownMethod", c"Unknown method")
     }
 }
+
+priv fn refuse(c: u64, m: u64, name: std.ffi.CStr, text: std.ffi.CStr) needs { Bus } {
+    let e = Dbus.error(m, name, text)
+    let _ = Dbus.send(c, e, 0)
+    Dbus.flush(c)
+    Dbus.drop_message(e)
+}
+
+priv fn fields_of(is_menu: bool) -> Vec<str> { if is_menu { MENU_FIELDS.to_vec() } else { ITEM_FIELDS.to_vec() } }
 
 priv fn click(id: i32) needs { Memory } {
     match id {
@@ -116,30 +128,30 @@ priv fn click_group(mut args: Cursor) needs { Traying } {
     }
 }
 
-priv fn put_fields(mut i: Cursor, names: Vec<str>) needs { Traying } {
+priv fn put_fields(mut i: Cursor, names: Vec<str>, is_menu: bool) needs { Traying } {
     inside(mut i, ARRAY, "{sv}") { mut list =>
         for name in names {
             inside(mut list, ENTRY, "") { mut pair =>
                 put_string(mut pair, name)
-                put_field(mut pair, name)
+                put_field(mut pair, name, is_menu)
             }
         }
     }
 }
 
-priv fn put_field(mut i: Cursor, name: str) needs { Traying } {
+priv fn put_field(mut i: Cursor, name: str, is_menu: bool) needs { Traying } {
     match name {
         "Category" => put_variant(mut i, "ApplicationStatus")
         "Id" | "IconName" => put_variant(mut i, "bloodsnap")
         "Title" => put_variant(mut i, "Bloodsnap")
-        "Status" => put_variant(mut i, "Active")
+        "Status" => put_variant(mut i, if is_menu { "normal" } else { "Active" })
         "TextDirection" => put_variant(mut i, "ltr")
         "Version" => inside(mut i, VARIANT, "u") { mut v => put_number(mut v, UINT, 3) }
         "ItemIsMenu" => inside(mut i, VARIANT, "b") { mut v => put_number(mut v, BOOL, 0) }
         "Menu" => inside(mut i, VARIANT, "o") { mut v => put_text(mut v, PATH, MENU_PATH) }
         "IconThemePath" => inside(mut i, VARIANT, "as") { mut v => inside(mut v, ARRAY, "s") { mut _ => {} } }
         "IconPixmap" => inside(mut i, VARIANT, "a(iiay)") { mut v => put_icons(mut v) }
-        _ => put_variant(mut i, "")
+        _ => {}
     }
 }
 

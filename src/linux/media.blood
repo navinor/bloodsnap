@@ -13,7 +13,7 @@ pub struct Clip { w: i32, h: i32, fps: i64, length: i64, has_sound: bool }
 const SOUND_PIECE: u64 = 4096
 
 pub fn put<T: std.Copy>(move v: T) -> u64 needs { C, std.Unsafe } {
-    let at = C.allocate(1, 512)
+    let at = C.allocate(1, std.mem.size_of<T>())
     std.ffi.MutPtr.from_raw<T>(at).write(move v)
     at
 }
@@ -214,7 +214,7 @@ pub fn seek_decoder(at: u64, time: i64) needs { Processes } {
     stop_process(d.sound)
     d.frames = Process {}
     d.sound = Process {}
-    d.n = (time * d.fps + d.fps) / 10_000_000
+    d.n = (time * d.fps + d.fps - 1) / 10_000_000
     if d.heard >= 0 { d.heard = d.n * video.RATE / d.fps }
     keep_decoder(at, d)
 }

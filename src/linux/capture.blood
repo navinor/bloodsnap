@@ -6,7 +6,7 @@ pub struct Backdrop { picture: u64 = 0, area: geo.Rect = geo.Rect { x: 0, y: 0, 
 
 /// What a running capture remembers between frames.
 @derive(Copy)
-pub struct Live { source: u64 = 0, top: u64 = 0, area: geo.Rect = geo.Rect { x: 0, y: 0, w: 0, h: 0 }, shared: Shared = Shared {}, pixmap: u64 = 0, w: i32 = 0, h: i32 = 0, redirected: bool = false, gap: i64 = 0, last: i64 = 0 }
+pub struct Live { source: u64 = 0, top: u64 = 0, area: geo.Rect = geo.Rect { x: 0, y: 0, w: 0, h: 0 }, shared: Shared = Shared {}, redirected: bool = false, gap: i64 = 0, last: i64 = 0 }
 
 @derive(Copy)
 @repr(C)
@@ -26,7 +26,7 @@ const ALL_DESKTOPS: u64 = 0xffff_ffff
 const AUTOMATIC: i32 = 0
 const INPUT_OUTPUT: i32 = 1
 const DEEP: i32 = 30
-const RGB30: i32 = 4
+const RGB30: i32 = 5
 const NO_RECT: geo.Rect = geo.Rect { x: 0, y: 0, w: 0, h: 0 }
 
 priv fn format_of(depth: i32) -> i32 { if depth == DEEP { RGB30 } else if depth == 32 { ARGB } else { RGB } }
@@ -184,9 +184,16 @@ pub fn start_capture(source: os.Source) -> os.Session needs { Capturing } fails 
 pub fn stop_capture() needs { Capturing } {
     let s = Memory.get()
     unshare(s.x, s.live.shared)
-    if s.live.pixmap != 0 { let _ = Shape.free_pixmap(s.x.raw, s.live.pixmap) }
     if s.live.redirected { Composite.unredirect(s.x.raw, s.x.root, AUTOMATIC) }
     s.live = Live {}
+    Memory.set(s)
+}
+
+/// The recording border changed, so no picture from before may be the next frame. A compositor shows the change a little later.
+pub fn renew_capture() needs { Capturing } {
+    let s = Memory.get()
+    if is_composited(s.x) { let _ = C.sleep(SETTLE_US) }
+    s.live.last = 0
     Memory.set(s)
 }
 
@@ -257,22 +264,20 @@ priv fn window_frame(s: State, area: geo.Rect, pen: u64) -> bool needs { Capturi
     let live = s.live
     let a = Attributes {}
     if X.attributes(s.x.raw, live.top, mut a) == 0 || a.map_state != VIEWABLE { return false }
-    if live.pixmap == 0 || a.w != live.w || a.h != live.h {
-        if live.pixmap != 0 { let _ = Shape.free_pixmap(s.x.raw, live.pixmap) }
-        live.pixmap = Composite.name_pixmap(s.x.raw, live.top)
-        live.w = a.w
-        live.h = a.h
-        Memory.set(State { live, ..s })
-    }
-    clear(pen, 0, 1.0)
     let frame = frame_within(live.source, live.top)
+    if frame.is_empty() { return false }
+    clear(pen, 0, 1.0)
     let content = geo.intersect(area, geo.Rect { x: 0, y: 0, ..frame })
     let inside = geo.intersect(content.offset(frame.x + a.border, frame.y + a.border), geo.Rect { x: 0, y: 0, w: a.w, h: a.h })
-    if !grab_again(live.pixmap, a.visual, a.depth, inside, pen, content.x - area.x, content.y - area.y)? { return false }
+    let pixmap = Composite.name_pixmap(s.x.raw, live.top)
+    defer drop_pixmap(s.x, pixmap)
+    if !grab_again(pixmap, a.visual, a.depth, inside, pen, content.x - area.x, content.y - area.y)? { return false }
     let on_screen = frame_of(live.source)
     draw_pointer(s.x, area.offset(on_screen.x, on_screen.y), pen)?
     true
 }
+
+priv fn drop_pixmap(d: XDisplay, pixmap: u64) needs { Shape } { let _ = Shape.free_pixmap(d.raw, pixmap) }
 
 priv fn draw_pointer(d: XDisplay, on_screen: geo.Rect, pen: u64) needs { Capturing } fails { os.Failed } {
     let at = Composite.pointer(d.raw)

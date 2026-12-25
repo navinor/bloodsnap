@@ -34,10 +34,12 @@ pub fn is_over(r: Recorder) -> bool needs { Processes } {
 pub fn tell(r: Recorder, letter: u8) needs { C } { let _ = C.write(r.line, [letter], 1) }
 
 pub fn wait_over(r: Recorder, ms: u32) -> bool needs { Processes } {
-    let one: [Watch; 1] = [Watch { fd: r.process.from }]
-    let _ = C.poll(mut one, 1, ms.to_i32())
-    let _ = C.sleep(1000)
-    is_over(r)
+    let until = ticks() + ms.to_i64() * 10_000
+    while !is_over(r) {
+        if ticks() >= until { return false }
+        let _ = C.sleep(1000)
+    }
+    true
 }
 
 pub fn forget_recorder(r: Recorder) needs { Processes, std.sys.Fs } {

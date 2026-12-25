@@ -9,6 +9,7 @@ pub struct State {
     is_session: bool = false
     pen: u64 = 0
     typing: u64 = 0
+    waiting: u64 = 0
     shown: [Pane; 4] = [Pane {}; 4]
     quick: settings.Shortcut = settings.Shortcut { mods: 0, key: 0 }
     full: settings.Shortcut = settings.Shortcut { mods: 0, key: 0 }
@@ -19,7 +20,7 @@ pub struct State {
     live: Live = Live {}
     backdrop: Backdrop = Backdrop {}
     offer: Offer = Offer {}
-    transfer: Transfer = Transfer {}
+    transfers: [Transfer; 8] = [Transfer {}; 8]
 }
 
 /// The one X11 connection and what belongs to it. The services in `os` take no handle for it.

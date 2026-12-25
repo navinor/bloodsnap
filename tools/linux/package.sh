@@ -1,6 +1,7 @@
 #!/bin/bash
 # Builds Bloodsnap and writes a .deb and a .tar.gz to dist/.
 set -euo pipefail
+umask 022
 cd "$(dirname "$0")/../.."
 version=$(sed -n 's/.*NUMBER: str = "\(.*\)"/\1/p' src/version.blood)
 [ -n "$version" ]

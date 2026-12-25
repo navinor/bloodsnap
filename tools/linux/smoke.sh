@@ -20,8 +20,8 @@ desktop() {
     export DBUS_SESSION_BUS_ADDRESS="unix:path=$dir/bus"
     dbus-daemon --session --address="$DBUS_SESSION_BUS_ADDRESS" --nofork >/dev/null 2>&1 &
     jobs+=($!)
-    # The stock openbox settings use Print Screen themselves.
-    echo '<openbox_config xmlns="http://openbox.org/3.4/rc"><keyboard></keyboard></openbox_config>' >"$dir/rc.xml"
+    # The stock openbox settings use Print Screen themselves, and animate a window that is minimized.
+    echo '<openbox_config xmlns="http://openbox.org/3.4/rc"><theme><animateIconify>no</animateIconify></theme><keyboard></keyboard></openbox_config>' >"$dir/rc.xml"
     openbox --config-file "$dir/rc.xml" >/dev/null 2>&1 &
     jobs+=($!)
     mkdir -p "$dir/pulse"
@@ -40,6 +40,7 @@ desktop() {
     local code=$?
     kill "${jobs[@]}" 2>/dev/null
     cat "$dir/log"
+    rm -r "$dir"
     return $code
 }
 

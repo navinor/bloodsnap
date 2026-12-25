@@ -52,10 +52,14 @@ pub fn alert(message: str) needs { Eventful } {
     for other in Memory.get().shown { if other.window != 0 && !other.quiet { show_pane(other) } }
 }
 
-pub fn nearest_monitor(p: geo.Point) -> geo.Rect needs { Memory, Xlib } { monitor_list(Memory.get().x)[monitor_at(p)] }
-
-pub fn monitor_at(p: geo.Point) -> u64 needs { Memory, Xlib } {
+pub fn nearest_monitor(p: geo.Point) -> geo.Rect needs { Memory, Xlib } {
     let list = monitor_list(Memory.get().x)
+    list.get_cloned(nearest(list, p)) ?? list[0]
+}
+
+pub fn monitor_at(p: geo.Point) -> u64 needs { Memory, Xlib } { nearest(monitor_list(Memory.get().x), p) }
+
+priv fn nearest(list: Vec<geo.Rect>, p: geo.Point) -> u64 {
     let best: u64 = 0
     let least = std.i64.MAX
     for i in 0..list.len() {

@@ -101,7 +101,7 @@ test "after a seek the next frame and the next sound start at the same moment" {
             let path = "${dir.path()}/clip.mp4"
             make_clip(path)?
             let r = os.Video.open(os.Gpu.open()?, path)?
-            for want in [0i64, 15_000_000, 20_000_000, 33_166_666] {
+            for want in [0i64, 499_999, 15_000_000, 20_000_000, 33_166_666] {
                 os.Video.seek(r, want)?
                 let .Some(f) = os.Video.next_frame(r)? else { fail os.Failed { what: "frame", code: 0 } }
                 let .Some(s) = os.Video.next_sound(r)? else { fail os.Failed { what: "sound", code: 0 } }
