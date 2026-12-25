@@ -29,6 +29,7 @@ pub extern service Errors {
 
 const HEADER: u64 = 4
 const COUNTED: u64 = 0x100_0002
+pub const TIMED_OUT: i32 = -1
 
 // Block layout: https://clang.llvm.org/docs/Block-ABI-Apple.html
 pub fn new_block(code: u64, held: u64) -> u64 needs { Base } {
@@ -80,7 +81,7 @@ pub fn Reply.result(r: Reply, what: str, seconds: i64) -> u64 needs { Waiting, E
     let word = std.ffi.Ptr.from_raw<u64>(r.block)
     defer Blocks.let_go(r.block)
     if Blocks.wait(word.read_at(4), Blocks.deadline(0, seconds * 1_000_000_000)) != 0 {
-        fail os.Failed { what: "$what timed out", code: 0 }
+        fail os.Failed { what: "$what timed out", code: TIMED_OUT }
     }
     let result = word.read_at(5)
     let error = word.read_at(6)

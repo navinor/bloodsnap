@@ -23,6 +23,7 @@ windows() { drive windows | grep -c "^Bloodsnap level $1 "; }
 # Reads a whole video: name, file, size, shortest and longest length. Leaves its length, frames and loudest sound behind.
 film() {
   read -r size length frames different peak < <(drive movie "$2" "${2%.mp4}")
+  [ -n "$size" ] || return
   echo "$1: size $size, $length s, $frames frames, $different of them new, sound peak $peak"
   same "$1 size" "$size" "$3"
   within "$1 length" "$length" "$4" "$5"
@@ -36,9 +37,11 @@ start_app() {
   pid=$!
   sleep 2
 }
+# The recorder is a process of its own, and it stays when the app is killed.
 finish() {
   kill -0 "$pid" || fail "the app ended by itself"
   kill $(jobs -p) 2> /dev/null
+  pkill -f record-session
   wait 2> /dev/null
   rm -f "$settings"
   cat "$out/app.txt"

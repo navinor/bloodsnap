@@ -42,6 +42,7 @@ const VISIBLE: u32 = 1
 const ONE_WINDOW: u32 = 8
 const DENIED: i32 = -3801
 const DOCK_LEVEL: i64 = 20
+const SCREEN_GONE: str = "That screen is gone"
 pub const NEEDS_PERMISSION: str = "Bloodsnap can't see your screen yet. Turn it on in System Settings, under Privacy & Security, Screen & System Audio Recording. Then try again."
 
 pub fn content(visible: bool) -> u64 needs { Capturing } fails { os.Failed } {
@@ -70,15 +71,15 @@ pub fn display_filter(shared: u64, display: u32) -> u64 needs { Capturing } fail
             return Sharing.whole_display(Sharing.alloc(Sharing.filter_class()), d.raw(), own.raw(), Sharing.new_list(Sharing.list_class()).raw())
         }
     }
-    fail os.Failed { what: "that screen is gone", code: 0 }
+    fail os.Failed { what: SCREEN_GONE, code: 0 }
 }
 
 priv fn take_still(monitor: u64) -> os.Still needs { Capturing } fails { os.Failed } {
     let pool = Runtime.pool_push()
     defer Runtime.pool_pop(pool)
-    let list = displays()
-    let d = list[0]
-    for x in list { if x.id.to_u64() == monitor { d = x } }
+    let d = NOWHERE
+    for x in displays() { if x.id.to_u64() == monitor { d = x } }
+    if d.id == 0 { fail os.Failed { what: SCREEN_GONE, code: 0 } }
     let shared = content(true)?
     defer release(shared)
     let filter = display_filter(shared, d.id)?

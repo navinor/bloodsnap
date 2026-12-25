@@ -3,7 +3,7 @@
 source "$(dirname "$0")/checks.sh"
 scale=${4:-1}
 
-drive scene 100 120 400 300 &
+"$driver" scene 100 120 400 300 &
 start_app
 step 1-started 0
 

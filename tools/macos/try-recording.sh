@@ -3,7 +3,7 @@
 # The buttons are where the app puts them on a 1024 x 768 screen.
 source "$(dirname "$0")/checks.sh"
 
-drive scene 100 120 400 300 moving &
+"$driver" scene 100 120 400 300 moving &
 (while true; do afplay /System/Library/Sounds/Submarine.aiff; done) &
 start_app
 

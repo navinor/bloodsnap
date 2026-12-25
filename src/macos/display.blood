@@ -17,6 +17,9 @@ pub bundle Placing = { Base, Displays }
 @derive(Copy, Show)
 pub struct Display { id: u32, x: f64, y: f64, w: f64, h: f64, scale: f64, area: geo.Rect, rate: f64 }
 
+// Stands in for a display when there is none. No screen has the id 0, so capturing it fails.
+const NOWHERE: Display = Display { id: 0, x: 0.0, y: 0.0, w: 0.0, h: 0.0, scale: 1.0, area: geo.Rect { x: 0, y: 0, w: 0, h: 0 }, rate: 60.0 }
+
 priv fn whole(n: f64) -> i32 { n.round().to_i32() }
 
 // Points are shared by all displays, pixels are not: spacing them by the largest scale keeps displays from overlapping.
@@ -39,8 +42,8 @@ pub fn displays() -> Vec<Display> needs { Placing } {
     for i in 0..n.to_u64() {
         let b = Displays.bounds(ids[i])
         let mode = Displays.mode(ids[i])
-        let scale = Displays.mode_pixels(mode).to_f64() / std.num.max(Displays.mode_width(mode), 1).to_f64()
-        let rate = Displays.mode_rate(mode)
+        let scale = if mode == 0 { 1.0 } else { Displays.mode_pixels(mode).to_f64() / std.num.max(Displays.mode_width(mode), 1).to_f64() }
+        let rate = if mode == 0 { 0.0 } else { Displays.mode_rate(mode) }
         release(mode)
         let none = geo.Rect { x: 0, y: 0, w: 0, h: 0 }
         found.push(Display { id: ids[i], x: b.at.x, y: b.at.y, w: b.size.w, h: b.size.h, scale, area: none, rate: if rate > 0.0 { rate } else { 60.0 } })
@@ -51,7 +54,7 @@ pub fn displays() -> Vec<Display> needs { Placing } {
 priv fn away(p: f64, from: f64, to: f64) -> f64 { std.num.max(std.num.max(from - p, p - to), 0.0) }
 
 pub fn display_at_point(list: Vec<Display>, p: Point) -> Display {
-    let best = list[0]
+    let best = NOWHERE
     let least = std.f64.INFINITY
     for d in list {
         let far = away(p.x, d.x, d.x + d.w - 1.0) + away(p.y, d.y, d.y + d.h - 1.0)
@@ -64,7 +67,7 @@ pub fn display_at_point(list: Vec<Display>, p: Point) -> Display {
 }
 
 pub fn display_at(list: Vec<Display>, p: geo.Point) -> Display {
-    let best = list[0]
+    let best = NOWHERE
     let least = std.f64.INFINITY
     for d in list {
         let far = away(p.x.to_f64(), d.area.x.to_f64(), (d.area.right() - 1).to_f64()) + away(p.y.to_f64(), d.area.y.to_f64(), (d.area.bottom() - 1).to_f64())

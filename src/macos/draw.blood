@@ -99,6 +99,8 @@ priv fn font_weight(w: u32) -> f64 {
 }
 
 priv fn typeset(s: str, size: f32, weight: u32) -> u64 needs { Painting } {
+    let pool = Runtime.pool_push()
+    defer Runtime.pool_pop(pool)
     let look = Collections.dictionary(Collections.dictionary_class())
     Collections.put(look, Kit.system_font(Kit.font_class(), size.to_f64(), font_weight(weight)), constant(c"kCTFontAttributeName"))
     Collections.put(look, Collections.switch(Collections.number_class(), 1), constant(c"kCTForegroundColorFromContextAttributeName"))
@@ -249,8 +251,10 @@ pub layer os.Draw.MacOs: os.Draw needs { Painting } {
         let _ = Graphics.lock(picture, READ_ONLY)
         let whole = borrow_image(g, picture)
         let part = Graphics.crop(whole, frame(seen))
+        let pool = Runtime.pool_push()
         let soft = Kit.blurred(Kit.clamped(Kit.filter_image(Kit.filter_image_class(), part)), sigma.to_f64())
         let done = Kit.finish_filter(id(g.macos.filters), soft, frame(geo.Rect { x: 0, y: 0, ..seen }))
+        Runtime.pool_pop(pool)
         if done != 0 { upright(target(g).context, done, frame(seen)) }
         release(part)
         release(whole)
@@ -281,6 +285,8 @@ pub layer os.Draw.MacOs: os.Draw needs { Painting } {
     fn caption(g: os.Device, s: str, r: geo.Rect, size: f32, weight: u32, c: u32) fails { os.Failed } { write_in(g, s, r, size, weight, c, false) }
 
     fn icon(g: os.Device, code: u32, r: geo.Rect, size: f32, c: u32) fails { os.Failed } {
+        let pool = Runtime.pool_push()
+        defer Runtime.pool_pop(pool)
         let plain = Kit.symbol(Kit.image_class(), text(symbol_name(code)), 0)
         if plain == 0 { fail os.Failed { what: "icon", code: code.to_i32() } }
         let color = Kit.color(Kit.color_class(), channel(c, 16), channel(c, 8), channel(c, 0), 1.0)

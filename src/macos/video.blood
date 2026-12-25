@@ -20,7 +20,6 @@ pub extern service Movies {
     fn fill_block(@ptr from: [i16], block: u64, at: u64, n: u64) -> i32 = "CMBlockBufferReplaceDataBytes"
     fn copy_sound(block: u64, from: u64, n: u64, @ptr mut to: [i16]) -> i32 = "CMBlockBufferCopyDataBytes"
     fn make_sound(allocator: u64, block: u64, format: u64, n: i64, move at: MediaTime, packets: u64, mut out: u64) -> i32 = "CMAudioSampleBufferCreateReadyWithPacketDescriptions"
-    fn drop_tags(pixels: u64) = "CVBufferRemoveAllAttachments"
     @objc_class("AVAssetWriter") fn writer_class() -> Id
     @objc_class("AVAssetWriterInput") fn writer_input_class() -> Id
     @objc_class("AVAssetWriterInputPixelBufferAdaptor") fn adaptor_class() -> Id
@@ -164,6 +163,7 @@ priv fn Writer.free(w: Writer) needs { Filming } {
 priv fn Writer.end(w: Writer) needs { Filming } fails { os.Failed } {
     let pool = Runtime.pool_push()
     defer Runtime.pool_pop(pool)
+    if Movies.status(id(w.file)) != WRITING { fail os.Failed { what: "finishing the video", code: error_code(id(w.file)) } }
     let n = std.ffi.Ptr.from_raw<i64>(w.count).read()
     Movies.end_at(id(w.file), MediaTime { value: n, scale: w.fps.to_i32() })
     Movies.mark_finished(id(w.picture))
@@ -231,7 +231,6 @@ pub layer os.Video.MacOs: os.Video needs { Filming } {
         let pool = Runtime.pool_push()
         defer Runtime.pool_pop(pool)
         w.macos.wait_for(w.macos.picture, "writing the video")?
-        Movies.drop_tags(texture)
         if Movies.add_picture(id(w.macos.frames), texture, MediaTime { value: n, scale: w.macos.fps.to_i32() }) == 0 {
             fail os.Failed { what: "writing the video", code: error_code(id(w.macos.file)) }
         }

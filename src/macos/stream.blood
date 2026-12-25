@@ -15,8 +15,10 @@ pub struct Capture { stream: u64 = 0, sink: u64 = 0, look: u64 = 0 }
 pub struct Input { stream: u64 = 0, sink: u64 = 0, look: u64 = 0, next: i64 = 0 }
 
 pub extern service Samples {
+    @target(os: "macos")
     @c_symbol("bloodsnap_sample")
     fn arrived() -> std.ffi.CFn<fn(u64, u64, u64, u64, i64) -> ()>
+    @target(os: "macos")
     @c_symbol("bloodsnap_stream_ended")
     fn ended() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> ()>
     fn make_object(class: Id, extra: u64) -> u64 = "class_createInstance"
@@ -29,6 +31,7 @@ pub extern service Samples {
     fn format(sample: u64) -> u64 = "CMSampleBufferGetFormatDescription"
     fn sound_format(format: u64) -> u64 = "CMAudioFormatDescriptionGetStreamBasicDescription"
     fn data(sample: u64) -> u64 = "CMSampleBufferGetDataBuffer"
+    fn drop_tags(pixels: u64) = "CVBufferRemoveAllAttachments"
     fn data_length(block: u64) -> u64 = "CMBlockBufferGetDataLength"
     fn copy_data(block: u64, from: u64, n: u64, @ptr mut to: [f32]) -> i32 = "CMBlockBufferCopyDataBytes"
     @objc_class("SCStream") fn stream_class() -> Id
@@ -96,7 +99,12 @@ pub fn sample_arrived(me: u64, name: u64, stream: u64, sample: u64, kind: i64) {
 @target(os = "macos")
 @c_fn("bloodsnap_stream_ended")
 pub fn stream_ended(me: u64, name: u64, stream: u64, error: u64) {
-    provide { std.Unsafe, Samples } { std.ffi.MutPtr.from_raw<u64>(Samples.extra(me)).write_at(ENDED, 1) }
+    provide { std.Unsafe, Samples } {
+        let at = Samples.extra(me)
+        Samples.lock(at)
+        std.ffi.MutPtr.from_raw<u64>(at).write_at(ENDED, 1)
+        Samples.unlock(at)
+    }
 }
 
 priv fn new_sink() -> u64 needs { Streaming } {
@@ -120,7 +128,13 @@ priv fn take_samples(sink: u64) -> Vec<u64> needs { Streaming } {
     out
 }
 
-priv fn has_stopped(sink: u64) -> bool needs { Streaming } { std.ffi.Ptr.from_raw<u64>(Samples.extra(sink)).read_at(ENDED) != 0 }
+priv fn has_stopped(sink: u64) -> bool needs { Streaming } {
+    let at = Samples.extra(sink)
+    Samples.lock(at)
+    let ended = std.ffi.Ptr.from_raw<u64>(at).read_at(ENDED) != 0
+    Samples.unlock(at)
+    ended
+}
 
 priv fn start_stream(filter: u64, look: Id, kind: i64) -> (u64, u64) needs { Streaming } fails { os.Failed } {
     let sink = new_sink()
@@ -138,10 +152,11 @@ priv fn start_stream(filter: u64, look: Id, kind: i64) -> (u64, u64) needs { Str
     (stream, sink)
 }
 
+// Without an answer the stream can still send samples to the sink, so both stay.
 priv fn stop_stream(stream: u64, sink: u64, look: u64) needs { Streaming } {
     let r = new_failure()
     Samples.stop(id(stream), r.block)
-    let _ = try r.result("screen capture", 5)
+    if (try r.result("screen capture", 5)) is .Err(e) && e.code == TIMED_OUT { return }
     for s in take_samples(sink) { release(s) }
     release(stream)
     release(sink)
@@ -196,7 +211,10 @@ pub fn Capture.newest(c: Capture, area: geo.Rect) -> Option<u64> needs { Streami
     let pixels = Sharing.sample_image(list[0])
     defer release(list[0])
     let all = geo.Rect { x: 0, y: 0, w: Graphics.width(pixels).to_i32(), h: Graphics.height(pixels).to_i32() }
-    if area == all { return .Some(Runtime.retain(pixels)) }
+    if area == all {
+        Samples.drop_tags(pixels)
+        return .Some(Runtime.retain(pixels))
+    }
     let out = make_texture(area.w, area.h)?
     let seen = geo.intersect(area, all)
     if seen != area { blacken(out) }
@@ -206,14 +224,14 @@ pub fn Capture.newest(c: Capture, area: geo.Rect) -> Option<u64> needs { Streami
 
 pub fn Capture.stop(c: Capture) needs { Streaming } { stop_stream(c.stream, c.sink, c.look) }
 
+// The first time, macOS asks the person and this fails at once, so a recording never waits for the answer.
 priv fn ask_microphone() needs { Streaming } fails { os.Failed } {
     let kind = text("soun")
     let answer = Samples.may_hear(Samples.device_class(), kind)
     if answer == UNDECIDED {
         let r = new_signal()
         Samples.ask_to_hear(Samples.device_class(), kind, r.block)
-        let _ = r.result("microphone permission", 120)?
-        answer = Samples.may_hear(Samples.device_class(), kind)
+        Blocks.let_go(r.block)
     }
     if answer != ALLOWED { fail os.Failed { what: "microphone permission", code: answer.to_i32() } }
 }

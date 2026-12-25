@@ -3,7 +3,7 @@
 source "$(dirname "$0")/checks.sh"
 grown() { echo "$1: $2 MB, then $3 MB"; within "$1, MB more" "$(echo "$3 - $2" | bc)" -500 "$4"; }
 
-drive scene 100 120 400 300 moving &
+"$driver" scene 100 120 400 300 moving &
 start_app
 drive key 19 cmd shift
 drive await
@@ -17,7 +17,7 @@ sleep 10
 recorder=$(pgrep -f record-session)
 before=$(drive memory "$recorder")
 sleep 60
-grown "a minute of recording" "$before" "$(drive memory "$recorder")" 15
+grown "a minute of recording" "$before" "$(drive memory "$recorder")" 10
 drive click 468 450
 sleep 3
 finish

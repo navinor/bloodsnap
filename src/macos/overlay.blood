@@ -104,6 +104,7 @@ pub layer os.Overlay.MacOs: os.Overlay needs { Showing, os.Gpu } {
         let made = Windows.init(Windows.alloc(panel_class()), flipped(d.to_points(area)), NONACTIVATING, BUFFERED, 0)
         if made == 0 { fail os.Failed { what: "window", code: 0 } }
         let w = id(made)
+        errdefer release(made)
         Windows.release_when_closed(w, 0)
         Windows.set_level(w, ABOVE_ALL)
         Windows.set_opaque(w, 0)
@@ -120,9 +121,10 @@ pub layer os.Overlay.MacOs: os.Overlay needs { Showing, os.Gpu } {
         let view = Windows.content(w)
         Windows.set_layer(view, layer.raw())
         Windows.wants_layer(view, 1)
-        let state = Runtime.calloc(1, 24)
         let front = screen_texture(g, area.w, area.h)?
+        errdefer release(front)
         let back = screen_texture(g, area.w, area.h)?
+        let state = Runtime.calloc(1, 24)
         std.ffi.MutPtr.from_raw<Buffers>(state).write(Buffers { front, back })
         os.Surface { macos: Surface { window: made, layer: layer.raw(), state, scale: d.scale, pause: (10_000_000.0 / d.rate).to_i64() }, area }
     }
@@ -161,21 +163,31 @@ pub layer os.Overlay.MacOs: os.Overlay needs { Showing, os.Gpu } {
     fn scale(s: os.Surface) -> f32 { s.macos.scale.to_f32() }
 
     fn show(s: os.Surface) {
+        let pool = Runtime.pool_push()
+        defer Runtime.pool_pop(pool)
         Windows.show_with_keys(id(s.macos.window), 0)
         Windows.flush(Windows.transaction_class())
     }
 
     fn show_quietly(s: os.Surface) {
+        let pool = Runtime.pool_push()
+        defer Runtime.pool_pop(pool)
         Windows.be_quiet(id(s.macos.window), 1)
         Windows.show(id(s.macos.window))
         Windows.flush(Windows.transaction_class())
     }
 
     fn move_to(s: os.Surface, to: geo.Rect) {
+        let pool = Runtime.pool_push()
+        defer Runtime.pool_pop(pool)
         let d = display_at(displays(), geo.Point { x: to.x + to.w / 2, y: to.y + to.h / 2 })
         Windows.set_frame(id(s.macos.window), flipped(d.to_points(to)), 0)
         Windows.show(id(s.macos.window))
     }
 
-    fn hide(s: os.Surface) { Windows.hide(id(s.macos.window), 0) }
+    fn hide(s: os.Surface) {
+        let pool = Runtime.pool_push()
+        defer Runtime.pool_pop(pool)
+        Windows.hide(id(s.macos.window), 0)
+    }
 }

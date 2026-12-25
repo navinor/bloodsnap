@@ -160,9 +160,6 @@ case "await":
     }
     print("no overlay after 15 s")
     exit(1)
-case "bar":
-    guard let bar = appWindows().filter({ $0.level == 1000 }).map(\.frame).min(by: { $0.width * $0.height < $1.width * $1.height }) else { exit(1) }
-    print("\(Int(bar.minX)) \(Int(bar.minY)) \(Int(bar.width)) \(Int(bar.height))")
 case "wander":
     for i in 0..<Int(args[1])! {
         CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: CGPoint(x: 100 + i * 7 % 700, y: 100 + i * 3 % 500), mouseButton: .left)!.post(tap: .cghidEventTap)

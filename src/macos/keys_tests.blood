@@ -1,0 +1,24 @@
+namespace macos
+
+priv fn typing(keys: Vec<(u16, u32)>) -> Vec<u32> {
+    let out = Vec.filled<u32>(128, 0)
+    for k in keys { out[k.0.to_u64()] = k.1 }
+    out
+}
+
+test "a keyboard without Latin letters has them where a US keyboard does" {
+    let russian = typing([(18, 0x31), (19, 0x32)])
+    assert key_on(russian, 8) == 0x43 && key_on(russian, 1) == 0x53 && key_on(russian, 6) == 0x5a && key_on(russian, 40) == 0x4b
+    assert key_on(russian, 19) == 0x32 && key_on(russian, 36) == 0x0d && key_on(russian, 41) == 0 && key_on(russian, 179) == 0
+}
+
+test "a layout that moves letters has each letter in one place only" {
+    let dvorak = typing([(44, 0x5a), (34, 0x43), (7, 0x51), (8, 0x4a), (41, 0x53)])
+    assert key_on(dvorak, 44) == 0x5a && key_on(dvorak, 34) == 0x43
+    assert key_on(dvorak, 6) == 0 && key_on(dvorak, 1) == 0
+}
+
+test "a layout that types digits with Shift still has them as shortcuts" {
+    let french = typing([(0, 0x51), (12, 0x41), (6, 0x57), (13, 0x5a)])
+    assert key_on(french, 18) == 0x31 && key_on(french, 29) == 0x30 && key_on(french, 12) == 0x41
+}

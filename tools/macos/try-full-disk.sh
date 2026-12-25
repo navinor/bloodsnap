@@ -6,14 +6,16 @@ hdiutil create -size 12m -fs HFS+ -volname small "$image" > /dev/null
 mkdir -p "$support/temp"
 hdiutil attach "$image" -mountpoint "$support/temp" -nobrowse > /dev/null
 
-drive scene 100 120 400 300 moving &
+"$driver" scene 100 120 400 300 moving &
 start_app
 drive key 19 cmd shift
 drive await
 drive click 475 34
 drive drag 100 120 499 419
 sleep 5
-cat /dev/zero > "$support/temp/full" 2> /dev/null
+# The app cleans up files in this folder, but not folders.
+mkdir "$support/temp/full"
+cat /dev/zero > "$support/temp/full/zeros" 2> /dev/null
 df -k "$support/temp" | tail -1
 sleep 3
 step 1-disk-full 0
@@ -23,7 +25,7 @@ same "messages about the full disk" "$(windows 8)" 1
 drive key 36
 sleep 1
 drive key 53
-rm "$support/temp/full"
+rm -r "$support/temp/full"
 drive key 19 cmd shift
 drive await
 drive key 53

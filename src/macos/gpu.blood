@@ -88,6 +88,8 @@ pub fn borrow_image(g: os.Device, pixels: u64) -> u64 needs { Painting } {
 }
 
 pub fn make_texture(w: i32, h: i32) -> u64 needs { Painting } fails { os.Failed } {
+    let pool = Runtime.pool_push()
+    defer Runtime.pool_pop(pool)
     let options = Collections.dictionary(Collections.dictionary_class())
     Collections.put(options, Collections.dictionary(Collections.dictionary_class()).raw(), constant(c"kCVPixelBufferIOSurfacePropertiesKey"))
     let out: u64 = 0
@@ -116,6 +118,8 @@ pub fn blacken(texture: u64) needs { Painting } {
 
 pub layer os.Gpu.MacOs: os.Gpu needs { Painting } {
     fn open() -> os.Device fails { os.Failed } {
+        let pool = Runtime.pool_push()
+        defer Runtime.pool_pop(pool)
         let space = Graphics.color_space(constant(c"kCGColorSpaceSRGB"))
         if space == 0 { fail os.Failed { what: "color space", code: 0 } }
         let filters = Runtime.retain(Kit.filter_context(Kit.filter_context_class()).raw())

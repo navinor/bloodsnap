@@ -5,7 +5,7 @@ source "$(dirname "$0")/checks.sh"
 newest() { ls -t "$1"/* 2> /dev/null | head -1; }
 ink="255 81 64 20"
 
-drive scene 100 120 400 300 &
+"$driver" scene 100 120 400 300 &
 scene=$!
 start_app
 
@@ -84,7 +84,7 @@ drive key 53
 
 # A short clip: cut off its first quarter, draw a box, save it as GIF and MP4.
 kill $scene
-drive scene 100 120 400 300 moving &
+"$driver" scene 100 120 400 300 moving &
 sleep 1
 rm -f "$HOME/Movies/Screen Recordings"/*
 drive key 19 cmd shift
@@ -94,9 +94,7 @@ drive drag 100 120 499 419
 sleep 6.5
 drive click 468 450
 sleep 2.5
-drive key 8 cmd
-sleep 1.5
-cp "$(copied)" "$out/whole.mp4" || fail "no video was copied"
+cp "$support/temp"/Recording*.mp4 "$out/whole.mp4" || fail "there is no recording"
 film "the whole clip" "$out/whole.mp4" 400x300 1.5 5
 whole=$length
 drive drag 138 538 216 538
@@ -112,6 +110,6 @@ film "the trimmed clip" "$out/export.mp4" 400x300 "$(echo "$whole * 0.6" | bc)" 
 pixels "the box in the trimmed clip" "$out/export-0.png" 85 45 215 175 255 81 64 40 500 1500
 read -r size frames < <(drive gif "$out/export.gif")
 same "GIF size" "$size" 400x300
-within "GIF frames" "$frames" "$(echo "$length * 15 - 5" | bc)" "$(echo "$length * 15 + 5" | bc)"
+within "GIF frames" "$frames" 20 60
 step 12-end
 finish

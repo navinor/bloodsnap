@@ -56,18 +56,30 @@ priv fn typed_by(code: u16) -> u32 needs { Base, Keyboard } {
     if n == 1 { units[0].to_u32() } else { 0 }
 }
 
-// Digits need Shift on some layouts, so they fall back to where a US keyboard has them.
+// Where a US keyboard has 0 to 9 and A to Z.
 const DIGITS: [u16; 10] = [29, 18, 19, 20, 21, 23, 22, 26, 28, 25]
+const LETTERS: [u16; 26] = [0, 11, 8, 2, 14, 3, 5, 4, 34, 38, 40, 37, 46, 45, 31, 35, 12, 15, 1, 17, 32, 9, 13, 7, 16, 6]
 
-pub fn shared_key(code: u16) -> u32 needs { Base, Keyboard } {
-    for k in KEYS { if k.0 == code { return k.1 } }
-    let key = letter(typed_by(code))
-    if key != 0 { return key }
-    for i in 0..DIGITS.len() { if DIGITS[i] == code { return 0x30 + i.to_u32() } }
-    0
+priv fn layout() -> Vec<u32> needs { Base, Keyboard } {
+    let out: Vec<u32> = []
+    for code in 0u16..128 { out.push(letter(typed_by(code))) }
+    out
 }
 
+// Some layouts type no digits without Shift, and some no Latin letters at all. Those keys count as on a US keyboard.
+pub fn key_on(typed: Vec<u32>, code: u16) -> u32 {
+    for k in KEYS { if k.0 == code { return k.1 } }
+    let key = typed.get_cloned(code.to_u64()) ?? 0
+    if key != 0 { return key }
+    for i in 0..DIGITS.len() { if DIGITS[i] == code { key = 0x30 + i.to_u32() } }
+    for i in 0..LETTERS.len() { if LETTERS[i] == code { key = 0x41 + i.to_u32() } }
+    if typed.contains(key) { 0 } else { key }
+}
+
+pub fn shared_key(code: u16) -> u32 needs { Base, Keyboard } { key_on(layout(), code) }
+
 pub fn mac_key(key: u32) -> Option<u16> needs { Base, Keyboard } {
-    for code in 0u16..128 { if shared_key(code) == key { return .Some(code) } }
+    let typed = layout()
+    for code in 0u16..128 { if key_on(typed, code) == key { return .Some(code) } }
     .None
 }

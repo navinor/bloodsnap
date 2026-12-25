@@ -4,7 +4,7 @@
 source "$(dirname "$0")/checks.sh"
 echo "microphone=on" > "$settings"
 
-drive scene 100 120 400 300 moving &
+"$driver" scene 100 120 400 300 moving &
 start_app
 
 record() {
@@ -46,5 +46,4 @@ drive key 19 cmd shift
 drive await
 step after-a-crash 0
 drive key 53
-pkill -f record-session
 finish

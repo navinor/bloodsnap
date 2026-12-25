@@ -7,7 +7,7 @@ allow() { sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" "INSE
 running() { pgrep -x bloodsnap > /dev/null || fail "the app is not running: $1"; }
 quit() { killall bloodsnap; sleep 1; }
 
-drive scene 100 120 400 300 moving &
+"$driver" scene 100 120 400 300 moving &
 open -n --stderr "$out/app.txt" "$app"
 step 1-first-start 4
 running "after the first start"

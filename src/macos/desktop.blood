@@ -104,6 +104,7 @@ pub extern service System {
     fn folders(kind: u64, domain: u64, whole: u8) -> u64 = "NSSearchPathForDirectoriesInDomains"
     fn create(path: std.ffi.CStr, mode: u16) -> i32 = "creat"
     fn hold(file: i32, how: i32) -> i32 = "flock"
+    fn set_up(file: i32, how: u64) -> i32 = "ioctl"
     fn seconds(out: u64) -> i64 = "time"
     fn local_time(mut seconds: i64, mut out: CalendarTime) -> u64 = "localtime_r"
     fn may_capture() -> u8 = "CGPreflightScreenCaptureAccess"
@@ -124,6 +125,7 @@ const HOTKEY_PRESSED: u32 = 5
 const DIRECT_OBJECT: u32 = 0x2d2d2d2d
 const HOTKEY_TYPE: u32 = 0x686b6964
 const HOTKEY_EXCLUSIVE: u32 = 1
+const CLOSE_IN_CHILDREN: u64 = 0x2000_6601
 const PERMISSION_PAGE: str = "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"
 const FIRST_BUTTON: i64 = 1000
 
@@ -158,6 +160,7 @@ priv fn take_place() -> Option<u64> needs { Desk } fails { os.Failed } {
         System.create(std.ffi.CStr.from_str(path) ?? fail os.Failed { what: "app folder", code: 0 }, 0x180)
     }
     if file < 0 { fail os.Failed { what: "app folder", code: 0 } }
+    let _ = System.set_up(file, CLOSE_IN_CHILDREN)
     if System.hold(file, 6) != 0 { return .None }
     .Some(file.to_u64())
 }
@@ -187,7 +190,9 @@ priv fn add_tray() -> Tray needs { Desk } fails { os.Failed } {
     let _ = Windows.add_method(class, Windows.selector(c"pick:"), System.pick().raw(), c"v@:@")
     Windows.register_class(class)
     let target = Session.make(class).raw()
+    errdefer release(target)
     let menu = Session.make(Session.menu_class())
+    defer release(menu.raw())
     Session.auto_enable(menu, 0)
     add_choice(menu, 0, "Bloodsnap v${version.NUMBER}", 0)
     Session.add(menu, Session.separator(Session.menu_item_class()))
@@ -197,6 +202,10 @@ priv fn add_tray() -> Tray needs { Desk } fails { os.Failed } {
     Session.add(menu, Session.separator(Session.menu_item_class()))
     add_choice(menu, target, "Quit Bloodsnap", 4)
     let item = Runtime.retain(Session.add_item(Session.bar(Session.bar_class()), -2.0))
+    errdefer {
+        Session.remove_item(Session.bar(Session.bar_class()), item)
+        release(item)
+    }
     let button = Session.button(id(item))
     Session.set_image(button, Kit.symbol(Kit.image_class(), text("camera.viewfinder"), text("Bloodsnap")))
     Session.set_tip(button, text("Bloodsnap v${version.NUMBER}"))

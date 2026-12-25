@@ -4,7 +4,7 @@ source "$(dirname "$0")/checks.sh"
 echo "quick_key=Cmd+Option+K" > "$settings"
 
 drive layout Russian
-drive scene 100 120 400 300 &
+"$driver" scene 100 120 400 300 &
 start_app
 drive key 40 cmd option
 drive await
