@@ -13,7 +13,7 @@ sleep 2
 step 1-started 0
 
 "$drive" key 18 cmd shift
-sleep 1.2
+"$drive" await | tee "$out/speed.txt"
 "$drive" move 300 270
 step 2-overlay
 "$drive" drag 250 200 349 319 hold
@@ -24,15 +24,18 @@ sleep 1
 "$drive" pixels "$out/quick-copy.png" 0 0 49 69 50 69 49 70 50 70 99 119 | tee -a "$out/quick-copy.txt"
 
 "$drive" key 19 cmd shift
-step 4-full-bar 1.2
+"$drive" await | tee -a "$out/speed.txt"
+step 4-full-bar 0
 "$drive" click 200 200
 step 5-editor
 "$drive" windows > "$out/windows.txt"
 "$drive" key 53
 step 6-closed
 
-kill -0 $pid && echo "app is still running" | tee -a "$out/app.txt"
+alive=0
+kill -0 $pid && alive=1 && echo "app is still running" | tee -a "$out/app.txt"
 kill $pid $scene
 wait $pid
 echo "app ended with $?" | tee -a "$out/app.txt"
 cat "$out/app.txt"
+[ $alive = 1 ]

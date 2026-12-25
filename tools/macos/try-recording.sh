@@ -16,7 +16,7 @@ pid=$!
 sleep 2
 
 "$drive" key 19 cmd shift
-sleep 1.2
+"$drive" await | tee "$out/speed.txt"
 "$drive" click 475 34
 step 1-record-chosen
 "$drive" drag 100 120 499 419
@@ -41,10 +41,12 @@ if [ -n "$file" ]; then
 fi
 "$drive" windows > "$out/windows.txt"
 
-kill -0 $pid && echo "app is still running" | tee -a "$out/app.txt"
+alive=0
+kill -0 $pid && alive=1 && echo "app is still running" | tee -a "$out/app.txt"
 kill $sound $scene
 killall afplay
 kill $pid
 wait $pid
 echo "app ended with $?" | tee -a "$out/app.txt"
 cat "$out/app.txt"
+[ $alive = 1 ]

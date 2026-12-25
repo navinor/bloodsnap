@@ -15,7 +15,7 @@ sleep 2
 
 # The tools next to a shot of the test window: pen, highlighter, arrow, box, text, blur, crop, color, undo.
 "$drive" key 19 cmd shift
-sleep 1.2
+"$drive" await | tee -a "$out/speed.txt"
 "$drive" click 300 270
 sleep 0.4
 "$drive" click 69 139; "$drive" drag 120 140 240 180
@@ -40,7 +40,7 @@ echo "saved: $file" | tee "$out/saved.txt"
 
 # The settings, and a new shortcut for quick copy: Cmd+Option+K.
 "$drive" key 19 cmd shift
-sleep 1.2
+"$drive" await | tee -a "$out/speed.txt"
 "$drive" click 570 34
 step 5-settings
 "$drive" click 582 634
@@ -54,12 +54,13 @@ sleep 0.3
 "$drive" key 53
 sleep 0.5
 "$drive" key 40 cmd option
-step 8-new-shortcut-works 1.2
+"$drive" await | tee -a "$out/speed.txt"
+step 8-new-shortcut-works 0
 "$drive" key 53
 
 # A short clip: cut off its first quarter, draw a box, save it as MP4 and GIF.
 "$drive" key 19 cmd shift
-sleep 1.2
+"$drive" await | tee -a "$out/speed.txt"
 "$drive" click 475 34
 "$drive" drag 100 120 499 419
 sleep 6.5
@@ -79,8 +80,10 @@ for file in "$HOME/Movies/Screen Recordings"/*; do cp "$file" "$out/export.${fil
 [ -f "$out/export.gif" ] && file "$out/export.gif" | tee -a "$out/export.txt"
 step 12-end
 
-kill -0 $pid && echo "app is still running" | tee -a "$out/app.txt"
+alive=0
+kill -0 $pid && alive=1 && echo "app is still running" | tee -a "$out/app.txt"
 kill $scene $pid
 wait $pid
 echo "app ended with $?" | tee -a "$out/app.txt"
 cat "$out/app.txt"
+[ $alive = 1 ]

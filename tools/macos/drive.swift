@@ -123,6 +123,19 @@ case "movie":
         peak = max(peak, top)
     }
     print("decoded \(frames) frames, \(different) of them different, sound peak \(peak), first heard at \(loud) s")
+case "await":
+    let start = Date()
+    while Date().timeIntervalSince(start) < 15 {
+        let list = CGWindowListCopyWindowInfo(.optionOnScreenOnly, 0) as! [[String: Any]]
+        if list.contains(where: { ($0["kCGWindowOwnerName"] as? String)?.lowercased() == "bloodsnap" && $0["kCGWindowLayer"] as? Int == 1000 }) {
+            print("overlay up after \(Int(Date().timeIntervalSince(start) * 1000)) ms")
+            pause(400)
+            exit(0)
+        }
+        pause(5)
+    }
+    print("no overlay after 15 s")
+    exit(1)
 case "windows":
     for w in CGWindowListCopyWindowInfo(.optionOnScreenOnly, 0) as! [[String: Any]] {
         print("\(w["kCGWindowOwnerName"] ?? "?") level \(w["kCGWindowLayer"]!) \(w["kCGWindowBounds"]!)".replacingOccurrences(of: "\n", with: " "))

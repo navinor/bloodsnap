@@ -15,6 +15,7 @@ pub extern service Blocks {
     fn wait(s: u64, until: u64) -> i64 = "dispatch_semaphore_wait"
     fn deadline(from: u64, ns: i64) -> u64 = "dispatch_time"
     fn drop(s: u64) = "dispatch_release"
+    fn let_go(block: u64) = "_Block_release"
 }
 
 pub bundle Waiting = { Base, Blocks }
@@ -27,15 +28,15 @@ pub extern service Errors {
 }
 
 const HEADER: u64 = 4
-const GLOBAL: u64 = 0x1000_0000
+const COUNTED: u64 = 0x100_0002
 
 // Block layout: https://clang.llvm.org/docs/Block-ABI-Apple.html
 pub fn new_block(code: u64, held: u64) -> u64 needs { Base } {
     let info = (HEADER + held) * 8
     let at = Runtime.calloc(1, info + 16)
     let word = std.ffi.MutPtr.from_raw<u64>(at)
-    word.write_at(0, Runtime.symbol(EVERY_IMAGE, c"_NSConcreteGlobalBlock"))
-    word.write_at(1, GLOBAL)
+    word.write_at(0, Runtime.symbol(EVERY_IMAGE, c"_NSConcreteMallocBlock"))
+    word.write_at(1, COUNTED)
     word.write_at(2, code)
     word.write_at(3, at + info)
     word.write_at(HEADER + held + 1, info)
@@ -74,16 +75,16 @@ pub fn new_failure() -> Reply needs { Waiting } { reply_to(Blocks.failed().raw()
 // For blocks whose arguments are not objects.
 pub fn new_signal() -> Reply needs { Waiting } { reply_to(Blocks.over().raw()) }
 
-// A reply that comes after the time limit still writes to the block, so only an answered block is freed.
+// The system can hold the block a little longer than the answer takes, so the block counts its owners.
 pub fn Reply.result(r: Reply, what: str, seconds: i64) -> u64 needs { Waiting, Errors } fails { os.Failed } {
     let word = std.ffi.Ptr.from_raw<u64>(r.block)
+    defer Blocks.let_go(r.block)
     if Blocks.wait(word.read_at(4), Blocks.deadline(0, seconds * 1_000_000_000)) != 0 {
         fail os.Failed { what: "$what timed out", code: 0 }
     }
     let result = word.read_at(5)
     let error = word.read_at(6)
     Blocks.drop(word.read_at(4))
-    Runtime.free(r.block)
     if error != 0 {
         let code = Errors.code(id(error)).to_i32()
         release(error)
