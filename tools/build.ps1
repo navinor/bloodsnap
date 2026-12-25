@@ -16,7 +16,7 @@ try {
     & $rc /no-preprocess /fo .build\bloodsnap.res .build\bloodsnap.rc
     if ($LASTEXITCODE -ne 0) { throw 'Icon compilation failed' }
     $env:_LINK_ = '/SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup /FORCE:MULTIPLERES .build\bloodsnap.res delayimp.lib /DELAYLOAD:MFPlat.DLL /DELAYLOAD:MFReadWrite.dll'
-    blood build bloodsnap.main --release -o bloodsnap.exe
+    blood build bloodsnap.main --release --opt s --lto full -o bloodsnap.exe
     if ($LASTEXITCODE -ne 0) { throw 'Bloodsnap build failed' }
 } finally {
     $env:BLOOD_CC = $oldCompiler
