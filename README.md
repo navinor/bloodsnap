@@ -12,6 +12,8 @@
   <a href="#install">Install</a> · <a href="#use">Use</a> · <a href="#settings">Settings</a> · <a href="#how-it-works">How it works</a> · <a href="#build">Build</a>
 </p>
 
+**Bloodsnap is quick.** It grabs your screen within a few milliseconds of the key press, so you get the moment you meant to catch. The whole app is about 600 KB.
+
 Press **Print Screen** (`PrtSc`), drag, and the picture is on your clipboard. Press **Ctrl+PrtSc** to mark it up, or to record that part of the screen as an MP4 or GIF.
 
 <p align="center">
@@ -87,7 +89,7 @@ Bloodsnap keeps your choices in `%LOCALAPPDATA%\Bloodsnap\settings.ini`.
 
 ## How it works
 
-Bloodsnap opens Direct3D once at startup and keeps it open, because creating the device takes about 160 ms and would delay every shot. A hotkey then reads the next frame Windows presents through desktop duplication. HDR capture, rotated screens, screens on a second graphics card and recordings use Windows Graphics Capture.
+Bloodsnap opens Direct3D once at startup and keeps it open, because creating the device takes about 160 ms and would delay every shot. A hotkey then reads the next frame Windows presents through desktop duplication, which took 1 to 6 ms at 2560 x 1600 on an RTX 5060 laptop. HDR capture, rotated screens, screens on a second graphics card and recordings use Windows Graphics Capture.
 
 Recording and trimming run in a second process that exits when the clip closes, so Windows takes back all the media memory.
 
@@ -97,11 +99,11 @@ You need [Blood](https://github.com/anomalyco/blood) `0.0.23`, Clang 16 or newer
 
 ```powershell
 blood check
-blood test --skip-tag desktop
+blood test --skip-tag gpu
 powershell -ExecutionPolicy Bypass -File tools\build.ps1
 ```
 
-Tests tagged `desktop` need a real screen, graphics card and audio device. Plain `blood test` runs them too, and it replaces what is on your clipboard.
+Tests tagged `gpu` make real videos, so they need a graphics card. Plain `blood test` runs them too, and it replaces what is on your clipboard.
 
 To publish a release, push a tag such as `v1.0.0`. CI builds the installer and the zip, installs and removes the result once, and attaches both files to a new GitHub release.
 
