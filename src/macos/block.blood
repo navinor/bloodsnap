@@ -4,6 +4,12 @@ pub extern service Blocks {
     @target(os: "macos")
     @c_symbol("bloodsnap_block_done")
     fn done() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>
+    @target(os: "macos")
+    @c_symbol("bloodsnap_block_failed")
+    fn failed() -> std.ffi.CFn<fn(u64, u64) -> ()>
+    @target(os: "macos")
+    @c_symbol("bloodsnap_block_over")
+    fn over() -> std.ffi.CFn<fn(u64) -> ()>
     fn semaphore(n: i64) -> u64 = "dispatch_semaphore_create"
     fn signal(s: u64) -> i64 = "dispatch_semaphore_signal"
     fn wait(s: u64, until: u64) -> i64 = "dispatch_semaphore_wait"
@@ -15,6 +21,10 @@ pub bundle Waiting = { Base, Blocks }
 
 @derive(Copy)
 pub struct Reply { block: u64 }
+
+pub extern service Errors {
+    @objc("code") fn code(e: Id) -> i64
+}
 
 const HEADER: u64 = 4
 const GLOBAL: u64 = 0x1000_0000
@@ -43,11 +53,26 @@ pub fn block_done(me: u64, result: u64, error: u64) {
     }
 }
 
-pub fn new_reply() -> Reply needs { Waiting } {
-    let block = new_block(Blocks.done().raw(), 3)
+@target(os = "macos")
+@c_fn("bloodsnap_block_failed")
+pub fn block_failed(me: u64, error: u64) { block_done(me, 0, error) }
+
+@target(os = "macos")
+@c_fn("bloodsnap_block_over")
+pub fn block_over(me: u64) { block_done(me, 0, 0) }
+
+priv fn reply_to(code: u64) -> Reply needs { Waiting } {
+    let block = new_block(code, 3)
     std.ffi.MutPtr.from_raw<u64>(block).write_at(4, Blocks.semaphore(0))
     Reply { block }
 }
+
+pub fn new_reply() -> Reply needs { Waiting } { reply_to(Blocks.done().raw()) }
+
+pub fn new_failure() -> Reply needs { Waiting } { reply_to(Blocks.failed().raw()) }
+
+// For blocks whose arguments are not objects.
+pub fn new_signal() -> Reply needs { Waiting } { reply_to(Blocks.over().raw()) }
 
 // A reply that comes after the time limit still writes to the block, so only an answered block is freed.
 pub fn Reply.result(r: Reply, what: str, seconds: i64) -> u64 needs { Waiting, Errors } fails { os.Failed } {
@@ -68,6 +93,3 @@ pub fn Reply.result(r: Reply, what: str, seconds: i64) -> u64 needs { Waiting, E
     result
 }
 
-pub extern service Errors {
-    @objc("code") fn code(e: Id) -> i64
-}

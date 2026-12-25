@@ -6,7 +6,7 @@ Package {
     ffi: Ffi {
         symbols: ["*", "@indirect"]
         macos: Link {
-            frameworks: ["AppKit", "Carbon", "CoreImage", "CoreMedia", "CoreText", "CoreVideo", "IOSurface", "QuartzCore", "ScreenCaptureKit"]
+            frameworks: ["AVFoundation", "AppKit", "Carbon", "CoreImage", "CoreMedia", "CoreText", "CoreVideo", "IOSurface", "QuartzCore", "ScreenCaptureKit"]
         }
         windows: Link {
             libs: ["d3d11", "dxgi", "d2d1", "dwrite", "dcomp", "dwmapi", "mfplat", "mfreadwrite", "runtimeobject", "user32", "gdi32", "ole32", "oleaut32", "shell32", "advapi32", "winmm"]

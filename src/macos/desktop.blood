@@ -19,7 +19,6 @@ pub extern service Session {
     @objc_class("NSApplication") fn app_class() -> Id
     @objc_class("NSEvent") fn event_class() -> Id
     @objc_class("NSDate") fn date_class() -> Id
-    @objc_class("NSObject") fn object_class() -> Id
     @objc_class("NSStatusBar") fn bar_class() -> Id
     @objc_class("NSMenu") fn menu_class() -> Id
     @objc_class("NSMenuItem") fn menu_item_class() -> Id
@@ -182,7 +181,7 @@ priv fn add_choice(menu: Id, target: u64, title: str, tag: i64) needs { Desk } {
 priv fn add_tray() -> Tray needs { Desk } fails { os.Failed } {
     let pool = Runtime.pool_push()
     defer Runtime.pool_pop(pool)
-    let class = id(Windows.allocate_class(Session.object_class(), c"BloodsnapMenu", 0))
+    let class = id(Windows.allocate_class(Windows.object_class(), c"BloodsnapMenu", 0))
     let _ = Windows.add_method(class, Windows.selector(c"pick:"), System.pick().raw(), c"v@:@")
     Windows.register_class(class)
     let target = Session.make(class).raw()

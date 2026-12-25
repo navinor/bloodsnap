@@ -19,6 +19,7 @@ pub extern service Graphics {
     fn pitch(pixels: u64) -> u64 = "CVPixelBufferGetBytesPerRow"
     fn width(pixels: u64) -> u64 = "CVPixelBufferGetWidth"
     fn height(pixels: u64) -> u64 = "CVPixelBufferGetHeight"
+    fn fill_words(at: u64, @ptr word: [u32], bytes: u64) = "memset_pattern4"
     fn color_space(name: u64) -> u64 = "CGColorSpaceCreateWithName"
     fn context(data: u64, w: u64, h: u64, bits: u64, pitch: u64, space: u64, info: u32) -> u64 = "CGBitmapContextCreate"
     fn provider(info: u64, data: u64, n: u64, done: u64) -> u64 = "CGDataProviderCreateWithData"
@@ -96,6 +97,24 @@ pub fn make_texture(w: i32, h: i32) -> u64 needs { Painting } fails { os.Failed 
     out
 }
 
+pub fn copy_pixels(to: u64, x: i32, y: i32, from: u64, r: geo.Rect) needs { Painting } {
+    let _ = Graphics.lock(from, 0)
+    let _ = Graphics.lock(to, 0)
+    let source = Graphics.base(from) + r.x.to_u64() * 4
+    let dest = Graphics.base(to) + x.to_u64() * 4
+    for row in 0..r.h.to_u64() {
+        let _ = Runtime.copy(dest + (y.to_u64() + row) * Graphics.pitch(to), source + (r.y.to_u64() + row) * Graphics.pitch(from), r.w.to_u64() * 4)
+    }
+    let _ = Graphics.unlock(to, 0)
+    let _ = Graphics.unlock(from, 0)
+}
+
+pub fn blacken(texture: u64) needs { Painting } {
+    let _ = Graphics.lock(texture, 0)
+    Graphics.fill_words(Graphics.base(texture), [0xff000000], Graphics.pitch(texture) * Graphics.height(texture))
+    let _ = Graphics.unlock(texture, 0)
+}
+
 pub layer os.Gpu.MacOs: os.Gpu needs { Painting } {
     fn open() -> os.Device fails { os.Failed } {
         let space = Graphics.color_space(constant(c"kCGColorSpaceSRGB"))
@@ -118,17 +137,7 @@ pub layer os.Gpu.MacOs: os.Gpu needs { Painting } {
 
     fn release(handle: u64) { release(handle) }
 
-    fn copy(g: os.Device, to: u64, x: i32, y: i32, from: u64, r: geo.Rect) {
-        let _ = Graphics.lock(from, 0)
-        let _ = Graphics.lock(to, 0)
-        let source = Graphics.base(from) + r.x.to_u64() * 4
-        let dest = Graphics.base(to) + x.to_u64() * 4
-        for row in 0..r.h.to_u64() {
-            let _ = Runtime.copy(dest + (y.to_u64() + row) * Graphics.pitch(to), source + (r.y.to_u64() + row) * Graphics.pitch(from), r.w.to_u64() * 4)
-        }
-        let _ = Graphics.unlock(to, 0)
-        let _ = Graphics.unlock(from, 0)
-    }
+    fn copy(g: os.Device, to: u64, x: i32, y: i32, from: u64, r: geo.Rect) { copy_pixels(to, x, y, from, r) }
 
     fn read(g: os.Device, texture: u64, w: i32, h: i32) -> Vec<u8> fails { os.Failed } {
         let code = Graphics.lock(texture, READ_ONLY)

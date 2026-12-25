@@ -140,7 +140,7 @@ pub fn list_windows(screen: geo.Rect) -> Vec<windows.Window> needs { Capturing }
     out
 }
 
-pub layer os.Screen.MacOs: os.Screen needs { Capturing } {
+pub layer os.Screen.MacOs: os.Screen needs { Streaming } {
     fn pointer() -> geo.Point { pointer() }
 
     fn monitor_at(p: geo.Point) -> os.Monitor {
@@ -162,11 +162,11 @@ pub layer os.Screen.MacOs: os.Screen needs { Capturing } {
 
     fn is_open(handle: u64) -> bool { find_window(handle).is_some() }
 
-    fn start(g: os.Device, source: os.Source, hdr: bool) -> os.Session fails { os.Failed } { fail os.Failed { what: "recording", code: 0 } }
+    fn start(g: os.Device, source: os.Source, hdr: bool) -> os.Session fails { os.Failed } { start_capture(source)? }
 
-    fn pace(s: os.Session, fps: i64) {}
+    fn pace(s: os.Session, fps: i64) { s.macos.pace(fps) }
 
-    fn newest(s: os.Session, g: os.Device, area: geo.Rect) -> Option<u64> fails { os.Failed } { .None }
+    fn newest(s: os.Session, g: os.Device, area: geo.Rect) -> Option<u64> fails { os.Failed } { s.macos.newest(area)? }
 
-    fn stop(s: os.Session) {}
+    fn stop(s: os.Session) { s.macos.stop() }
 }

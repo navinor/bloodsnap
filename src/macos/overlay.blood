@@ -19,6 +19,7 @@ pub extern service Windows {
     @target(os: "macos")
     @c_symbol("bloodsnap_yes")
     fn yes() -> std.ffi.CFn<fn(u64, u64) -> u8>
+    @objc_class("NSObject") fn object_class() -> Id
     @objc_class("NSPanel") fn panel_class() -> Id
     @objc_class("NSColor") fn color_class() -> Id
     @objc_class("CALayer") fn layer_class() -> Id

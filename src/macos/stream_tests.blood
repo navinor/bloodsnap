@@ -1,0 +1,21 @@
+namespace macos
+
+test "planar and interleaved sound give the same stereo samples" {
+    let want: Vec<i16> = [16384, -16384, 0, 32767]
+    assert to_stereo([0.5, 0.0, -0.5, 1.0], 2, 2, true, 48000) == want
+    assert to_stereo([0.5, -0.5, 0.0, 1.0], 2, 2, false, 48000) == want
+}
+
+test "a mono 24 kHz microphone becomes 48 kHz stereo of the same length in time" {
+    let out = to_stereo([0.0, 1.0], 2, 1, false, 24000)
+    assert out == [0, 0, 16384, 16384, 32767, 32767, 32767, 32767]
+}
+
+test "too loud samples are clipped, not wrapped" {
+    assert to_stereo([1.5, -1.5], 1, 2, false, 48000) == [32767, -32767]
+}
+
+test "media times become 100 ns ticks without overflowing on a long uptime" {
+    assert MediaTime { value: 90 * 24 * 3600 * 1_000_000_000, scale: 1_000_000_000 }.ticks() == 90 * 24 * 3600 * 10_000_000
+    assert MediaTime { value: 1, scale: 60 }.ticks() == 166_666
+}
