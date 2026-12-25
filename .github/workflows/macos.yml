@@ -106,6 +106,10 @@ jobs:
         if: ${{ !cancelled() }}
         run: bash tools/macos/try-text.sh "$PWD/dist/Bloodsnap.app/Contents/MacOS/bloodsnap" "$PWD/out/text" "$PWD/drive"
 
+      - name: Compare the frame rate with a bare capture
+        if: ${{ !cancelled() }}
+        run: bash tools/macos/try-frame-rate.sh "$PWD/dist/Bloodsnap.app/Contents/MacOS/bloodsnap" "$PWD/out/frame-rate" "$PWD/drive"
+
       - name: Use Control, a Russian and a French keyboard
         if: ${{ !cancelled() }}
         run: bash tools/macos/try-layout.sh "$PWD/dist/Bloodsnap.app/Contents/MacOS/bloodsnap" "$PWD/out/layout" "$PWD/drive"
