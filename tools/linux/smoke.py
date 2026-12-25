@@ -192,6 +192,8 @@ def quick():
 
 
 def editor():
+    sh("xdotool", "search", "--name", "^xmessage$", "set_desktop_for_window", "%@", "-1")
+    time.sleep(0.3)
     before = shot("00-desktop")
     keys("ctrl+Print")
     move(850, 500)
@@ -200,7 +202,7 @@ def editor():
     click(850, 500)
     got = clipboard_png("04-window")
     x, y, w, h = window_frame()
-    check("a click copies the window under the pointer", difference(crop(before, x, y, w, h), got) == 0, size(got))
+    check("a click copies the window under the pointer, which is on every workspace", difference(crop(before, x, y, w, h), got) == 0, size(got))
     keys("Escape")
     keys("ctrl+Print")
     drag(300, 200, 899, 599)

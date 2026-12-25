@@ -242,8 +242,8 @@ priv fn remove_pane(d: XDisplay, p: Pane, on_screen: geo.Rect, pen: u64) needs {
             let under = geo.intersect(hole, geo.Rect { x: a.x, y: a.y, w: a.w, h: a.h })
             if under.is_empty() { continue }
             let pixmap = Composite.name_pixmap(d.raw, w)
+            defer drop_pixmap(d, pixmap)
             let _ = grab(pixmap, a.visual, a.depth, under.offset(-a.x, -a.y), pen, under.x - on_screen.x, under.y - on_screen.y)?
-            let _ = Shape.free_pixmap(d.raw, pixmap)
         }
     }
 }
