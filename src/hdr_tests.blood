@@ -1,0 +1,174 @@
+namespace hdr_tests
+
+extern service Upload {
+    @indirect fn pixels(f: u64, me: u64, tex: u64, sub: u32, area: u64, @ptr data: [u8], pitch: u32, depth: u32)
+}
+
+priv fn upload_fp16(g: gpu.Device, tex: u64, data: [u8], w: i32) needs { com.Windows, Upload } {
+    Upload.pixels(com.method(g.context, 48), g.context, tex, 0, 0, data, w.to_u32() * 8, 0)
+}
+
+priv fn put_fp16(mut buf: Vec<u8>, idx: u64, r: f32, g: f32, b: f32, a: f32) {
+    let vals: [u16; 4] = [r.to_f16().to_bits(), g.to_f16().to_bits(), b.to_f16().to_bits(), a.to_f16().to_bits()]
+    let off = idx * 8
+    for c in 0..4 {
+        buf[off + c * 2] = (vals[c] & 0xff).to_u8()
+        buf[off + c * 2 + 1] = (vals[c] >> 8).to_u8()
+    }
+}
+
+priv fn u32_be(d: Vec<u8>, at: u64) -> u32 {
+    (d[at].to_u32() << 24) | (d[at + 1].to_u32() << 16) | (d[at + 2].to_u32() << 8) | d[at + 3].to_u32()
+}
+
+test "half_to_f32 decodes zero, normal, negative, subnormal, infinity and NaN values" {
+    assert gpu.half_to_f32(0x0000) == 0.0
+    assert gpu.half_to_f32(0x3800) == 0.5
+    assert gpu.half_to_f32(0x3c00) == 1.0
+    assert gpu.half_to_f32(0x4000) == 2.0
+    assert gpu.half_to_f32(0xbc00) == -1.0
+    assert gpu.half_to_f32(0x4a40) == 12.5
+    assert (gpu.half_to_f32(0x0001) - 5.9604645e-8).abs() < 1e-12
+    assert gpu.half_to_f32(0x7c00).is_infinite()
+    assert gpu.half_to_f32(0x7e00).is_nan()
+}
+
+test "scrgb_to_pq16 maps black, SDR white, 1000-nit highlight, and Rec.709 primaries accurately" {
+    let black = output.scrgb_to_pq16(0.0, 0.0, 0.0)
+    assert black.0 == 0 && black.1 == 0 && black.2 == 0
+
+    let sdr = output.scrgb_to_pq16(1.0, 1.0, 1.0)
+    assert sdr.0 == sdr.1 && sdr.1 == sdr.2
+    assert (sdr.0.to_i32() - 31841).abs() <= 2
+
+    let peak = output.scrgb_to_pq16(12.5, 12.5, 12.5)
+    assert peak.0 == peak.1 && peak.1 == peak.2
+    assert (peak.0.to_i32() - 49271).abs() <= 2
+
+    let red = output.scrgb_to_pq16(12.5, 0.0, 0.0)
+    assert (red.0.to_i32() - 45949).abs() <= 2
+    assert (red.1.to_i32() - 30897).abs() <= 2
+    assert (red.2.to_i32() - 22284).abs() <= 2
+
+    let non_finite = output.scrgb_to_pq16(std.f32.NAN, std.f32.INFINITY, -2.0)
+    assert non_finite.0 == 0 && non_finite.1 == 0 && non_finite.2 == 0
+}
+
+test "tonemap_to_sdr preserves SDR midtones and rolls off HDR highlights cleanly" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { win.Api, com.Call, gpu.D3, Upload } {
+            let _ = com.Call.ro_init(1)
+            let g = gpu.open()?
+            let tex = gpu.texture_hdr(g, 8, 1)?
+            defer com.release(tex)
+            let src = Vec.filled<u8>(8 * 8, 0)
+            put_fp16(mut src, 0, 0.0, 0.0, 0.0, 1.0)
+            put_fp16(mut src, 1, 0.214, 0.214, 0.214, 1.0)
+            put_fp16(mut src, 2, 0.5, 0.5, 0.5, 1.0)
+            put_fp16(mut src, 3, 1.0, 1.0, 1.0, 1.0)
+            put_fp16(mut src, 4, 2.0, 2.0, 2.0, 1.0)
+            put_fp16(mut src, 5, 12.5, 12.5, 12.5, 1.0)
+            put_fp16(mut src, 6, 12.5, 0.214, 0.0, 1.0)
+            put_fp16(mut src, 7, -0.1, 0.5, 0.0, 1.0)
+            upload_fp16(g, tex, src, 8)
+
+            let readback = gpu.read_hdr(g, tex, 8, 1)?
+            assert readback == src
+
+            let sdr_tex = gpu.tonemap_to_sdr(g, tex, 8, 1)?
+            defer com.release(sdr_tex)
+            let sdr = gpu.read(g, sdr_tex, 8, 1)?
+            assert sdr[0] == 0 && sdr[1] == 0 && sdr[2] == 0
+            assert (sdr[4].to_i32() - 128).abs() <= 4
+            assert sdr[8] > sdr[4] && sdr[8] < 210
+            assert sdr[12] > sdr[8] && sdr[12] >= 220
+            assert sdr[16] >= sdr[12]
+            assert sdr[20] >= sdr[16] && sdr[20] >= 250
+            assert sdr[26] > 220 && sdr[26] > sdr[25] && sdr[25] > sdr[24]
+            assert sdr[30] <= 2 && sdr[29] > 160 && sdr[28] <= 2
+        }
+    }
+}
+
+test "png_hdr produces valid 16-bit HDR10 PNG with cICP chunk, no sRGB/gAMA conflict, and supports marks" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { win.Api, com.Call, gpu.D3, draw.D2, output.Wic, Upload } {
+            let _ = com.Call.ro_init(1)
+            let g = gpu.open()?
+            let tex = gpu.texture_hdr(g, 8, 4)?
+            defer com.release(tex)
+            let src = Vec.filled<u8>(8 * 4 * 8, 0)
+            for y in 0..4 {
+                for x in 0..8 {
+                    let i = y * 8 + x
+                    if x < 2 {
+                        put_fp16(mut src, i, 0.0, 0.0, 0.0, 1.0)
+                    } else if x < 4 {
+                        put_fp16(mut src, i, 1.0, 1.0, 1.0, 1.0)
+                    } else if x < 6 {
+                        put_fp16(mut src, i, 12.5, 12.5, 12.5, 1.0)
+                    } else {
+                        put_fp16(mut src, i, 12.5, 0.0, 0.0, 1.0)
+                    }
+                }
+            }
+            upload_fp16(g, tex, src, 8)
+
+            let shot = geo.Rect { x: 0, y: 0, w: 8, h: 4 }
+            let data = output.png_hdr(g, tex, shot, [], 1.0)?
+            assert data.len() > 60
+            assert data[0] == 0x89 && data[1] == 0x50 && data[2] == 0x4e && data[3] == 0x47
+            assert u32_be(data, 8) == 13
+            assert u32_be(data, 12) == 0x49484452
+            assert data[24] == 16 && data[25] == 2
+
+            assert u32_be(data, 33) == 4
+            assert u32_be(data, 37) == 0x63494350
+            assert data[41] == 9 && data[42] == 16 && data[43] == 0 && data[44] == 1
+            let want_crc = std.hash.crc32([0x63, 0x49, 0x43, 0x50, 9, 16, 0, 1])
+            assert u32_be(data, 45) == want_crc
+
+            let pos: u64 = 49
+            let seen_idat = false
+            while pos + 12 <= data.len() {
+                let len = u32_be(data, pos).to_u64()
+                let kind = u32_be(data, pos + 4)
+                assert kind != 0x73524742 && kind != 0x67414d41 && kind != 0x6348524d
+                if kind == 0x49444154 { seen_idat = true }
+                pos += 12 + len
+            }
+            assert seen_idat && pos == data.len()
+
+            let cropped = output.png_hdr(g, tex, geo.Rect { x: 2, y: 1, w: 4, h: 2 }, [], 1.0)?
+            assert u32_be(cropped, 16) == 4 && u32_be(cropped, 20) == 2
+            assert u32_be(cropped, 37) == 0x63494350
+
+            let marked = output.png_hdr(g, tex, shot, [.Box { rect: geo.Rect { x: 1, y: 1, w: 6, h: 2 }, color: 0xff0000 }], 1.0)?
+            assert marked != data
+            assert u32_be(marked, 33) == 4
+            assert u32_be(marked, 45) == want_crc
+        }
+    }
+}
+
+test "capture.still_hdr captures a monitor frame and hdr flag matches texture format" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { win.Api, com.Call, gpu.D3, capture.Rt } {
+            let _ = com.Call.ro_init(1)
+            let g = gpu.open()?
+            let m = win.Api.monitor_at(0, 2)
+            let s = capture.still_hdr(g, m, true)?
+            defer com.release(s.texture)
+            assert s.area.w > 0 && s.area.h > 0
+            if s.hdr {
+                let sdr = gpu.tonemap_to_sdr(g, s.texture, s.area.w, s.area.h)?
+                defer com.release(sdr)
+                let px = gpu.read(g, sdr, s.area.w, s.area.h)?
+                assert px.len() == (s.area.w * s.area.h).to_u64() * 4
+            } else {
+                let px = gpu.read(g, s.texture, s.area.w, s.area.h)?
+                assert px.len() == (s.area.w * s.area.h).to_u64() * 4
+            }
+        }
+    }
+}
