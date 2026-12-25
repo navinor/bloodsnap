@@ -14,7 +14,6 @@ test "settings handle CRLF, ignore bad values and never enable the mic by accide
     assert v.copy_shot
 }
 
-@tag("desktop")
 test "all recording choices survive saving and reopening" {
     provide { std.sys.Host } {
         let dir = std.r#test.TempDir.with_prefix("bloodsnap")?
@@ -80,7 +79,6 @@ test "invalid values for every field fall back to defaults" {
     assert v == Values {}
 }
 
-@tag("desktop")
 test "settings accept Windows-style paths" {
     provide { std.sys.Host } {
         let dir = std.r#test.TempDir.with_prefix("bloodsnap")?
