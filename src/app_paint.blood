@@ -137,10 +137,13 @@ priv fn paint_edit(a: App) needs { Running } fails { com.Failed } {
     draw.unclip(g)
     if a.down is .Some(from) {
         if a.tool == .Some(.Crop) && a.grip.is_none() && is_drag(a, from) {
-            let cut = geo.intersect(geo.from_drag(a.fit.to_source(from), spot(a)), r)
-            draw.fill(g, r, 0x05080a, 0.5)
-            draw.image(g, a.picture, draw.rectf(cut), draw.rectf(cut), smooth)
-            draw.outline(g, cut, 0.0, 2.0 * u, 0xffffff, 1.0)
+            let raw = geo.intersect(geo.from_drag(a.fit.to_source(from), spot(a)), r)
+            if !raw.is_empty() {
+                let cut = big_enough(a, raw)
+                draw.fill(g, r, 0x05080a, 0.5)
+                draw.image(g, a.picture, draw.rectf(cut), draw.rectf(cut), smooth)
+                draw.outline(g, cut, 0.0, 2.0 * u, 0xffffff, 1.0)
+            }
         }
     }
     draw.place(g, 1.0, 0.0, 0.0)

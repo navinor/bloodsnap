@@ -163,3 +163,44 @@ test "temporary recordings are removed on close unless pinned on the clipboard" 
         }
     }
 }
+
+test "record drag and trim crop resize clamp live to at least 48x48" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { win.Api, com.Call, gpu.D3, draw.D2, capture.Rt, output.Wic, video.Mf, convert.Vp, audio.Wasapi, player.Engine, player.Listener, Upload } {
+            let _ = com.Call.ro_init(0)
+            let a = staged(gpu.open()?, noise(900, 700), 900, 700)?
+            a.windows = [windows.Window { hwnd: 1, rect: geo.Rect { x: 20, y: 20, w: 20, h: 15 } }]
+            a.recording = true
+            pointer_move(mut a, geo.Point { x: 25, y: 25 })
+            assert target(a) == .Some(geo.Rect { x: 20, y: 20, w: 48, h: 48 })
+
+            a.recording = false
+            assert target(a) == .Some(geo.Rect { x: 20, y: 20, w: 20, h: 15 })
+
+            a.recording = true
+            pointer_move(mut a, geo.Point { x: 200, y: 200 })
+            pointer_down(mut a)
+            pointer_move(mut a, geo.Point { x: 210, y: 210 })
+            assert target(a) == .Some(geo.Rect { x: 200, y: 200, w: 48, h: 48 })
+            pointer_move(mut a, geo.Point { x: 890, y: 690 })
+            a.down = .Some(geo.Point { x: 880, y: 680 })
+            assert target(a) == .Some(geo.Rect { x: 852, y: 652, w: 48, h: 48 })
+            a.down = .None
+
+            a.mode = .Trim
+            a.bounds = geo.Rect { x: 0, y: 0, w: 300, h: 200 }
+            a.shot = geo.Rect { x: 50, y: 50, w: 120, h: 100 }
+            a.fit = geo.Fit { scale: 1.0, x: 0.0, y: 0.0 }
+            a.tool = .None
+            a.panels = []
+            pointer_move(mut a, geo.Point { x: 169, y: 149 })
+            pointer_down(mut a)
+            assert a.grip == .Some(.SE)
+            pointer_move(mut a, geo.Point { x: 60, y: 60 })
+            assert a.shot == geo.Rect { x: 50, y: 50, w: 48, h: 48 }
+            pointer_up(mut a)?
+            assert a.shot == geo.Rect { x: 50, y: 50, w: 48, h: 48 }
+            close(mut a)
+        }
+    }
+}

@@ -63,3 +63,118 @@ test "a trimmed clip plays only its range, and a cancelled export leaves no file
         }
     }
 }
+
+priv fn write_video(g: gpu.Device, path: str, w: i32, h: i32, frames: i64, fps: i64) needs { Running } fails { com.Failed } {
+    let prefs = settings.Values { fps }
+    let writer = video.create_configured(g, path, w, h, prefs)?
+    let samples_per_frame = (video.RATE / fps).to_u64()
+    for i in 0..frames {
+        let tex = gpu.texture(g, w, h)?
+        gpu.begin(g, tex)?
+        draw.clear(g, 0x1e2a38, 1.0)
+        let box_w = std.num.max(w / 6, 20)
+        let box_h = std.num.max(h / 3, 20)
+        let bx = (i.to_i32() * (w - box_w)) / std.num.max(frames.to_i32(), 1)
+        let by = (h - box_h) / 2
+        draw.fill(g, geo.Rect { x: bx, y: by, w: box_w, h: box_h }, 0x4cc2ff, 1.0)
+        gpu.end(g)?
+        writer.frame(g, tex, i)?
+        com.release(tex)
+        writer.sound(Vec.filled<i16>(samples_per_frame * 2, 0), i * samples_per_frame.to_i64())?
+    }
+    writer.finish()?
+}
+
+priv fn gif_stats(data: Vec<u8>) -> (i32, i32, u64, u64) {
+    let w = (data[6].to_u32() | (data[7].to_u32() << 8)).to_i32()
+    let h = (data[8].to_u32() | (data[9].to_u32() << 8)).to_i32()
+    let frames: u64 = 0
+    let total_delay: u64 = 0
+    let i: u64 = 13 + 768
+    while i + 8 <= data.len() {
+        if data[i] == 33 && data[i + 1] == 249 && data[i + 2] == 4 {
+            let d = data[i + 4].to_u64() | (data[i + 5].to_u64() << 8)
+            frames += 1
+            total_delay += d
+            i += 8
+        } else {
+            i += 1
+        }
+    }
+    (w, h, frames, total_delay)
+}
+
+test "copying edited MP4 and GIF writes to temp, pins clipboard, deletes raw clip, and respects GIF settings" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { win.Api, com.Call, gpu.D3, draw.D2, capture.Rt, output.Wic, video.Mf, convert.Vp, audio.Wasapi, player.Engine, player.Listener } {
+            let _ = com.Call.ro_init(1)
+            let g = gpu.open()?
+            let dir = std.r#test.TempDir.with_prefix("bloodshot-trim")?
+            defer std.r#test.TempDir.close_quiet(move dir)
+            let temp_root = output.temp_dir()?
+
+            let raw_unedited = std.text.replace("${dir.path()}/raw_unedited.mp4", "/", "\\")
+            write_video(g, raw_unedited, 320, 180, 30, 30)?
+            let a = App { g, area: geo.Rect { x: 0, y: 0, w: 1280, h: 720 }, scale: 1.0, temp_clip: raw_unedited.clone() }
+            show_clip(mut a, clip.open(g, raw_unedited)?)?
+            act(mut a, .CopyVideo)?
+            assert a.mode == .Idle
+            assert a.clipboard_file == raw_unedited
+            assert std.sys.Fs.exists(raw_unedited)?
+            track_clipboard(mut a, "")
+            assert !std.sys.Fs.exists(raw_unedited)?
+
+            let raw_mp4 = std.text.replace("${dir.path()}/raw_mp4.mp4", "/", "\\")
+            write_video(g, raw_mp4, 320, 180, 60, 30)?
+            a = App { g, area: geo.Rect { x: 0, y: 0, w: 1280, h: 720 }, scale: 1.0, temp_clip: raw_mp4.clone() }
+            show_clip(mut a, clip.open(g, raw_mp4)?)?
+            if a.clip.take() is .Some(held) {
+                let c = held
+                assert c.fps == 30 && c.range.count == 60
+                c.range = clip.Range { start: 10, end: 40, count: c.range.count }
+                a.clip = .Some(c)
+            }
+            a.shot = geo.Rect { x: 20, y: 10, w: 200, h: 120 }
+            a.marks.push(.Box { rect: geo.Rect { x: 40, y: 30, w: 80, h: 60 }, color: 0xff5140 })
+            act(mut a, .CopyVideo)?
+            assert is_exporting(a) && a.export_temp
+            let copied_mp4 = a.out.clone()
+            assert copied_mp4.starts_with(temp_root) && copied_mp4.ends_with(".mp4")
+            while a.mode == .Trim {
+                let _ = trim_tick(mut a)?
+            }
+            assert a.mode == .Idle
+            assert a.clipboard_file == copied_mp4
+            assert std.sys.Fs.exists(copied_mp4)?
+            assert !std.sys.Fs.exists(raw_mp4)?
+            let check = video.read(g, copied_mp4)?
+            assert check.w == 200 && check.h == 120 && check.fps == 30
+            assert (check.length - 10_000_000).abs() < 400_000
+            check.close()
+            track_clipboard(mut a, "")
+            assert !std.sys.Fs.exists(copied_mp4)?
+
+            let raw_gif = std.text.replace("${dir.path()}/raw_gif.mp4", "/", "\\")
+            write_video(g, raw_gif, 640, 360, 30, 30)?
+            a = App {
+                g, area: geo.Rect { x: 0, y: 0, w: 1280, h: 720 }, scale: 1.0,
+                temp_clip: raw_gif.clone(),
+                settings: settings.Values { gif_fps: 10, gif_max_dim: 320 },
+            }
+            show_clip(mut a, clip.open(g, raw_gif)?)?
+            act(mut a, .CopyGif)?
+            assert a.mode == .Idle
+            let copied_gif = a.clipboard_file.clone()
+            assert copied_gif.starts_with(temp_root) && copied_gif.ends_with(".gif")
+            assert std.sys.Fs.exists(copied_gif)?
+            assert !std.sys.Fs.exists(raw_gif)?
+            let bytes = std.sys.Fs.read(copied_gif)?
+            assert bytes[0] == 71 && bytes[1] == 73 && bytes[2] == 70
+            let stats = gif_stats(bytes)
+            assert stats.0 == 320 && stats.1 == 180
+            assert stats.2 == 10 && stats.3 == 100
+            track_clipboard(mut a, "")
+            assert !std.sys.Fs.exists(copied_gif)?
+        }
+    }
+}

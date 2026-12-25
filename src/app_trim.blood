@@ -1,7 +1,7 @@
 namespace app
 
 pub fn open_recorded_clip(mut a: App, done: record.Finished) needs { Running } fails { com.Failed } {
-    let c = clip.open_recorded(a.g, done.path, done.w, done.h, done.frames, done.strip, done.first_frame)?
+    let c = clip.open_recorded(a.g, done.path, done.w, done.h, done.frames, done.fps, done.strip, done.first_frame)?
     show_clip(mut a, move c)?
     let s = gpu.surface(a.g, a.screen, 0)?
     a.overlay = .Some(s)
@@ -28,33 +28,50 @@ pub fn show_clip(mut a: App, move c: clip.Clip) needs { Running } fails { com.Fa
 }
 
 pub fn trim_buttons(a: App) -> Vec<ui.Action> {
-    [if a.playing { .Pause } else { .Play }, .Strip, .Time, .Line, .Color, .Undo, .Line, .CopyVideo, .Gif, .Export, .Close]
+    [if a.playing { .Pause } else { .Play }, .Strip, .Time, .Line, .Color, .Undo, .Line, .CopyVideo, .CopyGif, .Gif, .Export, .Close]
 }
 
 pub fn copy_video(mut a: App) needs { Running } {
-    let path = if a.clip is .Some(c) { c.path.clone() } else { return }
-    let owner = if a.overlay is .Some(s) { s.hwnd } else { 0 }
-    if output.file_to_clipboard(owner, path) {
-        let pinned = if path == a.temp_clip { path } else { "" }
-        track_clipboard(mut a, pinned)
-    } else {
-        complain(a, "Could not copy the video file")
+    let .Some(c) = a.clip else { return }
+    let whole = c.range.start == 0 && c.range.end == c.range.count
+    if whole && a.marks.is_empty() && a.shot == a.bounds {
+        let path = c.path.clone()
+        let owner = if a.overlay is .Some(s) { s.hwnd } else { 0 }
+        if output.file_to_clipboard(owner, path) {
+            let pinned = if path == a.temp_clip { path } else { "" }
+            track_clipboard(mut a, pinned)
+            close(mut a)
+        } else {
+            complain(a, "Could not copy the video file")
+        }
+        return
     }
+    export(mut a, true)
 }
 
-pub fn export_gif(mut a: App) needs { Running } {
+priv fn gif_delay(index: u64, fps: i64) -> u16 {
+    let k = index.to_i64()
+    let prev = (k * 100 + fps / 2) / fps
+    let next = ((k + 1) * 100 + fps / 2) / fps
+    std.num.max(next - prev, 1).to_u16()
+}
+
+pub fn export_gif(mut a: App, temp_only: bool) needs { Running } {
     let .Some(held) = a.clip.take() else { return }
     let c = held
     c.player.pause()
     a.playing = false
+    let should_close = false
     try {
-        let out = if a.temp_clip.is_empty() {
+        let out = if temp_only {
+            output.temp_path("Recording", "gif")?
+        } else if a.temp_clip.is_empty() {
             output.free_name("${c.path[..c.path.len() - 4]} GIF", "gif")?
         } else {
             output.new_gif_path()?
         }
         let crop = geo.even(a.shot)
-        let size = gif.size(crop.w, crop.h)
+        let size = gif.size_for(crop.w, crop.h, a.settings.gif_max_dim)
         let reader = video.read(a.g, c.path)?
         defer reader.close()
         let texture = gpu.texture(a.g, a.bounds.w, a.bounds.h)?
@@ -66,51 +83,78 @@ pub fn export_gif(mut a: App) needs { Running } {
         let hist = gif.new_histogram()
         let span = std.num.max(c.range.end - c.range.start, 1)
         let samples = std.num.min(span, 8)
+        let last_sampled: i64 = -1
         for s in 0..samples {
             let at = c.range.start + span * s / samples
-            reader.seek(video.frame_time(at))?
-            let .Some(f) = reader.frame()? else { break }
+            if last_sampled < 0 || at > last_sampled + c.fps * 2 {
+                reader.seek(video.frame_time_at(at, c.fps))?
+            }
+            let picked: Option<video.Frame> = .None
+            while true {
+                let .Some(f) = reader.frame()? else { break }
+                let n = (f.time * c.fps + 5_000_000) / 10_000_000
+                if n >= at {
+                    picked = .Some(f)
+                    last_sampled = n
+                    break
+                }
+                f.close()
+            }
+            let .Some(f) = picked else { break }
             reader.show(f, a.g, texture)?
             f.close()
             output.paint_scaled(a.g, rendered, picture, crop, size.w, size.h, a.marks, unit(a))?
             gif.sample(mut hist, gpu.read(a.g, rendered, size.w, size.h)?)
         }
         let palette = gif.build_palette(hist)
-        reader.seek(video.frame_time(c.range.start))?
-        let writer = gif.start_with_palette(size.w, size.h, 7, palette)
-        let first = c.range.start
+        let target_fps = std.num.clamp(a.settings.gif_fps, 1, c.fps)
+        let start_time = video.frame_time_at(c.range.start, c.fps)
+        let half_src = 5_000_000 / std.num.max(c.fps, 1)
+        reader.seek(start_time)?
+        let writer = gif.start_with_palette(size.w, size.h, gif_delay(0, target_fps), palette)
         let emitted: u64 = 0
+        let next_time = start_time
         while true {
             let .Some(f) = reader.frame()? else { break }
-            let n = (f.time * video.FPS + 5_000_000) / 10_000_000
+            let n = (f.time * c.fps + 5_000_000) / 10_000_000
             if n >= c.range.end {
                 f.close()
                 break
             }
-            if n >= first && (n - first) % 4 == 0 {
+            if n >= c.range.start && f.time + half_src >= next_time {
                 reader.show(f, a.g, texture)?
                 output.paint_scaled(a.g, rendered, picture, crop, size.w, size.h, a.marks, unit(a))?
-                let delay: u16 = if emitted % 3 == 0 { 6 } else { 7 }
-                writer.frame_exact(gpu.read(a.g, rendered, size.w, size.h)?, delay)
+                writer.frame_exact(gpu.read(a.g, rendered, size.w, size.h)?, gif_delay(emitted, target_fps))
                 emitted += 1
+                next_time = start_time + emitted.to_i64() * 10_000_000 / target_fps
             }
             f.close()
         }
         if emitted == 0 { fail com.Failed { what: "no frames in the selected range", code: 0 } }
         std.sys.Fs.write(out, writer.finish())?
         let owner = if a.overlay is .Some(s) { s.hwnd } else { 0 }
-        if output.file_to_clipboard(owner, out) {
-            track_clipboard(mut a, "")
+        if temp_only {
+            if output.file_to_clipboard(owner, out) {
+                track_clipboard(mut a, out)
+                should_close = true
+            } else {
+                let _ = remove_quiet(out)
+                complain(a, "Could not copy the GIF to the clipboard")
+            }
         } else {
-            complain(a, "GIF created, but could not copy it to the clipboard")
+            if output.file_to_clipboard(owner, out) {
+                track_clipboard(mut a, "")
+            } else {
+                complain(a, "GIF created, but could not copy it to the clipboard")
+            }
+            reveal(out)
         }
-        reveal(out)
     } catch {
         std.sys.IoError { .. } => complain(a, "Could not create the GIF")
         com.Failed { what, .. } => complain(a, "Could not create the GIF: $what")
     }
     a.clip = .Some(c)
-    layout(mut a)
+    if should_close { close(mut a) } else { layout(mut a) }
 }
 
 priv fn trim_tick(mut a: App) -> u32 needs { Running } fails { com.Failed } {
@@ -131,13 +175,23 @@ priv fn trim_tick(mut a: App) -> u32 needs { Running } fails { com.Failed } {
         if failed is .Some(e) { fail com.Failed { what: e.what.clone(), code: e.code } }
         if done {
             let owner = if a.overlay is .Some(s) { s.hwnd } else { 0 }
-            if output.file_to_clipboard(owner, a.out) {
-                track_clipboard(mut a, "")
+            if a.export_temp {
+                if output.file_to_clipboard(owner, a.out) {
+                    track_clipboard(mut a, a.out)
+                } else {
+                    let _ = remove_quiet(a.out)
+                    complain(a, "Could not copy the video file")
+                }
+                close(mut a)
             } else {
-                complain(a, "Video exported, but could not copy it to the clipboard")
+                if output.file_to_clipboard(owner, a.out) {
+                    track_clipboard(mut a, "")
+                } else {
+                    complain(a, "Video exported, but could not copy it to the clipboard")
+                }
+                reveal(a.out)
+                close(mut a)
             }
-            reveal(a.out)
-            close(mut a)
         }
         return 0
     }
@@ -151,7 +205,7 @@ priv fn trim_tick(mut a: App) -> u32 needs { Running } fails { com.Failed } {
     }
     if at != c.at {
         c.at = at
-        a.time = ui.clock(video.frame_time(std.num.max(at - c.range.start, 0)))
+        a.time = ui.clock(video.frame_time_at(std.num.max(at - c.range.start, 0), c.fps))
         a.dirty = true
     }
     a.clip = .Some(c)
@@ -192,11 +246,11 @@ priv fn drag_strip(mut a: App, starting: bool) needs { Running } {
     layout(mut a)
 }
 
-priv fn export(mut a: App) needs { Running } {
+priv fn export(mut a: App, temp_only: bool) needs { Running } {
     let .Some(held) = a.clip.take() else { return }
     let c = held
     let whole = c.range.start == 0 && c.range.end == c.range.count
-    if whole && a.marks.is_empty() && a.shot == a.bounds {
+    if !temp_only && whole && a.marks.is_empty() && a.shot == a.bounds {
         let saved = try {
             if a.temp_clip.is_empty() {
                 c.path.clone()
@@ -230,20 +284,25 @@ priv fn export(mut a: App) needs { Running } {
     }
     c.player.pause()
     a.playing = false
+    a.export_temp = temp_only
     let out = try {
-        if a.temp_clip.is_empty() {
+        if temp_only {
+            output.temp_path("Recording", "mp4")?
+        } else if a.temp_clip.is_empty() {
             output.free_name("${c.path[..c.path.len() - 4]} edited", "mp4")?
         } else {
             output.new_path(true)?
         }
     } catch {
         com.Failed { what, code } => {
+            a.export_temp = false
             a.clip = .Some(c)
             layout(mut a)
             complain(a, "Could not export the video: $what ($code)")
             return
         }
         std.sys.IoError { path, .. } => {
+            a.export_temp = false
             a.clip = .Some(c)
             layout(mut a)
             complain(a, "Could not write $path")
@@ -251,8 +310,8 @@ priv fn export(mut a: App) needs { Running } {
         }
     }
     a.out = out
-    let started = try clip.begin_export_with_quality(a.g, c.path, a.out, c.range, geo.even(a.shot), a.settings.quality)
-    if started is .Ok(j) { c.job = .Some(j) }
+    let started = try clip.begin_export_configured(a.g, c.path, a.out, c.range, geo.even(a.shot), a.settings)
+    if started is .Ok(j) { c.job = .Some(j) } else { a.export_temp = false }
     a.clip = .Some(c)
     layout(mut a)
     if started is .Err(e) { complain(a, "Could not export the video: ${e.what} (${e.code})") }

@@ -12,6 +12,7 @@ pub struct App {
     area: geo.Rect = geo.Rect { x: 0, y: 0, w: 0, h: 0 }
     overlay: Option<gpu.Surface> = .None
     still: u64 = 0
+    hdr_still: u64 = 0
     picture: u64 = 0
     windows: Vec<windows.Window> = []
     panels: Vec<ui.Panel> = []
@@ -45,6 +46,7 @@ pub struct App {
     grab: Option<clip.Grab> = .None
     playing: bool = false
     out: str = ""
+    export_temp: bool = false
     temp_clip: str = ""
     clipboard_file: str = ""
     settings: settings.Values = settings.Values {}
@@ -65,8 +67,14 @@ pub fn open(mut a: App) needs { Running } fails { com.Failed } {
     let m = info.monitor
     a.screen = geo.Rect { x: m.l, y: m.t, w: m.r - m.l, h: m.b - m.t }
     a.windows = windows.list(a.screen)
-    let still = capture.still(a.g, a.monitor)?
-    a.still = still.texture
+    let still = capture.still_hdr(a.g, a.monitor, a.settings.hdr)?
+    if still.hdr {
+        a.hdr_still = still.texture
+        a.still = gpu.tonemap_to_sdr(a.g, still.texture, still.area.w, still.area.h)?
+    } else {
+        a.hdr_still = 0
+        a.still = still.texture
+    }
     a.area = still.area
     a.bounds = still.area
     a.picture = gpu.bitmap(a.g, a.still, false)?
@@ -129,8 +137,10 @@ priv fn drop_picture(mut a: App) needs { Running } {
     close_surfaces(mut a)
     com.release(a.picture)
     com.release(a.still)
+    com.release(a.hdr_still)
     a.picture = 0
     a.still = 0
+    a.hdr_still = 0
 }
 
 pub fn tick(mut a: App) -> u32 needs { Running } fails { com.Failed, std.sys.IoError } {
@@ -207,10 +217,15 @@ priv fn add_palette(mut a: App, bottom: geo.Rect) {
 
 priv fn target(a: App) -> Option<geo.Rect> {
     if a.down is .Some(from) {
-        if is_drag(a, from) { return .Some(geo.intersect(geo.from_drag(from, a.pointer), a.area)) }
+        if is_drag(a, from) {
+            let r = geo.intersect(geo.from_drag(from, a.pointer), a.area)
+            return .Some(if a.recording { geo.at_least(r, video.MIN_W, video.MIN_H, a.area) } else { r })
+        }
     }
     if ui.covers(a.panels, a.pointer) { return .None }
-    if windows.at(a.windows, a.pointer) is .Some(w) { return .Some(w.rect) }
+    if windows.at(a.windows, a.pointer) is .Some(w) {
+        return .Some(if a.recording { geo.at_least(w.rect, video.MIN_W, video.MIN_H, a.area) } else { w.rect })
+    }
     .None
 }
 
@@ -228,7 +243,7 @@ pub fn pointer_move(mut a: App, p: geo.Point) needs { Running } {
     } else if is_editing(a) {
         if a.down is .Some(from) {
             if a.grip is .Some(grip) {
-                a.shot = geo.resize(a.before, grip, spot(a), a.bounds)
+                a.shot = big_enough(a, geo.resize(a.before, grip, spot(a), a.bounds))
                 layout(mut a)
             } else {
                 let held = std.mem.replace(mut a.draft, .None)
@@ -401,13 +416,19 @@ pub fn act(mut a: App, action: ui.Action) needs { Running } fails { com.Failed, 
         .Stop => stop_recording(mut a)?
         .Export => {
             finish_draft(mut a)
-            export(mut a)
+            if a.mode == .Trim { export(mut a, false) }
         }
         .CopyVideo => {
+            finish_draft(mut a)
             if a.mode == .Trim { copy_video(mut a) }
         }
+        .CopyGif => {
+            finish_draft(mut a)
+            if a.mode == .Trim { export_gif(mut a, true) }
+        }
         .Gif => {
-            if a.mode == .Trim { export_gif(mut a) }
+            finish_draft(mut a)
+            if a.mode == .Trim { export_gif(mut a, false) }
         }
         _ => {}
     }
@@ -442,8 +463,12 @@ pub fn copy(mut a: App) -> bool needs { Running } {
 
 priv fn save(a: App) -> bool needs { Running } {
     try {
-        let image = output.render(a.g, a.picture, a.shot, a.marks, a.scale)?
-        std.sys.Fs.write(output.new_path(false)?, output.png(image)?)?
+        let bytes = if a.hdr_still != 0 {
+            output.png_hdr(a.g, a.hdr_still, a.shot, a.marks, a.scale)?
+        } else {
+            output.png(output.render(a.g, a.picture, a.shot, a.marks, a.scale)?)?
+        }
+        std.sys.Fs.write(output.new_path(false)?, bytes)?
         true
     } catch {
         com.Failed { what, code } => {
@@ -480,7 +505,7 @@ pub fn key(mut a: App, code: u64) needs { Running } fails { com.Failed, std.sys.
         act(mut a, .Play)?
     } else if ctrl && is_editing(a) {
         let trim = a.mode == .Trim
-        if code == 67 && !trim { act(mut a, .Copy)? } else if code == 83 { act(mut a, if trim { .Export } else { .Save })? } else if code == 90 { act(mut a, .Undo)? }
+        if code == 67 { act(mut a, if trim { .CopyVideo } else { .Copy })? } else if code == 83 { act(mut a, if trim { .Export } else { .Save })? } else if code == 90 { act(mut a, .Undo)? }
     }
 }
 

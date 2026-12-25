@@ -36,6 +36,10 @@ test "sound is cut on the exact sample of the first and last frame" {
     assert part.samples.len() == 3200
     assert part.samples[0] == 1600 && part.samples[3199] == 3199
     assert cut_sound(whole, range(60, 90)).samples.is_empty()
+    let part30 = cut_sound_at(whole, range(1, 2), 30)
+    assert part30.time == 0
+    assert part30.samples.len() == 3200
+    assert part30.samples[0] == 1600 && part30.samples[3199] == 3199
 }
 
 priv fn write_sample(g: gpu.Device, path: str) needs { Clipping } fails { com.Failed } {

@@ -1,7 +1,7 @@
 namespace player
 
 @derive(Copy)
-pub struct Player { engine: u64, texture: u64, w: i32, h: i32 }
+pub struct Player { engine: u64, texture: u64, w: i32, h: i32, fps: i64 = video.FPS }
 
 @derive(Copy)
 @repr(C)
@@ -68,6 +68,10 @@ priv fn text(s: str) -> u64 needs { Playing } {
 }
 
 pub fn open(g: gpu.Device, path: str, w: i32, h: i32) -> Player needs { Playing } fails { com.Failed } {
+    open_fps(g, path, w, h, video.FPS)?
+}
+
+pub fn open_fps(g: gpu.Device, path: str, w: i32, h: i32, fps: i64) -> Player needs { Playing } fails { com.Failed } {
     let factory: u64 = 0
     com.ok(com.Call.create(com.guid(0xb44392da, 0x499b, 0x446b, [0xa4, 0xcb, 0x00, 0x5f, 0xea, 0xd0, 0xe6, 0xd5]), 0, 1, com.guid(0x4d645ace, 0x26aa, 0x4688, [0x9b, 0xe1, 0xdf, 0x35, 0x16, 0x99, 0x0b, 0x93]), mut factory), "video player")?
     defer com.release(factory)
@@ -84,7 +88,8 @@ pub fn open(g: gpu.Device, path: str, w: i32, h: i32) -> Player needs { Playing 
     let source = text(path)
     defer Engine.free_text(source)
     com.ok(com.Call.r1(com.method(engine, 6), engine, source), "playing the video")?
-    Player { engine, texture: gpu.texture(g, w, h)?, w, h }
+    let rate = if fps > 0 { fps } else { video.FPS }
+    Player { engine, texture: gpu.texture(g, w, h)?, w, h, fps: rate }
 }
 
 pub fn Player.close(p: Player) needs { Playing } {
@@ -100,11 +105,11 @@ pub fn Player.play(p: Player) needs { Playing } { let _ = com.Call.r0(com.method
 pub fn Player.pause(p: Player) needs { Playing } { let _ = com.Call.r0(com.method(p.engine, 33), p.engine) }
 
 pub fn Player.frame(p: Player) -> i64 needs { Playing } {
-    (Engine.seconds(com.method(p.engine, 16), p.engine) * 60.0 + 0.01).to_i64()
+    (Engine.seconds(com.method(p.engine, 16), p.engine) * p.fps.to_f64() + 0.01).to_i64()
 }
 
 pub fn Player.seek(p: Player, frame: i64) needs { Playing } {
-    let _ = Engine.seek(com.method(p.engine, 17), p.engine, (frame.to_f64() + 0.5) / 60.0)
+    let _ = Engine.seek(com.method(p.engine, 17), p.engine, (frame.to_f64() + 0.5) / p.fps.to_f64())
 }
 
 pub fn Player.update(p: Player) -> bool needs { Playing } {

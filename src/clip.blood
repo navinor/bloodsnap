@@ -10,6 +10,7 @@ pub struct Clip {
     path: str
     player: player.Player
     range: Range
+    fps: i64 = video.FPS
     at: i64 = 0
     strip: u64
     strip_picture: u64
@@ -17,7 +18,7 @@ pub struct Clip {
 }
 
 @derive(Copy)
-pub struct Job { reader: video.Reader, writer: video.Writer, range: Range, frame: u64, picture: u64, done: i64 = 0, sound: i64 = 0, sound_over: bool = false }
+pub struct Job { reader: video.Reader, writer: video.Writer, range: Range, fps: i64 = video.FPS, frame: u64, picture: u64, done: i64 = 0, sound: i64 = 0, sound_over: bool = false }
 
 pub bundle Clipping = { player.Playing, draw.D2 }
 
@@ -49,9 +50,10 @@ pub fn grab_at(x: i32, strip: geo.Rect, r: Range, reach: i32) -> Grab {
     if a < b || (a == b && r.end == r.count) { .Start } else { .End }
 }
 
-pub fn cut_sound(s: video.Sound, r: Range) -> video.Sound {
-    let from = r.start * video.RATE / video.FPS
-    let to = r.end * video.RATE / video.FPS
+pub fn cut_sound_at(s: video.Sound, r: Range, fps: i64) -> video.Sound {
+    let rate = std.num.max(fps, 1)
+    let from = r.start * video.RATE / rate
+    let to = r.end * video.RATE / rate
     let first = (s.time * 48 + 5_000) / 10_000
     let last = first + (s.samples.len() / 2).to_i64()
     let a = std.num.clamp(from, first, last)
@@ -59,28 +61,32 @@ pub fn cut_sound(s: video.Sound, r: Range) -> video.Sound {
     video.Sound { samples: s.samples.slice(((a - first) * 2).to_u64(), ((b - first) * 2).to_u64()), time: a - from }
 }
 
+pub fn cut_sound(s: video.Sound, r: Range) -> video.Sound { cut_sound_at(s, r, video.FPS) }
+
 pub fn open(g: gpu.Device, path: str) -> Clip needs { Clipping } fails { com.Failed } {
     let r = video.read(g, path)?
     defer r.close()
-    let count = std.num.max((r.length * video.FPS + 5_000_000) / 10_000_000, 1)
+    let fps = std.num.max(r.fps, 1)
+    let count = std.num.max((r.length * fps + 5_000_000) / 10_000_000, 1)
     let strip = thumbs(g, r)?
-    let p = player.open(g, path, r.w, r.h)?
+    let p = player.open_fps(g, path, r.w, r.h, fps)?
     Clip {
-        path: path.clone(), player: p, range: Range { start: 0, end: count, count },
+        path: path.clone(), player: p, range: Range { start: 0, end: count, count }, fps,
         strip, strip_picture: gpu.bitmap(g, strip, false)?,
     }
 }
 
-pub fn open_recorded(g: gpu.Device, path: str, w: i32, h: i32, count: i64, strip: u64, first_frame: u64) -> Clip needs { Clipping } fails { com.Failed } {
+pub fn open_recorded(g: gpu.Device, path: str, w: i32, h: i32, count: i64, fps: i64, strip: u64, first_frame: u64) -> Clip needs { Clipping } fails { com.Failed } {
     errdefer com.release(strip)
     defer com.release(first_frame)
-    let p = player.open(g, path, w, h)?
+    let rate = std.num.max(fps, 1)
+    let p = player.open_fps(g, path, w, h, rate)?
     if first_frame != 0 {
         gpu.copy(g, p.texture, first_frame, geo.Rect { x: 0, y: 0, w, h })
     }
     let frames = std.num.max(count, 1)
     Clip {
-        path: path.clone(), player: p, range: Range { start: 0, end: frames, count: frames },
+        path: path.clone(), player: p, range: Range { start: 0, end: frames, count: frames }, fps: rate,
         strip, strip_picture: gpu.bitmap(g, strip, false)?,
     }
 }
@@ -99,9 +105,21 @@ priv fn thumbs(g: gpu.Device, r: video.Reader) -> u64 needs { Clipping } fails {
     let h = w / shape
     let x = (r.w.to_f32() - w) / 2.0
     let y = (r.h.to_f32() - h) / 2.0
+    let last_time: i64 = -1
     for n in 0..THUMBS.to_i64() {
-        r.seek(r.length * n / THUMBS.to_i64())?
-        let .Some(f) = r.frame()? else { break }
+        let want = r.length * n / THUMBS.to_i64()
+        if last_time < 0 || want > last_time + 20_000_000 { r.seek(want)? }
+        let picked: Option<video.Frame> = .None
+        while true {
+            let .Some(f) = r.frame()? else { break }
+            if f.time >= want || want == 0 {
+                picked = .Some(f)
+                last_time = f.time
+                break
+            }
+            f.close()
+        }
+        let .Some(f) = picked else { break }
         r.show(f, g, tex)?
         f.close()
         gpu.begin(g, strip)?
@@ -142,11 +160,20 @@ pub fn begin_export(g: gpu.Device, from: str, to: str, range: Range, shot: geo.R
 }
 
 pub fn begin_export_with_quality(g: gpu.Device, from: str, to: str, range: Range, shot: geo.Rect, quality: settings.Quality) -> Job needs { Clipping } fails { com.Failed } {
+    begin_export_configured(g, from, to, range, shot, settings.Values { quality })?
+}
+
+pub fn begin_export_configured(g: gpu.Device, from: str, to: str, range: Range, shot: geo.Rect, prefs: settings.Values) -> Job needs { Clipping } fails { com.Failed } {
     let reader = video.read(g, from)?
-    reader.seek(video.frame_time(range.start))?
-    let writer = video.create_with_quality(g, to, shot.w, shot.h, quality)?
+    errdefer reader.close()
+    let fps = std.num.max(reader.fps, 1)
+    reader.seek(video.frame_time_at(range.start, fps))?
+    let export_prefs = settings.Values { fps, hdr: false, ..prefs }
+    let writer = video.create_configured(g, to, shot.w, shot.h, export_prefs)?
+    errdefer writer.abandon()
     let frame = gpu.texture(g, reader.w, reader.h)?
-    Job { reader, writer, range, frame, picture: gpu.bitmap(g, frame, false)? }
+    errdefer com.release(frame)
+    Job { reader, writer, range, fps, frame, picture: gpu.bitmap(g, frame, false)? }
 }
 
 priv fn Job.close(j: Job) needs { Clipping } {
@@ -157,10 +184,10 @@ priv fn Job.close(j: Job) needs { Clipping } {
 
 pub fn Job.step(mut j: Job, g: gpu.Device, shot: geo.Rect, list: Vec<marks.Mark>, unit: f32) -> bool needs { Clipping } fails { com.Failed } {
     let next = j.reader.frame()?
-    let n = if next is .Some(f) { (f.time * video.FPS + 5_000_000) / 10_000_000 } else { j.range.end }
+    let n = if next is .Some(f) { (f.time * j.fps + 5_000_000) / 10_000_000 } else { j.range.end }
     if n >= j.range.end {
         if next is .Some(f) { f.close() }
-        sound(mut j, j.done * video.RATE / video.FPS)?
+        sound(mut j, j.done * video.RATE / j.fps)?
         j.writer.finish()?
         j.close()
         return true
@@ -175,7 +202,7 @@ pub fn Job.step(mut j: Job, g: gpu.Device, shot: geo.Rect, list: Vec<marks.Mark>
                 j.writer.frame(g, out, j.done)?
                 j.done += 1
             }
-            sound(mut j, j.done * video.RATE / video.FPS)?
+            sound(mut j, j.done * video.RATE / j.fps)?
         }
         f.close()
     }
@@ -188,11 +215,11 @@ priv fn sound(mut j: Job, until: i64) needs { Clipping } fails { com.Failed } {
             j.sound_over = true
             return
         }
-        let part = cut_sound(s, j.range)
+        let part = cut_sound_at(s, j.range, j.fps)
         if !part.samples.is_empty() {
             j.writer.sound(part.samples, part.time)?
             j.sound = part.time + (part.samples.len() / 2).to_i64()
-        } else if s.time > video.frame_time(j.range.end) {
+        } else if s.time > video.frame_time_at(j.range.end, j.fps) {
             j.sound_over = true
         }
     }

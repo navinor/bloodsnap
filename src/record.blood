@@ -18,9 +18,11 @@ pub struct Recorder {
     system: Option<audio.Input> = .None
     microphone: Option<audio.Input> = .None
     sound_on: bool = true
+    fps: i64 = video.FPS
+    hdr: bool = false
 }
 
-pub struct Finished { path: str, w: i32, h: i32, frames: i64, strip: u64, first_frame: u64 }
+pub struct Finished { path: str, w: i32, h: i32, frames: i64, fps: i64 = video.FPS, hdr: bool = false, strip: u64, first_frame: u64 }
 
 @derive(Copy)
 pub struct Clock { origin: i64 = 0, paused: Option<i64> = .None, seen: i64 = 0 }
@@ -47,19 +49,25 @@ pub fn Clock.skip_sleep(mut c: Clock, now: i64) {
     c.seen = now
 }
 
-pub fn frames_due(elapsed: i64) -> i64 { elapsed * video.FPS / 10_000_000 + 1 }
+pub fn frames_due_at(elapsed: i64, fps: i64) -> i64 { elapsed * fps / 10_000_000 + 1 }
+
+pub fn frames_due(elapsed: i64) -> i64 { frames_due_at(elapsed, video.FPS) }
 
 pub fn start(g: gpu.Device, source: capture.Source, wanted: geo.Rect, path: str, prefs: settings.Values) -> Recorder needs { Recording } fails { com.Failed } {
-    let session = capture.open(g, source, true)?
+    let session = capture.open_hdr(g, source, true, prefs.hdr)?
     errdefer session.close()
     let whole = geo.Rect { x: 0, y: 0, w: session.w, h: session.h }
     let area = geo.even(if source is .Window(_) { whole } else { geo.intersect(wanted, whole) })
     if area.w < video.MIN_W || area.h < video.MIN_H { fail com.Failed { what: "That window is too small to record", code: 0 } }
-    let writer = video.create_with_quality(g, path, area.w, area.h, prefs.quality)?
+    let actual_prefs = settings.Values { hdr: session.hdr, ..prefs }
+    let writer = video.create_configured(g, path, area.w, area.h, actual_prefs)?
     let thumb_buf = gpu.texture(g, clip.THUMB_W * THUMB_SLOTS, clip.THUMB_H)?
     let system: Option<audio.Input> = if prefs.system_sound { (try audio.open(false)).ok() } else { .None }
     let mic: Option<audio.Input> = if prefs.microphone { (try audio.open(true)).ok() } else { .None }
-    Recorder { session, source, area, writer, path: path.clone(), thumb_buf, system, sound_on: prefs.system_sound, microphone: mic }
+    Recorder {
+        session, source, area, writer, path: path.clone(), thumb_buf, system,
+        sound_on: prefs.system_sound, microphone: mic, fps: writer.fps, hdr: session.hdr,
+    }
 }
 
 pub fn Recorder.warmup(mut r: Recorder, g: gpu.Device) needs { Recording } fails { com.Failed } {
@@ -100,19 +108,23 @@ pub fn Recorder.step(mut r: Recorder, g: gpu.Device) needs { Recording } fails {
     }
     if !live { return }
     if r.first_frame == 0 {
-        let first = gpu.texture(g, r.area.w, r.area.h)?
-        gpu.copy(g, first, r.latest, geo.Rect { x: 0, y: 0, w: r.area.w, h: r.area.h })
-        r.first_frame = first
+        r.first_frame = if r.hdr {
+            gpu.tonemap_to_sdr(g, r.latest, r.area.w, r.area.h)?
+        } else {
+            let first = gpu.texture(g, r.area.w, r.area.h)?
+            gpu.copy(g, first, r.latest, geo.Rect { x: 0, y: 0, w: r.area.w, h: r.area.h })
+            first
+        }
     }
     if r.frames >= r.next_thumb {
         capture_thumb(mut r, g)?
     }
-    let due = frames_due(r.clock.elapsed(win.now()))
+    let due = frames_due_at(r.clock.elapsed(win.now()), r.fps)
     while r.frames < due {
         r.writer.frame(g, r.latest, r.frames)?
         r.frames += 1
     }
-    sound(mut r, r.frames * video.RATE / video.FPS - SOUND_DELAY)?
+    sound(mut r, r.frames * video.RATE / r.fps - SOUND_DELAY)?
 }
 
 priv fn capture_thumb(mut r: Recorder, g: gpu.Device) needs { Recording } fails { com.Failed } {
@@ -125,7 +137,9 @@ priv fn capture_thumb(mut r: Recorder, g: gpu.Device) needs { Recording } fails 
         r.thumb_count = clip.THUMBS
         r.thumb_step *= 2
     }
-    let picture = gpu.bitmap(g, r.latest, false)?
+    let sdr: u64 = if r.hdr { gpu.tonemap_to_sdr(g, r.latest, r.area.w, r.area.h)? } else { 0 }
+    defer com.release(sdr)
+    let picture = gpu.bitmap(g, if sdr != 0 { sdr } else { r.latest }, false)?
     defer com.release(picture)
     let shape = clip.THUMB_W.to_f32() / clip.THUMB_H.to_f32()
     let w = std.num.min(r.area.w.to_f32(), r.area.h.to_f32() * shape)
@@ -168,7 +182,7 @@ priv fn sound(mut r: Recorder, until: i64) needs { Recording } fails { com.Faile
 
 pub fn Recorder.wait(r: Recorder) -> u32 needs { win.Api } {
     if r.clock.paused.is_some() || r.latest == 0 { return 4 }
-    let left = r.clock.origin + video.frame_time(r.frames) - win.now()
+    let left = r.clock.origin + video.frame_time_at(r.frames, r.fps) - win.now()
     std.num.max(left / 10_000, 0).to_u32()
 }
 
@@ -215,9 +229,9 @@ pub fn Recorder.finish(mut r: Recorder, g: gpu.Device) -> Finished needs { Recor
     r.thumb_buf = 0
     errdefer com.release(strip)
     errdefer com.release(first_frame)
-    if r.frames > 0 { sound(mut r, r.frames * video.RATE / video.FPS)? }
+    if r.frames > 0 { sound(mut r, r.frames * video.RATE / r.fps)? }
     com.release(r.latest)
     r.latest = 0
     r.writer.finish()?
-    Finished { path: r.path.clone(), w: r.area.w, h: r.area.h, frames: r.frames, strip, first_frame }
+    Finished { path: r.path.clone(), w: r.area.w, h: r.area.h, frames: r.frames, fps: r.fps, hdr: r.hdr, strip, first_frame }
 }
