@@ -110,7 +110,7 @@ pub extern service System {
     fn may_capture() -> u8 = "CGPreflightScreenCaptureAccess"
 }
 
-pub bundle Desk = { Showing, Session, System, Keyboard, Sharing }
+pub bundle Desk = { Showing, Session, System, Keyboard, Sharing, Samples, Typing }
 
 const EVERY_EVENT: u64 = 0xffff_ffff_ffff_ffff
 const APP_EVENT: u64 = 15
@@ -256,11 +256,17 @@ priv fn translate(e: Id) -> Option<os.Event> needs { Desk } {
         return .None
     }
     match kind {
-        1 => .Some(.Down { at: spot(e, id(w)) })
+        1 => {
+            stop_marking(Windows.content(id(w)))
+            .Some(.Down { at: spot(e, id(w)) })
+        }
         2 => .Some(.Up { at: spot(e, id(w)) })
         5 | 6 => .Some(.Move { at: spot(e, id(w)) })
         10 => {
-            if Session.flags(e) & COMMAND_KEY == 0 { queue_text(id(Session.characters(e))) }
+            if Session.flags(e) & COMMAND_KEY == 0 {
+                let view = Windows.content(id(w))
+                if !is_typing(view) { queue_text(id(Session.characters(e))) } else if type_key(view, e) { return .None }
+            }
             .Some(.Key { code: shared_key(Session.key_code(e)), mods: shared_mods(Session.flags(e)), down: true })
         }
         11 => .Some(.Key { code: shared_key(Session.key_code(e)), mods: shared_mods(Session.flags(e)), down: false })
@@ -293,10 +299,14 @@ pub fn typed_units(units: Vec<u16>) -> Vec<u32> {
     out
 }
 
-priv fn queue_text(s: Id) needs { Session } {
+pub fn text_units(s: Id) -> Vec<u16> needs { Session } {
     let units: Vec<u16> = []
     for i in 0..Session.length(s) { units.push(Session.unit(s, i)) }
-    let list = typed_units(units)
+    units
+}
+
+priv fn queue_text(s: Id) needs { Session } {
+    let list = typed_units(text_units(s))
     for i in 0..list.len() { post_note(NOTE_TYPED, list[list.len() - 1 - i].to_i64(), true) }
 }
 
@@ -402,6 +412,17 @@ pub layer os.Desktop.MacOs: os.Desktop needs { Desk, Working } {
         let quick = bind(t.macos, 0, true, v.quick_key)
         let full = bind(t.macos, 1, false, v.full_key)
         if !quick { .Some(v.quick_key) } else if !full { .Some(v.full_key) } else { .None }
+    }
+
+    fn text_at(s: os.Surface, cursor: Option<geo.Rect>) {
+        let w = id(s.macos.window)
+        let f = Session.frame(w)
+        set_text_cursor(Windows.content(w), cursor.map({ move r =>
+            Rect {
+                at: Point { x: f.at.x + r.x.to_f64() / s.macos.scale, y: f.at.y + f.size.h - r.bottom().to_f64() / s.macos.scale },
+                size: Size { w: r.w.to_f64() / s.macos.scale, h: r.h.to_f64() / s.macos.scale },
+            }
+        }))
     }
 
     fn alert(owner: Option<os.Surface>, words: str) { show_alert(owner, words) }

@@ -185,6 +185,7 @@ pub service Desktop {
     fn close_tray(t: Tray)
     fn use_shortcuts(t: Tray, v: settings.Values) -> Option<settings.Shortcut>
     fn restart_as_admin(mut t: Tray, v: settings.Values) -> bool fails { Failed } { false }
+    fn text_at(s: Surface, cursor: Option<geo.Rect>) { }
     fn alert(owner: Option<Surface>, text: str)
     fn reveal(path: str)
     fn folder(kind: Folder) -> str fails { Failed }

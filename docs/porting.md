@@ -185,6 +185,7 @@ If `open` fails, the recording goes on without that sound.
 | `close_tray(t)` | |
 | `use_shortcuts(t, v) -> Option<settings.Shortcut>` | Replaces both global shortcuts with `v.quick_key` and `v.full_key`. Returns one that couldn't be registered. |
 | `restart_as_admin(mut t, v) -> bool` | Windows only. The default body returns false. True means the app must quit. |
+| `text_at(s, cursor)` | Called on every repaint of the editor: where the text cursor is while someone types in the text tool, or `.None`. For input methods, which show their choices next to it. The default body does nothing. |
 | `alert(owner, text)` | A message box. Waits until it's closed. |
 | `reveal(path)` | Shows a file in the file manager. |
 | `folder(kind) -> str` | An existing folder, without a separator at the end. `AppData` is for settings and temporary files. |

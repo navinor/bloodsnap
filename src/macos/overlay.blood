@@ -57,7 +57,7 @@ pub extern service Windows {
     @objc("close") fn close(o: Id)
 }
 
-pub bundle Showing = { Painting, Placing, Windows, Time }
+pub bundle Showing = { Painting, Placing, Windows, Time, Session, Samples, Typing }
 
 const NONACTIVATING: u64 = 0x80
 const BUFFERED: u64 = 2
@@ -118,7 +118,7 @@ pub layer os.Overlay.MacOs: os.Overlay needs { Showing, os.Gpu } {
         let layer = Windows.new_layer(Windows.layer_class())
         Windows.set_gravity(layer, constant(c"kCAGravityTopLeft"))
         Windows.set_scale(layer, d.scale)
-        let view = Windows.content(w)
+        let view = add_text_view(w, frame(geo.Rect { x: 0, y: 0, ..area }))
         Windows.set_layer(view, layer.raw())
         Windows.wants_layer(view, 1)
         let front = screen_texture(g, area.w, area.h)?

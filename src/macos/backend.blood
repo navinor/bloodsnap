@@ -7,7 +7,7 @@ pub extern service Time {
 
 pub bundle Backend = {
     Runtime, Graphics, Collections, Kit, Time, Displays, Windows, Blocks, Errors, Sharing, Keyboard, Session, System, Processes, Pasting,
-    Samples, Movies, Playing,
+    Samples, Movies, Playing, Typing,
     os.Clock.MacOs, os.Gpu.MacOs, os.Draw.MacOs, os.Overlay.MacOs, os.Screen.MacOs, os.Video.MacOs, os.Playback.MacOs,
     os.Audio.MacOs, os.Desktop.MacOs, os.Clipboard.MacOs, os.Worker.MacOs,
 }
