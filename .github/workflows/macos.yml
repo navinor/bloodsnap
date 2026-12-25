@@ -76,6 +76,20 @@ jobs:
         if: ${{ !cancelled() }}
         run: bash tools/macos/try-recording.sh "$PWD/dist/Bloodsnap.app/Contents/MacOS/bloodsnap" "$PWD/out/recording" "$PWD/drive"
 
+      - name: Ask for permission, then work after it is given
+        if: ${{ !cancelled() }}
+        run: bash tools/macos/try-permission.sh "$PWD/dist/Bloodsnap.app" "$PWD/out/permission" "$PWD/drive"
+
+      - name: Use a Retina display
+        if: ${{ !cancelled() }}
+        run: |
+          clang -fobjc-arc -framework AppKit tools/macos/retina.m -o retina
+          mkdir -p out/retina
+          ./retina 40 > out/retina/display.txt &
+          for i in $(seq 30); do grep -q ready out/retina/display.txt && break; sleep 0.5; done
+          cat out/retina/display.txt
+          bash tools/macos/try-screenshots.sh "$PWD/dist/Bloodsnap.app/Contents/MacOS/bloodsnap" "$PWD/out/retina" "$PWD/drive"
+
       - name: Keep crash reports
         if: ${{ !cancelled() }}
         run: cp ~/Library/Logs/DiagnosticReports/bloodsnap* out/ || echo "No crashes"

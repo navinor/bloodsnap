@@ -1,0 +1,173 @@
+namespace macos
+
+priv fn pixel(pixels: Vec<u8>, w: i32, x: i32, y: i32) -> u32 {
+    let at = ((y * w + x) * 4).to_u64()
+    (pixels[at + 3].to_u32() << 24) | (pixels[at + 2].to_u32() << 16) | (pixels[at + 1].to_u32() << 8) | pixels[at].to_u32()
+}
+
+priv fn painted(g: os.Device, w: i32, h: i32, c: u32) -> u64 needs { os.Gpu, os.Draw } fails { os.Failed } {
+    let out = os.Gpu.texture(g, w, h)?
+    os.Gpu.begin(g, out)?
+    os.Draw.clear(g, c, 1.0)
+    os.Gpu.end(g)?
+    out
+}
+
+@tag("macos")
+test "drawing starts at the top left, keeps pixels exact and stays inside its clip" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { Backend } {
+            let g = os.Gpu.open()?
+            let picture = painted(g, 40, 30, 0x102030)?
+            os.Gpu.begin(g, picture)?
+            os.Draw.fill(g, geo.Rect { x: 0, y: 0, w: 3, h: 2 }, 0xff0000, 1.0)
+            os.Draw.fill(g, geo.Rect { x: 10, y: 10, w: 10, h: 10 }, 0x00ff00, 1.0)
+            os.Gpu.end(g)?
+            let source = os.Gpu.read(g, picture, 40, 30)?
+            assert pixel(source, 40, 2, 1) == 0xffff0000 && pixel(source, 40, 3, 1) == 0xff102030 && pixel(source, 40, 2, 2) == 0xff102030
+            let out = painted(g, 40, 30, 0)?
+            os.Gpu.begin(g, out)?
+            let all = draw.RectF { l: 0.0, t: 0.0, r: 40.0, b: 30.0 }
+            os.Draw.image(g, picture, all, all, false)
+            os.Gpu.end(g)?
+            assert os.Gpu.read(g, out, 40, 30)? == source
+            os.Gpu.begin(g, out)?
+            os.Draw.clear(g, 0, 0.0)
+            os.Draw.image(g, picture, draw.RectF { l: 0.0, t: 0.0, r: 30.0, b: 20.0 }, draw.RectF { l: 0.0, t: 0.0, r: 3.0, b: 2.0 }, false)
+            os.Draw.outline(g, geo.Rect { x: 32, y: 22, w: 4, h: 4 }, 0.0, 1.0, 0x0000ff, 1.0)
+            os.Gpu.end(g)?
+            let zoomed = os.Gpu.read(g, out, 40, 30)?
+            assert pixel(zoomed, 40, 0, 0) == 0xffff0000 && pixel(zoomed, 40, 29, 19) == 0xffff0000 && pixel(zoomed, 40, 30, 19) == 0
+            assert pixel(zoomed, 40, 31, 21) == 0xff0000ff && pixel(zoomed, 40, 32, 22) == 0 && pixel(zoomed, 40, 36, 26) == 0xff0000ff
+            os.Gpu.begin(g, out)?
+            os.Draw.clear(g, 0, 1.0)
+            os.Draw.place(g, 2.0, 4.0, 6.0)
+            os.Draw.clip(g, geo.Rect { x: 0, y: 0, w: 5, h: 5 })
+            os.Draw.fill(g, geo.Rect { x: -20, y: -20, w: 60, h: 60 }, 0xffffff, 1.0)
+            os.Draw.unclip(g)
+            os.Draw.place(g, 1.0, 0.0, 0.0)
+            os.Gpu.end(g)?
+            let clipped = os.Gpu.read(g, out, 40, 30)?
+            assert pixel(clipped, 40, 4, 6) == 0xffffffff && pixel(clipped, 40, 13, 15) == 0xffffffff
+            assert pixel(clipped, 40, 3, 6) == 0xff000000 && pixel(clipped, 40, 14, 15) == 0xff000000 && pixel(clipped, 40, 13, 16) == 0xff000000
+            for handle in [picture, out] { os.Gpu.release(handle) }
+            os.Gpu.close(g)
+        }
+    }
+}
+
+@tag("macos")
+test "blur keeps a hard edge and lets nothing in from outside" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { Backend } {
+            let g = os.Gpu.open()?
+            let picture = painted(g, 60, 60, 0xffffff)?
+            os.Gpu.begin(g, picture)?
+            os.Draw.fill(g, geo.Rect { x: 20, y: 20, w: 20, h: 20 }, 0x000000, 1.0)
+            os.Gpu.end(g)?
+            let out = painted(g, 60, 60, 0xff0000)?
+            os.Gpu.begin(g, out)?
+            os.Draw.blur(g, picture, geo.Rect { x: 20, y: 20, w: 20, h: 20 }, 6.0)?
+            os.Gpu.end(g)?
+            let pixels = os.Gpu.read(g, out, 60, 60)?
+            assert pixel(pixels, 60, 20, 20) == 0xff000000 && pixel(pixels, 60, 39, 39) == 0xff000000
+            assert pixel(pixels, 60, 19, 20) == 0xffff0000 && pixel(pixels, 60, 40, 39) == 0xffff0000
+            for handle in [picture, out] { os.Gpu.release(handle) }
+            os.Gpu.close(g)
+        }
+    }
+}
+
+priv fn near(a: u32, b: u32) -> bool {
+    for shift in [0u32, 8, 16] {
+        if (((a >> shift) & 255).to_i32() - ((b >> shift) & 255).to_i32()).abs() > 12 { return false }
+    }
+    true
+}
+
+const SHADES: [u32; 3] = [0xc03030, 0x30c030, 0x3030c0]
+
+priv fn film(g: os.Device, path: str, codec: settings.Codec) needs { Backend } fails { os.Failed } {
+    let w = os.Video.create(g, path, 320, 240, settings.Values { fps: 30, codec })?
+    for n in 0i64..60 {
+        let picture = painted(g, 320, 240, SHADES[(n % 3).to_u64()])?
+        os.Video.write_frame(w, g, picture, n)?
+        os.Gpu.release(picture)
+        let tone: Vec<i16> = []
+        for i in 0i64..1600 {
+            let v: i16 = if (n * 1600 + i) / 60 % 2 == 0 { 8000 } else { -8000 }
+            tone.push(v)
+            tone.push(v)
+        }
+        os.Video.write_sound(w, tone, n * 1600)?
+    }
+    os.Video.finish(w)?
+}
+
+@tag("macos")
+test "a written video reads back with every frame in order, its colors, its sound and exact seeking" {
+    provide { std.sys.Host, std.Unsafe } {
+        let dir = std.r#test.TempDir.with_prefix("bloodsnap")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        provide { Backend } {
+            let g = os.Gpu.open()?
+            for codec in [settings.Codec.H264, settings.Codec.Hevc] {
+                let path = "${dir.path()}/clip-${settings.codec_name(codec)}.mp4"
+                film(g, path, codec)?
+                let r = os.Video.open(g, path)?
+                assert r.w == 320 && r.h == 240 && r.fps == 30
+                assert (r.length - 20_000_000).abs() < 400_000
+                let shown = os.Gpu.texture(g, 320, 240)?
+                let n: i64 = 0
+                while os.Video.next_frame(r)? is .Some(f) {
+                    assert (f.time * 30 + 5_000_000) / 10_000_000 == n
+                    os.Video.show(r, f, g, shown)?
+                    assert near(pixel(os.Gpu.read(g, shown, 320, 240)?, 320, 160, 120), SHADES[(n % 3).to_u64()])
+                    os.Video.release_frame(f)
+                    n += 1
+                }
+                assert n == 60
+                let heard: i64 = 0
+                let loudest: i16 = 0
+                while os.Video.next_sound(r)? is .Some(s) {
+                    heard += (s.samples.len() / 2).to_i64()
+                    for v in s.samples { loudest = std.num.max(loudest, v) }
+                }
+                assert (heard - 96_000).abs() < 3_000 && loudest > 5_000
+                os.Video.seek(r, 10_000_000)?
+                let .Some(f) = os.Video.next_frame(r)? else { fail os.Failed { what: "no frame after seeking", code: 0 } }
+                assert f.time <= 10_000_000 && f.time > 8_000_000
+                os.Video.release_frame(f)
+                os.Video.close(r)
+                os.Gpu.release(shown)
+            }
+            os.Gpu.close(g)
+        }
+    }
+}
+
+@tag("macos")
+test "the player shows the exact frame it was sent to while paused" {
+    provide { std.sys.Host, std.Unsafe } {
+        let dir = std.r#test.TempDir.with_prefix("bloodsnap")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        provide { Backend } {
+            let g = os.Gpu.open()?
+            let path = "${dir.path()}/clip.mp4"
+            film(g, path, .H264)?
+            let p = os.Playback.open(g, path, 320, 240, 30)?
+            for want in [31i64, 5, 59] {
+                os.Playback.seek(p, want)
+                let until = os.Clock.now() + 50_000_000
+                let seen = false
+                while os.Clock.now() < until && !(seen && os.Playback.frame(p) == want) {
+                    os.Desktop.wait(4)
+                    if os.Playback.update(p) { seen = near(pixel(os.Gpu.read(g, p.texture, 320, 240)?, 320, 160, 120), SHADES[(want % 3).to_u64()]) }
+                }
+                assert seen && os.Playback.frame(p) == want
+            }
+            os.Playback.close(p)
+            os.Gpu.close(g)
+        }
+    }
+}

@@ -69,7 +69,7 @@ jobs:
         run: blood check
 
       - name: Test
-        run: blood test --skip-tag gpu
+        run: blood test --skip-tag gpu --skip-tag macos
 
       - name: Package
         run: .\tools\release.ps1
