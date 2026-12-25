@@ -7,6 +7,11 @@ pub struct Recorder {
     writer: video.Writer
     path: str
     latest: u64 = 0
+    first_frame: u64 = 0
+    thumb_buf: u64 = 0
+    thumb_count: i32 = 0
+    thumb_step: i64 = 15
+    next_thumb: i64 = 0
     clock: Clock = Clock {}
     frames: i64 = 0
     mixer: mixer.Mixer = mixer.Mixer {}
@@ -15,13 +20,16 @@ pub struct Recorder {
     sound_on: bool = true
 }
 
+pub struct Finished { path: str, w: i32, h: i32, frames: i64, strip: u64, first_frame: u64 }
+
 @derive(Copy)
 pub struct Clock { origin: i64 = 0, paused: Option<i64> = .None, seen: i64 = 0 }
 
-pub bundle Recording = { capture.Capturing, video.Mf, convert.Vp, audio.Wasapi }
+pub bundle Recording = { capture.Capturing, draw.D2, video.Mf, convert.Vp, audio.Wasapi }
 
 const SOUND_DELAY: i64 = 14400
 const ASLEEP: i64 = 20_000_000
+const THUMB_SLOTS: i32 = 16
 
 pub fn Clock.elapsed(c: Clock, now: i64) -> i64 { (c.paused ?? now) - c.origin }
 
@@ -48,18 +56,36 @@ pub fn start(g: gpu.Device, source: capture.Source, wanted: geo.Rect, path: str,
     let area = geo.even(if source is .Window(_) { whole } else { geo.intersect(wanted, whole) })
     if area.w < video.MIN_W || area.h < video.MIN_H { fail com.Failed { what: "That window is too small to record", code: 0 } }
     let writer = video.create_with_quality(g, path, area.w, area.h, prefs.quality)?
+    let thumb_buf = gpu.texture(g, clip.THUMB_W * THUMB_SLOTS, clip.THUMB_H)?
     let system: Option<audio.Input> = if prefs.system_sound { (try audio.open(false)).ok() } else { .None }
     let mic: Option<audio.Input> = if prefs.microphone { (try audio.open(true)).ok() } else { .None }
-    Recorder { session, source, area, writer, path: path.clone(), system, sound_on: prefs.system_sound, microphone: mic }
+    Recorder { session, source, area, writer, path: path.clone(), thumb_buf, system, sound_on: prefs.system_sound, microphone: mic }
+}
+
+pub fn Recorder.warmup(mut r: Recorder, g: gpu.Device) needs { Recording } fails { com.Failed } {
+    if r.session.newest(g, r.area)? is .Some(tex) {
+        com.release(r.latest)
+        r.latest = tex
+    }
+    if r.system is .Some(i) {
+        let input = i
+        let heard = input.drain(mut r.mixer, 0, false)
+        r.system = if heard { .Some(input) } else { reopen(input, false) }
+    }
+    if r.microphone is .Some(i) {
+        let input = i
+        let heard = input.drain(mut r.mixer, 0, false)
+        r.microphone = if heard { .Some(input) } else { reopen(input, true) }
+    }
 }
 
 pub fn Recorder.step(mut r: Recorder, g: gpu.Device) needs { Recording } fails { com.Failed } {
     if r.session.newest(g, r.area)? is .Some(tex) {
         com.release(r.latest)
         r.latest = tex
-        if r.frames == 0 && r.clock.origin == 0 { r.clock.origin = win.now() }
     }
     if r.latest == 0 { return }
+    if r.frames == 0 && r.clock.origin == 0 { r.clock.origin = win.now() }
     r.clock.skip_sleep(win.now())
     let live = r.clock.paused.is_none()
     if r.system is .Some(i) {
@@ -73,12 +99,60 @@ pub fn Recorder.step(mut r: Recorder, g: gpu.Device) needs { Recording } fails {
         r.microphone = if heard { .Some(input) } else { reopen(input, true) }
     }
     if !live { return }
+    if r.first_frame == 0 {
+        let first = gpu.texture(g, r.area.w, r.area.h)?
+        gpu.copy(g, first, r.latest, geo.Rect { x: 0, y: 0, w: r.area.w, h: r.area.h })
+        r.first_frame = first
+    }
+    if r.frames >= r.next_thumb {
+        capture_thumb(mut r, g)?
+    }
     let due = frames_due(r.clock.elapsed(win.now()))
     while r.frames < due {
         r.writer.frame(g, r.latest, r.frames)?
         r.frames += 1
     }
     sound(mut r, r.frames * video.RATE / video.FPS - SOUND_DELAY)?
+}
+
+priv fn capture_thumb(mut r: Recorder, g: gpu.Device) needs { Recording } fails { com.Failed } {
+    if r.thumb_buf == 0 || r.latest == 0 { return }
+    if r.thumb_count >= THUMB_SLOTS {
+        for i in 1..clip.THUMBS {
+            let from = geo.Rect { x: i * 2 * clip.THUMB_W, y: 0, w: clip.THUMB_W, h: clip.THUMB_H }
+            gpu.copy_at(g, r.thumb_buf, i * clip.THUMB_W, 0, r.thumb_buf, from)
+        }
+        r.thumb_count = clip.THUMBS
+        r.thumb_step *= 2
+    }
+    let picture = gpu.bitmap(g, r.latest, false)?
+    defer com.release(picture)
+    let shape = clip.THUMB_W.to_f32() / clip.THUMB_H.to_f32()
+    let w = std.num.min(r.area.w.to_f32(), r.area.h.to_f32() * shape)
+    let h = w / shape
+    let x = (r.area.w.to_f32() - w) / 2.0
+    let y = (r.area.h.to_f32() - h) / 2.0
+    gpu.begin(g, r.thumb_buf)?
+    let to = geo.Rect { x: r.thumb_count * clip.THUMB_W, y: 0, w: clip.THUMB_W, h: clip.THUMB_H }
+    draw.image(g, picture, draw.rectf(to), draw.RectF { l: x, t: y, r: x + w, b: y + h }, true)
+    gpu.end(g)?
+    r.thumb_count += 1
+    r.next_thumb = r.frames + r.thumb_step
+}
+
+priv fn build_strip(r: Recorder, g: gpu.Device) -> u64 needs { Recording } fails { com.Failed } {
+    let strip = gpu.texture(g, clip.THUMB_W * clip.THUMBS, clip.THUMB_H)?
+    gpu.begin(g, strip)?
+    draw.clear(g, 0x2b3338, 1.0)
+    gpu.end(g)?
+    if r.thumb_buf != 0 && r.thumb_count > 0 {
+        for n in 0..clip.THUMBS {
+            let slot = if r.thumb_count == 1 { 0 } else { n * (r.thumb_count - 1) / (clip.THUMBS - 1) }
+            let from = geo.Rect { x: slot * clip.THUMB_W, y: 0, w: clip.THUMB_W, h: clip.THUMB_H }
+            gpu.copy_at(g, strip, n * clip.THUMB_W, 0, r.thumb_buf, from)
+        }
+    }
+    strip
 }
 
 priv fn reopen(i: audio.Input, microphone: bool) -> Option<audio.Input> needs { Recording } {
@@ -124,12 +198,26 @@ priv fn stop_inputs(r: Recorder) needs { Recording } {
 pub fn Recorder.abandon(r: Recorder) needs { Recording } {
     stop_inputs(r)
     com.release(r.latest)
+    com.release(r.first_frame)
+    com.release(r.thumb_buf)
     r.writer.abandon()
 }
 
-pub fn Recorder.finish(mut r: Recorder) needs { Recording } fails { com.Failed } {
+pub fn Recorder.finish(mut r: Recorder, g: gpu.Device) -> Finished needs { Recording } fails { com.Failed } {
     stop_inputs(r)
+    if r.latest != 0 && r.thumb_count < THUMB_SLOTS {
+        capture_thumb(mut r, g)?
+    }
+    let strip = build_strip(r, g)?
+    let first_frame = r.first_frame
+    r.first_frame = 0
+    com.release(r.thumb_buf)
+    r.thumb_buf = 0
+    errdefer com.release(strip)
+    errdefer com.release(first_frame)
     if r.frames > 0 { sound(mut r, r.frames * video.RATE / video.FPS)? }
     com.release(r.latest)
+    r.latest = 0
     r.writer.finish()?
+    Finished { path: r.path.clone(), w: r.area.w, h: r.area.h, frames: r.frames, strip, first_frame }
 }

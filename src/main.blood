@@ -20,10 +20,11 @@ const WM_RBUTTONDOWN: u32 = 0x204
 const WM_RBUTTONUP: u32 = 0x205
 const WM_LBUTTONDBLCLK: u32 = 0x203
 const TPM_RIGHTBUTTON: u32 = 0x2
+const WAIT_TIMEOUT: u32 = 258
 const ICON_ID: u64 = 101
 
-priv fn register_class() needs { com.Windows, win.Thunks } {
-    let name = win.wide("BloodshotSurface")
+priv fn register_class(class_name: str) needs { win.Api, win.Thunks, std.Unsafe } {
+    let name = win.wide(class_name)
     let at = win.Api.global_alloc(0, name.len() * 2)
     for i in 0..name.len() { std.ffi.MutPtr.from_raw<u16>(at).write_at(i, name[i]) }
     let icon = win.Api.load_icon(win.Api.module(0), ICON_ID)
@@ -70,35 +71,103 @@ priv fn tray_menu(hwnd: u64) needs { win.Api } {
     let _ = win.Api.destroy_menu(menu)
 }
 
+priv fn spawn_self(flag: str) -> u64 needs { win.Api } {
+    let buf = Vec.filled<u16>(1024, 0)
+    let n = win.Api.module_path(0, mut buf, 1024)
+    if n == 0 || n >= 1024 { return 0 }
+    let exe = std.sys.utf16_to_utf8(buf.slice(0, n.to_u64())) ?? return 0
+    let cmd = win.wide("\"$exe\" $flag")
+    let si = Vec.filled<u8>(104, 0)
+    si[0] = 104
+    let pi = win.ProcessInfo { process: 0, thread: 0, pid: 0, tid: 0 }
+    if win.Api.create_process(win.wide(exe), mut cmd, 0, 0, 0, 0, 0, 0, si, mut pi) == 0 { return 0 }
+    let _ = win.Api.close_handle(pi.thread)
+    pi.process
+}
+
+priv fn trigger_session(mut child: u64, flag: str, msg_id: u32, wparam: u64) needs { win.Api } {
+    if child != 0 {
+        if win.Api.wait_object(child, 0) == WAIT_TIMEOUT {
+            let session = win.Api.find_window(win.wide("BloodshotSession"), 0)
+            if session != 0 { let _ = win.Api.post(session, msg_id, wparam, 0) }
+            return
+        }
+        let _ = win.Api.close_handle(child)
+        child = 0
+    }
+    child = spawn_self(flag)
+}
+
+priv fn run_daemon() needs { win.Api, win.Thunks, std.sys.Env, std.sys.Fs, std.Unsafe } fails { com.Failed } {
+    let _ = win.Api.create_mutex(0, 0, win.wide("BloodshotInstance"))
+    if win.Api.last_error() == 183 { return }
+    let _ = output.cleanup_temp_env()
+    register_class("BloodshotSurface")
+    let tray_hwnd = win.Api.create_window(0, win.wide("BloodshotSurface"), win.wide("Bloodshot"), 0x80000000, 0, 0, 0, 0, 0, 0, win.Api.module(0), 0)
+    if tray_hwnd == 0 { fail com.Failed { what: "tray window", code: win.Api.last_error().to_i32() } }
+    let tray = add_tray(tray_hwnd)
+    if win.Api.register_hotkey(0, QUICK_HOTKEY.to_i32(), MOD_NOREPEAT, VK_SNAPSHOT) == 0 || win.Api.register_hotkey(0, REGULAR_HOTKEY.to_i32(), MOD_CONTROL | MOD_NOREPEAT, VK_SNAPSHOT) == 0 {
+        remove_tray(mut tray)
+        let _ = win.Api.destroy_window(tray_hwnd)
+        fail com.Failed { what: "Print Screen is already used by another app", code: 0 }
+    }
+    let child: u64 = 0
+    let running = true
+    let m = win.Msg { hwnd: 0, id: 0, wparam: 0, lparam: 0, time: 0, x: 0, y: 0 }
+    while running {
+        while win.Api.peek(mut m, 0, 0, 0, 1) != 0 {
+            if m.id == QUIT {
+                running = false
+                break
+            }
+            if m.id == HOTKEY {
+                let flag = if m.wparam == QUICK_HOTKEY { "--quick" } else { "--capture" }
+                trigger_session(mut child, flag, HOTKEY, m.wparam)
+            } else if m.id == TRAY_MESSAGE {
+                let event = m.lparam.to_u32()
+                if event == WM_RBUTTONDOWN || event == WM_RBUTTONUP || event == WM_CONTEXTMENU { tray_menu(m.hwnd) }
+                if event == WM_LBUTTONDBLCLK { trigger_session(mut child, "--capture", HOTKEY, REGULAR_HOTKEY) }
+            } else if m.id == TRAY_COMMAND {
+                let command = m.wparam & 0xffff
+                if command == TRAY_QUIT {
+                    if child != 0 && win.Api.wait_object(child, 0) == WAIT_TIMEOUT {
+                        let session = win.Api.find_window(win.wide("BloodshotSession"), 0)
+                        if session != 0 { let _ = win.Api.post(session, QUIT, 0, 0) }
+                    }
+                    let _ = win.Api.post(0, QUIT, 0, 0)
+                } else if command == TRAY_OPEN {
+                    trigger_session(mut child, "--capture", HOTKEY, REGULAR_HOTKEY)
+                } else if command == TRAY_RECORD {
+                    trigger_session(mut child, "--record", TRAY_COMMAND, TRAY_RECORD)
+                } else if command == TRAY_SETTINGS {
+                    trigger_session(mut child, "--settings", TRAY_COMMAND, TRAY_SETTINGS)
+                }
+            }
+            let _ = win.Api.translate(m)
+            let _ = win.Api.dispatch(m)
+        }
+        if running { let _ = win.Api.wait_message() }
+    }
+    if child != 0 { let _ = win.Api.close_handle(child) }
+    let _ = output.cleanup_temp_env()
+    remove_tray(mut tray)
+    let _ = win.Api.destroy_window(tray_hwnd)
+}
+
 priv fn handle(mut a: app.App, m: win.Msg) needs { app.Running } fails { com.Failed, std.sys.IoError } {
     let p = geo.Point { x: m.lparam.to_i16().to_i32(), y: (m.lparam >> 16).to_i16().to_i32() }
     if m.id == HOTKEY {
-        if a.mode == .Idle {
-            a.quick_shot = m.wparam == QUICK_HOTKEY
-            app.open(mut a)?
+        if a.mode == .Countdown {
+            app.close(mut a)
         } else if a.mode == .Record {
             app.stop_recording(mut a)?
         }
         return
     }
-    if m.id == TRAY_MESSAGE {
-        let event = m.lparam.to_u32()
-        if event == WM_RBUTTONDOWN || event == WM_RBUTTONUP || event == WM_CONTEXTMENU { tray_menu(m.hwnd) }
-        if event == WM_LBUTTONDBLCLK { let _ = win.Api.post(m.hwnd, HOTKEY, 0, 0) }
-        return
-    }
     if m.id == TRAY_COMMAND {
         let command = m.wparam & 0xffff
-        if command == TRAY_QUIT { let _ = win.Api.post(0, QUIT, 0, 0) }
-        if command == TRAY_OPEN { let _ = win.Api.post(m.hwnd, HOTKEY, 0, 0) }
-        if command == TRAY_RECORD {
-            if a.mode == .Idle { app.open(mut a)? }
-            if a.mode == .Pick { app.act(mut a, .Record)? }
-        }
-        if command == TRAY_SETTINGS {
-            if a.mode == .Idle { app.open(mut a)? }
-            if a.mode == .Pick { app.act(mut a, .Settings)? }
-        }
+        if command == TRAY_RECORD && a.mode == .Pick { app.act(mut a, .Record)? }
+        if command == TRAY_SETTINGS && a.mode == .Pick { app.act(mut a, .Settings)? }
         return
     }
     if a.mode == .Idle { return }
@@ -127,56 +196,69 @@ priv fn turn(mut a: app.App) -> bool needs { app.Running } fails { com.Failed, s
         handle(mut a, m)?
         let _ = win.Api.translate(m)
         let _ = win.Api.dispatch(m)
+        if a.mode == .Idle { return false }
     }
     let wait = app.tick(mut a)?
     if a.copy_soon {
         a.copy_soon = false
-        app.paint(mut a)?
-        let copied = app.copy(a)
-        if copied && a.quick_shot { app.close(mut a) }
+        if !a.quick_shot { app.paint(mut a)? }
+        let copied = app.copy(mut a)
+        if copied && a.quick_shot {
+            app.close(mut a)
+        } else if !copied && a.quick_shot {
+            app.paint(mut a)?
+        }
     } else if a.dirty && a.mode != .Idle {
         app.paint(mut a)?
-    } else if a.mode is .Record | .Trim {
+    } else if a.mode is .Countdown | .Record | .Trim {
         let _ = win.Api.wait_input(0, 0, 0, wait, 0x4ff)
-    } else {
+    } else if a.mode != .Idle {
         let _ = win.Api.wait_message()
     }
-    true
+    a.mode != .Idle
 }
 
-priv fn run() needs { app.Running, win.Thunks } fails { com.Failed } {
+priv fn run_session(mode: str) needs { app.Running, win.Thunks } fails { com.Failed } {
+    com.ok(com.Call.ro_init(0), "Windows runtime")?
+    let _ = win.Api.fine_timer(1)
+    register_class("BloodshotSurface")
+    register_class("BloodshotSession")
+    let session_hwnd = win.Api.create_window(0, win.wide("BloodshotSession"), win.wide("Bloodshot"), 0x80000000, 0, 0, 0, 0, 0, 0, win.Api.module(0), 0)
+    let settings_path = "${output.folder(output.LOCAL_DATA)?}\\Bloodshot\\settings.ini"
+    let a = app.App { g: gpu.open()?, settings: settings.load(settings_path), settings_path }
+    try {
+        if mode == "--quick" { a.quick_shot = true }
+        app.open(mut a)?
+        if mode == "--record" && a.mode == .Pick { app.act(mut a, .Record)? }
+        if mode == "--settings" && a.mode == .Pick { app.act(mut a, .Settings)? }
+        let running = true
+        while running && a.mode != .Idle {
+            running = turn(mut a)?
+        }
+    } catch {
+        com.Failed { what, code } => {
+            app.close(mut a)
+            app.complain(a, "$what ($code)")
+        }
+        std.sys.IoError { path, .. } => {
+            app.close(mut a)
+            app.complain(a, "Could not write $path")
+        }
+    }
+    app.close(mut a)
+    if session_hwnd != 0 { let _ = win.Api.destroy_window(session_hwnd) }
+}
+
+priv fn run() needs { app.Running, win.Thunks, std.sys.Env } fails { com.Failed } {
     let users: [u32; 2] = [0; 2]
     if win.Api.console_users(mut users, 2) == 1 { let _ = win.Api.free_console() }
     let _ = win.Api.dpi_aware(-4)
-    let _ = win.Api.create_mutex(0, 0, win.wide("BloodshotInstance"))
-    if win.Api.last_error() == 183 { return }
-    com.ok(com.Call.ro_init(0), "Windows runtime")?
-    let _ = win.Api.fine_timer(1)
-    register_class()
-    let tray_hwnd = win.Api.create_window(0, win.wide("BloodshotSurface"), win.wide("Bloodshot"), 0x80000000, 0, 0, 0, 0, 0, 0, win.Api.module(0), 0)
-    if tray_hwnd == 0 { fail com.Failed { what: "tray window", code: win.Api.last_error().to_i32() } }
-    let tray = add_tray(tray_hwnd)
-    let settings_path = "${output.folder(output.LOCAL_DATA)?}\\Bloodshot\\settings.ini"
-    let a = app.App { g: gpu.open()?, settings: settings.load(settings_path), settings_path }
-    if win.Api.register_hotkey(0, QUICK_HOTKEY.to_i32(), MOD_NOREPEAT, VK_SNAPSHOT) == 0 || win.Api.register_hotkey(0, REGULAR_HOTKEY.to_i32(), MOD_CONTROL | MOD_NOREPEAT, VK_SNAPSHOT) == 0 {
-        fail com.Failed { what: "Print Screen is already used by another app", code: 0 }
+    let args = std.os.args()
+    if args.is_empty() {
+        run_daemon()?
+    } else {
+        run_session(args[0])?
     }
-    let running = true
-    while running {
-        try { running = turn(mut a)? } catch {
-            com.Failed { what, code } => {
-                app.close(mut a)
-                app.complain(a, "$what ($code)")
-                if gpu.is_lost(a.g) { a.g = gpu.open()? }
-            }
-            std.sys.IoError { path, .. } => {
-                app.close(mut a)
-                app.complain(a, "Could not write $path")
-            }
-        }
-    }
-    remove_tray(mut tray)
-    let _ = win.Api.destroy_window(tray_hwnd)
 }
 
 pub fn main() -> u8 {

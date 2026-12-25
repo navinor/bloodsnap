@@ -107,15 +107,59 @@ test "crop then undo brings back the shot and keeps marks in place" {
     }
 }
 
-test "quick screenshot schedules a copy even when automatic copy is off" {
+test "quick screenshot hides the top toolbar in pick mode and schedules a copy even when automatic copy is off" {
     provide { std.sys.Host, std.Unsafe } {
         provide { win.Api, com.Call, gpu.D3, draw.D2, capture.Rt, output.Wic, video.Mf, convert.Vp, audio.Wasapi, player.Engine, player.Listener, Upload } {
             let _ = com.Call.ro_init(0)
             let a = staged(gpu.open()?, noise(900, 700), 900, 700)?
+            assert !a.panels.is_empty()
             a.settings.copy_shot = false
             a.quick_shot = true
+            layout(mut a)
+            assert a.panels.is_empty()
             take(mut a, geo.Rect { x: 0, y: 0, w: 900, h: 700 })
             assert a.copy_soon && a.mode == .Edit
+        }
+    }
+}
+
+test "recording countdown steps 3, 2, 1 across three full seconds before starting" {
+    assert countdown_number(-1) == 3
+    assert countdown_number(0) == 3
+    assert countdown_number(9_999_999) == 3
+    assert countdown_number(10_000_000) == 2
+    assert countdown_number(19_999_999) == 2
+    assert countdown_number(20_000_000) == 1
+    assert countdown_number(29_999_999) == 1
+    assert countdown_number(30_000_000) == 0
+    assert countdown_number(45_000_000) == 0
+}
+
+test "temporary recordings are removed on close unless pinned on the clipboard" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { win.Api, com.Call, gpu.D3, draw.D2, capture.Rt, output.Wic, video.Mf, convert.Vp, audio.Wasapi, player.Engine, player.Listener } {
+            let _ = com.Call.ro_init(0)
+            let dir = std.r#test.TempDir.with_prefix("bloodshot")?
+            defer std.r#test.TempDir.close_quiet(move dir)
+            let g = gpu.open()?
+
+            let discarded = "${dir.path()}/discarded.mp4"
+            std.sys.Fs.write(discarded, [1, 2, 3])?
+            let a = App { g, temp_clip: discarded.clone() }
+            close(mut a)
+            assert !std.sys.Fs.exists(discarded)?
+
+            let copied = "${dir.path()}/copied.mp4"
+            std.sys.Fs.write(copied, [4, 5, 6])?
+            a.temp_clip = copied.clone()
+            track_clipboard(mut a, copied)
+            close(mut a)
+            assert std.sys.Fs.exists(copied)?
+            assert a.clipboard_file == copied
+
+            track_clipboard(mut a, "")
+            assert !std.sys.Fs.exists(copied)?
+            assert a.clipboard_file.is_empty()
         }
     }
 }

@@ -4,13 +4,13 @@ A screenshot and screen recording tool for Windows 11, written only in [Blood](h
 
 ## Use
 
-Run `bshot.exe`, then press **PrtSc** for a quick copied screenshot or **Ctrl+PrtSc** for the regular capture flow.
+Run `bloodshot.exe`, then press **PrtSc** for a quick copied screenshot or **Ctrl+PrtSc** for the regular capture flow.
 
 Bloodshot stays in the Windows notification area while it runs. Right-click its icon for **Take a screenshot**, **Start recording**, **Settings**, or **Quit**. Windows may place the icon in the hidden-icons flyout.
 
-- **Screenshot:** drag a rectangle, click a window, or use the screen button. The shot is copied at once. Draw on it in place, then copy or save. Saved shots go to `Pictures\Screenshots`.
-- **Record:** choose Record, then pick an area the same way. Press Stop or Ctrl+PrtSc to finish. Recordings go to `Videos\Screen Recordings`.
-- **Trim:** drag the ends of the strip, crop or draw, then Export. Generated MP4 and GIF files are placed on the clipboard automatically. Use **Copy original video** to place the source MP4 on the clipboard without re-encoding. The original recording is kept.
+- **Screenshot:** drag a rectangle, click a window, or use the screen button. The shot is copied at once and is not saved to disk unless you choose Save (`Ctrl+S`). Saved shots go to `Pictures\Screenshots`.
+- **Record:** choose Record, then pick an area the same way. A 3-second countdown appears in the center of the recording area before recording begins. Press Stop or Ctrl+PrtSc to finish. Recordings stay temporary until you save them with Export (`Ctrl+S`) or GIF.
+- **Trim:** drag the ends of the strip, crop or draw, then Export (`Ctrl+S`) or GIF to save to `Videos\Screen Recordings`. Generated MP4 and GIF files are placed on the clipboard automatically. Use **Copy original video** to copy the recording to the clipboard without saving it to `Videos\Screen Recordings`.
 - **Settings:** choose the gear button to set Compact, Balanced or High video quality, audio defaults, and automatic clipboard copies.
 
 | Key | Action |

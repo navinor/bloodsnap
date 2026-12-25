@@ -71,6 +71,20 @@ pub fn open(g: gpu.Device, path: str) -> Clip needs { Clipping } fails { com.Fai
     }
 }
 
+pub fn open_recorded(g: gpu.Device, path: str, w: i32, h: i32, count: i64, strip: u64, first_frame: u64) -> Clip needs { Clipping } fails { com.Failed } {
+    errdefer com.release(strip)
+    defer com.release(first_frame)
+    let p = player.open(g, path, w, h)?
+    if first_frame != 0 {
+        gpu.copy(g, p.texture, first_frame, geo.Rect { x: 0, y: 0, w, h })
+    }
+    let frames = std.num.max(count, 1)
+    Clip {
+        path: path.clone(), player: p, range: Range { start: 0, end: frames, count: frames },
+        strip, strip_picture: gpu.bitmap(g, strip, false)?,
+    }
+}
+
 priv fn thumbs(g: gpu.Device, r: video.Reader) -> u64 needs { Clipping } fails { com.Failed } {
     let strip = gpu.texture(g, THUMB_W * THUMBS, THUMB_H)?
     let tex = gpu.texture(g, r.w, r.h)?

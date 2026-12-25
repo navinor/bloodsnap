@@ -40,16 +40,22 @@ const PICTURES: com.Guid = com.Guid { a: 0xb7bede81, b: 0xdf94, c: 0x4682, d: [0
 const VIDEOS: com.Guid = com.Guid { a: 0x18989b1d, b: 0x99b5, c: 0x455b, d: [0x84, 0x1c, 0xab, 0x7c, 0x74, 0xe4, 0xdd, 0xfc] }
 
 pub fn paint(g: gpu.Device, target: u64, picture: u64, shot: geo.Rect, list: Vec<marks.Mark>, unit: f32) needs { draw.Drawing } fails { com.Failed } {
+    paint_scaled(g, target, picture, shot, shot.w, shot.h, list, unit)?
+}
+
+pub fn paint_scaled(g: gpu.Device, target: u64, picture: u64, shot: geo.Rect, out_w: i32, out_h: i32, list: Vec<marks.Mark>, unit: f32) needs { draw.Drawing } fails { com.Failed } {
     gpu.begin(g, target)?
-    let drawn = try paint_marks(g, picture, shot, list, unit)
+    let drawn = try paint_marks(g, picture, shot, out_w, out_h, list, unit)
     draw.place(g, 1.0, 0.0, 0.0)
     gpu.end(g)?
     com.pass(drawn)?
 }
 
-priv fn paint_marks(g: gpu.Device, picture: u64, shot: geo.Rect, list: Vec<marks.Mark>, unit: f32) needs { draw.Drawing } fails { com.Failed } {
-    draw.place(g, 1.0, -shot.x.to_f32(), -shot.y.to_f32())
-    draw.image(g, picture, draw.rectf(shot), draw.rectf(shot), false)
+priv fn paint_marks(g: gpu.Device, picture: u64, shot: geo.Rect, out_w: i32, out_h: i32, list: Vec<marks.Mark>, unit: f32) needs { draw.Drawing } fails { com.Failed } {
+    let sx = out_w.to_f32() / std.num.max(shot.w, 1).to_f32()
+    let smooth = out_w != shot.w || out_h != shot.h
+    draw.place(g, sx, -shot.x.to_f32() * sx, -shot.y.to_f32() * sx)
+    draw.image(g, picture, draw.rectf(shot), draw.rectf(shot), smooth)
     for m in list { marks.draw_one(g, m, picture, unit)? }
 }
 
@@ -188,11 +194,62 @@ pub fn folder(id: com.Guid) -> str needs { com.Windows } fails { com.Failed } {
 pub fn new_path(video: bool) -> str needs { com.Windows, std.sys.Fs } fails { com.Failed, std.sys.IoError } {
     let base = folder(if video { VIDEOS } else { PICTURES })?
     let dir = if video { "$base\\Screen Recordings" } else { "$base\\Screenshots" }
+    let name = if video { "Recording" } else { "Screenshot" }
+    let kind = if video { "mp4" } else { "png" }
+    stamped_path(dir, name, kind)?
+}
+
+pub fn new_gif_path() -> str needs { com.Windows, std.sys.Fs } fails { com.Failed, std.sys.IoError } {
+    let base = folder(VIDEOS)?
+    stamped_path("$base\\Screen Recordings", "Recording", "gif")?
+}
+
+pub fn temp_dir() -> str needs { com.Windows } fails { com.Failed } {
+    "${folder(LOCAL_DATA)?}\\Bloodshot\\temp"
+}
+
+pub fn temp_path(name: str, kind: str) -> str needs { com.Windows, std.sys.Fs } fails { com.Failed, std.sys.IoError } {
+    stamped_path(temp_dir()?, name, kind)?
+}
+
+pub fn cleanup_temp_env() -> bool needs { std.sys.Env, std.sys.Fs } {
+    let .Some(local) = std.sys.Env.var("LOCALAPPDATA") else { return false }
+    try {
+        std.sys.Fs.remove_tree("$local\\Bloodshot\\temp")?
+        true
+    } catch {
+        std.sys.IoError { .. } => false
+    }
+}
+
+pub fn cleanup_other_temp(keep: str) -> bool needs { com.Windows, std.sys.Fs } {
+    try {
+        let dir = temp_dir()?
+        if !std.sys.Fs.exists(dir)? { return true }
+        for entry in std.sys.Fs.list(dir)? {
+            let full = "$dir\\${entry.name}"
+            if full != keep { let _ = remove_file(full) }
+        }
+        true
+    } catch {
+        com.Failed { .. } => false
+        std.sys.IoError { .. } => false
+    }
+}
+
+priv fn remove_file(path: str) -> bool needs { std.sys.Fs } {
+    try {
+        std.sys.Fs.remove(path)?
+        true
+    } catch {
+        std.sys.IoError { .. } => false
+    }
+}
+
+priv fn stamped_path(dir: str, name: str, kind: str) -> str needs { com.Windows, std.sys.Fs } fails { std.sys.IoError } {
     std.sys.Fs.make_dir_all(dir)?
     let t = win.SystemTime { year: 0, month: 0, weekday: 0, day: 0, hour: 0, minute: 0, second: 0, ms: 0 }
     win.Api.local_time(mut t)
-    let name = if video { "Recording" } else { "Screenshot" }
-    let kind = if video { "mp4" } else { "png" }
     free_name("$dir\\$name ${stamp(t)}", kind)?
 }
 

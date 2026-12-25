@@ -1,33 +1,29 @@
 namespace app
 
 const HIDDEN_FROM_CAPTURE: u32 = 0x11
+pub const COUNTDOWN_SECONDS: i64 = 3
+const SECOND: i64 = 10_000_000
+
+pub fn countdown_number(elapsed: i64) -> i64 {
+    let left = COUNTDOWN_SECONDS - std.num.max(elapsed, 0) / SECOND
+    std.num.max(left, 0)
+}
 
 pub fn start_recording(mut a: App, source: capture.Source, wanted: geo.Rect) needs { Running } fails { com.Failed, std.sys.IoError } {
     let r = if source is .Monitor(_) { geo.at_least(wanted, video.MIN_W, video.MIN_H, a.area) } else { wanted }
     a.shot = r
+    a.before = r
     a.down = .None
+    a.countdown_shown = COUNTDOWN_SECONDS
     drop_picture(mut a)
     let _ = win.Api.compose()
     let _ = win.Api.compose()
-    let path = output.new_path(true)?
-    let direct = try record.start(a.g, source, r, path, a.settings)
-    a.recorder = .Some(match move direct {
-        .Ok(started) => started
-        .Err(e) => {
-            if source is .Monitor(_) { fail com.Failed { what: e.what.clone(), code: e.code } }
-            record.start(a.g, .Monitor(a.monitor), geo.at_least(r, video.MIN_W, video.MIN_H, a.area), path, a.settings)?
-        }
-    })
-    a.mode = .Record
+    a.mode = .Countdown
     let edge = ui.px(3, a.scale)
     let around = geo.intersect(r.inset(-edge), a.area)
     let border = gpu.surface(a.g, around.offset(a.screen.x, a.screen.y), gpu.PASS_THROUGH)?
     a.border = .Some(border)
-    border.begin(a.g)?
-    draw.clear(a.g, 0, 0.0)
-    let inner = geo.intersect(r, a.area.inset(edge)).offset(-around.x, -around.y)
-    draw.outline(a.g, inner, 0.0, edge.to_f32(), 0xff6b5e, 1.0)
-    border.end(a.g, false)?
+    paint_border(a, COUNTDOWN_SECONDS)?
     let bar = ui.row(record_buttons(a), a.scale)
     let at = geo.place_bottom(bar.rect.w, bar.rect.h, r, a.area, ui.px(8, a.scale))
     let s = gpu.surface(a.g, at.offset(a.screen.x, a.screen.y).inset(-ui.px(8, a.scale)), 0)?
@@ -38,6 +34,81 @@ pub fn start_recording(mut a: App, source: capture.Source, wanted: geo.Rect) nee
         let _ = win.Api.set_affinity(w, HIDDEN_FROM_CAPTURE)
         let _ = win.Api.show_window(w, 4)
     }
+    a.countdown_start = win.now()
+    let path = output.temp_path("Recording", "mp4")?
+    let direct = try record.start(a.g, source, r, path, a.settings)
+    a.recorder = .Some(match move direct {
+        .Ok(started) => started
+        .Err(e) => {
+            if source is .Monitor(_) { fail com.Failed { what: e.what.clone(), code: e.code } }
+            record.start(a.g, .Monitor(a.monitor), geo.at_least(r, video.MIN_W, video.MIN_H, a.area), path, a.settings)?
+        }
+    })
+}
+
+priv fn paint_border(a: App, count: i64) needs { Running } fails { com.Failed } {
+    let .Some(border) = a.border else { return }
+    let edge = ui.px(3, a.scale)
+    let around = geo.intersect(a.shot.inset(-edge), a.area)
+    border.begin(a.g)?
+    let drawn = try draw_border(a, around, edge, count)
+    border.end(a.g, false)?
+    com.pass(drawn)?
+}
+
+priv fn draw_border(a: App, around: geo.Rect, edge: i32, count: i64) needs { Running } fails { com.Failed } {
+    draw.clear(a.g, 0, 0.0)
+    let inner = geo.intersect(a.shot, a.area.inset(edge)).offset(-around.x, -around.y)
+    draw.outline(a.g, inner, 0.0, edge.to_f32(), 0xff6b5e, 1.0)
+    if count > 0 {
+        let rec = a.shot.offset(-around.x, -around.y)
+        let max_side = std.num.max(std.num.min(rec.w, rec.h) - ui.px(12, a.scale), 24)
+        let size = std.num.min(ui.px(72, a.scale), max_side).to_f32()
+        let shadow = ui.px(2, a.scale)
+        draw.label(a.g, "$count", rec.offset(0, shadow), size, 700, 0x000000)?
+        draw.label(a.g, "$count", rec, size, 700, 0xffffff)?
+    }
+}
+
+priv fn countdown_tick(mut a: App) -> u32 needs { Running } fails { com.Failed, std.sys.IoError } {
+    let .Some(held) = a.recorder.take() else {
+        close(mut a)
+        return 0
+    }
+    let r = held
+    let warmed = try r.warmup(a.g)
+    let gone = r.is_gone()
+    let source = r.source
+    a.recorder = .Some(r)
+    com.pass(warmed)?
+    if gone {
+        close(mut a)
+        return 0
+    }
+    if source is .Window(h) { follow(mut a, h) }
+    update_bar_hover(mut a)
+    let elapsed = win.now() - a.countdown_start
+    let left = countdown_number(elapsed)
+    if left == 0 {
+        begin_recording(mut a)?
+        return 0
+    }
+    if left != a.countdown_shown {
+        a.countdown_shown = left
+        paint_border(a, left)?
+    }
+    let next_tick = (COUNTDOWN_SECONDS - left + 1) * SECOND
+    let remain = std.num.max((next_tick - elapsed) / 10_000, 1).to_u32()
+    std.num.min(remain, 16)
+}
+
+priv fn begin_recording(mut a: App) needs { Running } fails { com.Failed, std.sys.IoError } {
+    paint_border(a, 0)?
+    a.mode = .Record
+    a.time = ui.clock(0)
+    layout(mut a)
+    paint(mut a)?
+    let _ = record_tick(mut a)?
 }
 
 pub fn record_buttons(a: App) -> Vec<ui.Action> {
@@ -64,6 +135,11 @@ priv fn record_tick(mut a: App) -> u32 needs { Running } fails { com.Failed, std
         a.dirty = true
     }
     if source is .Window(h) { follow(mut a, h) }
+    update_bar_hover(mut a)
+    wait
+}
+
+priv fn update_bar_hover(mut a: App) needs { Running } {
     if a.overlay is .Some(s) {
         let p = geo.Point { x: 0, y: 0 }
         let _ = win.Api.cursor_pos(mut p)
@@ -74,7 +150,6 @@ priv fn record_tick(mut a: App) -> u32 needs { Running } fails { com.Failed, std
             a.dirty = true
         }
     }
-    wait
 }
 
 priv fn follow(mut a: App, h: u64) needs { Running } {
@@ -95,14 +170,21 @@ priv fn follow(mut a: App, h: u64) needs { Running } {
 pub fn stop_recording(mut a: App) needs { Running } fails { com.Failed, std.sys.IoError } {
     let .Some(held) = a.recorder.take() else { return }
     let r = held
+    close_surfaces(mut a)
     if r.latest == 0 {
         r.abandon()
         std.sys.Fs.remove(r.path)?
         close(mut a)
         return
     }
-    r.finish()?
-    if a.settings.copy_video && !output.file_to_clipboard(0, r.path) { complain(a, "Could not copy the video file") }
-    close_surfaces(mut a)
-    open_clip(mut a, r.path)?
+    let done = r.finish(a.g)?
+    if a.settings.copy_video {
+        if output.file_to_clipboard(0, done.path) {
+            track_clipboard(mut a, done.path)
+        } else {
+            complain(a, "Could not copy the video file")
+        }
+    }
+    a.temp_clip = done.path.clone()
+    open_recorded_clip(mut a, done)?
 }

@@ -61,6 +61,12 @@ const BYTE_RATE: com.Guid = com.Guid { a: 0x1aab75c8, b: 0xcfef, c: 0x451c, d: [
 const BLOCK: com.Guid = com.Guid { a: 0x322de230, b: 0x9eeb, c: 0x43bd, d: [0xab, 0x7a, 0xff, 0x41, 0x22, 0x51, 0x54, 0x1d] }
 const BITS: com.Guid = com.Guid { a: 0xf2deb57f, b: 0x40fa, c: 0x4764, d: [0xaa, 0x33, 0xed, 0x4f, 0x2d, 0x1f, 0xf6, 0x69] }
 const HARDWARE: com.Guid = com.Guid { a: 0xa634a91c, b: 0x822b, c: 0x41b9, d: [0xa4, 0x94, 0x4d, 0xe4, 0x64, 0x36, 0x12, 0xb0] }
+const LOW_LATENCY: com.Guid = com.Guid { a: 0x9c27891a, b: 0xed7a, c: 0x40e1, d: [0x88, 0xe8, 0xb2, 0x27, 0x27, 0xa0, 0x24, 0xee] }
+const RATE_CONTROL: com.Guid = com.Guid { a: 0x1c0608e9, b: 0x370c, c: 0x4710, d: [0x8a, 0x58, 0xcb, 0x61, 0x81, 0xc4, 0x24, 0x23] }
+const QUALITY: com.Guid = com.Guid { a: 0xfcbf57a3, b: 0x7ea5, c: 0x4b0c, d: [0x96, 0x44, 0x69, 0xb4, 0x0c, 0x39, 0xc3, 0x91] }
+const MAX_BITRATE: com.Guid = com.Guid { a: 0x9651eae4, b: 0x39b9, c: 0x4ebf, d: [0x85, 0xef, 0xd7, 0xf4, 0x44, 0xec, 0x74, 0x65] }
+const GOP_SIZE: com.Guid = com.Guid { a: 0x95f31b26, b: 0x95a4, c: 0x41aa, d: [0x93, 0x03, 0x24, 0x6a, 0x7f, 0xc6, 0xee, 0xf1] }
+const CABAC: com.Guid = com.Guid { a: 0xee6cad62, b: 0xd305, c: 0x4248, d: [0xa5, 0x0e, 0xe1, 0xb2, 0x55, 0xf7, 0xca, 0xf8] }
 pub const MANAGER: com.Guid = com.Guid { a: 0xec822da2, b: 0xe1e9, c: 0x4b29, d: [0xa0, 0xd8, 0x56, 0x3c, 0x71, 0x9f, 0x52, 0x69] }
 const DURATION: com.Guid = com.Guid { a: 0x6c990d33, b: 0xbb8e, c: 0x477a, d: [0x85, 0x98, 0x0d, 0x5d, 0x96, 0xfc, 0xd8, 0x8a] }
 const ANY_TIME: com.Guid = com.Guid { a: 0, b: 0, c: 0, d: [0; 8] }
@@ -127,9 +133,17 @@ priv fn options(g: gpu.Device) -> u64 needs { Media } fails { com.Failed } {
 pub fn bitrate(q: settings.Quality, w: i32, h: i32) -> u64 {
     let pixels = w.to_u64() * h.to_u64()
     match q {
-        .Compact => std.num.clamp(pixels * 3, 800_000, 24_000_000)
-        .Balanced => std.num.clamp(pixels * 5, 1_200_000, 40_000_000)
-        .High => std.num.clamp(pixels * 8, 1_800_000, 60_000_000)
+        .Compact => std.num.clamp(pixels * 3 / 2, 400_000, 8_000_000)
+        .Balanced => std.num.clamp(pixels * 5 / 2, 700_000, 14_000_000)
+        .High => std.num.clamp(pixels * 9 / 2, 1_200_000, 28_000_000)
+    }
+}
+
+priv fn quality_score(q: settings.Quality) -> u64 {
+    match q {
+        .Compact => 56
+        .Balanced => 68
+        .High => 82
     }
 }
 
@@ -140,13 +154,15 @@ pub fn create(g: gpu.Device, path: str, w: i32, h: i32) -> Writer needs { Media 
 pub fn create_with_quality(g: gpu.Device, path: str, w: i32, h: i32, q: settings.Quality) -> Writer needs { Media } fails { com.Failed } {
     let attrs = options(g)?
     defer com.release(attrs)
+    set(attrs, LOW_LATENCY, 1)?
     let raw: u64 = 0
     com.ok(Mf.writer(win.wide(path), 0, attrs, mut raw), "video file")?
     errdefer com.release(raw)
+    let rate = bitrate(q, w, h)
     let coded = picture_type(0x34363248, w, h)?
     defer com.release(coded)
-    set(coded, BITRATE, bitrate(q, w, h))?
-    set(coded, PROFILE, 77)?
+    set(coded, BITRATE, rate)?
+    set(coded, PROFILE, 100)?
     set(coded, MATRIX, 1)?
     set(coded, TRANSFER, 5)?
     set(coded, RANGE, 2)?
@@ -157,10 +173,20 @@ pub fn create_with_quality(g: gpu.Device, path: str, w: i32, h: i32, q: settings
     set(plain, MATRIX, 1)?
     set(plain, TRANSFER, 5)?
     set(plain, RANGE, 2)?
-    com.ok(com.Call.r3(com.method(raw, 4), raw, 0, plain, 0), "video encoder")?
+    let enc: u64 = 0
+    com.ok(Mf.attributes(mut enc, 5), "encoder options")?
+    defer com.release(enc)
+    set(enc, RATE_CONTROL, 3)?
+    set(enc, QUALITY, quality_score(q))?
+    set(enc, MAX_BITRATE, rate)?
+    set(enc, GOP_SIZE, 120)?
+    set(enc, CABAC, 1)?
+    if com.Call.r3(com.method(raw, 4), raw, 0, plain, enc) < 0 {
+        com.ok(com.Call.r3(com.method(raw, 4), raw, 0, plain, 0), "video encoder")?
+    }
     let aac = sound_type(0x1610)?
     defer com.release(aac)
-    set(aac, BYTE_RATE, 16000)?
+    set(aac, BYTE_RATE, if q == .Compact { 12000 } else { 16000 })?
     com.ok(com.Call.o1(com.method(raw, 3), raw, aac, mut index), "sound stream")?
     let pcm = sound_type(1)?
     defer com.release(pcm)

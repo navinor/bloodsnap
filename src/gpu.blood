@@ -130,8 +130,12 @@ pub fn texture(g: Device, w: i32, h: i32) -> u64 needs { com.Windows, D3 } fails
 }
 
 pub fn copy(g: Device, to: u64, from: u64, r: geo.Rect) needs { com.Windows, D3 } {
+    copy_at(g, to, 0, 0, from, r)
+}
+
+pub fn copy_at(g: Device, to: u64, x: i32, y: i32, from: u64, r: geo.Rect) needs { com.Windows, D3 } {
     let b = Box { l: r.x.to_u32(), t: r.y.to_u32(), r: r.right().to_u32(), b: r.bottom().to_u32() }
-    D3.copy_box(com.method(g.context, 46), g.context, to, 0, 0, 0, 0, from, 0, b)
+    D3.copy_box(com.method(g.context, 46), g.context, to, 0, x.to_u32(), y.to_u32(), 0, from, 0, b)
 }
 
 pub fn is_lost(g: Device) -> bool needs { com.Windows } { com.Call.r0(com.method(g.d3d, 39), g.d3d) < 0 }

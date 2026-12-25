@@ -7,14 +7,14 @@ pub fn paint(mut a: App) needs { Running } fails { com.Failed } {
     let age = win.now() - a.opened
     s.begin(a.g)?
     let drawn = try scene(a, if age >= FADE { 1.0 } else { std.num.max(age.to_f32() / FADE.to_f32(), 0.0) })
-    s.end(a.g, a.mode != .Record)?
+    s.end(a.g, !(a.mode is .Countdown | .Record))?
     com.pass(drawn)?
     a.dirty = age < FADE
 }
 
 pub fn scene(a: App, fade: f32) needs { Running } fails { com.Failed } {
     match a.mode {
-        .Record => draw.clear(a.g, 0, 0.0)
+        .Countdown | .Record => draw.clear(a.g, 0, 0.0)
         .Settings if a.picture == 0 => draw.clear(a.g, 0, 0.0)
         .Trim => {
             draw.clear(a.g, 0x05080a, 0.72 * fade)
@@ -47,7 +47,7 @@ priv fn off(a: App) -> Vec<ui.Action> {
 }
 
 priv fn active(a: App) -> Vec<ui.Action> {
-    if a.mode == .Record { return [] }
+    if a.mode is .Countdown | .Record { return [] }
     if a.mode == .Settings {
         let v = a.settings
         let on: Vec<ui.Action> = [.Settings, .Preset { quality: v.quality }]

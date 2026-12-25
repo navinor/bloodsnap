@@ -53,8 +53,17 @@ pub struct TrayIcon {
     balloon_icon: u64
 }
 
+@derive(Copy)
+@repr(C)
+pub struct ProcessInfo { process: u64, thread: u64, pid: u32, tid: u32 }
+
 pub extern service Api {
     fn module(name: u64) -> u64 = "GetModuleHandleW"
+    fn module_path(module: u64, @ptr mut out: [u16], size: u32) -> u32 = "GetModuleFileNameW"
+    fn create_process(@ptr app: [u16], @ptr mut cmd: [u16], pa: u64, ta: u64, inherit: i32, flags: u32, env: u64, dir: u64, @ptr si: [u8], mut pi: ProcessInfo) -> i32 = "CreateProcessW"
+    fn wait_object(h: u64, ms: u32) -> u32 = "WaitForSingleObject"
+    fn close_handle(h: u64) -> i32 = "CloseHandle"
+    fn find_window(@ptr class: [u16], title: u64) -> u64 = "FindWindowW"
     fn console_users(@ptr mut ids: [u32], n: u32) -> u32 = "GetConsoleProcessList"
     fn free_console() -> i32 = "FreeConsole"
     fn dpi_aware(ctx: i64) -> i32 = "SetProcessDpiAwarenessContext"

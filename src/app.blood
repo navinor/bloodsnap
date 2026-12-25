@@ -1,7 +1,7 @@
 namespace app
 
 @derive(Copy, Eq)
-pub enum Mode { Idle, Pick, Edit, Record, Trim, Settings }
+pub enum Mode { Idle, Pick, Edit, Countdown, Record, Trim, Settings }
 
 pub struct App {
     g: gpu.Device
@@ -37,12 +37,16 @@ pub struct App {
     bounds: geo.Rect = geo.Rect { x: 0, y: 0, w: 0, h: 0 }
     fit: geo.Fit = geo.Fit { scale: 1.0, x: 0.0, y: 0.0 }
     time: str = ""
+    countdown_start: i64 = 0
+    countdown_shown: i64 = 0
     recorder: Option<record.Recorder> = .None
     border: Option<gpu.Surface> = .None
     clip: Option<clip.Clip> = .None
     grab: Option<clip.Grab> = .None
     playing: bool = false
     out: str = ""
+    temp_clip: str = ""
+    clipboard_file: str = ""
     settings: settings.Values = settings.Values {}
     settings_path: str = ""
 }
@@ -80,19 +84,38 @@ pub fn open(mut a: App) needs { Running } fails { com.Failed } {
 
 pub fn close(mut a: App) needs { Running } {
     if a.recorder.take() is .Some(held) {
-        let r = held
-        if r.latest == 0 {
-            r.abandon()
-            let _ = try std.sys.Fs.remove(r.path)
-        } else {
-            let _ = try r.finish()
-        }
+        held.abandon()
+        let _ = remove_quiet(held.path)
     }
-    if a.clip is .Some(c) { c.close() }
-    let unfinished = a.clip is .Some(c) && c.job.is_some()
-    if unfinished { let _ = try std.sys.Fs.remove(a.out) }
+    if a.clip.take() is .Some(c) {
+        let unfinished = c.job.is_some()
+        c.close()
+        if unfinished { let _ = remove_quiet(a.out) }
+    }
+    if !a.temp_clip.is_empty() && a.temp_clip != a.clipboard_file {
+        let _ = remove_quiet(a.temp_clip)
+    }
     drop_picture(mut a)
-    a = App { g: a.g, ink: a.ink, settings: a.settings, settings_path: a.settings_path.clone() }
+    let clipboard_file = a.clipboard_file.clone()
+    a = App { g: a.g, ink: a.ink, settings: a.settings, settings_path: a.settings_path.clone(), clipboard_file }
+}
+
+pub fn track_clipboard(mut a: App, temp_path: str) needs { Running } {
+    if !a.clipboard_file.is_empty() && a.clipboard_file != temp_path && a.clipboard_file != a.temp_clip {
+        let _ = remove_quiet(a.clipboard_file)
+    }
+    a.clipboard_file = temp_path.clone()
+    let keep = if !temp_path.is_empty() { temp_path } else { a.temp_clip.clone() }
+    let _ = output.cleanup_other_temp(keep)
+}
+
+priv fn remove_quiet(path: str) -> bool needs { std.sys.Fs } {
+    try {
+        std.sys.Fs.remove(path)?
+        true
+    } catch {
+        std.sys.IoError { .. } => false
+    }
 }
 
 priv fn close_surfaces(mut a: App) needs { Running } {
@@ -112,6 +135,7 @@ priv fn drop_picture(mut a: App) needs { Running } {
 
 pub fn tick(mut a: App) -> u32 needs { Running } fails { com.Failed, std.sys.IoError } {
     match a.mode {
+        .Countdown => countdown_tick(mut a)?
         .Record => record_tick(mut a)?
         .Trim => trim_tick(mut a)?
         _ => 0
@@ -131,7 +155,7 @@ pub fn layout(mut a: App) {
     match a.mode {
         .Idle => {}
         .Pick | .Settings => {
-            if a.picture != 0 {
+            if a.picture != 0 && !(a.mode == .Pick && a.quick_shot) {
                 let p = ui.row([.Shot, .Record, .Settings, .Line, .Full, .Close], s)
                 let x = (a.area.w - p.rect.w) / 2
                 a.panels.push(p.at(x, ui.px(12, s)))
@@ -146,6 +170,12 @@ pub fn layout(mut a: App) {
             a.panels.push(bottom.at(b.x, b.y))
             a.panels.push(side.at(c.x, c.y))
             add_palette(mut a, b)
+        }
+        .Countdown => {
+            let m = ui.px(8, s)
+            let p = ui.row([.Close], s)
+            let x = if a.overlay is .Some(surf) { (surf.area.w - p.rect.w) / 2 } else { m }
+            a.panels.push(p.at(x, m))
         }
         .Record => {
             let m = ui.px(8, s)
@@ -213,7 +243,7 @@ priv fn cursor(a: App) -> u64 {
     if a.hover.is_some() { return 32649 }
     if ui.covers(a.panels, a.pointer) { return 32512 }
     if a.mode == .Pick { return 32515 }
-    if a.mode == .Settings { return 32512 }
+    if a.mode is .Settings | .Countdown | .Record { return 32512 }
     let grip = if a.grip.is_some() { a.grip } else if a.tool is .None | .Some(.Crop) { geo.grip_at(a.fit.to_view(a.shot), a.pointer, ui.px(9, a.scale)) } else { Option<geo.Grip>.None }
     match grip {
         .Some(.NW) | .Some(.SE) => 32642
@@ -242,7 +272,7 @@ pub fn pointer_down(mut a: App) needs { Running } {
         layout(mut a)
     }
     a.down = .Some(a.pointer)
-    if is_exporting(a) || a.mode is .Record | .Settings {
+    if is_exporting(a) || a.mode is .Countdown | .Record | .Settings {
         a.down = .None
         return
     }
@@ -354,7 +384,7 @@ pub fn act(mut a: App, action: ui.Action) needs { Running } fails { com.Failed, 
         }
         .Copy => {
             finish_draft(mut a)
-            if copy(a) { close(mut a) }
+            if copy(mut a) { close(mut a) }
         }
         .Save => {
             finish_draft(mut a)
@@ -371,10 +401,10 @@ pub fn act(mut a: App, action: ui.Action) needs { Running } fails { com.Failed, 
         .Stop => stop_recording(mut a)?
         .Export => {
             finish_draft(mut a)
-            export(mut a)?
+            export(mut a)
         }
         .CopyVideo => {
-            if a.mode == .Trim { copy_video(a) }
+            if a.mode == .Trim { copy_video(mut a) }
         }
         .Gif => {
             if a.mode == .Trim { export_gif(mut a) }
@@ -396,10 +426,11 @@ priv fn with_recorder(mut a: App, action: ui.Action) needs { Running } {
     layout(mut a)
 }
 
-pub fn copy(a: App) -> bool needs { Running } {
+pub fn copy(mut a: App) -> bool needs { Running } {
     let .Some(s) = a.overlay else { return false }
     try {
         output.to_clipboard(s.hwnd, output.render(a.g, a.picture, a.shot, a.marks, a.scale)?)?
+        track_clipboard(mut a, "")
         true
     } catch {
         com.Failed { what, code } => {
