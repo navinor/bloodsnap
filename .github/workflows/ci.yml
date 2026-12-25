@@ -48,8 +48,11 @@ jobs:
           Invoke-WebRequest "https://raw.githubusercontent.com/anomalyco/blood/v$env:BLOOD_VERSION/tools/install/install.ps1" -OutFile "$env:RUNNER_TEMP\install.ps1"
           & "$env:RUNNER_TEMP\install.ps1" -Version $env:BLOOD_VERSION -InstallRoot "$HOME\blood" -NoPathUpdate -SkipDoctor
 
-      - name: Add Blood to PATH
-        run: Add-Content $env:GITHUB_PATH "$HOME\blood\bin"
+      # Blood refuses to keep its store inside the checkout.
+      - name: Set up Blood
+        run: |
+          Add-Content $env:GITHUB_PATH "$HOME\blood\bin"
+          Add-Content $env:GITHUB_ENV "BLOOD_DB=$HOME\blood-store"
 
       # Releases build from scratch, so a stale store can never reach users.
       - name: Restore compiled code
@@ -57,7 +60,7 @@ jobs:
         if: github.ref_type != 'tag'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: .blood
+          path: ~\blood-store
           key: store-${{ steps.versions.outputs.blood }}-${{ github.sha }}
           restore-keys: store-${{ steps.versions.outputs.blood }}-
 
@@ -81,7 +84,7 @@ jobs:
         if: github.ref == 'refs/heads/master'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: .blood
+          path: ~\blood-store
           key: ${{ steps.store.outputs.cache-primary-key }}
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
