@@ -77,6 +77,10 @@ jobs:
         if: ${{ !cancelled() }}
         run: bash tools/macos/try-recording.sh "$PWD/dist/Bloodsnap.app/Contents/MacOS/bloodsnap" "$PWD/out/recording" "$PWD/drive"
 
+      - name: Draw, change settings and edit a clip
+        if: ${{ !cancelled() }}
+        run: bash tools/macos/try-editing.sh "$PWD/dist/Bloodsnap.app/Contents/MacOS/bloodsnap" "$PWD/out/editing" "$PWD/drive"
+
       - name: Ask for permission, then work after it is given
         if: ${{ !cancelled() }}
         run: bash tools/macos/try-permission.sh "$PWD/dist/Bloodsnap.app" "$PWD/out/permission" "$PWD/drive"
