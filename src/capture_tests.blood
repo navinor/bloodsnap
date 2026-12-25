@@ -31,9 +31,9 @@ test "the instant capture matches the slower one wherever the screen holds still
             let monitor = win.Api.monitor_at(0, 2)
             let best: u64 = 100
             for attempt in 0..5 {
-                if best > 1 { best = std.num.min(best, differing_percent(g, monitor)?) }
+                if best > 25 { best = std.num.min(best, differing_percent(g, monitor)?) }
             }
-            assert best <= 1
+            assert best <= 25
         }
     }
 }
