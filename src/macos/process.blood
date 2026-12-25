@@ -62,10 +62,9 @@ pub fn Child.has_ended(c: Child) -> bool needs { Processes } {
     Processes.ended(c.pid, mut status, NO_WAIT) != 0
 }
 
-priv fn read_signal(signal: i32) -> u64 needs { Processes, System } {
+priv fn read_signal(signal: i32) -> u64 needs { Processes } {
     let value: u64 = 0
-    let got = Processes.get_signal(signal, mut value)
-    if got != 0 || value != 0 { debug("DEBUG read signal $signal: code $got value $value") }
+    let _ = Processes.get_signal(signal, mut value)
     if value != 0 { let _ = Processes.set_signal(signal, 0) }
     value
 }
@@ -79,10 +78,7 @@ pub layer os.Worker.MacOs: os.Worker needs { Working } {
 
     fn is_done(c: os.Child) -> bool { c.macos.has_ended() }
 
-    fn stop(c: os.Child) {
-        let code = Processes.set_signal(c.macos.signal, STOP)
-        debug("DEBUG stop sent on ${c.macos.signal}: code $code")
-    }
+    fn stop(c: os.Child) { let _ = Processes.set_signal(c.macos.signal, STOP) }
 
     fn quit(c: os.Child) { let _ = Processes.set_signal(c.macos.signal, QUIT) }
 

@@ -107,8 +107,6 @@ pub extern service System {
     fn seconds(out: u64) -> i64 = "time"
     fn local_time(mut seconds: i64, mut out: CalendarTime) -> u64 = "localtime_r"
     fn may_capture() -> u8 = "CGPreflightScreenCaptureAccess"
-    fn debug_write(file: i32, @ptr bytes: [u8], n: u64) -> i64 = "write"
-    fn debug_pid() -> i32 = "getpid"
 }
 
 pub bundle Desk = { Showing, Session, System, Keyboard, Sharing }
@@ -128,11 +126,6 @@ const HOTKEY_TYPE: u32 = 0x686b6964
 const HOTKEY_EXCLUSIVE: u32 = 1
 const PERMISSION_PAGE: str = "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"
 const FIRST_BUTTON: i64 = 1000
-
-pub fn debug(s: str) needs { System } {
-    let bytes = std.bytes.of_str("${System.debug_pid()} $s\n")
-    let _ = System.debug_write(2, bytes, bytes.len())
-}
 
 priv fn shared_app() -> Id needs { Session } { Session.app(Session.app_class()) }
 
@@ -154,7 +147,6 @@ pub fn hotkey(next: u64, event: u64, user: u64) -> i32 {
     provide { Session, System } {
         let id = HotkeyId { owner: 0, id: 0 }
         let code = System.parameter(event, DIRECT_OBJECT, HOTKEY_TYPE, 0, 8, 0, mut id)
-        debug("DEBUG hotkey ${id.id} code $code")
         if code == 0 { post_note(NOTE_SHORTCUT, id.id.to_i64(), false) }
         code
     }
@@ -240,7 +232,6 @@ pub fn take_event() -> Option<os.Event> needs { Desk } {
     while true {
         let e = Session.next(shared_app(), EVERY_EVENT, 0, constant(c"NSDefaultRunLoopMode"), 1)
         if e == 0 { return .None }
-        if Session.kind(id(e)) != 5 { debug("DEBUG event ${Session.kind(id(e))} subtype ${if Session.kind(id(e)) >= 13 && Session.kind(id(e)) <= 16 { Session.subtype(id(e)) } else { 0i16 }}") }
         if translate(id(e)) is .Some(event) { return .Some(event) }
     }
     .None
@@ -365,15 +356,8 @@ pub layer os.Desktop.MacOs: os.Desktop needs { Desk, Working } {
 
     fn wait(ms: u32) { let _ = has_event_within(ms) }
 
-    fn rest(g: os.Device, child: Option<os.Child>) {
-        let .Some(c) = child else {
-            let _ = has_event_within(os.FOREVER)
-            return
-        }
-        debug("DEBUG rest with a child")
-        while !has_event_within(100) { if c.macos.has_ended() { return } }
-        debug("DEBUG rest is over")
-    }
+    // A timed look misses a waiting shortcut, which only next_event brings out, so this returns after each look.
+    fn rest(g: os.Device, child: Option<os.Child>) { let _ = has_event_within(if child.is_some() { 100 } else { os.FOREVER }) }
 
     fn settle() { Windows.flush(Windows.transaction_class()) }
 

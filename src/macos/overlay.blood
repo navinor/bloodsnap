@@ -17,8 +17,8 @@ pub extern service Windows {
     fn describe(space: u64) -> u64 = "CGColorSpaceCopyPropertyList"
     fn set_value(surface: u64, key: u64, value: u64) = "IOSurfaceSetValue"
     @target(os: "macos")
-    @c_symbol("bloodsnap_yes")
-    fn yes() -> std.ffi.CFn<fn(u64, u64) -> u8>
+    @c_symbol("bloodsnap_takes_keys")
+    fn takes_keys() -> std.ffi.CFn<fn(u64, u64) -> u8>
     @objc_class("NSObject") fn object_class() -> Id
     @objc_class("NSPanel") fn panel_class() -> Id
     @objc_class("NSColor") fn color_class() -> Id
@@ -50,6 +50,8 @@ pub extern service Windows {
     @objc("flush") fn flush(c: Id)
     @objc("makeKeyAndOrderFront:") fn show_with_keys(o: Id, sender: u64)
     @objc("orderFrontRegardless") fn show(o: Id)
+    @objc("setBecomesKeyOnlyIfNeeded:") fn be_quiet(o: Id, on: u8)
+    @objc("becomesKeyOnlyIfNeeded") fn is_quiet(o: Id) -> u8
     @objc("orderOut:") fn hide(o: Id, sender: u64)
     @objc("setFrame:display:") fn set_frame(o: Id, move r: Rect, display: u8)
     @objc("close") fn close(o: Id)
@@ -65,14 +67,16 @@ const EVERYWHERE: u64 = 0x151
 const NO_ANIMATION: i64 = 2
 
 @target(os = "macos")
-@c_fn("bloodsnap_yes")
-pub fn answer_yes(me: u64, name: u64) -> u8 { 1 }
+@c_fn("bloodsnap_takes_keys")
+pub fn takes_keys(me: u64, name: u64) -> u8 {
+    provide { Windows } { if Windows.is_quiet(id(me)) == 0 { 1 } else { 0 } }
+}
 
 priv fn panel_class() -> Id needs { Showing } {
     let known = Windows.find_class(c"BloodsnapPanel")
     if known != 0 { return id(known) }
     let class = id(Windows.allocate_class(Windows.panel_class(), c"BloodsnapPanel", 0))
-    let _ = Windows.add_method(class, Windows.selector(c"canBecomeKeyWindow"), Windows.yes().raw(), c"B@:")
+    let _ = Windows.add_method(class, Windows.selector(c"canBecomeKeyWindow"), Windows.takes_keys().raw(), c"B@:")
     Windows.register_class(class)
     class
 }
@@ -162,6 +166,7 @@ pub layer os.Overlay.MacOs: os.Overlay needs { Showing, os.Gpu } {
     }
 
     fn show_quietly(s: os.Surface) {
+        Windows.be_quiet(id(s.macos.window), 1)
         Windows.show(id(s.macos.window))
         Windows.flush(Windows.transaction_class())
     }

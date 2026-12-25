@@ -1,6 +1,7 @@
 #!/bin/bash
 # Records a window and then the full screen on a CI runner, with the microphone on, and keeps the videos in $2.
 # The recording bar lies inside the full screen, so the video shows whether it was left out.
+# Esc belongs to the app below, so it must not end the recording. The shortcut must.
 set -u
 app=$1 out=$2 drive=$3
 settings="$HOME/Library/Application Support/Bloodsnap/settings.ini"
@@ -21,17 +22,10 @@ record() {
   "$drive" click "$2" "$3"
   sleep 5
   screencapture -x "$out/$1-recording.png"
-  "$drive" windows | grep -i bloodsnap
-  signal=bloodsnap.$(sed -n "s/^stop_event=//p" "$HOME/Library/Application Support/Bloodsnap/sessions"/req_*.txt | tail -1)
-  echo "before: $(notifyutil -g "$signal")"
-  "$drive" key 19 cmd shift
+  "$drive" key 53
   sleep 1
-  sample $pid 1 -file "$out/$1-main.sample" > /dev/null 2>&1
-  sample $(pgrep -f record-session | head -1) 1 -file "$out/$1-recorder.sample" > /dev/null 2>&1
-  "$drive" windows | grep -i bloodsnap
-  echo "set by hand"; notifyutil -s "$signal" 1; notifyutil -g "$signal"
+  "$drive" key 19 cmd shift
   sleep 5
-  "$drive" windows | grep -i bloodsnap
   screencapture -x "$out/$1-clip.png"
   "$drive" key 8 cmd
   sleep 3
