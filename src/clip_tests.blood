@@ -42,7 +42,7 @@ test "sound is cut on the exact sample of the first and last frame" {
     assert part30.samples[0] == 1600 && part30.samples[3199] == 3199
 }
 
-priv fn write_sample(g: gpu.Device, path: str) needs { Clipping } fails { com.Failed } {
+priv fn write_sample(g: gpu.Device, path: str) needs { Clipping } fails { os.Failed } {
     let w = video.create(g, path, 640, 360)?
     for i in 0..90 {
         let tex = gpu.texture(g, 640, 360)?

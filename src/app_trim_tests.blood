@@ -65,7 +65,7 @@ test "a trimmed clip plays only its range, and a cancelled export leaves no file
     }
 }
 
-priv fn write_video(g: gpu.Device, path: str, w: i32, h: i32, frames: i64, fps: i64) needs { Running } fails { com.Failed } {
+priv fn write_video(g: gpu.Device, path: str, w: i32, h: i32, frames: i64, fps: i64) needs { Running } fails { os.Failed } {
     let prefs = settings.Values { fps }
     let writer = video.create_configured(g, path, w, h, prefs)?
     let samples_per_frame = (video.RATE / fps).to_u64()

@@ -48,7 +48,7 @@ pub fn settings_panel(a: App) -> ui.Panel {
     ui.Panel { rect: geo.Rect { x: 0, y: 0, w, h }, buttons, column: false }.at(x, y)
 }
 
-pub fn paint_settings(a: App) needs { Running } fails { com.Failed } {
+pub fn paint_settings(a: App) needs { Running } fails { os.Failed } {
     let s = a.scale
     let r = a.panels[a.panels.len() - 1].rect
     let left = r.x + ui.px(20, s)

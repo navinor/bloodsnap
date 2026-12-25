@@ -67,11 +67,11 @@ priv fn text(s: str) -> u64 needs { Playing } {
     out
 }
 
-pub fn open(g: gpu.Device, path: str, w: i32, h: i32) -> Player needs { Playing } fails { com.Failed } {
+pub fn open(g: gpu.Device, path: str, w: i32, h: i32) -> Player needs { Playing } fails { os.Failed } {
     open_fps(g, path, w, h, video.FPS)?
 }
 
-pub fn open_fps(g: gpu.Device, path: str, w: i32, h: i32, fps: i64) -> Player needs { Playing } fails { com.Failed } {
+pub fn open_fps(g: gpu.Device, path: str, w: i32, h: i32, fps: i64) -> Player needs { Playing } fails { os.Failed } {
     video.start_media()?
     errdefer video.stop_media()
     let factory: u64 = 0

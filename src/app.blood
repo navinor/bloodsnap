@@ -74,7 +74,7 @@ pub bundle Running = { record.Recording, clip.Clipping, output.Wic, std.sys.Fs, 
 
 const TOOLS: [ui.Action; 10] = [.Pen, .Highlighter, .Arrow, .Box, .Text, .Blur, .Crop, .Line, .Color, .Undo]
 
-pub fn open(mut a: App) needs { Running } fails { com.Failed } {
+pub fn open(mut a: App) needs { Running } fails { os.Failed } {
     let p = geo.Point { x: 0, y: 0 }
     let _ = win.Api.cursor_pos(mut p)
     a.monitor = win.Api.monitor_at((p.y.to_u32().to_u64() << 32) | p.x.to_u32().to_u64(), 2)
@@ -168,7 +168,7 @@ priv fn drop_picture(mut a: App) needs { Running } {
     a.hdr_still = 0
 }
 
-pub fn tick(mut a: App) -> u32 needs { Running } fails { com.Failed, std.sys.IoError } {
+pub fn tick(mut a: App) -> u32 needs { Running } fails { os.Failed, std.sys.IoError } {
     match a.mode {
         .Countdown => countdown_tick(mut a)?
         .Record => record_tick(mut a)?
@@ -351,7 +351,7 @@ pub fn pointer_down(mut a: App) needs { Running } {
     if a.tool is .Some(t) { a.draft = marks.start(t, spot(a), a.ink) }
 }
 
-pub fn pointer_up(mut a: App) needs { Running } fails { com.Failed, std.sys.IoError } {
+pub fn pointer_up(mut a: App) needs { Running } fails { os.Failed, std.sys.IoError } {
     a.dirty = true
     a.bar_from = .None
     a.bar_moving = false
@@ -400,7 +400,7 @@ pub fn pointer_up(mut a: App) needs { Running } fails { com.Failed, std.sys.IoEr
     }
 }
 
-priv fn begin_or_request_recording(mut a: App, source: capture.Source, wanted: geo.Rect) needs { Running } fails { com.Failed, std.sys.IoError } {
+priv fn begin_or_request_recording(mut a: App, source: capture.Source, wanted: geo.Rect) needs { Running } fails { os.Failed, std.sys.IoError } {
     if a.delegate_record {
         let r = if source is .Monitor(_) { geo.at_least(wanted, video.MIN_W, video.MIN_H, a.area) } else { wanted }
         let dpi = std.num.max((a.scale * 96.0).round().to_i32(), 96).to_u32()
@@ -412,7 +412,7 @@ priv fn begin_or_request_recording(mut a: App, source: capture.Source, wanted: g
     start_recording(mut a, source, wanted)?
 }
 
-pub fn handle_input(mut a: App, m: win.Msg) needs { Running } fails { com.Failed, std.sys.IoError } {
+pub fn handle_input(mut a: App, m: win.Msg) needs { Running } fails { os.Failed, std.sys.IoError } {
     if a.mode == .Idle { return }
     if a.listening.is_some() && m.id >= 0x100 && m.id <= 0x105 {
         hear(mut a, m)
@@ -455,7 +455,7 @@ pub fn take(mut a: App, r: geo.Rect) {
 
 priv fn is_exporting(a: App) -> bool { a.clip is .Some(c) && c.job.is_some() }
 
-pub fn act(mut a: App, action: ui.Action) needs { Running } fails { com.Failed, std.sys.IoError } {
+pub fn act(mut a: App, action: ui.Action) needs { Running } fails { os.Failed, std.sys.IoError } {
     if is_exporting(a) && action != .Close { return }
     match action {
         .Shot | .Record => {
@@ -551,7 +551,7 @@ pub fn copy(mut a: App) -> bool needs { Running } {
         track_clipboard(mut a, "")
         true
     } catch {
-        com.Failed { what, code } => {
+        os.Failed { what, code } => {
             complain(a, "Could not copy: $what ($code)")
             false
         }
@@ -574,7 +574,7 @@ priv fn save(a: App) -> bool needs { Running } {
         std.sys.Fs.write(output.new_path(false)?, bytes)?
         true
     } catch {
-        com.Failed { what, code } => {
+        os.Failed { what, code } => {
             complain(a, "Could not save: $what ($code)")
             false
         }
@@ -590,7 +590,7 @@ pub fn complain(a: App, text: str) needs { win.Api } {
     let _ = win.Api.message_box(owner, win.wide(text), win.wide("Bloodsnap"), 0x10030)
 }
 
-pub fn key(mut a: App, code: u64) needs { Running } fails { com.Failed, std.sys.IoError } {
+pub fn key(mut a: App, code: u64) needs { Running } fails { os.Failed, std.sys.IoError } {
     let typing = a.draft is .Some(.Text { .. })
     let ctrl = win.Api.key_state(17) < 0 && win.Api.key_state(18) >= 0
     a.dirty = true

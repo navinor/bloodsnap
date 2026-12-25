@@ -220,7 +220,7 @@ pub fn clock(ticks: i64) -> str {
     if s >= 3600 { "${s / 3600}:${two(s / 60 % 60)}:${two(s % 60)}" } else { "${s / 60}:${two(s % 60)}" }
 }
 
-pub fn draw(g: gpu.Device, panel: Panel, look: Look) needs { draw.Drawing } fails { com.Failed } {
+pub fn draw(g: gpu.Device, panel: Panel, look: Look) needs { draw.Drawing } fails { os.Failed } {
     let s = look.scale
     let r = panel.rect
     draw.fill_round(g, r.offset(0, px(3, s)).inset(-px(2, s)), 10.0 * s, 0, 0.28)
@@ -229,7 +229,7 @@ pub fn draw(g: gpu.Device, panel: Panel, look: Look) needs { draw.Drawing } fail
     for b in panel.buttons { button(g, b, panel.column, look)? }
 }
 
-priv fn button(g: gpu.Device, b: Button, column: bool, look: Look) needs { draw.Drawing } fails { com.Failed } {
+priv fn button(g: gpu.Device, b: Button, column: bool, look: Look) needs { draw.Drawing } fails { os.Failed } {
     let s = look.scale
     let r = b.rect
     let mid = draw.PointF { x: r.x.to_f32() + r.w.to_f32() / 2.0, y: r.y.to_f32() + r.h.to_f32() / 2.0 }

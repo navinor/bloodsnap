@@ -1,6 +1,6 @@
 namespace capture
 
-priv fn differing_percent(g: gpu.Device, monitor: u64) -> u64 needs { Capturing } fails { com.Failed } {
+priv fn differing_percent(g: gpu.Device, monitor: u64) -> u64 needs { Capturing } fails { os.Failed } {
     let first = instant(g, monitor)?
     defer com.release(first.texture)
     let slow = still(g, monitor)?

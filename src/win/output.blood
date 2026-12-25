@@ -1,0 +1,148 @@
+namespace output
+
+@derive(Copy)
+@repr(C)
+pub struct DibHeader {
+    size: u32 = 40
+    w: i32
+    h: i32
+    planes: u16 = 1
+    bits: u16 = 32
+    compression: u32 = 0
+    image: u32
+    ppm_x: i32 = 0
+    ppm_y: i32 = 0
+    used: u32 = 0
+    important: u32 = 0
+}
+
+@derive(Copy)
+@repr(C)
+struct DropFiles { offset: u32 = 20, x: i32 = 0, y: i32 = 0, non_client: u32 = 0, wide: u32 = 1 }
+
+pub extern service Wic {
+    fn memory_stream(mem: u64, free: i32, mut out: u64) -> i32 = "CreateStreamOnHGlobal"
+    fn stream_memory(stream: u64, mut mem: u64) -> i32 = "GetHGlobalFromStream"
+    @indirect fn encoder(f: u64, me: u64, kind: com.Guid, vendor: u64, mut out: u64) -> i32
+    @indirect fn frame(f: u64, me: u64, mut out: u64, options: u64) -> i32
+    @indirect fn format(f: u64, me: u64, mut kind: com.Guid) -> i32
+    @indirect fn pixels(f: u64, me: u64, rows: u32, stride: u32, n: u32, @ptr data: [u8]) -> i32
+}
+
+pub bundle Saving = { draw.Drawing, Wic, std.Unsafe }
+
+const PNG: com.Guid = com.Guid { a: 0x1b7cfaf4, b: 0x713f, c: 0x473c, d: [0xbb, 0xcd, 0x61, 0x37, 0x42, 0x5f, 0xae, 0xaf] }
+const BGR24: com.Guid = com.Guid { a: 0x6fddc324, b: 0x4e03, c: 0x4bfe, d: [0xb1, 0x85, 0x3d, 0x77, 0x76, 0x8d, 0xc9, 0x0c] }
+const RGB48: com.Guid = com.Guid { a: 0x6fddc324, b: 0x4e03, c: 0x4bfe, d: [0xb1, 0x85, 0x3d, 0x77, 0x76, 0x8d, 0xc9, 0x15] }
+pub const LOCAL_DATA: com.Guid = com.Guid { a: 0xf1b32785, b: 0x6fba, c: 0x4fcf, d: [0x9d, 0x55, 0x7b, 0x8e, 0x7f, 0x15, 0x70, 0x91] }
+const PICTURES: com.Guid = com.Guid { a: 0xb7bede81, b: 0xdf94, c: 0x4682, d: [0xa7, 0xd8, 0x57, 0xa5, 0x26, 0x20, 0xb8, 0x6f] }
+const VIDEOS: com.Guid = com.Guid { a: 0x18989b1d, b: 0x99b5, c: 0x455b, d: [0x84, 0x1c, 0xab, 0x7c, 0x74, 0xe4, 0xdd, 0xfc] }
+
+priv fn encode_png(pixels: Vec<u8>, w: i32, h: i32, format: com.Guid, stride: u32) -> Vec<u8> needs { Saving } fails { os.Failed } {
+    let factory: u64 = 0
+    com.ok(com.Call.create(com.guid(0xcacaf262, 0x9370, 0x4615, [0xa1, 0x3b, 0x9f, 0x55, 0x39, 0xda, 0x4c, 0x0a]), 0, 1, com.guid(0xec5ec8a9, 0xc395, 0x4314, [0x9c, 0x77, 0x54, 0xd7, 0xa9, 0x35, 0xff, 0x70]), mut factory), "image writer")?
+    defer com.release(factory)
+    let stream: u64 = 0
+    com.ok(Wic.memory_stream(0, 1, mut stream), "image stream")?
+    defer com.release(stream)
+    let encoder: u64 = 0
+    com.ok(Wic.encoder(com.method(factory, 8), factory, PNG, 0, mut encoder), "PNG encoder")?
+    defer com.release(encoder)
+    com.ok(com.Call.r2(com.method(encoder, 3), encoder, stream, 2), "PNG start")?
+    let frame: u64 = 0
+    com.ok(Wic.frame(com.method(encoder, 10), encoder, mut frame, 0), "PNG frame")?
+    defer com.release(frame)
+    com.ok(com.Call.r1(com.method(frame, 3), frame, 0), "PNG frame")?
+    com.ok(com.Call.r2(com.method(frame, 4), frame, w.to_u64(), h.to_u64()), "PNG size")?
+    let kind = format
+    com.ok(Wic.format(com.method(frame, 6), frame, mut kind), "PNG format")?
+    com.ok(Wic.pixels(com.method(frame, 10), frame, h.to_u32(), stride, pixels.len().to_u32(), pixels), "PNG pixels")?
+    com.ok(com.Call.r0(com.method(frame, 12), frame), "PNG frame end")?
+    com.ok(com.Call.r0(com.method(encoder, 11), encoder), "PNG end")?
+    let mem: u64 = 0
+    com.ok(Wic.stream_memory(stream, mut mem), "PNG bytes")?
+    let end: u64 = 0
+    com.ok(com.Call.o2(com.method(stream, 5), stream, 0, 1, mut end), "PNG length")?
+    let out = Vec.filled<u8>(end, 0)
+    win.Api.copy_in(mut out, win.Api.global_lock(mem), end)
+    let _ = win.Api.global_unlock(mem)
+    out
+}
+
+pub fn dib(image: Image) -> Vec<u8> {
+    let row = image.w.to_u64() * 4
+    let rows = image.h.to_u64()
+    let out = Vec.filled<u8>(row * rows, 0)
+    for y in 0..rows { out.copy_from_slice(y * row, image.pixels, (rows - 1 - y) * row, row) }
+    out
+}
+
+priv fn memory(head: Option<DibHeader>, data: Vec<u8>) -> u64 needs { com.Windows } {
+    let start: u64 = if head.is_some() { 40 } else { 0 }
+    let mem = win.Api.global_alloc(2, start + data.len())
+    let at = win.Api.global_lock(mem)
+    if head is .Some(h) { std.ffi.MutPtr.from_raw<DibHeader>(at).write(h) }
+    win.Api.copy_out(at + start, data, data.len())
+    let _ = win.Api.global_unlock(mem)
+    mem
+}
+
+pub fn to_clipboard(hwnd: u64, image: Image) needs { Saving } fails { os.Failed } {
+    let flipped = dib(image)
+    let file = png(image)?
+    let head = DibHeader { w: image.w, h: image.h, image: flipped.len().to_u32() }
+    let tries: u64 = 0
+    while win.Api.open_clipboard(hwnd) == 0 {
+        tries += 1
+        if tries > 40 { fail os.Failed { what: "the clipboard is busy", code: 0 } }
+        win.Api.sleep(5)
+    }
+    let _ = win.Api.empty_clipboard()
+    let _ = win.Api.set_clipboard(win.Api.clipboard_format(win.wide("PNG")), memory(.None, file))
+    let _ = win.Api.set_clipboard(8, memory(.Some(head), flipped))
+    let _ = win.Api.close_clipboard()
+}
+
+pub fn file_to_clipboard(hwnd: u64, path: str) -> bool needs { win.Api, com.Call, std.Unsafe } {
+    try {
+        let wide = win.wide(path)
+        let bytes = wide.len() * 2
+        let mem = win.Api.global_alloc(2, 20 + bytes + 2)
+        let at = win.Api.global_lock(mem)
+        std.ffi.MutPtr.from_raw<DropFiles>(at).write(DropFiles {})
+        for i in 0..wide.len() { std.ffi.MutPtr.from_raw<u16>(at + 20).write_at(i, wide[i]) }
+        std.ffi.MutPtr.from_raw<u16>(at + 20).write_at(wide.len(), 0)
+        let nul: [u8; 2] = [0; 2]
+        win.Api.copy_out(at + 20 + bytes, nul, 2)
+        let _ = win.Api.global_unlock(mem)
+        let tries: u64 = 0
+        while win.Api.open_clipboard(hwnd) == 0 {
+            tries += 1
+            if tries > 40 {
+                let _ = win.Api.global_free(mem)
+                fail os.Failed { what: "the clipboard is busy", code: 0 }
+            }
+            win.Api.sleep(5)
+        }
+        let _ = win.Api.empty_clipboard()
+        if win.Api.set_clipboard(15, mem) == 0 {
+            let _ = win.Api.close_clipboard()
+            let _ = win.Api.global_free(mem)
+            fail os.Failed { what: "the clipboard rejected the video", code: 0 }
+        }
+        let _ = win.Api.close_clipboard()
+        true
+    } catch {
+        os.Failed { what, code } => {
+            false
+        }
+    }
+}
+
+pub fn folder(id: com.Guid) -> str needs { com.Windows } fails { os.Failed } {
+    let p: u64 = 0
+    com.ok(win.Api.known_folder(id, 0, 0, mut p), "folder")?
+    defer win.Api.co_free(p)
+    win.read_wide(p)
+}
+

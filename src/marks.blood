@@ -49,7 +49,7 @@ pub fn is_blank(m: Mark) -> bool {
     }
 }
 
-pub fn draw_one(g: gpu.Device, m: Mark, picture: u64, unit: f32) needs { draw.Drawing } fails { com.Failed } {
+pub fn draw_one(g: gpu.Device, m: Mark, picture: u64, unit: f32) needs { draw.Drawing } fails { os.Failed } {
     match m {
         .Stroke { points, color, highlight } => {
             let w = if highlight { 18.0 * unit } else { 3.0 * unit }

@@ -68,7 +68,7 @@ priv fn tray_menu(hwnd: u64) needs { win.Api } {
     let _ = win.Api.destroy_menu(menu)
 }
 
-priv fn start(mut a: app.App) needs { app.Running } fails { com.Failed } {
+priv fn start(mut a: app.App) needs { app.Running } fails { os.Failed } {
     if gpu.is_lost(a.g) {
         let fresh = gpu.open()?
         a.g.close()
@@ -85,7 +85,7 @@ priv fn collect_if_done(mut a: app.App, mut child: Option<worker.Child>) needs {
     }
 }
 
-priv fn handle(mut a: app.App, mut child: Option<worker.Child>, m: win.Msg) needs { app.Running } fails { com.Failed, std.sys.IoError } {
+priv fn handle(mut a: app.App, mut child: Option<worker.Child>, m: win.Msg) needs { app.Running } fails { os.Failed, std.sys.IoError } {
     if m.id == HOTKEY {
         collect_if_done(mut a, mut child)
         if child is .Some(c) {
@@ -129,7 +129,7 @@ priv fn handle(mut a: app.App, mut child: Option<worker.Child>, m: win.Msg) need
     app.handle_input(mut a, m)?
 }
 
-priv fn turn(mut a: app.App, mut child: Option<worker.Child>) -> bool needs { app.Running } fails { com.Failed, std.sys.IoError } {
+priv fn turn(mut a: app.App, mut child: Option<worker.Child>) -> bool needs { app.Running } fails { os.Failed, std.sys.IoError } {
     collect_if_done(mut a, mut child)
     let m = win.Msg { hwnd: 0, id: 0, wparam: 0, lparam: 0, time: 0, x: 0, y: 0 }
     while win.Api.peek(mut m, 0, 0, 0, 1) != 0 {
@@ -187,7 +187,7 @@ priv fn rest(g: gpu.Device) needs { com.Windows } {
     let _ = win.Api.fine_timer(1)
 }
 
-priv fn run() needs { app.Running, win.Thunks, std.sys.Env } fails { com.Failed } {
+priv fn run() needs { app.Running, win.Thunks, std.sys.Env } fails { os.Failed } {
     let users: [u32; 2] = [0; 2]
     if win.Api.console_users(mut users, 2) == 1 { let _ = win.Api.free_console() }
     let _ = win.Api.dpi_aware(-4)
@@ -208,7 +208,7 @@ priv fn run() needs { app.Running, win.Thunks, std.sys.Env } fails { com.Failed 
     let a = app.App { g: gpu.open()?, settings: settings.load(settings_path), settings_path, delegate_record: true }
     let child: Option<worker.Child> = .None
     let tray_hwnd = win.Api.create_window(0, win.wide("BloodsnapSurface"), win.wide("Bloodsnap"), 0x80000000, 0, 0, 0, 0, 0, 0, win.Api.module(0), 0)
-    if tray_hwnd == 0 { fail com.Failed { what: "tray window", code: win.Api.last_error().to_i32() } }
+    if tray_hwnd == 0 { fail os.Failed { what: "tray window", code: win.Api.last_error().to_i32() } }
     let tray = add_tray(tray_hwnd)
     if app.use_shortcuts(a.settings) is .Some(taken) {
         app.complain(a, "${settings.shortcut_name(taken)} is already used by another app. Right-click the Bloodsnap icon and open Settings to pick another shortcut.")
@@ -216,7 +216,7 @@ priv fn run() needs { app.Running, win.Thunks, std.sys.Env } fails { com.Failed 
     let running = true
     while running {
         try { running = turn(mut a, mut child)? } catch {
-            com.Failed { what, code } => {
+            os.Failed { what, code } => {
                 app.close(mut a)
                 app.complain(a, "$what ($code)")
             }
@@ -247,7 +247,7 @@ pub fn main() -> u8 {
             video.Mf, convert.Vp, audio.Wasapi, player.Engine, player.Listener,
         } {
             try { run()?; 0 } catch {
-                com.Failed { what, code } => {
+                os.Failed { what, code } => {
                     let _ = win.Api.message_box(0, win.wide("$what ($code)"), win.wide("Bloodsnap"), 0x10030)
                     1
                 }

@@ -42,18 +42,18 @@ pub fn session_arg() -> Option<str> needs { std.sys.Env } {
     if args.len() == 2 && args[0] == SESSION_FLAG { .Some(args[1].clone()) } else { .None }
 }
 
-pub fn current_exe() -> str needs { win.Api } fails { com.Failed } {
+pub fn current_exe() -> str needs { win.Api } fails { os.Failed } {
     let buf = Vec.filled<u16>(4096, 0)
     let len = win.Api.module_path(0, mut buf, 4096)
     if len == 0 || len >= 4096 {
-        fail com.Failed { what: "executable path", code: win.Api.last_error().to_i32() }
+        fail os.Failed { what: "executable path", code: win.Api.last_error().to_i32() }
     }
     let path = std.sys.utf16_to_utf8(buf.slice(0, len.to_u64())) ?? ""
-    if path.is_empty() { fail com.Failed { what: "executable path", code: 0 } }
+    if path.is_empty() { fail os.Failed { what: "executable path", code: 0 } }
     path
 }
 
-pub fn sessions_dir() -> str needs { com.Windows } fails { com.Failed } {
+pub fn sessions_dir() -> str needs { com.Windows } fails { os.Failed } {
     "${output.folder(output.LOCAL_DATA)?}\\Bloodsnap\\sessions"
 }
 
@@ -147,10 +147,10 @@ pub fn save_spec(path: str, s: Spec) needs { std.sys.Fs } fails { std.sys.IoErro
     std.sys.Fs.write(normalized, std.bytes.of_str(format_spec(s)))?
 }
 
-pub fn load_spec(path: str) -> Spec needs { std.sys.Fs } fails { com.Failed } {
+pub fn load_spec(path: str) -> Spec needs { std.sys.Fs } fails { os.Failed } {
     let normalized = normalize(path)
-    let bytes = std.sys.Fs.read_regular_bounded(normalized, 16384) ?? fail com.Failed { what: "recording session file", code: 0 }
-    parse_spec(bytes.into_str_lossy()) ?? fail com.Failed { what: "recording session parameters", code: 0 }
+    let bytes = std.sys.Fs.read_regular_bounded(normalized, 16384) ?? fail os.Failed { what: "recording session file", code: 0 }
+    parse_spec(bytes.into_str_lossy()) ?? fail os.Failed { what: "recording session parameters", code: 0 }
 }
 
 pub fn save_outcome(path: str, o: Outcome) needs { std.sys.Fs } {
@@ -171,11 +171,11 @@ priv fn remove_quiet(path: str) needs { std.sys.Fs } {
     let _ = try std.sys.Fs.remove(normalize(path))
 }
 
-pub fn spawn(req: app.RecordRequest, ink: u32, settings_path: str) -> Child needs { com.Windows, std.sys.Fs } fails { com.Failed, std.sys.IoError } {
+pub fn spawn(req: app.RecordRequest, ink: u32, settings_path: str) -> Child needs { com.Windows, std.sys.Fs } fails { os.Failed, std.sys.IoError } {
     spawn_with(current_exe()?, sessions_dir()?, req, ink, settings_path)?
 }
 
-pub fn spawn_with(exe: str, dir: str, req: app.RecordRequest, ink: u32, settings_path: str) -> Child needs { com.Windows, std.sys.Fs } fails { com.Failed, std.sys.IoError } {
+pub fn spawn_with(exe: str, dir: str, req: app.RecordRequest, ink: u32, settings_path: str) -> Child needs { com.Windows, std.sys.Fs } fails { os.Failed, std.sys.IoError } {
     std.sys.Fs.make_dir_all(normalize(dir))?
     let pid = win.Api.current_pid()
     let stamp = win.now()
@@ -184,7 +184,7 @@ pub fn spawn_with(exe: str, dir: str, req: app.RecordRequest, ink: u32, settings
     let result_path = "$dir\\res_${pid}_${stamp}.txt"
     let stop_event = win.Api.create_event(0, 0, 0, win.wide(event_name))
     if stop_event == 0 {
-        fail com.Failed { what: "recording stop event", code: win.Api.last_error().to_i32() }
+        fail os.Failed { what: "recording stop event", code: win.Api.last_error().to_i32() }
     }
     let spec = Spec {
         monitor: req.monitor,
@@ -210,7 +210,7 @@ pub fn spawn_with(exe: str, dir: str, req: app.RecordRequest, ink: u32, settings
         let err = win.Api.last_error().to_i32()
         let _ = win.Api.close_handle(stop_event)
         remove_quiet(spec_path)
-        fail com.Failed { what: "recording worker", code: err }
+        fail os.Failed { what: "recording worker", code: err }
     }
     Child { process: pi.process, thread: pi.thread, pid: pi.pid, tid: pi.tid, stop_event, spec_path, result_path }
 }
@@ -265,7 +265,7 @@ pub fn apply_outcome(mut a: app.App, outcome: Option<Outcome>) needs { app.Runni
     let _ = output.cleanup_other_temp(a.clipboard_file)
 }
 
-priv fn handle_stop(mut a: app.App) needs { app.Running } fails { com.Failed, std.sys.IoError } {
+priv fn handle_stop(mut a: app.App) needs { app.Running } fails { os.Failed, std.sys.IoError } {
     if a.mode == .Countdown {
         app.close(mut a)
     } else if a.mode == .Record {
@@ -273,7 +273,7 @@ priv fn handle_stop(mut a: app.App) needs { app.Running } fails { com.Failed, st
     }
 }
 
-pub fn run_session(spec_path: str) needs { app.Running } fails { com.Failed } {
+pub fn run_session(spec_path: str) needs { app.Running } fails { os.Failed } {
     let spec = load_spec(spec_path)?
     let stop_event = if spec.stop_event.is_empty() { 0 } else { win.Api.open_event(EVENT_ACCESS, 0, win.wide(spec.stop_event)) }
     defer if stop_event != 0 { let _ = win.Api.close_handle(stop_event) }
@@ -323,7 +323,7 @@ pub fn run_session(spec_path: str) needs { app.Running } fails { com.Failed } {
             }
         }
     } catch {
-        com.Failed { what, code } => {
+        os.Failed { what, code } => {
             app.close(mut a)
             app.complain(a, "$what ($code)")
         }

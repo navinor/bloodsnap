@@ -1,6 +1,6 @@
 namespace app
 
-pub fn open_recorded_clip(mut a: App, done: record.Finished) needs { Running } fails { com.Failed } {
+pub fn open_recorded_clip(mut a: App, done: record.Finished) needs { Running } fails { os.Failed } {
     let c = clip.open_recorded(a.g, done.path, done.w, done.h, done.frames, done.fps, done.strip, done.first_frame)?
     show_clip(mut a, move c)?
     let s = gpu.surface(a.g, a.screen, 0)?
@@ -11,7 +11,7 @@ pub fn open_recorded_clip(mut a: App, done: record.Finished) needs { Running } f
     let _ = win.Api.set_foreground(s.hwnd)
 }
 
-pub fn show_clip(mut a: App, move c: clip.Clip) needs { Running } fails { com.Failed } {
+pub fn show_clip(mut a: App, move c: clip.Clip) needs { Running } fails { os.Failed } {
     let p = c.player
     a.clip = .Some(c)
     a.picture = gpu.bitmap(a.g, p.texture, false)?
@@ -127,7 +127,7 @@ pub fn export_gif(mut a: App, temp_only: bool) needs { Running } {
                 next_time = start_time + emitted.to_i64() * 10_000_000 / target_fps
             }
         }
-        if emitted == 0 { fail com.Failed { what: "no frames in the selected range", code: 0 } }
+        if emitted == 0 { fail os.Failed { what: "no frames in the selected range", code: 0 } }
         std.sys.Fs.write(out, writer.finish())?
         let owner = if a.overlay is .Some(s) { s.hwnd } else { 0 }
         if temp_only {
@@ -148,28 +148,28 @@ pub fn export_gif(mut a: App, temp_only: bool) needs { Running } {
         }
     } catch {
         std.sys.IoError { .. } => complain(a, "Could not create the GIF")
-        com.Failed { what, .. } => complain(a, "Could not create the GIF: $what")
+        os.Failed { what, .. } => complain(a, "Could not create the GIF: $what")
     }
     a.clip = .Some(c)
     if should_close { close(mut a) } else { layout(mut a) }
 }
 
-priv fn trim_tick(mut a: App) -> u32 needs { Running } fails { com.Failed } {
+priv fn trim_tick(mut a: App) -> u32 needs { Running } fails { os.Failed } {
     let .Some(held) = a.clip.take() else { return 0 }
     let c = held
     if c.job.is_some() {
         let until = win.now() + 100_000
         let done = false
-        let failed: Option<com.Failed> = .None
+        let failed: Option<os.Failed> = .None
         while !done && failed.is_none() && win.now() < until {
             try { done = c.export_step(a.g, geo.even(a.shot), a.marks, unit(a))? } catch {
-                com.Failed { what, code } => failed = .Some(com.Failed { what: what.clone(), code })
+                os.Failed { what, code } => failed = .Some(os.Failed { what: what.clone(), code })
             }
         }
         a.time = "${c.progress()}%"
         a.dirty = true
         a.clip = .Some(c)
-        if failed is .Some(e) { fail com.Failed { what: e.what.clone(), code: e.code } }
+        if failed is .Some(e) { fail os.Failed { what: e.what.clone(), code: e.code } }
         if done {
             let owner = if a.overlay is .Some(s) { s.hwnd } else { 0 }
             if a.export_temp {
@@ -257,7 +257,7 @@ priv fn export(mut a: App, temp_only: bool) needs { Running } {
                 dest
             }
         } catch {
-            com.Failed { what, code } => {
+            os.Failed { what, code } => {
                 a.clip = .Some(c)
                 complain(a, "Could not save the video: $what ($code)")
                 return
@@ -291,7 +291,7 @@ priv fn export(mut a: App, temp_only: bool) needs { Running } {
             output.new_path(true)?
         }
     } catch {
-        com.Failed { what, code } => {
+        os.Failed { what, code } => {
             a.export_temp = false
             a.clip = .Some(c)
             layout(mut a)

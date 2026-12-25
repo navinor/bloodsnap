@@ -20,7 +20,7 @@ test "120 fps is kept up to 4K, and larger recordings stay at 60" {
 
 priv fn shade(n: i64) -> u32 { (40 + n * 3).to_u32() * 0x010101 }
 
-priv fn painted_sized(g: gpu.Device, w: i32, h: i32, n: i64) -> u64 needs { draw.Drawing } fails { com.Failed } {
+priv fn painted_sized(g: gpu.Device, w: i32, h: i32, n: i64) -> u64 needs { draw.Drawing } fails { os.Failed } {
     let tex = gpu.texture(g, w, h)?
     gpu.begin(g, tex)?
     draw.clear(g, shade(n), 1.0)
@@ -28,11 +28,11 @@ priv fn painted_sized(g: gpu.Device, w: i32, h: i32, n: i64) -> u64 needs { draw
     tex
 }
 
-priv fn painted(g: gpu.Device, n: i64) -> u64 needs { draw.Drawing } fails { com.Failed } {
+priv fn painted(g: gpu.Device, n: i64) -> u64 needs { draw.Drawing } fails { os.Failed } {
     painted_sized(g, 640, 360, n)?
 }
 
-priv fn fp16_texture(g: gpu.Device, w: i32, h: i32) -> u64 needs { com.Windows, gpu.D3 } fails { com.Failed } {
+priv fn fp16_texture(g: gpu.Device, w: i32, h: i32) -> u64 needs { com.Windows, gpu.D3 } fails { os.Failed } {
     let out: u64 = 0
     let d = gpu.TextureDesc { w: w.to_u32(), h: h.to_u32(), format: 10, usage: 0, bind: 0x28, cpu: 0 }
     com.ok(gpu.D3.texture(com.method(g.d3d, 5), g.d3d, d, 0, mut out), "fp16 texture")?

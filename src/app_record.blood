@@ -9,7 +9,7 @@ pub fn countdown_number(elapsed: i64) -> i64 {
     std.num.max(left, 0)
 }
 
-pub fn start_recording(mut a: App, source: capture.Source, wanted: geo.Rect) needs { Running } fails { com.Failed, std.sys.IoError } {
+pub fn start_recording(mut a: App, source: capture.Source, wanted: geo.Rect) needs { Running } fails { os.Failed, std.sys.IoError } {
     let r = if source is .Monitor(_) { geo.at_least(wanted, video.MIN_W, video.MIN_H, a.area) } else { wanted }
     a.shot = r
     a.before = r
@@ -40,13 +40,13 @@ pub fn start_recording(mut a: App, source: capture.Source, wanted: geo.Rect) nee
     a.recorder = .Some(match move direct {
         .Ok(started) => started
         .Err(e) => {
-            if source is .Monitor(_) { fail com.Failed { what: e.what.clone(), code: e.code } }
+            if source is .Monitor(_) { fail os.Failed { what: e.what.clone(), code: e.code } }
             record.start(a.g, .Monitor(a.monitor), geo.at_least(r, video.MIN_W, video.MIN_H, a.area), path, a.settings)?
         }
     })
 }
 
-priv fn paint_border(a: App, count: i64) needs { Running } fails { com.Failed } {
+priv fn paint_border(a: App, count: i64) needs { Running } fails { os.Failed } {
     let .Some(border) = a.border else { return }
     let edge = ui.px(3, a.scale)
     let around = geo.intersect(a.shot.inset(-edge), a.area)
@@ -56,7 +56,7 @@ priv fn paint_border(a: App, count: i64) needs { Running } fails { com.Failed } 
     com.pass(drawn)?
 }
 
-priv fn draw_border(a: App, around: geo.Rect, edge: i32, count: i64) needs { Running } fails { com.Failed } {
+priv fn draw_border(a: App, around: geo.Rect, edge: i32, count: i64) needs { Running } fails { os.Failed } {
     draw.clear(a.g, 0, 0.0)
     let inner = geo.intersect(a.shot, a.area.inset(edge)).offset(-around.x, -around.y)
     draw.outline(a.g, inner, 0.0, edge.to_f32(), 0xff6b5e, 1.0)
@@ -70,7 +70,7 @@ priv fn draw_border(a: App, around: geo.Rect, edge: i32, count: i64) needs { Run
     }
 }
 
-priv fn countdown_tick(mut a: App) -> u32 needs { Running } fails { com.Failed, std.sys.IoError } {
+priv fn countdown_tick(mut a: App) -> u32 needs { Running } fails { os.Failed, std.sys.IoError } {
     let .Some(held) = a.recorder.take() else {
         close(mut a)
         return 0
@@ -102,7 +102,7 @@ priv fn countdown_tick(mut a: App) -> u32 needs { Running } fails { com.Failed, 
     std.num.min(remain, 16)
 }
 
-priv fn begin_recording(mut a: App) needs { Running } fails { com.Failed, std.sys.IoError } {
+priv fn begin_recording(mut a: App) needs { Running } fails { os.Failed, std.sys.IoError } {
     paint_border(a, 0)?
     a.mode = .Record
     a.time = ui.clock(0)
@@ -116,7 +116,7 @@ pub fn record_buttons(a: App) -> Vec<ui.Action> {
     [.Time, .Sound, .Mic, .Line, if paused { .Play } else { .Pause }, .Stop]
 }
 
-priv fn record_tick(mut a: App) -> u32 needs { Running } fails { com.Failed, std.sys.IoError } {
+priv fn record_tick(mut a: App) -> u32 needs { Running } fails { os.Failed, std.sys.IoError } {
     let .Some(held) = a.recorder.take() else { return 0 }
     let r = held
     let stepped = try r.step(a.g)
@@ -167,7 +167,7 @@ priv fn follow(mut a: App, h: u64) needs { Running } {
     let _ = win.Api.set_window_pos(border.hwnd, -1, to.x, to.y, to.w, to.h, 0x50)
 }
 
-pub fn stop_recording(mut a: App) needs { Running } fails { com.Failed, std.sys.IoError } {
+pub fn stop_recording(mut a: App) needs { Running } fails { os.Failed, std.sys.IoError } {
     let .Some(held) = a.recorder.take() else { return }
     let r = held
     close_surfaces(mut a)

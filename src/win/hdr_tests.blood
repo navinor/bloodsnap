@@ -195,7 +195,7 @@ test "an HDR frame keeps its brightness in a standard H.264 video" {
             defer r.close()
             let shown = gpu.texture(g, 320, 180)?
             defer com.release(shown)
-            let .Some(f) = r.frame()? else { fail com.Failed { what: "no frame", code: 0 } }
+            let .Some(f) = r.frame()? else { fail os.Failed { what: "no frame", code: 0 } }
             defer f.close()
             r.show(f, g, shown)?
             let got = gpu.read(g, shown, 320, 180)?[(90 * 320 + 160) * 4].to_i32()

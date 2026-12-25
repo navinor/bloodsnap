@@ -33,19 +33,19 @@ pub extern service Call {
 
 pub fn guid(a: u32, b: u16, c: u16, d: [u8; 8]) -> Guid { Guid { a, b, c, d } }
 
-pub fn ok(code: i32, what: str) fails { Failed } {
-    if code < 0 { fail Failed { what: what.clone(), code } }
+pub fn ok(code: i32, what: str) fails { os.Failed } {
+    if code < 0 { fail os.Failed { what: what.clone(), code } }
 }
 
-pub fn pass(r: Result<(), Failed>) fails { Failed } {
-    if r is .Err(e) { fail Failed { what: e.what.clone(), code: e.code } }
+pub fn pass(r: Result<(), Failed>) fails { os.Failed } {
+    if r is .Err(e) { fail os.Failed { what: e.what.clone(), code: e.code } }
 }
 
 pub fn method(me: u64, i: u64) -> u64 needs { std.Unsafe } {
     std.ffi.Ptr.from_raw<u64>(std.ffi.Ptr.from_raw<u64>(me).read()).read_at(i)
 }
 
-pub fn query(me: u64, id: Guid, what: str) -> u64 needs { Windows } fails { Failed } {
+pub fn query(me: u64, id: Guid, what: str) -> u64 needs { Windows } fails { os.Failed } {
     let out: u64 = 0
     ok(Call.g0(method(me, 0), me, id, mut out), what)?
     out
@@ -55,7 +55,7 @@ pub fn release(me: u64) needs { Windows } {
     if me != 0 { let _ = Call.r0(method(me, 2), me) }
 }
 
-pub fn activation(name: str, id: Guid) -> u64 needs { Windows } fails { Failed } {
+pub fn activation(name: str, id: Guid) -> u64 needs { Windows } fails { os.Failed } {
     let s: u64 = 0
     let w = win.wide(name)
     ok(Call.make_string(w, (w.len() - 1).to_u32(), mut s), name)?

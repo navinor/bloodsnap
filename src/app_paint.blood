@@ -3,7 +3,7 @@ namespace app
 const FADE: i64 = 1_100_000
 const DIM: u32 = 0x0a0406
 
-pub fn paint(mut a: App) needs { Running } fails { com.Failed } {
+pub fn paint(mut a: App) needs { Running } fails { os.Failed } {
     let .Some(s) = a.overlay else { return }
     let age = win.now() - a.opened
     s.begin(a.g)?
@@ -13,7 +13,7 @@ pub fn paint(mut a: App) needs { Running } fails { com.Failed } {
     a.dirty = age < FADE
 }
 
-pub fn scene(a: App, fade: f32) needs { Running } fails { com.Failed } {
+pub fn scene(a: App, fade: f32) needs { Running } fails { os.Failed } {
     match a.mode {
         .Countdown | .Record => draw.clear(a.g, 0, 0.0)
         .Settings if a.picture == 0 => draw.clear(a.g, 0, 0.0)
@@ -74,7 +74,7 @@ priv fn active(a: App) -> Vec<ui.Action> {
     out
 }
 
-priv fn paint_pick(a: App) needs { Running } fails { com.Failed } {
+priv fn paint_pick(a: App) needs { Running } fails { os.Failed } {
     let g = a.g
     let u = a.scale
     let color: u32 = if a.recording { 0xff6b5e } else { g.accent }
@@ -86,7 +86,7 @@ priv fn paint_pick(a: App) needs { Running } fails { com.Failed } {
     if !ui.covers(a.panels, a.pointer) && a.area.contains(a.pointer) { magnifier(a, color) }
 }
 
-priv fn size_label(a: App, r: geo.Rect) needs { Running } fails { com.Failed } {
+priv fn size_label(a: App, r: geo.Rect) needs { Running } fails { os.Failed } {
     let u = a.scale
     let text = "${r.w} x ${r.h}"
     let size = draw.measure(a.g, text, 13.0 * u, 600)?
@@ -121,7 +121,7 @@ priv fn magnifier(a: App, color: u32) needs { Running } {
     draw.outline(a.g, mid, 0.0, 1.0 * u, color, 1.0)
 }
 
-priv fn paint_edit(a: App) needs { Running } fails { com.Failed } {
+priv fn paint_edit(a: App) needs { Running } fails { os.Failed } {
     let g = a.g
     let u = unit(a)
     let r = a.shot

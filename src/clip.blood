@@ -63,7 +63,7 @@ pub fn cut_sound_at(s: video.Sound, r: Range, fps: i64) -> video.Sound {
 
 pub fn cut_sound(s: video.Sound, r: Range) -> video.Sound { cut_sound_at(s, r, video.FPS) }
 
-pub fn open(g: gpu.Device, path: str) -> Clip needs { Clipping } fails { com.Failed } {
+pub fn open(g: gpu.Device, path: str) -> Clip needs { Clipping } fails { os.Failed } {
     let r = video.read(g, path)?
     defer r.close()
     let fps = std.num.max(r.fps, 1)
@@ -77,7 +77,7 @@ pub fn open(g: gpu.Device, path: str) -> Clip needs { Clipping } fails { com.Fai
     }
 }
 
-pub fn open_recorded(g: gpu.Device, path: str, w: i32, h: i32, count: i64, fps: i64, strip: u64, first_frame: u64) -> Clip needs { Clipping } fails { com.Failed } {
+pub fn open_recorded(g: gpu.Device, path: str, w: i32, h: i32, count: i64, fps: i64, strip: u64, first_frame: u64) -> Clip needs { Clipping } fails { os.Failed } {
     errdefer com.release(strip)
     defer com.release(first_frame)
     let rate = std.num.max(fps, 1)
@@ -93,7 +93,7 @@ pub fn open_recorded(g: gpu.Device, path: str, w: i32, h: i32, count: i64, fps: 
     }
 }
 
-priv fn thumbs(g: gpu.Device, r: video.Reader) -> u64 needs { Clipping } fails { com.Failed } {
+priv fn thumbs(g: gpu.Device, r: video.Reader) -> u64 needs { Clipping } fails { os.Failed } {
     let strip = gpu.texture(g, THUMB_W * THUMBS, THUMB_H)?
     let tex = gpu.texture(g, r.w, r.h)?
     defer com.release(tex)
@@ -142,7 +142,7 @@ pub fn Clip.close(c: Clip) needs { Clipping } {
     com.release(c.strip)
 }
 
-pub fn Clip.export_step(mut c: Clip, g: gpu.Device, shot: geo.Rect, list: Vec<marks.Mark>, unit: f32) -> bool needs { Clipping } fails { com.Failed } {
+pub fn Clip.export_step(mut c: Clip, g: gpu.Device, shot: geo.Rect, list: Vec<marks.Mark>, unit: f32) -> bool needs { Clipping } fails { os.Failed } {
     if c.job is .Some(held) {
         let j = held
         let done = j.step(g, shot, list, unit)?
@@ -157,15 +157,15 @@ pub fn Clip.progress(c: Clip) -> i64 {
     100
 }
 
-pub fn begin_export(g: gpu.Device, from: str, to: str, range: Range, shot: geo.Rect) -> Job needs { Clipping } fails { com.Failed } {
+pub fn begin_export(g: gpu.Device, from: str, to: str, range: Range, shot: geo.Rect) -> Job needs { Clipping } fails { os.Failed } {
     begin_export_with_quality(g, from, to, range, shot, .Balanced)?
 }
 
-pub fn begin_export_with_quality(g: gpu.Device, from: str, to: str, range: Range, shot: geo.Rect, quality: settings.Quality) -> Job needs { Clipping } fails { com.Failed } {
+pub fn begin_export_with_quality(g: gpu.Device, from: str, to: str, range: Range, shot: geo.Rect, quality: settings.Quality) -> Job needs { Clipping } fails { os.Failed } {
     begin_export_configured(g, from, to, range, shot, settings.Values { quality })?
 }
 
-pub fn begin_export_configured(g: gpu.Device, from: str, to: str, range: Range, shot: geo.Rect, prefs: settings.Values) -> Job needs { Clipping } fails { com.Failed } {
+pub fn begin_export_configured(g: gpu.Device, from: str, to: str, range: Range, shot: geo.Rect, prefs: settings.Values) -> Job needs { Clipping } fails { os.Failed } {
     let reader = video.read(g, from)?
     errdefer reader.close()
     let fps = std.num.max(reader.fps, 1)
@@ -184,7 +184,7 @@ priv fn Job.close(j: Job) needs { Clipping } {
     j.reader.close()
 }
 
-pub fn Job.step(mut j: Job, g: gpu.Device, shot: geo.Rect, list: Vec<marks.Mark>, unit: f32) -> bool needs { Clipping } fails { com.Failed } {
+pub fn Job.step(mut j: Job, g: gpu.Device, shot: geo.Rect, list: Vec<marks.Mark>, unit: f32) -> bool needs { Clipping } fails { os.Failed } {
     let next = j.reader.frame()?
     let n = if next is .Some(f) { (f.time * j.fps + 5_000_000) / 10_000_000 } else { j.range.end }
     if n >= j.range.end {
@@ -211,7 +211,7 @@ pub fn Job.step(mut j: Job, g: gpu.Device, shot: geo.Rect, list: Vec<marks.Mark>
     false
 }
 
-priv fn sound(mut j: Job, until: i64) needs { Clipping } fails { com.Failed } {
+priv fn sound(mut j: Job, until: i64) needs { Clipping } fails { os.Failed } {
     while !j.sound_over && j.sound < until {
         let .Some(s) = j.reader.sound()? else {
             j.sound_over = true
