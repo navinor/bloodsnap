@@ -57,6 +57,8 @@ Bloodsnap lives in the notification area. If you can't see it, look in the hidde
 
 You can change the first two in [Settings](#settings).
 
+Windows blocks shortcuts without `Ctrl` or `Alt`, such as plain `PrtSc`, while an administrator window like Task Manager is in front. Use `Ctrl+PrtSc` there, or choose **Restart as administrator** from the tray menu.
+
 **Screenshots.** Drag a region, click a window, or pick the full screen. Saved files go to `Pictures\Screenshots`.
 
 **Recordings.** Choose Record, then pick a region, window or screen. Recording starts after a three-second countdown. When you stop, trim the clip, crop it or draw on it, then copy or save it as MP4 or GIF. Saved files go to `Videos\Screen Recordings`.
@@ -105,7 +107,7 @@ powershell -ExecutionPolicy Bypass -File tools\build.ps1
 
 Tests tagged `gpu` make real videos, so they need a graphics card. Plain `blood test` runs them too, and it replaces what is on your clipboard.
 
-To publish a release, push a tag such as `v1.0.0`. CI builds the installer and the zip, installs and removes the result once, and attaches both files to a new GitHub release.
+To publish a release, set the version in `src/version.blood` and push the matching tag, such as `v1.0.1`. CI builds the installer and the zip, installs and removes the result once, and attaches both files to a new GitHub release.
 
 ## License
 

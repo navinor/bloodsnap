@@ -1,8 +1,3 @@
-param(
-    [ValidatePattern('^\d+\.\d+\.\d+$')]
-    [string]$Version = '0.0.0'
-)
-
 $ErrorActionPreference = 'Stop'
 $oldLink = $env:_LINK_
 $oldCompiler = $env:BLOOD_CC
@@ -11,6 +6,7 @@ try {
     if (-not $env:BLOOD_CC) { $env:BLOOD_CC = [Environment]::GetEnvironmentVariable('BLOOD_CC', 'User') }
     $rc = if ($env:BLOOD_CC) { Join-Path (Split-Path $env:BLOOD_CC) 'llvm-rc.exe' } else { 'llvm-rc.exe' }
     New-Item -ItemType Directory -Path .build -Force | Out-Null
+    $Version = & .\tools\version.ps1
     $resources = (Get-Content -Raw assets\bloodsnap.rc).Replace('0.0.0.0', "$Version.0").Replace('0,0,0,0', $Version.Replace('.', ',') + ',0')
     Set-Content -LiteralPath .build\bloodsnap.rc -Value $resources -Encoding ascii
     & $rc /no-preprocess /fo .build\bloodsnap.res .build\bloodsnap.rc

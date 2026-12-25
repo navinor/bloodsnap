@@ -67,6 +67,8 @@ pub struct App {
     record_request: Option<RecordRequest> = .None
     settings: settings.Values = settings.Values {}
     settings_path: str = ""
+    tray: u64 = 0
+    instance: u64 = 0
     listening: Option<ui.Action> = .None
 }
 
@@ -127,7 +129,7 @@ pub fn close(mut a: App) needs { Running } {
     drop_picture(mut a)
     let clipboard_file = a.clipboard_file.clone()
     a = App {
-        g: a.g, ink: a.ink, settings: a.settings, settings_path: a.settings_path.clone(),
+        g: a.g, ink: a.ink, settings: a.settings, settings_path: a.settings_path.clone(), tray: a.tray, instance: a.instance,
         clipboard_file, clipboard_touched: a.clipboard_touched, delegate_record: a.delegate_record,
     }
 }

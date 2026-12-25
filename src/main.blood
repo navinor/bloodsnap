@@ -8,6 +8,11 @@ const TRAY_OPEN: u64 = 1
 const TRAY_QUIT: u64 = 2
 const TRAY_RECORD: u64 = 3
 const TRAY_SETTINGS: u64 = 4
+const TRAY_ADMIN: u64 = 5
+const INSTANCE: str = "BloodsnapInstance"
+const MF_GRAYED: u32 = 0x1
+const MF_SEPARATOR: u32 = 0x800
+const NIF_SHOWTIP: u32 = 0x80
 const WM_NULL: u32 = 0x0
 const WM_CONTEXTMENU: u32 = 0x7b
 const WM_LBUTTONDBLCLK: u32 = 0x203
@@ -32,11 +37,11 @@ priv fn register_class(class_name: str) needs { win.Api, win.Thunks, std.Unsafe 
 }
 
 priv fn add_tray(hwnd: u64) -> win.TrayIcon needs { win.Api } {
-    let tip = win.wide("Bloodsnap")
+    let tip = win.wide("Bloodsnap v${version.NUMBER}")
     let icon = win.Api.load_icon(win.Api.module(0), ICON_ID)
     if icon == 0 { icon = win.Api.load_icon(0, 32512) }
     let data = win.TrayIcon {
-        size: 976, hwnd, id: 1, flags: 0x7, callback: win.TRAY_MESSAGE,
+        size: 976, hwnd, id: 1, flags: 0x7 | NIF_SHOWTIP, callback: win.TRAY_MESSAGE,
         icon, tip: [0; 128], state: 0, state_mask: 0,
         info: [0; 256], timeout: 0, info_title: [0; 64], info_flags: 0,
         guid: com.Guid { a: 0, b: 0, c: 0, d: [0; 8] }, balloon_icon: 0,
@@ -55,9 +60,12 @@ priv fn remove_tray(mut data: win.TrayIcon) needs { win.Api } {
 priv fn tray_menu(hwnd: u64) needs { win.Api } {
     let menu = win.Api.create_menu()
     if menu == 0 { return }
+    let _ = win.Api.append_menu(menu, MF_GRAYED, 0, win.wide("Bloodsnap v${version.NUMBER}"))
+    let _ = win.Api.append_menu(menu, MF_SEPARATOR, 0, [0])
     let _ = win.Api.append_menu(menu, 0, TRAY_OPEN, win.wide("Take a screenshot"))
     let _ = win.Api.append_menu(menu, 0, TRAY_RECORD, win.wide("Start recording"))
     let _ = win.Api.append_menu(menu, 0, TRAY_SETTINGS, win.wide("Settings"))
+    if win.Api.is_admin() == 0 { let _ = win.Api.append_menu(menu, 0, TRAY_ADMIN, win.wide("Restart as administrator")) }
     let _ = win.Api.append_menu(menu, 0, TRAY_QUIT, win.wide("Quit"))
     let p = geo.Point { x: 0, y: 0 }
     let _ = win.Api.cursor_pos(mut p)
@@ -66,6 +74,20 @@ priv fn tray_menu(hwnd: u64) needs { win.Api } {
     let _ = win.Api.post(hwnd, WM_NULL, 0, 0)
     if picked != 0 { let _ = win.Api.post(hwnd, TRAY_COMMAND, picked.to_u64(), 0) }
     let _ = win.Api.destroy_menu(menu)
+}
+
+// Windows hides shortcuts without Ctrl or Alt from normal apps while an administrator window is in front.
+priv fn restart_as_admin(mut a: app.App) needs { app.Running } fails { com.Failed } {
+    let exe = worker.current_exe()?
+    app.close(mut a)
+    app.drop_shortcuts(a.tray)
+    let _ = win.Api.close_handle(a.instance)
+    if win.Api.shell_open(0, win.wide("runas"), win.wide(exe), [0], 0, 1) > 32 {
+        let _ = win.Api.post(0, QUIT, 0, 0)
+        return
+    }
+    a.instance = win.Api.create_mutex(0, 0, win.wide(INSTANCE))
+    let _ = app.use_shortcuts(a.tray, a.settings)
 }
 
 priv fn start(mut a: app.App) needs { app.Running } fails { com.Failed } {
@@ -86,7 +108,8 @@ priv fn collect_if_done(mut a: app.App, mut child: Option<worker.Child>) needs {
 }
 
 priv fn handle(mut a: app.App, mut child: Option<worker.Child>, m: win.Msg) needs { app.Running } fails { com.Failed, std.sys.IoError } {
-    if m.id == HOTKEY {
+    if m.id == win.MENU_HOTKEY { win.Api.sleep(MENU_FADE) }
+    if m.id == HOTKEY || m.id == win.MENU_HOTKEY {
         collect_if_done(mut a, mut child)
         if child is .Some(c) {
             c.signal_stop()
@@ -118,6 +141,10 @@ priv fn handle(mut a: app.App, mut child: Option<worker.Child>, m: win.Msg) need
         }
         collect_if_done(mut a, mut child)
         if child.is_some() { return }
+        if command == TRAY_ADMIN {
+            restart_as_admin(mut a)?
+            return
+        }
         if a.mode == .Idle {
             win.Api.sleep(MENU_FADE)
             start(mut a)?
@@ -198,19 +225,19 @@ priv fn run() needs { app.Running, win.Thunks, std.sys.Env } fails { com.Failed 
         worker.run_session(spec_path)?
         return
     }
-    let _ = win.Api.create_mutex(0, 0, win.wide("BloodsnapInstance"))
+    let instance = win.Api.create_mutex(0, 0, win.wide(INSTANCE))
     if win.Api.last_error() == 183 { return }
     com.ok(com.Call.ro_init(0), "Windows runtime")?
     let _ = win.Api.fine_timer(1)
     let _ = output.cleanup_other_temp("")
     register_class("BloodsnapSurface")
     let settings_path = "${output.folder(output.LOCAL_DATA)?}\\Bloodsnap\\settings.ini"
-    let a = app.App { g: gpu.open()?, settings: settings.load(settings_path), settings_path, delegate_record: true }
-    let child: Option<worker.Child> = .None
     let tray_hwnd = win.Api.create_window(0, win.wide("BloodsnapSurface"), win.wide("Bloodsnap"), 0x80000000, 0, 0, 0, 0, 0, 0, win.Api.module(0), 0)
     if tray_hwnd == 0 { fail com.Failed { what: "tray window", code: win.Api.last_error().to_i32() } }
+    let a = app.App { g: gpu.open()?, settings: settings.load(settings_path), settings_path, tray: tray_hwnd, instance, delegate_record: true }
+    let child: Option<worker.Child> = .None
     let tray = add_tray(tray_hwnd)
-    if app.use_shortcuts(a.settings) is .Some(taken) {
+    if app.use_shortcuts(tray_hwnd, a.settings) is .Some(taken) {
         app.complain(a, "${settings.shortcut_name(taken)} is already used by another app. Right-click the Bloodsnap icon and open Settings to pick another shortcut.")
     }
     let running = true
