@@ -60,13 +60,14 @@ jobs:
       - name: Test
         run: blood test --skip-tag gpu --skip-tag windows
 
-      - name: Package
+      - name: Package the app and build the test tools
         if: ${{ !cancelled() }}
-        run: bash tools/macos/package.sh
-
-      - name: Build the test driver
-        if: ${{ !cancelled() }}
-        run: swiftc -O tools/macos/drive.swift -o drive
+        run: |
+          swiftc -O tools/macos/drive.swift -o drive & drive=$!
+          clang -fobjc-arc -framework AppKit tools/macos/retina.m -o retina & retina=$!
+          bash tools/macos/package.sh
+          wait $drive
+          wait $retina
 
       - name: Take screenshots
         if: ${{ !cancelled() }}
@@ -83,7 +84,6 @@ jobs:
       - name: Use a Retina display
         if: ${{ !cancelled() }}
         run: |
-          clang -fobjc-arc -framework AppKit tools/macos/retina.m -o retina
           mkdir -p out/retina
           ./retina 40 > out/retina/display.txt &
           for i in $(seq 30); do grep -q ready out/retina/display.txt && break; sleep 0.5; done

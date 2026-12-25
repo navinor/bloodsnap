@@ -344,7 +344,7 @@ pub layer os.Desktop.MacOs: os.Desktop needs { Desk, Working } {
         place
     }
 
-    fn next_event() -> Option<os.Event> { take_event() }
+    fn next_event(idle: bool) -> Option<os.Event> { take_event() }
 
     fn wait(ms: u32) { let _ = has_event_within(ms) }
 
