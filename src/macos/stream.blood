@@ -12,7 +12,7 @@ pub struct SoundFormat { rate: f64, kind: u32, flags: u32, packet: u32, packet_f
 pub struct Capture { stream: u64 = 0, sink: u64 = 0, look: u64 = 0 }
 
 @derive(Copy)
-pub struct Input { stream: u64 = 0, sink: u64 = 0, look: u64 = 0, next: i64 = 0 }
+pub struct Input { stream: u64 = 0, sink: u64 = 0, look: u64 = 0, next: i64 = 0, question: Option<Reply> = .None }
 
 pub extern service Samples {
     @target(os: "macos")
@@ -232,22 +232,21 @@ pub fn Capture.newest(c: Capture, area: geo.Rect) -> Option<u64> needs { Streami
 
 pub fn Capture.stop(c: Capture) needs { Streaming } { stop_stream(c.stream, c.sink, c.look) }
 
-// The first time, macOS asks the person and this fails at once, so a recording never waits for the answer.
-priv fn ask_microphone() needs { Streaming } fails { os.Failed } {
+// The first time, macOS asks the person. A recording goes on without sound from the microphone until the answer is there.
+priv fn ask_microphone() -> Option<Reply> needs { Streaming } fails { os.Failed } {
     let kind = text("soun")
     let answer = Samples.may_hear(Samples.device_class(), kind)
-    if answer == UNDECIDED {
-        let r = new_signal()
-        Samples.ask_to_hear(Samples.device_class(), kind, r.block)
-        Blocks.let_go(r.block)
-    }
-    if answer != ALLOWED { fail os.Failed { what: "microphone permission", code: answer.to_i32() } }
+    if answer == ALLOWED { return .None }
+    if answer != UNDECIDED { fail os.Failed { what: "microphone permission", code: answer.to_i32() } }
+    let r = new_signal()
+    Samples.ask_to_hear(Samples.device_class(), kind, r.block)
+    .Some(r)
 }
 
 pub fn open_input(microphone: bool) -> os.Input needs { Streaming } fails { os.Failed } {
     let pool = Runtime.pool_push()
     defer Runtime.pool_pop(pool)
-    if microphone { ask_microphone()? }
+    if microphone && ask_microphone()? is .Some(question) { return os.Input { macos: Input { question: .Some(question) } } }
     let shared = content(true)?
     defer release(shared)
     let filter = display_filter(shared, Displays.main())?
@@ -307,7 +306,13 @@ priv fn read_sound(sample: u64) -> Vec<i16> needs { Streaming } {
 pub layer os.Audio.MacOs: os.Audio needs { Streaming } {
     fn open(microphone: bool) -> os.Input fails { os.Failed } { open_input(microphone)? }
 
+    // After an answer the shared code opens the input again: with Allow that works, and without it the microphone is off.
     fn drain(mut i: os.Input, mut m: mixer.Mixer, origin: i64, keep: bool) -> bool {
+        if i.macos.question is .Some(r) {
+            if !r.has_answer() { return true }
+            i.macos.question = .None
+            return false
+        }
         for sample in take_samples(i.macos.sink) {
             if keep {
                 let sound = read_sound(sample)
@@ -320,5 +325,8 @@ pub layer os.Audio.MacOs: os.Audio needs { Streaming } {
         !has_stopped(i.macos.sink)
     }
 
-    fn close(i: os.Input) { stop_stream(i.macos.stream, i.macos.sink, i.macos.look) }
+    fn close(i: os.Input) {
+        if i.macos.question is .Some(r) { Blocks.let_go(r.block) }
+        if i.macos.stream != 0 { stop_stream(i.macos.stream, i.macos.sink, i.macos.look) }
+    }
 }

@@ -75,6 +75,13 @@ jobs:
           bash tools/macos/package.sh
           wait $drive
           wait $retina
+      - name: Add a microphone
+        if: ${{ !cancelled() }}
+        run: |
+          brew install --quiet blackhole-2ch
+          sudo killall coreaudiod
+          sleep 3
+          ./drive sound "BlackHole 2ch"
 
       - name: Take screenshots
         if: ${{ !cancelled() }}

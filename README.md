@@ -105,7 +105,7 @@ Bloodsnap sits in the menu bar. Click its icon for the menu.
 Shortcuts can use Command, Option, Control and Shift.
 
 - **Files.** Screenshots go to `Pictures/Screenshots`, recordings to `Movies/Screen Recordings`, and settings to `~/Library/Application Support/Bloodsnap`.
-- **Microphone.** The first time you turn it on, macOS asks. The recording goes on without it. Allow it, then click the microphone in the recording bar again.
+- **Microphone.** The first time you turn it on, macOS asks. The recording goes on, and the microphone joins in once you choose **Allow**.
 - **HDR.** Screens are always captured in normal colors.
 
 ## Settings

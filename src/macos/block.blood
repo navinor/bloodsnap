@@ -76,6 +76,14 @@ pub fn new_failure() -> Reply needs { Waiting } { reply_to(Blocks.failed().raw()
 // For blocks whose arguments are not objects.
 pub fn new_signal() -> Reply needs { Waiting } { reply_to(Blocks.over().raw()) }
 
+pub fn Reply.has_answer(r: Reply) -> bool needs { Waiting } {
+    let done = std.ffi.Ptr.from_raw<u64>(r.block).read_at(4)
+    if Blocks.wait(done, 0) != 0 { return false }
+    Blocks.drop(done)
+    Blocks.let_go(r.block)
+    true
+}
+
 // The system can hold the block a little longer than the answer takes, so the block counts its owners.
 pub fn Reply.result(r: Reply, what: str, seconds: i64) -> u64 needs { Waiting, Errors } fails { os.Failed } {
     let word = std.ffi.Ptr.from_raw<u64>(r.block)

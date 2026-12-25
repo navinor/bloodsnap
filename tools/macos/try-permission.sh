@@ -37,8 +37,9 @@ step 5-started-again 0
 drive key 53
 quit
 
-# macOS asks about the microphone. The recording has to go on without it, and Mic has to work once it is allowed.
-echo "microphone=on" > "$settings"
+# macOS asks about the microphone. The recording goes on, and after Allow the microphone works by itself.
+printf "microphone=on\nsystem_sound=off\n" > "$settings"
+(while true; do afplay /System/Library/Sounds/Submarine.aiff; done) &
 pbcopy < /dev/null
 open -n "$app"
 sleep 3
@@ -47,20 +48,31 @@ drive await
 drive click 475 34
 drive drag 100 120 499 419
 step 6-microphone-question 6
-pixels "the line through Mic while macOS asks" "$out/6-microphone-question.png" 357 438 22 24 255 107 94 40 10 100
 drive allow
-sleep 1
-drive click 366 450
-drive move 300 300
-step 7-microphone-on 2.5
-pixels "the line through Mic once it is on" "$out/7-microphone-on.png" 357 438 22 24 255 107 94 40 0 0
+step 7-microphone-on 3
+pixels "the line through Mic after Allow" "$out/7-microphone-on.png" 357 438 22 24 255 107 94 40 0 0
 drive key 19 cmd shift
 sleep 4
 drive key 8 cmd
 sleep 2
 cp "$(copied)" "$out/no-microphone.mp4" || fail "nothing was recorded while macOS asked about the microphone"
-film "the recording without a microphone" "$out/no-microphone.mp4" 400x300 3 12
+film "the recording with the question" "$out/no-microphone.mp4" 400x300 3 12
+within "the microphone after Allow" "$peak" 3000 32768
 quit
+
+tccutil reset Microphone $id
+open -n "$app"
+sleep 3
+drive key 19 cmd shift
+drive await
+drive click 475 34
+drive drag 100 120 499 419
+sleep 6
+drive refuse
+step 7-microphone-refused 3
+pixels "the line through Mic after Don't Allow" "$out/7-microphone-refused.png" 357 438 22 24 255 107 94 40 10 100
+quit
+killall afplay
 rm -f "$settings"
 
 # An update: the same app with another version number, signed the same way. The README says that it needs permission again.
