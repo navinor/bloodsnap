@@ -1,0 +1,397 @@
+namespace linux
+
+@derive(Copy)
+pub struct Area { x: f64, y: f64, w: f64, h: f64 }
+
+@derive(Copy)
+@repr(C)
+pub struct Matrix { xx: f64 = 1.0, yx: f64 = 0.0, xy: f64 = 0.0, yy: f64 = 1.0, x: f64 = 0.0, y: f64 = 0.0 }
+
+pub extern service Cairo {
+    fn image(format: i32, w: i32, h: i32) -> u64 = "cairo_image_surface_create"
+    fn image_over(data: u64, format: i32, w: i32, h: i32, stride: i32) -> u64 = "cairo_image_surface_create_for_data"
+    fn data(s: u64) -> u64 = "cairo_image_surface_get_data"
+    fn stride(s: u64) -> i32 = "cairo_image_surface_get_stride"
+    fn width(s: u64) -> i32 = "cairo_image_surface_get_width"
+    fn height(s: u64) -> i32 = "cairo_image_surface_get_height"
+    fn surface_status(s: u64) -> i32 = "cairo_surface_status"
+    fn keep_surface(s: u64) -> u64 = "cairo_surface_reference"
+    fn mark(s: u64, key: u64, v: u64, free: u64) -> i32 = "cairo_surface_set_user_data"
+    fn mark_of(s: u64, key: u64) -> u64 = "cairo_surface_get_user_data"
+    fn flush(s: u64) = "cairo_surface_flush"
+    fn dirty(s: u64) = "cairo_surface_mark_dirty"
+    fn drop_surface(s: u64) = "cairo_surface_destroy"
+    fn write_png(s: u64, f: std.ffi.CFn<fn(u64, u64, u32) -> i32>, closure: u64) -> i32 = "cairo_surface_write_to_png_stream"
+    fn create(s: u64) -> u64 = "cairo_create"
+    fn destroy(c: u64) = "cairo_destroy"
+    fn status(c: u64) -> i32 = "cairo_status"
+    fn save(c: u64) = "cairo_save"
+    fn restore(c: u64) = "cairo_restore"
+    fn operator(c: u64, op: i32) = "cairo_set_operator"
+    fn color(c: u64, r: f64, g: f64, b: f64, a: f64) = "cairo_set_source_rgba"
+    fn source(c: u64, s: u64, x: f64, y: f64) = "cairo_set_source_surface"
+    fn pattern(c: u64) -> u64 = "cairo_get_source"
+    fn filter(p: u64, f: i32) = "cairo_pattern_set_filter"
+    fn extend(p: u64, e: i32) = "cairo_pattern_set_extend"
+    fn paint(c: u64) = "cairo_paint"
+    fn fill(c: u64) = "cairo_fill"
+    fn stroke(c: u64) = "cairo_stroke"
+    fn line_width(c: u64, w: f64) = "cairo_set_line_width"
+    fn line_cap(c: u64, cap: i32) = "cairo_set_line_cap"
+    fn line_join(c: u64, join: i32) = "cairo_set_line_join"
+    fn new_path(c: u64) = "cairo_new_path"
+    fn new_sub_path(c: u64) = "cairo_new_sub_path"
+    fn close_path(c: u64) = "cairo_close_path"
+    fn move_to(c: u64, x: f64, y: f64) = "cairo_move_to"
+    fn line_to(c: u64, x: f64, y: f64) = "cairo_line_to"
+    fn curve_to(c: u64, x1: f64, y1: f64, x2: f64, y2: f64, x: f64, y: f64) = "cairo_curve_to"
+    fn arc(c: u64, x: f64, y: f64, r: f64, from: f64, to: f64) = "cairo_arc"
+    fn rectangle(c: u64, x: f64, y: f64, w: f64, h: f64) = "cairo_rectangle"
+    fn clip(c: u64) = "cairo_clip"
+    fn translate(c: u64, x: f64, y: f64) = "cairo_translate"
+    fn scale(c: u64, x: f64, y: f64) = "cairo_scale"
+    fn set_matrix(c: u64, m: Matrix) = "cairo_set_matrix"
+    fn layout(c: u64) -> u64 = "pango_cairo_create_layout"
+    fn show_layout(c: u64, l: u64) = "pango_cairo_show_layout"
+    fn font() -> u64 = "pango_font_description_new"
+    fn free_font(f: u64) = "pango_font_description_free"
+    fn font_family(f: u64, name: std.ffi.CStr) = "pango_font_description_set_family"
+    fn font_weight(f: u64, w: i32) = "pango_font_description_set_weight"
+    fn font_size(f: u64, size: f64) = "pango_font_description_set_absolute_size"
+    fn layout_font(l: u64, f: u64) = "pango_layout_set_font_description"
+    fn layout_text(l: u64, @ptr s: [u8], n: i32) = "pango_layout_set_text"
+    fn layout_width(l: u64, w: i32) = "pango_layout_set_width"
+    fn layout_size(l: u64, mut w: i32, mut h: i32) = "pango_layout_get_size"
+    fn unref(o: u64) = "g_object_unref"
+    fn memory_file(name: std.ffi.CStr, flags: u32) -> i32 = "memfd_create"
+    fn write(fd: i32, data: u64, n: u64) -> i64 = "write"
+    fn read_at(fd: i32, @ptr mut out: [u8], n: u64, at: i64) -> i64 = "pread"
+    fn seek(fd: i32, at: i64, from: i32) -> i64 = "lseek"
+    fn close(fd: i32) -> i32 = "close"
+}
+
+pub extern service PngCallbacks {
+    @c_symbol("bloodsnap_png_write")
+    fn png_write() -> std.ffi.CFn<fn(u64, u64, u32) -> i32>
+}
+
+pub bundle Painting = { Cairo, C, std.Unsafe }
+
+pub const ARGB: i32 = 0
+pub const RGB: i32 = 1
+const PANGO_UNIT: f64 = 1024.0
+const TAU: f64 = 6.283185307179586
+const MITER: i32 = 0
+const ROUND: i32 = 1
+const REPLACE: i32 = 1
+const OVER: i32 = 2
+const PAD: i32 = 3
+const NEAREST: i32 = 3
+const BILINEAR: i32 = 4
+const GOOD: i32 = 1
+const WRITE_ERROR: i32 = 11
+
+pub fn area_of(r: geo.Rect) -> Area { Area { x: r.x.to_f64(), y: r.y.to_f64(), w: r.w.to_f64(), h: r.h.to_f64() } }
+
+@target(os = "linux")
+@c_fn("bloodsnap_png_write")
+pub fn png_write(fd: u64, data: u64, n: u32) -> i32 {
+    provide { Cairo } {
+        let sent: u64 = 0
+        while sent < n.to_u64() {
+            let wrote = Cairo.write(fd.to_i32(), data + sent, n.to_u64() - sent)
+            if wrote <= 0 { return WRITE_ERROR }
+            sent += wrote.to_u64()
+        }
+        0
+    }
+}
+
+pub fn new_image(w: i32, h: i32, format: i32) -> u64 needs { Cairo } fails { os.Failed } {
+    let s = Cairo.image(format, w, h)
+    let code = Cairo.surface_status(s)
+    if code != 0 { fail os.Failed { what: "picture memory", code } }
+    s
+}
+
+pub fn read_image(s: u64) -> Vec<u8> needs { Painting } {
+    Cairo.flush(s)
+    let row = Cairo.width(s).to_u64() * 4
+    let rows = Cairo.height(s).to_u64()
+    let stride = Cairo.stride(s).to_u64()
+    let from = Cairo.data(s)
+    let out = Vec.filled<u8>(row * rows, 0)
+    for y in 0..rows { let _ = C.copy_in(mut out.items.slice_mut(y * row, (y + 1) * row), from + y * stride, row) }
+    out
+}
+
+pub fn write_image(s: u64, pixels: Vec<u8>) needs { Painting } {
+    Cairo.flush(s)
+    let row = Cairo.width(s).to_u64() * 4
+    let stride = Cairo.stride(s).to_u64()
+    let to = Cairo.data(s)
+    for y in 0..Cairo.height(s).to_u64() { let _ = C.copy_out(to + y * stride, pixels.view_of()[y * row..(y + 1) * row], row) }
+    Cairo.dirty(s)
+}
+
+pub fn copy_part(to: u64, x: i32, y: i32, from: u64, r: geo.Rect) needs { Painting } {
+    Cairo.flush(from)
+    Cairo.flush(to)
+    let step = Cairo.stride(from).to_u64()
+    let jump = Cairo.stride(to).to_u64()
+    let source = Cairo.data(from) + r.y.to_u64() * step + r.x.to_u64() * 4
+    let target = Cairo.data(to) + y.to_u64() * jump + x.to_u64() * 4
+    for row in 0..r.h.to_u64() { let _ = C.copy(target + row * jump, source + row * step, r.w.to_u64() * 4) }
+    Cairo.dirty(to)
+}
+
+/// Cairo leaves the fourth byte of an opaque picture undefined, so it is set here.
+pub fn read_opaque(s: u64, w: i32, h: i32) -> Vec<u8> needs { Painting } {
+    Cairo.flush(s)
+    let row = w.to_u64() * 4
+    let stride = Cairo.stride(s).to_u64()
+    let from = Cairo.data(s)
+    let out = Vec.filled<u8>(row * h.to_u64(), 0)
+    for y in 0..h.to_u64() { let _ = C.copy_in(mut out.items.slice_mut(y * row, (y + 1) * row), from + y * stride, row) }
+    for i in 0..out.len() / 4 { out[i * 4 + 3] = 255 }
+    out
+}
+
+/// `parts` is 3 for tight blue, green, red rows and 4 when a fourth byte pads each pixel.
+pub fn png_from(pixels: Vec<u8>, w: i32, h: i32, parts: u64) -> Vec<u8> needs { Painting, PngCallbacks } fails { os.Failed } {
+    let s = new_image(w, h, RGB)?
+    defer Cairo.drop_surface(s)
+    if parts == 4 { write_image(s, pixels) } else {
+        let padded = Vec.filled<u8>(pixels.len() / 3 * 4, 255)
+        for i in 0..pixels.len() / 3 { for part in 0u64..3 { padded[i * 4 + part] = pixels[i * 3 + part] } }
+        write_image(s, padded)
+    }
+    png(s)?
+}
+
+pub fn png(s: u64) -> Vec<u8> needs { Painting, PngCallbacks } fails { os.Failed } {
+    let fd = Cairo.memory_file(c"bloodsnap", 1)
+    if fd < 0 { fail os.Failed { what: "PNG memory", code: fd } }
+    defer close_memory(fd)
+    let code = Cairo.write_png(s, PngCallbacks.png_write(), fd.to_u64())
+    if code != 0 { fail os.Failed { what: "PNG", code } }
+    let n = Cairo.seek(fd, 0, 2).to_u64()
+    let out = Vec.filled<u8>(n, 0)
+    let at: u64 = 0
+    while at < n {
+        let got = Cairo.read_at(fd, mut out.items.slice_mut(at, n), n - at, at.to_i64())
+        if got <= 0 { fail os.Failed { what: "PNG memory", code: 0 } }
+        at += got.to_u64()
+    }
+    out
+}
+
+priv fn close_memory(fd: i32) needs { Cairo } { let _ = Cairo.close(fd) }
+
+priv fn ink(c: u64, color: u32, a: f32) needs { Cairo } {
+    Cairo.color(c, (color >> 16 & 255).to_f64() / 255.0, (color >> 8 & 255).to_f64() / 255.0, (color & 255).to_f64() / 255.0, a.to_f64())
+}
+
+pub fn clear(c: u64, color: u32, a: f32) needs { Cairo } {
+    Cairo.operator(c, REPLACE)
+    ink(c, color, a)
+    Cairo.paint(c)
+    Cairo.operator(c, OVER)
+}
+
+pub fn fill(c: u64, r: Area, color: u32, a: f32) needs { Cairo } {
+    ink(c, color, a)
+    Cairo.rectangle(c, r.x, r.y, r.w, r.h)
+    Cairo.fill(c)
+}
+
+priv fn round_path(c: u64, r: Area, radius: f64) needs { Cairo } {
+    let k = std.num.min(radius, std.num.min(r.w, r.h) / 2.0)
+    let quarter = TAU / 4.0
+    Cairo.new_sub_path(c)
+    Cairo.arc(c, r.x + r.w - k, r.y + k, k, -quarter, 0.0)
+    Cairo.arc(c, r.x + r.w - k, r.y + r.h - k, k, 0.0, quarter)
+    Cairo.arc(c, r.x + k, r.y + r.h - k, k, quarter, 2.0 * quarter)
+    Cairo.arc(c, r.x + k, r.y + k, k, 2.0 * quarter, 3.0 * quarter)
+    Cairo.close_path(c)
+}
+
+pub fn fill_round(c: u64, r: Area, radius: f64, color: u32, a: f32) needs { Cairo } {
+    ink(c, color, a)
+    round_path(c, r, radius)
+    Cairo.fill(c)
+}
+
+pub fn outline(c: u64, r: Area, radius: f64, w: f64, color: u32, a: f32) needs { Cairo } {
+    let e = w / 2.0
+    let grown = Area { x: r.x - e, y: r.y - e, w: r.w + w, h: r.h + w }
+    ink(c, color, a)
+    Cairo.line_width(c, w)
+    Cairo.line_join(c, MITER)
+    if radius == 0.0 { Cairo.rectangle(c, grown.x, grown.y, grown.w, grown.h) } else { round_path(c, grown, radius + e) }
+    Cairo.stroke(c)
+}
+
+pub fn dot(c: u64, x: f64, y: f64, radius: f64, color: u32, a: f32) needs { Cairo } {
+    ink(c, color, a)
+    Cairo.new_sub_path(c)
+    Cairo.arc(c, x, y, radius, 0.0, TAU)
+    Cairo.fill(c)
+}
+
+pub fn ring(c: u64, x: f64, y: f64, radius: f64, w: f64, color: u32, a: f32) needs { Cairo } {
+    ink(c, color, a)
+    Cairo.line_width(c, w)
+    Cairo.new_sub_path(c)
+    Cairo.arc(c, x, y, radius, 0.0, TAU)
+    Cairo.stroke(c)
+}
+
+priv fn round_pen(c: u64, w: f64) needs { Cairo } {
+    Cairo.line_width(c, w)
+    Cairo.line_cap(c, ROUND)
+    Cairo.line_join(c, ROUND)
+}
+
+pub fn line(c: u64, x: f64, y: f64, x2: f64, y2: f64, w: f64, color: u32, a: f32) needs { Cairo } {
+    ink(c, color, a)
+    round_pen(c, w)
+    Cairo.move_to(c, x, y)
+    Cairo.line_to(c, x2, y2)
+    Cairo.stroke(c)
+}
+
+pub fn curve(c: u64, points: Vec<geo.Point>, w: f64, color: u32, a: f32) needs { Cairo } {
+    ink(c, color, a)
+    round_pen(c, w)
+    let x = points[0].x.to_f64() + 0.5
+    let y = points[0].y.to_f64() + 0.5
+    Cairo.move_to(c, x, y)
+    for i in 1..points.len() {
+        let px = points[i - 1].x.to_f64() + 0.5
+        let py = points[i - 1].y.to_f64() + 0.5
+        let mx = (px + points[i].x.to_f64() + 0.5) / 2.0
+        let my = (py + points[i].y.to_f64() + 0.5) / 2.0
+        Cairo.curve_to(c, x + (px - x) * 2.0 / 3.0, y + (py - y) * 2.0 / 3.0, mx + (px - mx) * 2.0 / 3.0, my + (py - my) * 2.0 / 3.0, mx, my)
+        x = mx
+        y = my
+    }
+    let last = points[points.len() - 1]
+    Cairo.line_to(c, last.x.to_f64() + 0.5, last.y.to_f64() + 0.5)
+    Cairo.stroke(c)
+}
+
+/// Draws only the part of `from` that is in the picture. What reaches past it stays as it was.
+pub fn draw_picture(c: u64, picture: u64, to: Area, from: Area, smooth: bool) needs { Cairo } {
+    if to.w <= 0.0 || to.h <= 0.0 || from.w <= 0.0 || from.h <= 0.0 { return }
+    let kx = to.w / from.w
+    let ky = to.h / from.h
+    let l = std.num.max(from.x, 0.0)
+    let t = std.num.max(from.y, 0.0)
+    let r = std.num.min(from.x + from.w, Cairo.width(picture).to_f64())
+    let b = std.num.min(from.y + from.h, Cairo.height(picture).to_f64())
+    if r <= l || b <= t { return }
+    Cairo.save(c)
+    Cairo.rectangle(c, to.x + (l - from.x) * kx, to.y + (t - from.y) * ky, (r - l) * kx, (b - t) * ky)
+    Cairo.translate(c, to.x, to.y)
+    Cairo.scale(c, kx, ky)
+    Cairo.source(c, picture, -from.x, -from.y)
+    let p = Cairo.pattern(c)
+    Cairo.filter(p, if !smooth { NEAREST } else if to.w < from.w { GOOD } else { BILINEAR })
+    Cairo.extend(p, PAD)
+    Cairo.fill(c)
+    Cairo.restore(c)
+}
+
+pub fn place(c: u64, scale: f64, x: f64, y: f64) needs { Cairo } { Cairo.set_matrix(c, Matrix { xx: scale, yy: scale, x, y }) }
+
+pub fn clip_to(c: u64, r: Area) needs { Cairo } {
+    Cairo.save(c)
+    Cairo.rectangle(c, r.x, r.y, r.w, r.h)
+    Cairo.clip(c)
+}
+
+pub fn unclip(c: u64) needs { Cairo } { Cairo.restore(c) }
+
+const SMALL_SIGMA: f64 = 3.0
+
+/// Blurs a shrunken copy, so a large area costs a few milliseconds without a graphics card.
+pub fn blur(c: u64, picture: u64, wanted: geo.Rect, sigma: f64) needs { Painting } fails { os.Failed } {
+    let r = geo.intersect(wanted, geo.Rect { x: 0, y: 0, w: Cairo.width(picture), h: Cairo.height(picture) })
+    if r.is_empty() { return }
+    let shrink = std.num.max(sigma / SMALL_SIGMA, 1.0)
+    let w = std.num.max((r.w.to_f64() / shrink).ceil().to_i32(), 1)
+    let h = std.num.max((r.h.to_f64() / shrink).ceil().to_i32(), 1)
+    let small = new_image(w, h, RGB)?
+    defer Cairo.drop_surface(small)
+    let pen = Cairo.create(small)
+    let whole = Area { x: 0.0, y: 0.0, w: w.to_f64(), h: h.to_f64() }
+    draw_picture(pen, picture, whole, area_of(r), true)
+    Cairo.destroy(pen)
+    let pixels = read_image(small)
+    for _ in 0..3 {
+        pixels = box_blur(pixels, w.to_u64(), h.to_u64(), 4, w.to_u64() * 4)
+        pixels = box_blur(pixels, h.to_u64(), w.to_u64(), w.to_u64() * 4, 4)
+    }
+    write_image(small, pixels)
+    draw_picture(c, small, area_of(r), whole, true)
+}
+
+const REACH: u64 = 3
+
+/// Averages each pixel with its neighbors along one axis: `step` bytes lead to the next pixel, `jump` to the next line.
+pub fn box_blur(from: Vec<u8>, n: u64, lines: u64, step: u64, jump: u64) -> Vec<u8> {
+    let out = Vec.filled<u8>(from.len(), 255)
+    for l in 0..lines {
+        for part in 0u64..3 {
+            let base = l * jump + part
+            let last = base + (n - 1) * step
+            let sum = from[base].to_u32() * REACH.to_u32()
+            for i in 0..=REACH { sum += from[std.num.min(base + i * step, last)].to_u32() }
+            for i in 0..n {
+                out[base + i * step] = (sum / (2 * REACH + 1).to_u32()).to_u8()
+                sum += from[std.num.min(base + (i + REACH + 1) * step, last)].to_u32()
+                sum -= from[if i > REACH { base + (i - REACH) * step } else { base }].to_u32()
+            }
+        }
+    }
+    out
+}
+
+@derive(Copy, Eq)
+pub enum Align { Left, Center, Middle }
+
+priv fn lay_out(c: u64, s: str, size: f64, weight: i32) -> u64 needs { Cairo } {
+    let l = Cairo.layout(c)
+    let f = Cairo.font()
+    Cairo.font_family(f, c"Sans")
+    Cairo.font_weight(f, weight)
+    Cairo.font_size(f, size * PANGO_UNIT)
+    Cairo.layout_font(l, f)
+    Cairo.free_font(f)
+    Cairo.layout_text(l, std.bytes.of_str(s), s.len().to_i32())
+    l
+}
+
+pub fn draw_text(c: u64, s: str, r: Area, size: f64, weight: i32, color: u32, align: Align) needs { Cairo } {
+    let l = lay_out(c, s, size, weight)
+    let w: i32 = 0
+    let h: i32 = 0
+    Cairo.layout_size(l, mut w, mut h)
+    let x = if align is .Center { r.x + (r.w - w.to_f64() / PANGO_UNIT) / 2.0 } else { r.x }
+    let y = if align is .Left { r.y } else { r.y + (r.h - h.to_f64() / PANGO_UNIT) / 2.0 }
+    ink(c, color, 1.0)
+    Cairo.move_to(c, x, y)
+    Cairo.show_layout(c, l)
+    Cairo.new_path(c)
+    Cairo.unref(l)
+}
+
+pub fn measure(c: u64, s: str, size: f64, weight: i32) -> (f64, f64) needs { Cairo } {
+    let l = lay_out(c, s, size, weight)
+    let w: i32 = 0
+    let h: i32 = 0
+    Cairo.layout_size(l, mut w, mut h)
+    Cairo.unref(l)
+    (w.to_f64() / PANGO_UNIT, h.to_f64() / PANGO_UNIT)
+}

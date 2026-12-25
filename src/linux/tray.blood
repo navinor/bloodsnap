@@ -1,0 +1,249 @@
+namespace linux
+
+const MENU_PATH: str = "/Menu"
+const ITEM: str = "org.kde.StatusNotifierItem"
+const MENU: str = "com.canonical.dbusmenu"
+const WATCHER_RULE: std.ffi.CStr = c"type='signal',sender='org.freedesktop.DBus',member='NameOwnerChanged',arg0='org.kde.StatusNotifierWatcher'"
+const ENTRIES: [(i32, str); 4] = [(1, "Take a screenshot"), (2, "Start recording"), (3, "Settings"), (4, "Quit")]
+const ITEM_FIELDS: [str; 8] = ["Category", "Id", "Title", "Status", "IconName", "IconPixmap", "ItemIsMenu", "Menu"]
+const MENU_FIELDS: [str; 4] = ["Version", "TextDirection", "Status", "IconThemePath"]
+const ICON_SIZES: [i32; 3] = [22, 32, 48]
+
+pub bundle Traying = { Bus, Memory, Cairo }
+
+pub fn register_tray(c: u64) needs { Bus } {
+    let m = Dbus.call(c"org.kde.StatusNotifierWatcher", c"/StatusNotifierWatcher", c"org.kde.StatusNotifierWatcher", c"RegisterStatusNotifierItem")
+    let i = Cursor {}
+    Dbus.writer(m, mut i)
+    put_string(mut i, text_at(Dbus.unique_name(c)))
+    let _ = Dbus.send(c, m, 0)
+    Dbus.flush(c)
+    Dbus.drop_message(m)
+}
+
+pub fn watch_tray(c: u64) needs { Bus } {
+    Dbus.watch(c, WATCHER_RULE, 0)
+    register_tray(c)
+}
+
+pub fn read_bus(c: u64) needs { Traying } {
+    let is_open = Dbus.read_write(c, 0) != 0
+    while true {
+        let m = Dbus.pop(c)
+        if m == 0 { break }
+        if Dbus.kind(m) == SIGNAL && text_at(Dbus.member(m)) == "NameOwnerChanged" { register_tray(c) }
+        if Dbus.kind(m) == CALL { serve(c, m) }
+        Dbus.drop_message(m)
+    }
+    if is_open { return }
+    close_bus(c)
+    let s = Memory.get()
+    s.bus = 0
+    Memory.set(s)
+}
+
+priv fn serve(c: u64, m: u64) needs { Traying } {
+    let args = Cursor {}
+    let _ = Dbus.reader(m, mut args)
+    let is_menu = text_at(Dbus.path(m)) == MENU_PATH
+    match text_at(Dbus.member(m)) {
+        "GetAll" => answer(c, m) { mut i => put_fields(mut i, fields_of(is_menu), is_menu) }
+        "Get" => {
+            let _ = Dbus.next(mut args)
+            let name = text_arg(mut args)
+            if fields_of(is_menu).contains(name) {
+                answer(c, m) { mut i => put_field(mut i, name, is_menu) }
+            } else {
+                refuse(c, m, c"org.freedesktop.DBus.Error.UnknownProperty", c"Unknown property")
+            }
+        }
+        "Introspect" => answer(c, m) { mut i => put_string(mut i, describe(is_menu)) }
+        "Activate" => {
+            Memory.push(.Tray { command: .Capture })
+            answer(c, m) { mut _ => {} }
+        }
+        "GetLayout" => answer(c, m) { mut i =>
+            put_number(mut i, UINT, 1)
+            put_layout(mut i)
+        }
+        "GetGroupProperties" => answer(c, m) { mut i =>
+            inside(mut i, ARRAY, "(ia{sv})") { mut list =>
+                for e in ENTRIES {
+                    inside(mut list, STRUCT, "") { mut s =>
+                        put_number(mut s, INT, e.0.to_i64())
+                        put_label(mut s, e.1)
+                    }
+                }
+            }
+        }
+        "AboutToShow" => answer(c, m) { mut i => put_number(mut i, BOOL, 0) }
+        "Event" => {
+            let id = number_arg(mut args)
+            let _ = Dbus.next(mut args)
+            if text_arg(mut args) == "clicked" { click(id) }
+            answer(c, m) { mut _ => {} }
+        }
+        "EventGroup" => {
+            click_group(mut args)
+            answer(c, m) { mut i => inside(mut i, ARRAY, "i") { mut _ => {} } }
+        }
+        "AboutToShowGroup" => answer(c, m) { mut i =>
+            inside(mut i, ARRAY, "i") { mut _ => {} }
+            inside(mut i, ARRAY, "i") { mut _ => {} }
+        }
+        _ => refuse(c, m, c"org.freedesktop.DBus.Error.UnknownMethod", c"Unknown method")
+    }
+}
+
+priv fn refuse(c: u64, m: u64, name: std.ffi.CStr, text: std.ffi.CStr) needs { Bus } {
+    let e = Dbus.error(m, name, text)
+    let _ = Dbus.send(c, e, 0)
+    Dbus.flush(c)
+    Dbus.drop_message(e)
+}
+
+priv fn fields_of(is_menu: bool) -> Vec<str> { if is_menu { MENU_FIELDS.to_vec() } else { ITEM_FIELDS.to_vec() } }
+
+priv fn click(id: i32) needs { Memory } {
+    match id {
+        1 => Memory.push(.Tray { command: .Capture })
+        2 => Memory.push(.Tray { command: .Record })
+        3 => Memory.push(.Tray { command: .Settings })
+        4 => Memory.push(.Quit)
+        _ => {}
+    }
+}
+
+priv fn click_group(mut args: Cursor) needs { Traying } {
+    if Dbus.arg_type(mut args) != ARRAY { return }
+    let list = Cursor {}
+    Dbus.enter(mut args, mut list)
+    while Dbus.arg_type(mut list) == STRUCT {
+        let one = Cursor {}
+        Dbus.enter(mut list, mut one)
+        let id = number_arg(mut one)
+        let _ = Dbus.next(mut one)
+        if text_arg(mut one) == "clicked" { click(id) }
+        let _ = Dbus.next(mut list)
+    }
+}
+
+priv fn put_fields(mut i: Cursor, names: Vec<str>, is_menu: bool) needs { Traying } {
+    inside(mut i, ARRAY, "{sv}") { mut list =>
+        for name in names {
+            inside(mut list, ENTRY, "") { mut pair =>
+                put_string(mut pair, name)
+                put_field(mut pair, name, is_menu)
+            }
+        }
+    }
+}
+
+priv fn put_field(mut i: Cursor, name: str, is_menu: bool) needs { Traying } {
+    match name {
+        "Category" => put_variant(mut i, "ApplicationStatus")
+        "Id" | "IconName" => put_variant(mut i, "bloodsnap")
+        "Title" => put_variant(mut i, "Bloodsnap")
+        "Status" => put_variant(mut i, if is_menu { "normal" } else { "Active" })
+        "TextDirection" => put_variant(mut i, "ltr")
+        "Version" => inside(mut i, VARIANT, "u") { mut v => put_number(mut v, UINT, 3) }
+        "ItemIsMenu" => inside(mut i, VARIANT, "b") { mut v => put_number(mut v, BOOL, 0) }
+        "Menu" => inside(mut i, VARIANT, "o") { mut v => put_text(mut v, PATH, MENU_PATH) }
+        "IconThemePath" => inside(mut i, VARIANT, "as") { mut v => inside(mut v, ARRAY, "s") { mut _ => {} } }
+        "IconPixmap" => inside(mut i, VARIANT, "a(iiay)") { mut v => put_icons(mut v) }
+        _ => {}
+    }
+}
+
+priv fn put_variant(mut i: Cursor, s: str) needs { Bus } {
+    inside(mut i, VARIANT, "s") { mut v => put_string(mut v, s) }
+}
+
+priv fn put_label(mut i: Cursor, label: str) needs { Bus } {
+    inside(mut i, ARRAY, "{sv}") { mut list =>
+        inside(mut list, ENTRY, "") { mut pair =>
+            put_string(mut pair, "label")
+            put_variant(mut pair, label)
+        }
+    }
+}
+
+priv fn put_layout(mut i: Cursor) needs { Bus } {
+    inside(mut i, STRUCT, "") { mut root =>
+        put_number(mut root, INT, 0)
+        inside(mut root, ARRAY, "{sv}") { mut fields =>
+            inside(mut fields, ENTRY, "") { mut pair =>
+                put_string(mut pair, "children-display")
+                put_variant(mut pair, "submenu")
+            }
+        }
+        inside(mut root, ARRAY, "v") { mut list =>
+            for e in ENTRIES {
+                inside(mut list, VARIANT, "(ia{sv}av)") { mut v =>
+                    inside(mut v, STRUCT, "") { mut s =>
+                        put_number(mut s, INT, e.0.to_i64())
+                        put_label(mut s, e.1)
+                        inside(mut s, ARRAY, "v") { mut _ => {} }
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn put_icons(mut i: Cursor) needs { Traying } {
+    inside(mut i, ARRAY, "(iiay)") { mut list =>
+        for size in ICON_SIZES {
+            let bytes = icon_bytes(size)
+            inside(mut list, STRUCT, "") { mut s =>
+                put_number(mut s, INT, size.to_i64())
+                put_number(mut s, INT, size.to_i64())
+                inside(mut s, ARRAY, "y") { mut data =>
+                    let at = C.allocate(bytes.len() + 8, 1)
+                    std.ffi.MutPtr.from_raw<u64>(at).write(at + 8)
+                    let _ = C.copy_out(at + 8, bytes, bytes.len())
+                    let _ = Dbus.put_bytes(mut data, BYTE, at, bytes.len().to_i32())
+                    C.free(at)
+                }
+            }
+        }
+    }
+}
+
+/// Trays want alpha first, which is the reverse of cairo's byte order.
+priv fn icon_bytes(size: i32) -> Vec<u8> needs { Traying } {
+    let s = Cairo.image(ARGB, size, size)
+    let c = Cairo.create(s)
+    app_icon(c, size.to_f64())
+    Cairo.destroy(c)
+    let from = read_image(s)
+    Cairo.drop_surface(s)
+    let out: Vec<u8> = Vec.with_capacity(from.len())
+    for i in 0..from.len() / 4 { for part in 0u64..4 { out.push(from[i * 4 + 3 - part]) } }
+    out
+}
+
+/// The shapes of `assets/bloodsnap.svg` that are still visible at tray size.
+pub fn app_icon(c: u64, size: f64) needs { Cairo } {
+    let k = size / 256.0
+    fill_round(c, Area { x: 6.0 * k, y: 6.0 * k, w: 244.0 * k, h: 244.0 * k }, 58.0 * k, 0x141c2a, 1.0)
+    ink(c, 0xf8fafc, 1.0)
+    Cairo.move_to(c, 28.0 * k, 128.0 * k)
+    Cairo.curve_to(c, 54.0 * k, 83.0 * k, 91.0 * k, 58.0 * k, 128.0 * k, 58.0 * k)
+    Cairo.curve_to(c, 165.0 * k, 58.0 * k, 202.0 * k, 83.0 * k, 228.0 * k, 128.0 * k)
+    Cairo.curve_to(c, 202.0 * k, 173.0 * k, 165.0 * k, 198.0 * k, 128.0 * k, 198.0 * k)
+    Cairo.curve_to(c, 91.0 * k, 198.0 * k, 54.0 * k, 173.0 * k, 28.0 * k, 128.0 * k)
+    Cairo.fill(c)
+    dot(c, 128.0 * k, 128.0 * k, 52.0 * k, 0x210d22, 1.0)
+    dot(c, 128.0 * k, 128.0 * k, 39.0 * k, 0xef334f, 1.0)
+    dot(c, 128.0 * k, 128.0 * k, 17.0 * k, 0x210d22, 1.0)
+}
+
+priv fn describe(is_menu: bool) -> str {
+    let body = if is_menu {
+        "<interface name=\"$MENU\"><method name=\"GetLayout\"><arg type=\"i\" direction=\"in\"/><arg type=\"i\" direction=\"in\"/><arg type=\"as\" direction=\"in\"/><arg type=\"u\" direction=\"out\"/><arg type=\"(ia{sv}av)\" direction=\"out\"/></method><method name=\"Event\"><arg type=\"i\" direction=\"in\"/><arg type=\"s\" direction=\"in\"/><arg type=\"v\" direction=\"in\"/><arg type=\"u\" direction=\"in\"/></method><method name=\"AboutToShow\"><arg type=\"i\" direction=\"in\"/><arg type=\"b\" direction=\"out\"/></method></interface>"
+    } else {
+        "<interface name=\"$ITEM\"><method name=\"Activate\"><arg type=\"i\" direction=\"in\"/><arg type=\"i\" direction=\"in\"/></method><property name=\"Category\" type=\"s\" access=\"read\"/><property name=\"Id\" type=\"s\" access=\"read\"/><property name=\"Title\" type=\"s\" access=\"read\"/><property name=\"Status\" type=\"s\" access=\"read\"/><property name=\"IconName\" type=\"s\" access=\"read\"/><property name=\"IconPixmap\" type=\"a(iiay)\" access=\"read\"/><property name=\"ItemIsMenu\" type=\"b\" access=\"read\"/><property name=\"Menu\" type=\"o\" access=\"read\"/></interface>"
+    }
+    "<node>$body</node>"
+}

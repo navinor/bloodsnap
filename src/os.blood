@@ -11,28 +11,28 @@ pub fn pass(r: Result<(), Failed>) fails { Failed } {
 pub struct Device { win: gpu.Device = gpu.Device {}, macos: macos.Device = macos.Device {}, accent: u32 }
 
 @derive(Copy)
-pub struct Surface { win: gpu.Surface = gpu.Surface {}, macos: macos.Surface = macos.Surface {}, area: geo.Rect }
+pub struct Surface { win: gpu.Surface = gpu.Surface {}, linux: linux.Pane = linux.Pane {}, macos: macos.Surface = macos.Surface {}, area: geo.Rect }
 
 @derive(Copy)
 pub struct Session { win: capture.Session = capture.Session {}, macos: macos.Capture = macos.Capture {}, w: i32, h: i32, hdr: bool = false }
 
 @derive(Copy)
-pub struct Writer { win: video.Writer = video.Writer {}, macos: macos.Writer = macos.Writer {}, fps: i64 }
+pub struct Writer { win: video.Writer = video.Writer {}, linux: u64 = 0, macos: macos.Writer = macos.Writer {}, fps: i64 }
 
 @derive(Copy)
-pub struct Reader { win: video.Reader = video.Reader {}, macos: macos.Reader = macos.Reader {}, w: i32, h: i32, length: i64, fps: i64 }
+pub struct Reader { win: video.Reader = video.Reader {}, linux: u64 = 0, macos: macos.Reader = macos.Reader {}, w: i32, h: i32, length: i64, fps: i64 }
 
 @derive(Copy)
-pub struct Player { win: player.Player = player.Player {}, macos: macos.Player = macos.Player {}, texture: u64, w: i32, h: i32 }
+pub struct Player { win: player.Player = player.Player {}, linux: u64 = 0, macos: macos.Player = macos.Player {}, texture: u64, w: i32, h: i32 }
 
 @derive(Copy)
-pub struct Input { win: audio.Input = audio.Input {}, macos: macos.Input = macos.Input {} }
+pub struct Input { win: audio.Input = audio.Input {}, linux: linux.Stream = linux.Stream {}, macos: macos.Input = macos.Input {} }
 
 @derive(Copy)
 pub struct Tray { win: win.Tray = win.Tray {}, macos: macos.Tray = macos.Tray {} }
 
 @derive(Copy)
-pub struct Child { win: win.Child = win.Child {}, macos: macos.Child = macos.Child {} }
+pub struct Child { win: win.Child = win.Child {}, linux: linux.Recorder = linux.Recorder {}, macos: macos.Child = macos.Child {} }
 
 @derive(Copy)
 pub struct Monitor { handle: u64, area: geo.Rect }

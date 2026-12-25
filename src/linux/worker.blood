@@ -1,0 +1,62 @@
+namespace linux
+
+/// The recorder process. It hears about stopping through a named pipe, one letter per request.
+@derive(Copy)
+pub struct Recorder { process: Process = Process {}, line: i32 = -1, path: u64 = 0 }
+
+const STOP: u8 = 's'
+const QUIT: u8 = 'q'
+const OPEN_LINE: i32 = 0x80802
+const PRIVATE: u32 = 384
+
+priv fn line_path(name: str) -> str needs { std.sys.Env } { "${std.sys.Env.var("XDG_RUNTIME_DIR") ?? "/tmp"}/${name.replace("\\", "_").replace("/", "_")}" }
+
+priv fn open_line(path: str) -> i32 needs { C } {
+    let at = heap_text(path)
+    defer C.free(at)
+    C.open_at(at, OPEN_LINE)
+}
+
+pub fn spawn_recorder(spec_path: str, stop: str) -> Recorder needs { Processes, std.sys.Env, std.sys.Process } fails { os.Failed } {
+    let path = heap_text(line_path(stop))
+    if C.make_fifo(path, PRIVATE) != 0 { fail os.Failed { what: "recorder signal", code: 0 } }
+    let line = C.open_at(path, OPEN_LINE)
+    let me = std.sys.Process.self_path() ?? fail os.Failed { what: "executable path", code: 0 }
+    let process = start_process([me, worker.SESSION_FLAG, spec_path.clone()], false, false, true)?
+    Recorder { process, line, path }
+}
+
+pub fn is_over(r: Recorder) -> bool needs { Processes } {
+    let status = std.sys.SpawnStatus { value: 0 }
+    Spawn.wait(r.process.pid, mut status, NO_HANG) != 0
+}
+
+pub fn tell(r: Recorder, letter: u8) needs { C } { let _ = C.write(r.line, [letter], 1) }
+
+pub fn wait_over(r: Recorder, ms: u32) -> bool needs { Processes } {
+    let until = ticks() + ms.to_i64() * 10_000
+    while !is_over(r) {
+        if ticks() >= until { return false }
+        let _ = C.sleep(1000)
+    }
+    true
+}
+
+pub fn forget_recorder(r: Recorder) needs { Processes, std.sys.Fs } {
+    shut(r.process.from)
+    shut(r.line)
+    let _ = try std.sys.Fs.remove(text_at(r.path))
+    C.free(r.path)
+}
+
+pub fn hear_stop(line: i32, ms: u32) -> bool needs { Eventful } {
+    if line == 0 {
+        wait_for(ms.to_i32(), -1)
+        return false
+    }
+    if ms > 0 { wait_for(ms.to_i32(), line) }
+    let letter: [u8; 1] = [0]
+    if C.read(line, mut letter, 1) != 1 { return false }
+    if letter[0] == QUIT { Memory.push(.Quit) }
+    letter[0] == STOP
+}

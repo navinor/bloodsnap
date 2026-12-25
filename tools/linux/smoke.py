@@ -1,0 +1,601 @@
+"""Drives the real app on the desktop smoke.sh sets up. Usage: smoke.py EXE OUTDIR PART"""
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+EXE, OUT = Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve()
+PART = sys.argv[3]
+HOME = Path(tempfile.mkdtemp(prefix="bloodsnap-home-"))
+RUN = Path(tempfile.mkdtemp(prefix="bloodsnap-run-"))
+W, H = 1280, 800
+OUT.mkdir(parents=True, exist_ok=True)
+os.environ.update(HOME=str(HOME), XDG_RUNTIME_DIR=str(RUN))
+os.environ.pop("WAYLAND_DISPLAY", None)
+for name in ("XDG_DATA_HOME", "XDG_CONFIG_HOME"):
+    os.environ.pop(name, None)
+APP_DIR = HOME / ".local/share/Bloodsnap"
+results, running = [], []
+
+
+def sh(*args, **kw):
+    return subprocess.run([str(a) for a in args], capture_output=True, timeout=60, **kw)
+
+
+def text(*args):
+    return sh(*args).stdout.decode(errors="replace").strip()
+
+
+def start(*args):
+    p = subprocess.Popen([str(a) for a in args], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    running.append(p)
+    return p
+
+
+def check(name, ok, detail=""):
+    results.append(bool(ok))
+    print(f"{'ok  ' if ok else 'FAIL'} {name} {detail}", flush=True)
+
+
+def wait_until(test, seconds=10):
+    until = time.time() + seconds
+    while time.time() < until:
+        if test():
+            return True
+        time.sleep(0.05)
+    return False
+
+
+def shot(name):
+    path = (RUN if name.startswith("00") else OUT) / f"{name}.png"
+    sh("import", "-window", "root", path)
+    return path
+
+
+def keys(*names):
+    sh("xdotool", "key", *names)
+    time.sleep(0.4)
+
+
+def move(x, y):
+    sh("xdotool", "mousemove", x, y)
+    time.sleep(0.05)
+
+
+def click(x, y):
+    move(x, y)
+    sh("xdotool", "click", 1)
+    time.sleep(0.25)
+
+
+def drag(x, y, x2, y2):
+    move(x, y)
+    sh("xdotool", "mousedown", 1)
+    for i in range(1, 9):
+        sh("xdotool", "mousemove", x + (x2 - x) * i // 8, y + (y2 - y) * i // 8)
+        time.sleep(0.02)
+    sh("xdotool", "mouseup", 1)
+    time.sleep(0.4)
+
+
+def hold(key, seconds):
+    sh("xdotool", "keydown", key)
+    time.sleep(seconds)
+    sh("xdotool", "keyup", key)
+    time.sleep(0.4)
+
+
+def rude(what):
+    """Another app that keeps the keyboard, the pointer or a paste to itself."""
+    p = subprocess.Popen([sys.executable, Path(__file__).with_name("rude.py"), what], stdout=subprocess.PIPE)
+    running.append(p)
+    check(f"another app holds the {what}", p.stdout.readline() == b"ready\n")
+    return p
+
+
+def crop(path, x, y, w, h):
+    out = RUN / "crop.png"
+    sh("convert", path, "-crop", f"{w}x{h}+{x}+{y}", "+repage", out)
+    return out
+
+
+def difference(a, b):
+    found = re.match(r"[\d.e+]+", sh("compare", "-metric", "AE", a, b, "null:").stderr.decode())
+    return int(float(found[0])) if found else -1
+
+
+def unlike(a, b):
+    """0 for the same picture, 1 for black and white."""
+    return float(re.search(r"\(([\d.e-]+)\)", sh("compare", "-metric", "RMSE", a, b, "null:").stderr.decode())[1])
+
+
+def size(path):
+    return text("identify", "-format", "%wx%h", path)
+
+
+def targets():
+    return text("timeout", "3", "xclip", "-selection", "clipboard", "-t", "TARGETS", "-o").split()
+
+
+def clipboard(kind):
+    return sh("timeout", "5", "xclip", "-selection", "clipboard", "-t", kind, "-o").stdout
+
+
+def clipboard_png(name):
+    path = OUT / f"{name}.png"
+    path.write_bytes(clipboard("image/png"))
+    return path
+
+
+def clear_clipboard():
+    subprocess.run(["xclip", "-selection", "clipboard", "-i"], input=b"nothing", timeout=5, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def viewable():
+    """A window that covers the whole screen is on it."""
+    for line in text("xwininfo", "-root", "-children").splitlines():
+        found = re.match(rf"\s+(0x[0-9a-f]+) .* {W}x{H}\+0\+0 ", line)
+        if found and "IsViewable" in text("xwininfo", "-id", found[1]):
+            return True
+    return False
+
+
+def processes():
+    """Live copies of the app that belong to this test."""
+    count = 0
+    for proc in Path("/proc").glob("[0-9]*"):
+        try:
+            count += (proc / "exe").resolve() == EXE and str(HOME).encode() in (proc / "environ").read_bytes()
+        except OSError:
+            pass
+    return count
+
+
+def launch():
+    p = start(EXE)
+    time.sleep(1.2)
+    return p
+
+
+def probe(path):
+    data = json.loads(text("ffprobe", "-v", "error", "-count_frames", "-show_streams", "-show_format", "-of", "json", path))
+    return {s["codec_type"]: s for s in data["streams"]}, float(data["format"]["duration"])
+
+
+def volume(path):
+    found = re.search(r"mean_volume: ([-\d.]+|-inf)", sh("ffmpeg", "-i", path, "-map", "0:a", "-af", "volumedetect", "-f", "null", "-").stderr.decode())
+    return float(found[1]) if found else float("-inf")
+
+
+def quick():
+    before = shot("00-desktop")
+    keys("Print")
+    check("Print Screen opens the overlay", viewable())
+    drag(60, 100, 1159, 699)
+    check("the overlay closes after a quick copy", wait_until(lambda: not viewable(), 3))
+    wait_until(lambda: "image/png" in targets())
+    got = clipboard_png("01-quick-copy")
+    check("the clipboard holds the exact pixels", difference(crop(before, 60, 100, 1100, 600), got) == 0, size(got))
+    check("the screen is back to normal", difference(before, shot("02-after-quick")) == 0)
+    rude("paste")
+    check("a paste that nobody finishes doesn't block the next one", difference(got, clipboard_png("01-second-paste")) == 0)
+    hold("Print", 3)
+    check("holding the shortcut opens the overlay", viewable())
+    keys("Escape")
+    time.sleep(0.5)
+    check("one Esc closes it", not viewable())
+
+
+def editor():
+    sh("xdotool", "search", "--name", "^xmessage$", "set_desktop_for_window", "%@", "-1")
+    time.sleep(0.3)
+    before = shot("00-desktop")
+    keys("ctrl+Print")
+    move(850, 500)
+    time.sleep(0.3)
+    shot("03-window-pick")
+    click(850, 500)
+    got = clipboard_png("04-window")
+    x, y, w, h = window_frame()
+    check("a click copies the window under the pointer, which is on every workspace", difference(crop(before, x, y, w, h), got) == 0, size(got))
+    keys("Escape")
+    keys("ctrl+Print")
+    drag(300, 200, 899, 599)
+    tools = {"pen": 220, "highlighter": 253, "arrow": 286, "box": 319, "text": 352, "blur": 385, "crop": 418}
+    left = 270
+    clean = clipboard_png("05-clean")
+    check("the editor copies on its own", difference(crop(before, 300, 200, 600, 400), clean) == 0)
+    areas = {"pen": (340, 230, 440, 280), "highlighter": (480, 230, 600, 280), "arrow": (640, 230, 740, 300), "box": (340, 330, 440, 400), "blur": (640, 340, 800, 420)}
+    for name, (x, y, x2, y2) in areas.items():
+        click(left, tools[name])
+        drag(x, y, x2, y2)
+        clear_clipboard()
+    click(left, tools["text"])
+    click(480, 340)
+    sh("xdotool", "type", "--delay", "30", "Hello, Linux!")
+    time.sleep(0.3)
+    keys("Return")
+    marked = shot("06-editor-marks")
+    for name, (x, y, x2, y2) in areas.items():
+        changed = difference(crop(before, x - 12, y - 12, x2 - x + 24, y2 - y + 24), crop_again(marked, x - 12, y - 12, x2 - x + 24, y2 - y + 24))
+        check(f"the {name} tool draws", changed > 100, f"{changed} px")
+    changed = difference(crop(before, 478, 338, 140, 30), crop_again(marked, 478, 338, 140, 30))
+    check("the text tool writes", changed > 100, f"{changed} px")
+    keys("ctrl+z")
+    undone = shot("07-undo")
+    check("Ctrl+Z takes the text back", difference(crop(before, 478, 338, 140, 30), crop_again(undone, 478, 338, 140, 30)) == 0)
+    click(left, tools["crop"])
+    drag(320, 215, 819, 514)
+    shot("08-crop")
+    keys("ctrl+s")
+    check("Ctrl+S closes the editor", wait_until(lambda: not viewable(), 3))
+    saved = sorted((HOME / "Pictures/Screenshots").glob("Screenshot *.png"))
+    check("the picture is in Pictures/Screenshots", len(saved) == 1 and size(saved[0]) == "500x300", str([f"{s.name} {size(s)}" for s in saved]))
+    if saved:
+        shutil.copyfile(saved[0], OUT / "09-saved.png")
+    keys("ctrl+Print")
+    drag(300, 200, 899, 599)
+    clear_clipboard()
+    keys("ctrl+c")
+    check("Ctrl+C copies and closes", wait_until(lambda: not viewable(), 3) and "image/png" in targets())
+
+
+def crop_again(path, x, y, w, h):
+    out = RUN / "crop2.png"
+    sh("convert", path, "-crop", f"{w}x{h}+{x}+{y}", "+repage", out)
+    return out
+
+
+def preferences():
+    before = shot("00-desktop")
+    keys("ctrl+Print")
+    click(700, 34)
+    shot("10-settings")
+    file = APP_DIR / "settings.ini"
+    click(592, 200)
+    check("a click changes the frame rate", file.exists() and "fps=30" in file.read_text(), "")
+    shot("11-settings-30fps")
+    quick_key = (640, 598)
+    click(*quick_key)
+    keys("ctrl+shift+s")
+    check("a new shortcut is saved", "quick_key=Ctrl+Shift+S" in file.read_text(), file.read_text().split("quick_key=")[-1].split("\n")[0])
+    shot("12-settings-shortcut")
+    keys("Escape")
+    keys("Escape")
+    check("Esc leaves the settings", not viewable())
+    keys("Print")
+    check("the old shortcut is free again", not viewable())
+    keys("ctrl+shift+s")
+    check("the new shortcut works", viewable())
+    keys("Escape")
+    keys("ctrl+Print")
+    click(700, 34)
+    click(*quick_key)
+    keys("Print")
+    check("Print Screen can be chosen again", "quick_key=PrtSc" in file.read_text())
+    keys("Escape")
+    keys("Escape")
+    begin((300, 250, 399, 349))
+    wait_until(recording, 15)
+    time.sleep(0.5)
+    keys("Print")
+    wait_until(viewable, 10)
+    keys("ctrl+c")
+    wait_until(lambda: processes() == 1, 6)
+    path = copied_file()
+    check("it records at 30 fps", probe(path)[0]["video"]["r_frame_rate"] == "30/1")
+    score = unlike(crop(before, 320, 270, 60, 60), crop_again(frame(path, 0, "12-first-frame"), 20, 20, 60, 60))
+    check("the countdown is not in the first frame", score < 0.06, f"difference {score:.3f}")
+
+
+def small_window():
+    """The recording bar: ours, on screen, and smaller than the screen."""
+    for line in text("xwininfo", "-root", "-children").splitlines():
+        found = re.match(r"\s+(0x[0-9a-f]+) \(has no name\): \(\)\s+(\d+)x(\d+)\+(-?\d+)\+(-?\d+) ", line)
+        if found and int(found[3]) == 60 and "IsViewable" in text("xwininfo", "-id", found[1]):
+            return int(found[4]), int(found[5])
+    return None
+
+
+def tone(hz, sink):
+    return start("ffmpeg", "-loglevel", "quiet", "-re", "-f", "lavfi", "-i", f"sine=frequency={hz}:duration=300", "-ac", "2", "-f", "pulse", "-device", sink, "tone")
+
+
+def loudness(path, hz):
+    """Mean volume in a narrow band, in dB."""
+    found = re.search(r"mean_volume: ([-\d.]+|-inf)", sh("ffmpeg", "-i", path, "-map", "0:a", "-af", f"bandpass=f={hz}:width_type=h:w=20,volumedetect", "-f", "null", "-").stderr.decode())
+    return float(found[1]) if found else -999.0
+
+
+def frame(path, second, name):
+    out = OUT / f"{name}.png"
+    sh("ffmpeg", "-loglevel", "error", "-y", "-ss", second, "-i", path, "-frames:v", "1", out)
+    return out
+
+
+def distinct_frames(path):
+    return len({line.split(",")[-1] for line in text("ffmpeg", "-loglevel", "error", "-i", path, "-map", "0:v", "-f", "framemd5", "-").splitlines() if not line.startswith("#")})
+
+
+def likeness(path, picture):
+    """How much each frame looks like the picture, in dB. Higher is closer."""
+    lines = text("ffmpeg", "-loglevel", "error", "-i", path, "-i", picture, "-lavfi", "[0:v]format=rgb24[a];[1:v]format=rgb24[b];[a][b]psnr=stats_file=-", "-f", "null", "-")
+    return [float(n) for n in re.findall(r"psnr_avg:([\d.]+|inf)", lines)]
+
+
+def copied_file():
+    found = re.match(r"file://(\S+)", clipboard("text/uri-list").decode())
+    return Path(found[1].replace("%20", " ")) if found else None
+
+
+def shake(seconds, x=700, y=450):
+    """Moves the test window, so every frame has something new."""
+    window = text("xdotool", "search", "--name", "^xmessage$").split()[-1]
+    until, i = time.time() + seconds, 0
+    while time.time() < until:
+        i += 1
+        sh("xdotool", "windowmove", window, x - 300 + i * 7 % 300, y - 150 + i * 3 % 100)
+    sh("xdotool", "windowmove", window, x, y)
+
+
+def window_frame():
+    """The test window with its title bar, whose height depends on the system's fonts."""
+    window = text("xdotool", "search", "--name", "^xmessage$").split()[-1]
+    x, y, w, h = (int(re.search(rf"{key}:\s+(-?\d+)", text("xwininfo", "-id", window))[1]) for key in ("Absolute upper-left X", "Absolute upper-left Y", "Width", "Height"))
+    left, right, top, bottom = map(int, text("xprop", "-id", window, "_NET_FRAME_EXTENTS").split("=")[1].split(","))
+    return x - left, y - top, w + left + right, h + top + bottom
+
+
+def sound_on():
+    return bool(text("pactl", "info"))
+
+
+def recording():
+    """The countdown is over: the red Stop button is on the bar."""
+    bar = small_window()
+    if not bar:
+        return False
+    rgb = text("import", "-window", "root", "-crop", f"1x1+{bar[0] + 215}+{bar[1] + 18}", "-depth", "8", "-format", "%[fx:int(255*r)] %[fx:int(255*g)]", "info:").split()
+    return len(rgb) == 2 and int(rgb[0]) > 220 and int(rgb[1]) < 150
+
+
+def begin(area=None):
+    keys("ctrl+Print")
+    click(605, 34)
+    if area:
+        drag(*area)
+    return wait_until(small_window, 3)
+
+
+def tray():
+    call = ["gdbus", "call", "--session", "--dest"]
+    name = text("cat", RUN / "tray-item")
+    check("the tray icon registers", name.startswith(":"), name)
+    item = text(*call, name, "--object-path", "/StatusNotifierItem", "--method", "org.freedesktop.DBus.Properties.GetAll", "org.kde.StatusNotifierItem")
+    check("the tray icon has a title, a picture and a menu", "Bloodsnap" in item and "IconPixmap" in item and "/Menu" in item)
+    menu = text(*call, name, "--object-path", "/Menu", "--method", "com.canonical.dbusmenu.GetLayout", "--", "0", "-1", "[]")
+    check("the menu has its four entries", all(t in menu for t in ("Take a screenshot", "Start recording", "Settings", "Quit")))
+
+    def pick(entry):
+        text(*call, name, "--object-path", "/Menu", "--method", "com.canonical.dbusmenu.Event", entry, "clicked", "<''>", "0")
+        time.sleep(1.0)
+
+    pick(3)
+    check("Settings opens from the menu", viewable())
+    shot("13-tray-settings")
+    keys("Escape")
+    keys("Escape")
+    pick(1)
+    check("a screenshot starts from the menu", viewable())
+    keys("Escape")
+    second = subprocess.run([EXE], timeout=10)
+    time.sleep(0.8)
+    check("a second start opens the first one and ends", second.returncode == 0 and viewable() and processes() == 1, f"{processes()} running")
+    keys("Escape")
+    other = rude("pointer")
+    pick(1)
+    keys("Escape")
+    check("Esc works while another app holds the pointer", not viewable())
+    other.kill()
+    other = rude("keyboard")
+    pick(1)
+    click(818, 34)
+    check("the close button works while another app holds the keyboard", not viewable())
+    pick(1)
+    other.kill()
+    time.sleep(0.5)
+    keys("Escape")
+    check("Esc works again once the keyboard is free", not viewable())
+    pick(4)
+    check("Quit ends the app", wait_until(lambda: processes() == 0, 5))
+    launch()
+
+
+def record():
+    begin((300, 200, 899, 599))
+    bar = small_window()
+    check("the recording bar opens", bar is not None, str(bar))
+    time.sleep(0.4)
+    shot("14-countdown")
+    check("it records after the countdown", wait_until(recording, 15))
+    shot("15-recording")
+    shake(4)
+    click(bar[0] + 186, bar[1] + 30)
+    time.sleep(1.5)
+    shot("16-paused")
+    click(bar[0] + 186, bar[1] + 30)
+    shake(1)
+    hold("Print", 3)
+    check("the shortcut stops the recording and opens the trim window", viewable())
+    check("holding it does that only once", processes() == 2, f"{processes()} running")
+    shot("17-trim")
+    keys("ctrl+c")
+    check("Ctrl+C copies the video and closes", wait_until(lambda: not viewable(), 5))
+    wait_until(lambda: processes() == 1, 5)
+    path = copied_file()
+    check("the video file is on the clipboard after the recorder ended", path is not None and path.exists() and processes() == 1, str(path))
+    streams, length = probe(path)
+    v, a = streams["video"], streams.get("audio")
+    check("the video is H.264 at the picked size and 60 fps", (v["codec_name"], v["width"], v["height"], v["r_frame_rate"]) == ("h264", 600, 400, "60/1"), f"{v['codec_name']} {v['width']}x{v['height']} {v['r_frame_rate']}")
+    frames = int(v["nb_read_frames"])
+    check("no frame is missing", abs(frames - length * 60) <= 3 and 5 < length < 9, f"{frames} frames, {length:.2f} s")
+    check("the motion is in the video", distinct_frames(path) > 60, f"{distinct_frames(path)} different frames")
+    frame(path, 2, "18-video-frame")
+    if sound_on():
+        check("the video has sound as long as the picture", a and abs(float(a["duration"]) - float(v["duration"])) < 0.15, a and a["duration"])
+        check("system audio is in it", loudness(path, 440) > -40, f"{loudness(path, 440)} dB")
+        check("the microphone is not, while it is off", loudness(path, 1000) < -60, f"{loudness(path, 1000)} dB")
+
+
+def full_screen():
+    before = shot("00-desktop")
+    keys("ctrl+Print")
+    click(605, 34)
+    click(778, 34)
+    bar = wait_until(small_window, 3) and small_window()
+    check("a full-screen recording starts", bool(bar))
+    move(640, 700)
+    wait_until(recording, 15)
+    if sound_on():
+        click(bar[0] + 135, bar[1] + 30)
+        move(640, 700)
+    time.sleep(3)
+    shot("19-full-screen-recording")
+    click(bar[0] + 235, bar[1] + 30)
+    check("the Stop button opens the trim window", wait_until(viewable, 10))
+    keys("ctrl+c")
+    wait_until(lambda: processes() == 1, 6)
+    path = copied_file()
+    streams, _ = probe(path)
+    check("it has the size of the screen", (streams["video"]["width"], streams["video"]["height"]) == (W, H))
+    seen = frame(path, 1.5, "20-full-screen-frame")
+    box = (bar[0], bar[1], 260, 60)
+    score = unlike(crop(before, *box), crop_again(seen, *box))
+    check("the recording bar is not in the video", score < 0.06, f"difference {score:.3f}")
+    if sound_on():
+        check("the microphone is recorded when it is on", loudness(path, 1000) > -40, f"{loudness(path, 1000)} dB")
+
+
+def window():
+    before = shot("00-desktop")
+    x, y, w, h = window_frame()
+    keys("ctrl+Print")
+    click(605, 34)
+    click(850, 520)
+    check("a window recording starts", wait_until(small_window, 3))
+    wait_until(recording, 15)
+    shake(2)
+    window = text("xdotool", "search", "--name", "^xmessage$").split()[-1]
+    sh("xdotool", "windowminimize", window)
+    time.sleep(1.0)
+    sh("xdotool", "windowmap", window, "set_window", "--name", "#" * 30, window)
+    time.sleep(0.6)
+    after = shot("00-restored")
+    keys("Print")
+    wait_until(viewable, 10)
+    keys("ctrl+c")
+    wait_until(lambda: processes() == 1, 6)
+    path = copied_file()
+    streams, length = probe(path)
+    title = crop_again(frame(path, length - 0.1, "21-restored-window"), 50, 0, w - 100, 20)
+    score = unlike(crop(after, x + 50, y, w - 100, 20), title)
+    check("it goes on after the window was minimized", score < 0.06, f"difference {score:.3f}")
+    check("it has the size of the window", (streams["video"]["width"], streams["video"]["height"]) == (w - w % 2, h - h % 2), f"{streams['video']['width']}x{streams['video']['height']}")
+    frame(path, 1.5, "21-window-frame")
+    worst = min(likeness(path, crop(before, x, y, w - w % 2, h - h % 2)))
+    check("every frame shows the whole window while it moves", worst > 18, f"worst {worst:.1f} dB")
+
+
+def trim():
+    begin((300, 200, 899, 599))
+    wait_until(recording, 15)
+    shake(4)
+    keys("Print")
+    wait_until(viewable, 10)
+    time.sleep(0.8)
+    y = 604
+    click(243, y)
+    time.sleep(1.0)
+    playing = shot("22-playing")
+    time.sleep(0.5)
+    check("the preview plays", difference(crop(playing, 340, 174, 600, 400), crop_again(shot("23-playing-later"), 340, 174, 600, 400)) > 500)
+    click(243, y)
+    drag(267, y, 344, y)
+    drag(581, y, 504, y)
+    click(309, 193 + 33 * 3)
+    drag(400, 230, 500, 300)
+    click(309, 193 + 33 * 6)
+    drag(360, 200, 759, 499)
+    time.sleep(0.6)
+    shot("24-trimmed")
+    began = time.time()
+    keys("ctrl+s")
+    check("Ctrl+S exports and closes", wait_until(lambda: processes() == 1, 25), f"{time.time() - began:.1f} s")
+    saved = sorted((HOME / "Videos/Screen Recordings").glob("*.mp4"))
+    check("the clip is in Videos/Screen Recordings", len(saved) == 1)
+    if not saved:
+        return
+    streams, length = probe(saved[0])
+    v = streams["video"]
+    check("it has the cropped size", (v["width"], v["height"]) == (400, 300), f"{v['width']}x{v['height']}")
+    check("about half of it is left", 1.5 < length < 3.6, f"{length:.2f} s, {v['nb_read_frames']} frames")
+    marked = frame(saved[0], 0.5, "25-trimmed-frame")
+    red = text("convert", marked, "-format", "%[pixel:p{41,60}]", "info:")
+    values = [float(n) for n in re.findall(r"[\d.]+", red)][:3]
+    check("the drawn box is in it", len(values) == 3 and values[0] > 200 and values[1] < 120 and values[2] < 110, red)
+    if sound_on():
+        check("the sound was cut with it", abs(float(streams["audio"]["duration"]) - float(v["duration"])) < 0.15 and loudness(saved[0], 440) > -40)
+
+
+def gif():
+    begin((300, 200, 899, 599))
+    wait_until(recording, 15)
+    shake(2)
+    keys("Print")
+    wait_until(viewable, 10)
+    time.sleep(0.8)
+    click(882, 604)
+    check("Save GIF writes a file", wait_until(lambda: list((HOME / "Videos/Screen Recordings").glob("*.gif")), 25))
+    time.sleep(1.0)
+    path = sorted((HOME / "Videos/Screen Recordings").glob("*.gif"))[0]
+    streams, length = probe(path)
+    v = streams["video"]
+    # Frames that look the same are merged, so a GIF can have fewer than 15 per second.
+    check("the GIF moves at up to 15 fps", (v["width"], v["height"]) == (600, 400) and 20 < int(v["nb_read_frames"]) <= length * 15 + 2, f"{v['width']}x{v['height']} {v['nb_read_frames']} frames {length:.2f} s")
+    frame(path, 1, "26-gif-frame")
+    click(794, 604)
+    check("Copy GIF closes the window", wait_until(lambda: processes() == 1, 25))
+    copied = copied_file()
+    check("the GIF is on the clipboard", copied is not None and copied.suffix == ".gif" and copied.exists(), str(copied))
+
+
+ALL = {"quick": quick, "editor": editor, "preferences": preferences, "tray": tray, "record": record, "full_screen": full_screen, "window": window, "trim": trim, "gif": gif}
+
+
+def main():
+    start("xmessage", "-geometry", "300x120+700+450", "A test window")
+    time.sleep(0.8)
+    move(10, H - 10)
+    start(sys.executable, Path(__file__).with_name("watcher.py"), RUN / "tray-item")
+    if sound_on():
+        tone(440, "speakers")
+        tone(1000, "room")
+    launch()
+    try:
+        print(f"-- {PART}", flush=True)
+        ALL[PART]()
+    finally:
+        for p in reversed(running):
+            p.kill()
+        shutil.rmtree(HOME, ignore_errors=True)
+        shutil.rmtree(RUN, ignore_errors=True)
+    print(f"{sum(results)} of {len(results)} checks passed")
+    return 0 if all(results) else 1
+
+
+sys.exit(main())

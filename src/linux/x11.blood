@@ -1,0 +1,286 @@
+namespace linux
+
+@derive(Copy)
+pub struct XDisplay { raw: u64 = 0, root: u64 = 0, visual: u64 = 0, depth: i32 = 0, argb: u64 = 0, argb_map: u64 = 0, im: u64 = 0 }
+
+@derive(Copy)
+@repr(C)
+pub struct XEvent { words: [i64; 24] }
+
+@derive(Copy)
+@repr(C)
+pub struct Attributes {
+    x: i32 = 0
+    y: i32 = 0
+    w: i32 = 0
+    h: i32 = 0
+    border: i32 = 0
+    depth: i32 = 0
+    visual: u64 = 0
+    root: u64 = 0
+    class: i32 = 0
+    bit_gravity: i32 = 0
+    win_gravity: i32 = 0
+    backing: i32 = 0
+    planes: u64 = 0
+    pixel: u64 = 0
+    save_under: i32 = 0
+    colormap: u64 = 0
+    map_installed: i32 = 0
+    map_state: i32 = 0
+    all_events: i64 = 0
+    my_events: i64 = 0
+    no_propagate: i64 = 0
+    override_redirect: i32 = 0
+    screen: u64 = 0
+}
+
+@derive(Copy)
+@repr(C)
+pub struct WindowSetup {
+    pixmap: u64 = 0
+    pixel: u64 = 0
+    border_pixmap: u64 = 0
+    border_pixel: u64 = 0
+    bit_gravity: i32 = 0
+    win_gravity: i32 = 0
+    backing: i32 = 0
+    planes: u64 = 0
+    backing_pixel: u64 = 0
+    save_under: i32 = 0
+    events: i64 = 0
+    no_propagate: i64 = 0
+    override_redirect: i32 = 1
+    colormap: u64 = 0
+    cursor: u64 = 0
+}
+
+@derive(Copy)
+@repr(C)
+pub struct VisualInfo { visual: u64 = 0, id: u64 = 0, screen: i32 = 0, depth: i32 = 0, class: i32 = 0, red: u64 = 0, green: u64 = 0, blue: u64 = 0, map_size: i32 = 0, bits: i32 = 0 }
+
+@derive(Copy)
+@repr(C)
+pub struct MonitorInfo { name: u64, primary: i32, automatic: i32, outputs_n: i32, x: i32, y: i32, w: i32, h: i32, mm_w: i32, mm_h: i32, outputs: u64 }
+
+@derive(Copy)
+@repr(C)
+pub struct GrabCookie { sequence: u32 }
+
+pub extern service X {
+    fn open(name: u64) -> u64 = "XOpenDisplay"
+    fn default_screen(d: u64) -> i32 = "XDefaultScreen"
+    fn default_root(d: u64) -> u64 = "XDefaultRootWindow"
+    fn default_visual(d: u64, screen: i32) -> u64 = "XDefaultVisual"
+    fn default_depth(d: u64, screen: i32) -> i32 = "XDefaultDepth"
+    fn connection_fd(d: u64) -> i32 = "XConnectionNumber"
+    fn xcb(d: u64) -> u64 = "XGetXCBConnection"
+    fn on_error(f: std.ffi.CFn<fn(u64, u64) -> i32>) -> u64 = "XSetErrorHandler"
+    fn flush(d: u64) -> i32 = "XFlush"
+    fn sync(d: u64, discard: i32) -> i32 = "XSync"
+    fn pending(d: u64) -> i32 = "XPending"
+    fn next_event(d: u64, mut e: XEvent) -> i32 = "XNextEvent"
+    fn filter_event(mut e: XEvent, w: u64) -> i32 = "XFilterEvent"
+    fn send_event(d: u64, w: u64, propagate: i32, mask: i64, mut e: XEvent) -> i32 = "XSendEvent"
+    fn atom(d: u64, name: std.ffi.CStr, only_existing: i32) -> u64 = "XInternAtom"
+    fn free(p: u64) -> i32 = "XFree"
+    fn property(d: u64, w: u64, name: u64, offset: i64, length: i64, remove: i32, kind: u64, mut got_kind: u64, mut format: i32, mut n: u64, mut left: u64, mut data: u64) -> i32 = "XGetWindowProperty"
+    fn set_property(d: u64, w: u64, name: u64, kind: u64, format: i32, mode: i32, @ptr data: [u8], n: i32) -> i32 = "XChangeProperty"
+    fn set_property_words(d: u64, w: u64, name: u64, kind: u64, format: i32, mode: i32, @ptr data: [u64], n: i32) -> i32 = "XChangeProperty"
+    fn set_property_from(d: u64, w: u64, name: u64, kind: u64, format: i32, mode: i32, data: u64, n: i32) -> i32 = "XChangeProperty"
+    fn delete_property(d: u64, w: u64, name: u64) -> i32 = "XDeleteProperty"
+    fn select_input(d: u64, w: u64, mask: i64) -> i32 = "XSelectInput"
+    fn match_visual(d: u64, screen: i32, depth: i32, class: i32, mut out: VisualInfo) -> i32 = "XMatchVisualInfo"
+    fn colormap(d: u64, w: u64, visual: u64, alloc: i32) -> u64 = "XCreateColormap"
+    fn create_window(d: u64, parent: u64, x: i32, y: i32, w: u32, h: u32, border: u32, depth: i32, class: u32, visual: u64, mask: u64, s: WindowSetup) -> u64 = "XCreateWindow"
+    fn destroy_window(d: u64, w: u64) -> i32 = "XDestroyWindow"
+    fn map_raised(d: u64, w: u64) -> i32 = "XMapRaised"
+    fn unmap(d: u64, w: u64) -> i32 = "XUnmapWindow"
+    fn move_window(d: u64, w: u64, x: i32, y: i32) -> i32 = "XMoveWindow"
+    fn attributes(d: u64, w: u64, mut a: Attributes) -> i32 = "XGetWindowAttributes"
+    fn translate(d: u64, from: u64, to: u64, x: i32, y: i32, mut out_x: i32, mut out_y: i32, mut child: u64) -> i32 = "XTranslateCoordinates"
+    fn tree(d: u64, w: u64, mut root: u64, mut parent: u64, mut children: u64, mut n: u32) -> i32 = "XQueryTree"
+    fn pointer(d: u64, w: u64, mut root: u64, mut child: u64, mut x: i32, mut y: i32, mut wx: i32, mut wy: i32, mut mask: u32) -> i32 = "XQueryPointer"
+    fn key_code(d: u64, sym: u64) -> u8 = "XKeysymToKeycode"
+    fn key_sym(d: u64, code: u8, group: u32, level: u32) -> u64 = "XkbKeycodeToKeysym"
+    fn grab_keyboard(d: u64, w: u64, owner: i32, pointer_mode: i32, keyboard_mode: i32, time: u64) -> i32 = "XGrabKeyboard"
+    fn grab_pointer(d: u64, w: u64, owner: i32, mask: u32, pointer_mode: i32, keyboard_mode: i32, confine: u64, cursor: u64, time: u64) -> i32 = "XGrabPointer"
+    fn ungrab_key(d: u64, code: i32, mods: u32, w: u64) -> i32 = "XUngrabKey"
+    fn font_cursor(d: u64, shape: u32) -> u64 = "XCreateFontCursor"
+    fn define_cursor(d: u64, w: u64, cursor: u64) -> i32 = "XDefineCursor"
+    fn free_cursor(d: u64, cursor: u64) -> i32 = "XFreeCursor"
+    fn resources(d: u64) -> u64 = "XResourceManagerString"
+    fn quiet_repeat(d: u64, on: i32, supported: u64) -> i32 = "XkbSetDetectableAutoRepeat"
+    fn owner(d: u64, selection: u64) -> u64 = "XGetSelectionOwner"
+    fn own(d: u64, selection: u64, w: u64, time: u64) -> i32 = "XSetSelectionOwner"
+    fn max_request(d: u64) -> i64 = "XMaxRequestSize"
+    fn locale_modifiers(list: std.ffi.CStr) -> u64 = "XSetLocaleModifiers"
+    fn open_im(d: u64, db: u64, name: u64, class: u64) -> u64 = "XOpenIM"
+    fn create_ic(im: u64, style_name: std.ffi.CStr, style: u64, client_name: std.ffi.CStr, client: u64, end: u64) -> u64 = "XCreateIC"
+    fn destroy_ic(ic: u64) = "XDestroyIC"
+    fn focus_ic(ic: u64) = "XSetICFocus"
+    fn look_up(ic: u64, mut e: XEvent, @ptr mut out: [u8], n: i32, mut sym: u64, mut status: i32) -> i32 = "Xutf8LookupString"
+    fn monitors(d: u64, w: u64, active: i32, mut n: i32) -> u64 = "XRRGetMonitors"
+    fn free_monitors(p: u64) = "XRRFreeMonitors"
+    fn grab_key_checked(c: u64, owner: u8, w: u32, mods: u16, key: u8, pointer_mode: u8, keyboard_mode: u8) -> GrabCookie = "xcb_grab_key_checked"
+    fn check(c: u64, move cookie: GrabCookie) -> u64 = "xcb_request_check"
+    fn free_reply(p: u64) = "free"
+}
+
+pub extern service XCallbacks {
+    @c_symbol("bloodsnap_x_error")
+    fn error() -> std.ffi.CFn<fn(u64, u64) -> i32>
+}
+
+// Xlib ends the process on any late error, such as a window that closed first: https://www.x.org/releases/current/doc/libX11/libX11/libX11.html#Using_the_Default_Error_Handlers
+@target(os = "linux")
+@c_fn("bloodsnap_x_error")
+pub fn ignore_error(d: u64, e: u64) -> i32 { 0 }
+
+pub bundle Xlib = { X, C, std.Unsafe }
+
+pub const KEY_PRESS: i32 = 2
+pub const KEY_RELEASE: i32 = 3
+pub const BUTTON_PRESS: i32 = 4
+pub const BUTTON_RELEASE: i32 = 5
+pub const MOTION: i32 = 6
+pub const EXPOSE: i32 = 12
+pub const PROPERTY: i32 = 28
+pub const SELECTION_REQUEST: i32 = 30
+pub const VIEWABLE: i32 = 2
+const TRUE_COLOR: i32 = 4
+const LC_CTYPE: i32 = 0
+
+pub fn XEvent.kind(e: XEvent) -> i32 { (e.words[0] & 0xffff_ffff).to_i32() }
+
+pub fn no_event() -> XEvent { XEvent { words: [0; 24] } }
+
+pub fn low(word: i64) -> i32 { (word << 32 >> 32).to_i32() }
+
+pub fn high(word: i64) -> i32 { (word >> 32).to_i32() }
+
+pub fn open_display() -> XDisplay needs { Xlib, XCallbacks } fails { os.Failed } {
+    let raw = X.open(0)
+    if raw == 0 { fail os.Failed { what: "X11 display", code: 0 } }
+    let _ = X.on_error(XCallbacks.error())
+    let _ = C.set_locale(LC_CTYPE, c"")
+    let _ = X.quiet_repeat(raw, 1, 0)
+    let screen = X.default_screen(raw)
+    let root = X.default_root(raw)
+    let argb = VisualInfo {}
+    if X.match_visual(raw, screen, 32, TRUE_COLOR, mut argb) == 0 { fail os.Failed { what: "transparent windows", code: 0 } }
+    XDisplay {
+        raw, root, visual: X.default_visual(raw, screen), depth: X.default_depth(raw, screen),
+        argb: argb.visual, argb_map: X.colormap(raw, root, argb.visual, 0), im: input_method(raw),
+    }
+}
+
+/// The input method that `XMODIFIERS` names may not be running. The built-in one always works.
+priv fn input_method(raw: u64) -> u64 needs { X } {
+    for name in [c"", c"@im=none"] {
+        let _ = X.locale_modifiers(name)
+        let im = X.open_im(raw, 0, 0, 0)
+        if im != 0 { return im }
+    }
+    0
+}
+
+pub fn atom(d: XDisplay, name: std.ffi.CStr) -> u64 needs { X } { X.atom(d.raw, name, 0) }
+
+/// Xlib widens each 32-bit value to a signed 64-bit one, so the upper half is cut off.
+pub fn words(d: XDisplay, w: u64, name: std.ffi.CStr) -> Vec<u64> needs { Xlib } {
+    let kind: u64 = 0
+    let format: i32 = 0
+    let n: u64 = 0
+    let left: u64 = 0
+    let data: u64 = 0
+    let out: Vec<u64> = []
+    if X.property(d.raw, w, atom(d, name), 0, 4096, 0, 0, mut kind, mut format, mut n, mut left, mut data) != 0 || data == 0 { return out }
+    if format == 32 {
+        let at = std.ffi.Ptr.from_raw<u64>(data)
+        for i in 0..n { out.push(at.read_at(i) & 0xffff_ffff) }
+    }
+    let _ = X.free(data)
+    out
+}
+
+pub fn pointer_at(d: XDisplay) -> geo.Point needs { X } {
+    let root: u64 = 0
+    let child: u64 = 0
+    let x: i32 = 0
+    let y: i32 = 0
+    let wx: i32 = 0
+    let wy: i32 = 0
+    let mask: u32 = 0
+    let _ = X.pointer(d.raw, d.root, mut root, mut child, mut x, mut y, mut wx, mut wy, mut mask)
+    geo.Point { x, y }
+}
+
+/// Never empty: without RandR the whole screen counts as one monitor.
+pub fn monitor_list(d: XDisplay) -> Vec<geo.Rect> needs { Xlib } {
+    let n: i32 = 0
+    let list = X.monitors(d.raw, d.root, 1, mut n)
+    if list == 0 || n <= 0 { return [window_place(d, d.root)] }
+    let out: Vec<geo.Rect> = []
+    let at = std.ffi.Ptr.from_raw<MonitorInfo>(list)
+    for i in 0..n.to_u64() {
+        let m = at.read_at(i)
+        out.push(geo.Rect { x: m.x, y: m.y, w: m.w, h: m.h })
+    }
+    X.free_monitors(list)
+    out
+}
+
+pub fn display_scale(d: XDisplay) -> f32 needs { Xlib } {
+    let text = text_at(X.resources(d.raw))
+    for line in text.lines() {
+        let pair = std.text.split_once(line, ":") ?? continue
+        if pair.before == "Xft.dpi" {
+            let dpi = std.num.parse_f64(pair.after.trim()) ?? 96.0
+            return std.num.max(dpi / 96.0, 1.0).to_f32()
+        }
+    }
+    1.0
+}
+
+pub fn window_place(d: XDisplay, w: u64) -> geo.Rect needs { Xlib } {
+    let a = Attributes {}
+    let _ = X.attributes(d.raw, w, mut a)
+    geo.Rect { x: a.x, y: a.y, w: a.w, h: a.h }
+}
+
+/// Where a visible window is, measured from the corner of `base`.
+pub fn window_bounds(d: XDisplay, w: u64, base: u64) -> Option<geo.Rect> needs { Xlib } {
+    let a = Attributes {}
+    if X.attributes(d.raw, w, mut a) == 0 || a.map_state != VIEWABLE { return .None }
+    let x: i32 = 0
+    let y: i32 = 0
+    let child: u64 = 0
+    let _ = X.translate(d.raw, w, base, 0, 0, mut x, mut y, mut child)
+    .Some(geo.Rect { x, y, w: a.w, h: a.h })
+}
+
+pub fn is_composited(d: XDisplay) -> bool needs { X } { X.owner(d.raw, atom(d, c"_NET_WM_CM_S0")) != 0 }
+
+const LOCKS: [u16; 4] = [0, 2, 16, 18]
+
+/// `Caps Lock` and `Num Lock` count as modifiers for X11, so a shortcut is grabbed once for each mix of them.
+pub fn grab_key(d: XDisplay, mods: u16, sym: u64) -> bool needs { Xlib } {
+    let key = X.key_code(d.raw, sym)
+    if key == 0 { return false }
+    for lock in LOCKS {
+        let error = X.check(X.xcb(d.raw), X.grab_key_checked(X.xcb(d.raw), 1, d.root.to_u32(), mods | lock, key, 1, 1))
+        if error != 0 {
+            X.free_reply(error)
+            ungrab_key(d, mods, sym)
+            return false
+        }
+    }
+    true
+}
+
+pub fn ungrab_key(d: XDisplay, mods: u16, sym: u64) needs { Xlib } {
+    let key = X.key_code(d.raw, sym)
+    if key == 0 { return }
+    for lock in LOCKS { let _ = X.ungrab_key(d.raw, key.to_i32(), (mods | lock).to_u32(), d.root) }
+}

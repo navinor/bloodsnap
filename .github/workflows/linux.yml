@@ -1,0 +1,127 @@
+name: Linux
+
+on:
+  push:
+    branches: [master]
+    paths-ignore: ['**.md', 'docs/**']
+  pull_request:
+    paths-ignore: ['**.md', 'docs/**']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Read versions
+        id: versions
+        run: |
+          echo "blood=$(sed -n 's/.*toolchain: "\(.*\)".*/\1/p' package.blood)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Blood
+        id: toolchain
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/blood
+          key: blood-linux-x86_64-${{ steps.versions.outputs.blood }}
+
+      - name: Install Blood
+        if: steps.toolchain.outputs.cache-hit != 'true'
+        env:
+          BLOOD_VERSION: ${{ steps.versions.outputs.blood }}
+        run: |
+          archive="blood-$BLOOD_VERSION-linux-x86_64.tar.gz"
+          cd "$RUNNER_TEMP"
+          curl -fsSLO "https://github.com/anomalyco/blood/releases/download/v$BLOOD_VERSION/$archive"
+          curl -fsSLO "https://github.com/anomalyco/blood/releases/download/v$BLOOD_VERSION/SHA256SUMS.txt"
+          grep "  $archive\$" SHA256SUMS.txt | sha256sum -c -
+          mkdir -p "$HOME/blood"
+          tar -xzf "$archive" -C "$HOME/blood"
+
+      # Blood refuses to keep its store inside the checkout.
+      - name: Set up Blood
+        run: |
+          echo "$HOME/blood" >> "$GITHUB_PATH"
+          echo "BLOOD_DB=$HOME/blood-store" >> "$GITHUB_ENV"
+
+      - name: Restore compiled code
+        id: store
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/blood-store
+          key: store-linux-${{ steps.versions.outputs.blood }}-${{ github.sha }}
+          restore-keys: store-linux-${{ steps.versions.outputs.blood }}-
+
+      - name: Install libraries
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends clang lld libx11-dev libx11-xcb-dev libxext-dev libxrandr-dev libxfixes-dev libxcomposite-dev libcairo2-dev libpango1.0-dev libdbus-1-dev libpulse-dev ffmpeg
+
+      - name: Check
+        run: blood check
+
+      - name: Test
+        run: blood test --skip-tag gpu --skip-tag windows --skip-tag macos
+
+      - name: Package
+        run: bash tools/linux/package.sh
+
+      - name: Save compiled code
+        if: github.ref == 'refs/heads/master'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/blood-store
+          key: ${{ steps.store.outputs.cache-primary-key }}
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bloodsnap-linux
+          path: dist
+          retention-days: 7
+
+  # Installs the package on a clean system and drives the real app on a virtual desktop.
+  use:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: ubuntu-24.04, image: 'ubuntu:24.04' }
+          - { name: ubuntu-22.04, image: 'ubuntu:22.04' }
+          - { name: debian-12, image: 'debian:12' }
+          - { name: fedora-42, image: 'fedora:42' }
+          - { name: composited, image: 'ubuntu:24.04', composited: '1' }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: bloodsnap-linux
+          path: dist
+
+      - name: Install and use
+        env:
+          IMAGE: ${{ matrix.image }}
+          COMPOSITED: ${{ matrix.composited }}
+        run: docker run --rm --init --shm-size=1g -e COMPOSITED -v "$PWD:/work" "$IMAGE" bash /work/tools/linux/try-package.sh /work/dist /work/screens
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: screens-${{ matrix.name }}
+          path: screens
+          retention-days: 7

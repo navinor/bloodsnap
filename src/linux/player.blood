@@ -1,0 +1,197 @@
+namespace linux
+
+/// The trim preview. `at` is the frame on show and `want` a frame that was asked for but isn't there yet.
+/// `busy` lets a new decoder show its first frame before the next seek replaces it, so dragging stays live.
+@derive(Copy)
+@repr(C)
+pub struct Preview {
+    path: u64
+    texture: u64
+    size: u64
+    fps: i64
+    frames: Process = Process {}
+    sound: Process = Process {}
+    speaker: Stream = Stream {}
+    back: u64
+    filled: u64 = 0
+    decoding: i64 = 0
+    busy: bool = false
+    at: i64 = 0
+    want: i64 = 0
+    playing: bool = false
+    ended: bool = false
+    base: i64 = 0
+    started: i64 = 0
+}
+
+pub bundle Previewing = { Processes, Sounding, Cairo }
+
+const NO_FRAME: i64 = -1
+const PATIENCE: i64 = 80_000
+const SPEAKER_DELAY: i64 = 500_000
+const SET_FLAGS: i32 = 4
+const NON_BLOCKING: i32 = 0x800
+
+priv fn preview(at: u64) -> Preview needs { std.Unsafe } { std.ffi.Ptr.from_raw<Preview>(at).read() }
+
+priv fn keep_preview(at: u64, p: Preview) needs { std.Unsafe } { std.ffi.MutPtr.from_raw<Preview>(at).write(p) }
+
+pub fn open_preview(path: str, w: i32, h: i32, fps: i64) -> os.Player needs { Previewing } fails { os.Failed } {
+    let texture = new_image(w, h, RGB)?
+    let back = new_image(w, h, RGB)?
+    let at = put(Preview { path: heap_text(path), texture, back, size: w.to_u64() * h.to_u64() * 4, fps })
+    os.Player { linux: at, texture, w, h }
+}
+
+pub fn close_preview(at: u64) needs { Previewing } {
+    let p = preview(at)
+    stop_process(p.frames)
+    hush(p)
+    Cairo.drop_surface(p.texture)
+    Cairo.drop_surface(p.back)
+    C.free(p.path)
+    C.free(at)
+}
+
+priv fn hush(p: Preview) needs { Previewing } {
+    stop_process(p.sound)
+    close_sound(p.speaker)
+}
+
+pub fn play_preview(at: u64) needs { Previewing } {
+    let p = preview(at)
+    if p.playing { return }
+    p.playing = true
+    p.ended = false
+    if p.want == NO_FRAME { p.want = p.at }
+    keep_preview(at, p)
+}
+
+pub fn pause_preview(at: u64) needs { Previewing } {
+    let p = preview(at)
+    if !p.playing { return }
+    hush(p)
+    keep_preview(at, Preview { playing: false, started: 0, sound: Process {}, speaker: Stream {}, ..p })
+}
+
+pub fn seek_preview(at: u64, frame: i64) needs { Previewing } {
+    let p = preview(at)
+    hush(p)
+    keep_preview(at, Preview { want: std.num.max(frame, 0), ended: false, started: 0, sound: Process {}, speaker: Stream {}, ..p })
+}
+
+pub fn preview_frame(at: u64) -> i64 needs { std.Unsafe } {
+    let p = preview(at)
+    if p.want == NO_FRAME { p.at } else { p.want }
+}
+
+pub fn preview_ended(at: u64) -> bool needs { std.Unsafe } { preview(at).ended }
+
+/// Reads what the decoder has so far. While a frame is due it waits a few milliseconds, because a pipe holds only part of one.
+priv fn read_part(mut p: Preview) -> bool needs { Previewing } {
+    let until = ticks() + PATIENCE
+    while p.filled < p.size {
+        let n = C.read_to(p.frames.from, Cairo.data(p.back) + p.filled, p.size - p.filled)
+        if n > 0 {
+            p.filled += n.to_u64()
+            continue
+        }
+        if n == 0 {
+            p.ended = true
+            return false
+        }
+        if ticks() >= until { return false }
+        let one: [Watch; 1] = [Watch { fd: p.frames.from }]
+        let _ = C.poll(mut one, 1, 2)
+    }
+    true
+}
+
+priv fn begin_decoding(mut p: Preview, n: i64) needs { Previewing } fails { os.Failed } {
+    stop_process(p.frames)
+    p.frames = Process {}
+    p.filled = 0
+    p.decoding = n
+    p.busy = true
+    p.frames = frames_from(text_at(p.path), n, p.fps)?
+    let _ = Spawn.fcntl(p.frames.from, SET_FLAGS, NON_BLOCKING)
+}
+
+priv fn begin_sound(mut p: Preview) needs { Previewing } fails { os.Failed } {
+    p.speaker = speak()?
+    p.sound = sound_from(text_at(p.path), p.at * video.RATE / p.fps)?
+    let _ = Spawn.fcntl(p.sound.from, SET_FLAGS, NON_BLOCKING)
+}
+
+priv fn feed_speaker(p: Preview) needs { Previewing } {
+    if p.speaker.stream == 0 || p.sound.pid == 0 { return }
+    while Pulse.step(p.speaker.loop_at, 0, 0) > 0 {}
+    let room = std.num.min(Pulse.room(p.speaker.stream), 65536) / 4 * 4
+    if room == 0 { return }
+    let bytes = Vec.filled<u8>(room, 0)
+    let n = C.read(p.sound.from, mut bytes, room)
+    if n > 0 { let _ = Pulse.write(p.speaker.stream, bytes, n.to_u64(), 0, 0, 0) }
+}
+
+pub fn update_preview(at: u64) -> bool needs { Previewing } {
+    let p = preview(at)
+    let changed = step_preview(mut p)
+    keep_preview(at, p)
+    changed
+}
+
+priv fn step_preview(mut p: Preview) -> bool needs { Previewing } {
+    let loading = p.want != NO_FRAME && p.frames.pid != 0 && p.decoding == p.want && !p.ended
+    if p.want != NO_FRAME && !loading && p.busy {
+        let done = read_part(mut p)
+        if done { show_back(mut p) }
+        if p.ended { p.busy = false }
+        return done
+    }
+    if p.want != NO_FRAME && !loading {
+        if (try begin_decoding(mut p, p.want)).is_err() {
+            p.want = NO_FRAME
+            p.ended = true
+            return false
+        }
+        p.ended = false
+    }
+    if p.want != NO_FRAME {
+        if !read_part(mut p) {
+            if p.ended { p.want = NO_FRAME }
+            return false
+        }
+        p.want = NO_FRAME
+        show_back(mut p)
+        if p.playing { start_clock(mut p) }
+        return true
+    }
+    if !p.playing || p.ended { return false }
+    if p.started == 0 { start_clock(mut p) }
+    feed_speaker(p)
+    let due = p.base + (ticks() - p.started) * p.fps / 10_000_000
+    let changed = false
+    while p.decoding <= due && read_part(mut p) {
+        show_back(mut p)
+        changed = true
+    }
+    changed
+}
+
+/// Sound is a bonus here: a computer without a sound server still plays the picture.
+priv fn start_clock(mut p: Preview) needs { Previewing } {
+    let heard = (try begin_sound(mut p)).is_ok()
+    feed_speaker(p)
+    p.base = p.at
+    p.started = ticks() + if heard { SPEAKER_DELAY } else { 0 }
+}
+
+priv fn show_back(mut p: Preview) needs { Previewing } {
+    let whole = geo.Rect { x: 0, y: 0, w: Cairo.width(p.back), h: Cairo.height(p.back) }
+    Cairo.dirty(p.back)
+    copy_part(p.texture, 0, 0, p.back, whole)
+    p.busy = false
+    p.at = p.decoding
+    p.decoding += 1
+    p.filled = 0
+}

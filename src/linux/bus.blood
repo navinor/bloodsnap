@@ -1,0 +1,115 @@
+namespace linux
+
+@derive(Copy)
+@repr(C)
+pub struct Cursor { words: [u64; 10] = [0; 10] }
+
+pub extern service Dbus {
+    fn open(kind: i32, error: u64) -> u64 = "dbus_bus_get_private"
+    fn exit_on_disconnect(c: u64, on: u32) = "dbus_connection_set_exit_on_disconnect"
+    fn fd(c: u64, mut out: i32) -> u32 = "dbus_connection_get_unix_fd"
+    fn read_write(c: u64, ms: i32) -> u32 = "dbus_connection_read_write"
+    fn pop(c: u64) -> u64 = "dbus_connection_pop_message"
+    fn send(c: u64, m: u64, serial: u64) -> u32 = "dbus_connection_send"
+    fn flush(c: u64) = "dbus_connection_flush"
+    fn close(c: u64) = "dbus_connection_close"
+    fn drop_connection(c: u64) = "dbus_connection_unref"
+    fn unique_name(c: u64) -> u64 = "dbus_bus_get_unique_name"
+    fn watch(c: u64, rule: std.ffi.CStr, error: u64) = "dbus_bus_add_match"
+    fn call(to: std.ffi.CStr, path: std.ffi.CStr, interface: std.ffi.CStr, member: std.ffi.CStr) -> u64 = "dbus_message_new_method_call"
+    fn reply(m: u64) -> u64 = "dbus_message_new_method_return"
+    fn error(m: u64, name: std.ffi.CStr, text: std.ffi.CStr) -> u64 = "dbus_message_new_error"
+    fn drop_message(m: u64) = "dbus_message_unref"
+    fn kind(m: u64) -> i32 = "dbus_message_get_type"
+    fn member(m: u64) -> u64 = "dbus_message_get_member"
+    fn path(m: u64) -> u64 = "dbus_message_get_path"
+    fn writer(m: u64, mut i: Cursor) = "dbus_message_iter_init_append"
+    fn reader(m: u64, mut i: Cursor) -> u32 = "dbus_message_iter_init"
+    fn next(mut i: Cursor) -> u32 = "dbus_message_iter_next"
+    fn arg_type(mut i: Cursor) -> i32 = "dbus_message_iter_get_arg_type"
+    fn enter(mut i: Cursor, mut inner: Cursor) = "dbus_message_iter_recurse"
+    fn get(mut i: Cursor, mut out: u64) = "dbus_message_iter_get_basic"
+    fn put(mut i: Cursor, kind: i32, v: u64) -> u32 = "dbus_message_iter_append_basic"
+    fn put_bytes(mut i: Cursor, kind: i32, v: u64, n: i32) -> u32 = "dbus_message_iter_append_fixed_array"
+    fn begin(mut i: Cursor, kind: i32, signature: u64, mut inner: Cursor) -> u32 = "dbus_message_iter_open_container"
+    fn end(mut i: Cursor, mut inner: Cursor) -> u32 = "dbus_message_iter_close_container"
+}
+
+pub bundle Bus = { Dbus, C, std.Unsafe }
+
+const SESSION_BUS: i32 = 0
+pub const CALL: i32 = 1
+pub const SIGNAL: i32 = 4
+const ARRAY: i32 = 97
+const BOOL: i32 = 98
+const BYTE: i32 = 121
+const INT: i32 = 105
+const PATH: i32 = 111
+const STRUCT: i32 = 114
+const TEXT: i32 = 115
+const UINT: i32 = 117
+const VARIANT: i32 = 118
+const ENTRY: i32 = 101
+
+pub fn open_bus() -> u64 needs { Bus } {
+    let c = Dbus.open(SESSION_BUS, 0)
+    if c != 0 { Dbus.exit_on_disconnect(c, 0) }
+    c
+}
+
+pub fn close_bus(c: u64) needs { Bus } {
+    if c == 0 { return }
+    Dbus.flush(c)
+    Dbus.close(c)
+    Dbus.drop_connection(c)
+}
+
+priv fn put_number(mut i: Cursor, kind: i32, v: i64) needs { Bus } {
+    let at = C.allocate(1, 8)
+    std.ffi.MutPtr.from_raw<i64>(at).write(v)
+    let _ = Dbus.put(mut i, kind, at)
+    C.free(at)
+}
+
+pub fn put_text(mut i: Cursor, kind: i32, s: str) needs { Bus } {
+    let text = heap_text(s)
+    let at = C.allocate(1, 8)
+    std.ffi.MutPtr.from_raw<u64>(at).write(text)
+    let _ = Dbus.put(mut i, kind, at)
+    C.free(at)
+    C.free(text)
+}
+
+pub fn put_string(mut i: Cursor, s: str) needs { Bus } { put_text(mut i, TEXT, s) }
+
+pub fn inside(mut i: Cursor, kind: i32, signature: str, body: (mut Cursor) -> ()) needs { Bus } {
+    let inner = Cursor {}
+    let s = if signature.is_empty() { 0 } else { heap_text(signature) }
+    let _ = Dbus.begin(mut i, kind, s, mut inner)
+    body(mut inner)
+    let _ = Dbus.end(mut i, mut inner)
+    if s != 0 { C.free(s) }
+}
+
+pub fn text_arg(mut i: Cursor) -> str needs { Bus } {
+    if Dbus.arg_type(mut i) != TEXT { return "" }
+    let at: u64 = 0
+    Dbus.get(mut i, mut at)
+    text_at(at)
+}
+
+pub fn number_arg(mut i: Cursor) -> i32 needs { Bus } {
+    let at: u64 = 0
+    if Dbus.arg_type(mut i) == INT { Dbus.get(mut i, mut at) }
+    (at.to_i64() << 32 >> 32).to_i32()
+}
+
+pub fn answer(c: u64, to: u64, body: (mut Cursor) -> ()) needs { Bus } {
+    let m = Dbus.reply(to)
+    let i = Cursor {}
+    Dbus.writer(m, mut i)
+    body(mut i)
+    let _ = Dbus.send(c, m, 0)
+    Dbus.flush(c)
+    Dbus.drop_message(m)
+}

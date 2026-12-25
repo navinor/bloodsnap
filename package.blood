@@ -5,6 +5,9 @@ Package {
     toolchain: "0.0.23"
     ffi: Ffi {
         symbols: ["*", "@indirect"]
+        linux: Link {
+            libs: ["X11", "X11-xcb", "xcb", "Xext", "Xrandr", "Xfixes", "Xcomposite", "cairo", "pangocairo-1.0", "pango-1.0", "gobject-2.0", "dbus-1", "pulse"]
+        }
         macos: Link {
             frameworks: ["AVFoundation", "AppKit", "Carbon", "CoreImage", "CoreMedia", "CoreText", "CoreVideo", "IOSurface", "QuartzCore", "ScreenCaptureKit"]
         }

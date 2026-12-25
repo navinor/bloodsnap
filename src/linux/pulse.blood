@@ -1,0 +1,130 @@
+namespace linux
+
+/// One PulseAudio stream, which PipeWire desktops answer too.
+@derive(Copy)
+@repr(C)
+pub struct Stream { loop_at: u64 = 0, context: u64 = 0, stream: u64 = 0, next: i64 = 0 }
+
+@derive(Copy)
+@repr(C)
+pub struct SampleSpec { format: i32 = 3, rate: u32 = 48000, channels: u8 = 2 }
+
+@derive(Copy)
+@repr(C)
+pub struct BufferSizes { most: u32 = ANY_SIZE, target: u32 = ANY_SIZE, before: u32 = ANY_SIZE, request: u32 = ANY_SIZE, piece: u32 = ANY_SIZE }
+
+pub extern service Pulse {
+    fn new_loop() -> u64 = "pa_mainloop_new"
+    fn free_loop(l: u64) = "pa_mainloop_free"
+    fn api(l: u64) -> u64 = "pa_mainloop_get_api"
+    fn step(l: u64, block: i32, out: u64) -> i32 = "pa_mainloop_iterate"
+    fn context(api: u64, name: std.ffi.CStr) -> u64 = "pa_context_new"
+    fn connect(c: u64, server: u64, flags: i32, spawn: u64) -> i32 = "pa_context_connect"
+    fn context_state(c: u64) -> i32 = "pa_context_get_state"
+    fn disconnect(c: u64) = "pa_context_disconnect"
+    fn drop_context(c: u64) = "pa_context_unref"
+    fn stream(c: u64, name: std.ffi.CStr, spec: SampleSpec, map: u64) -> u64 = "pa_stream_new"
+    fn record(s: u64, device: Option<std.ffi.CStr>, sizes: BufferSizes, flags: i32) -> i32 = "pa_stream_connect_record"
+    fn play(s: u64, device: u64, sizes: BufferSizes, flags: i32, volume: u64, with: u64) -> i32 = "pa_stream_connect_playback"
+    fn stream_state(s: u64) -> i32 = "pa_stream_get_state"
+    fn device(s: u64) -> u64 = "pa_stream_get_device_name"
+    fn peek(s: u64, mut data: u64, mut n: u64) -> i32 = "pa_stream_peek"
+    fn drop_piece(s: u64) -> i32 = "pa_stream_drop"
+    fn room(s: u64) -> u64 = "pa_stream_writable_size"
+    fn write(s: u64, @ptr data: [u8], n: u64, free: u64, offset: i64, how: i32) -> i32 = "pa_stream_write"
+    fn end_stream(s: u64) -> i32 = "pa_stream_disconnect"
+    fn drop_stream(s: u64) = "pa_stream_unref"
+}
+
+pub bundle Sounding = { Pulse, C, std.Unsafe }
+
+const ANY_SIZE: u32 = 0xffff_ffff
+const CONTEXT_READY: i32 = 4
+const STREAM_READY: i32 = 2
+const ADJUST_LATENCY: i32 = 0x2000
+const TEN_MS: u32 = 1920
+const PLAY_AHEAD: u32 = 9600
+const READY_TRIES: i32 = 1500
+
+priv fn connect() -> Stream needs { Sounding } fails { os.Failed } {
+    let l = Pulse.new_loop()
+    let s = Stream { loop_at: l, context: Pulse.context(Pulse.api(l), c"Bloodsnap") }
+    errdefer close_sound(s)
+    let code = Pulse.connect(s.context, 0, 0, 0)
+    if code < 0 { fail os.Failed { what: "sound server", code } }
+    for _ in 0..READY_TRIES {
+        let _ = Pulse.step(l, 0, 0)
+        let state = Pulse.context_state(s.context)
+        if state == CONTEXT_READY {
+            s.stream = Pulse.stream(s.context, c"Bloodsnap", SampleSpec {}, 0)
+            return s
+        }
+        if state > CONTEXT_READY { break }
+        let _ = C.sleep(1000)
+    }
+    fail os.Failed { what: "sound server", code: 0 }
+}
+
+priv fn settle_stream(s: Stream) needs { Sounding } fails { os.Failed } {
+    for _ in 0..READY_TRIES {
+        let _ = Pulse.step(s.loop_at, 0, 0)
+        let state = Pulse.stream_state(s.stream)
+        if state == STREAM_READY { return }
+        if state > STREAM_READY { break }
+        let _ = C.sleep(1000)
+    }
+    fail os.Failed { what: "sound device", code: 0 }
+}
+
+pub fn listen(microphone: bool) -> Stream needs { Sounding } fails { os.Failed } {
+    let s = connect()?
+    errdefer close_sound(s)
+    let device: Option<std.ffi.CStr> = if microphone { .None } else { .Some(c"@DEFAULT_MONITOR@") }
+    let code = Pulse.record(s.stream, device, BufferSizes { piece: TEN_MS }, ADJUST_LATENCY)
+    if code < 0 { fail os.Failed { what: "sound device", code } }
+    settle_stream(s)?
+    if microphone && text_at(Pulse.device(s.stream)).ends_with(".monitor") { fail os.Failed { what: "No microphone is connected", code: 0 } }
+    s
+}
+
+pub fn speak() -> Stream needs { Sounding } fails { os.Failed } {
+    let s = connect()?
+    errdefer close_sound(s)
+    let code = Pulse.play(s.stream, 0, BufferSizes { target: PLAY_AHEAD }, ADJUST_LATENCY, 0, 0)
+    if code < 0 { fail os.Failed { what: "sound device", code } }
+    settle_stream(s)?
+    s
+}
+
+pub fn close_sound(s: Stream) needs { Sounding } {
+    if s.stream != 0 {
+        let _ = Pulse.end_stream(s.stream)
+        Pulse.drop_stream(s.stream)
+    }
+    if s.context != 0 {
+        Pulse.disconnect(s.context)
+        Pulse.drop_context(s.context)
+    }
+    if s.loop_at != 0 { Pulse.free_loop(s.loop_at) }
+}
+
+pub fn drain_sound(mut s: Stream, mut m: mixer.Mixer, origin: i64, keep: bool) -> bool needs { Sounding } {
+    while Pulse.step(s.loop_at, 0, 0) > 0 {}
+    if Pulse.stream_state(s.stream) != STREAM_READY { return false }
+    let samples: Vec<i16> = []
+    while true {
+        let data: u64 = 0
+        let n: u64 = 0
+        if Pulse.peek(s.stream, mut data, mut n) < 0 { return false }
+        if n == 0 { break }
+        let from = std.ffi.Ptr.from_raw<i16>(data)
+        for i in 0..n / 2 { samples.push(if data == 0 { 0 } else { from.read_at(i) }) }
+        let _ = Pulse.drop_piece(s.stream)
+    }
+    if !keep || samples.is_empty() { return true }
+    let frames = (samples.len() / 2).to_i64()
+    let at = mixer.position(ticks() - frames * 10_000 / 48 - origin, s.next)
+    m.add(at, samples)
+    s.next = at + frames
+    true
+}

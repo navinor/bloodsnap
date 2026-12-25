@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Bloodsnap
+Comment=Take screenshots and record the screen
+Exec=bloodsnap
+Icon=bloodsnap
+Categories=Utility;Graphics;
+Keywords=screenshot;snip;record;gif;
