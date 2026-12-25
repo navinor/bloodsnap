@@ -55,6 +55,7 @@ step 4-message-closed
 chmod 755 "$HOME/Pictures/Screenshots"
 "$drive" key 53
 sleep 0.5
+"$drive" windows | grep -q "^Bloodsnap level 1000 " && echo "after Esc: overlay open" | tee -a "$out/message.txt"
 
 # The settings, and a new shortcut for quick copy: Cmd+Option+K.
 "$drive" key 19 cmd shift
@@ -107,5 +108,6 @@ cat "$out/app.txt"
 rm "$HOME/Library/Application Support/Bloodsnap/settings.ini"
 grep -q "quick_key=Cmd+Option+K" "$out/settings.ini" || exit 1
 grep -q "save failed: message open" "$out/message.txt" && grep -q "after Return: no message" "$out/message.txt" || exit 1
+grep -q "overlay open" "$out/message.txt" && exit 1
 [ -f "$out/export.mp4" ] && [ -f "$out/export.gif" ] && [ -f "$out/saved.png" ] || exit 1
 [ $alive = 1 ]

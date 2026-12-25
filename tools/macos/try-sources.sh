@@ -25,9 +25,12 @@ record() {
   signal=bloodsnap.$(sed -n "s/^stop_event=//p" "$HOME/Library/Application Support/Bloodsnap/sessions"/req_*.txt | tail -1)
   echo "before: $(notifyutil -g "$signal")"
   "$drive" key 19 cmd shift
-  echo "pressed: $(notifyutil -g "$signal")"
+  sleep 1
+  sample $pid 1 -file "$out/$1-main.sample" > /dev/null 2>&1
+  sample $(pgrep -f record-session | head -1) 1 -file "$out/$1-recorder.sample" > /dev/null 2>&1
+  "$drive" windows | grep -i bloodsnap
+  echo "set by hand"; notifyutil -s "$signal" 1; notifyutil -g "$signal"
   sleep 5
-  echo "later: $(notifyutil -g "$signal")"
   "$drive" windows | grep -i bloodsnap
   screencapture -x "$out/$1-clip.png"
   "$drive" key 8 cmd
