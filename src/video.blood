@@ -1,14 +1,18 @@
 namespace video
 
 @derive(Copy)
-pub struct Writer { raw: u64, converter: convert.Converter, w: i32, h: i32 }
+pub struct Writer { raw: u64, converter: convert.Converter, w: i32, h: i32, fps: i64 = FPS }
 
 @derive(Copy)
-pub struct Reader { raw: u64, converter: convert.Converter, w: i32, h: i32, length: i64 }
+pub struct Reader { raw: u64, converter: convert.Converter, w: i32, h: i32, length: i64, fps: i64 = FPS, has_audio: bool = true, buf_w: i32 = 0, buf_h: i32 = 0 }
 
 @derive(Copy)
 @repr(C)
 pub struct Variant { kind: u16, pad: u16 = 0, pad2: u32 = 0, value: i64, more: u64 = 0 }
+
+@derive(Copy)
+@repr(C)
+pub struct Area { x_fract: u16 = 0, x: i16 = 0, y_fract: u16 = 0, y: i16 = 0, w: i32 = 0, h: i32 = 0 }
 
 @derive(Copy)
 pub struct Frame { sample: u64, time: i64 }
@@ -27,6 +31,7 @@ pub extern service Mf {
     fn reader(@ptr path: [u16], attrs: u64, mut out: u64) -> i32 = "MFCreateSourceReaderFromURL"
     @indirect fn set(f: u64, me: u64, key: com.Guid, v: u64) -> i32
     @indirect fn get(f: u64, me: u64, key: com.Guid, mut v: u64) -> i32
+    @indirect fn get_area(f: u64, me: u64, key: com.Guid, mut area: Area, size: u32, mut got: u32) -> i32
     @indirect fn set_guid(f: u64, me: u64, key: com.Guid, v: com.Guid) -> i32
     @indirect fn lock(f: u64, me: u64, mut data: u64, mut max: u32, mut used: u32) -> i32
     @indirect fn seek(f: u64, me: u64, format: com.Guid, at: Variant) -> i32
@@ -38,14 +43,21 @@ pub bundle Media = { convert.Converting, Mf }
 
 pub const RATE: i64 = 48000
 pub const FPS: i64 = 60
-pub const MIN_W: i32 = 146
-pub const MIN_H: i32 = 66
+pub const MIN_W: i32 = 48
+pub const MIN_H: i32 = 48
+const HW_MIN_W: i32 = 146
+const HW_MIN_H: i32 = 66
+const CODEC_H264: u32 = 0x34363248
+const CODEC_HEVC: u32 = 0x43564548
+const FMT_NV12: u32 = 0x3231564e
+const FMT_P010: u32 = 0x30313050
 const VIDEO_STREAM: u32 = 0xffff_fffc
 const AUDIO_STREAM: u32 = 0xffff_fffd
 
 const MAJOR: com.Guid = com.Guid { a: 0x48eba18e, b: 0xf8c9, c: 0x4687, d: [0xbf, 0x11, 0x0a, 0x74, 0xc9, 0xf9, 0x6a, 0x8f] }
 const SUBTYPE: com.Guid = com.Guid { a: 0xf7e34c9a, b: 0x42e8, c: 0x4714, d: [0xb7, 0x4b, 0xcb, 0x29, 0xd7, 0x2c, 0x35, 0xe5] }
 const FRAME_SIZE: com.Guid = com.Guid { a: 0x1652c33d, b: 0xd6b2, c: 0x4012, d: [0xb8, 0x34, 0x72, 0x03, 0x08, 0x49, 0xa3, 0x7d] }
+const APERTURE: com.Guid = com.Guid { a: 0xd7388766, b: 0x18fe, c: 0x48c6, d: [0xa1, 0x77, 0xee, 0x89, 0x48, 0x67, 0xc8, 0xc4] }
 const FRAME_RATE: com.Guid = com.Guid { a: 0xc459a2e8, b: 0x3d2c, c: 0x4e44, d: [0xb1, 0x32, 0xfe, 0xe5, 0x15, 0x6c, 0x7b, 0xb0] }
 const ASPECT: com.Guid = com.Guid { a: 0xc6376a1e, b: 0x8d0a, c: 0x4027, d: [0xbe, 0x45, 0x6d, 0x9a, 0x0a, 0xd3, 0x9b, 0xb6] }
 const INTERLACE: com.Guid = com.Guid { a: 0xe2724bb8, b: 0xe676, c: 0x4806, d: [0xb4, 0xb2, 0xa8, 0xd6, 0xef, 0xb4, 0x4c, 0xcd] }
@@ -93,18 +105,23 @@ priv fn new_type(major: u32, sub: u32) -> u64 needs { Media } fails { com.Failed
     t
 }
 
-priv fn picture_type(sub: u32, w: i32, h: i32) -> u64 needs { Media } fails { com.Failed } {
+priv fn picture_type(sub: u32, w: i32, h: i32, fps: i64, p010: bool) -> u64 needs { Media } fails { com.Failed } {
     let t = new_type(0x73646976, sub)?
+    errdefer com.release(t)
     set_pair(t, FRAME_SIZE, w.to_i64(), h.to_i64())?
-    set_pair(t, FRAME_RATE, FPS, 1)?
+    set_pair(t, FRAME_RATE, fps, 1)?
     set_pair(t, ASPECT, 1, 1)?
     set(t, INTERLACE, 2)?
-    set(t, PRIMARIES, 2)?
+    set(t, PRIMARIES, if p010 { 9 } else { 2 })?
+    set(t, MATRIX, if p010 { 4 } else { 1 })?
+    set(t, TRANSFER, if p010 { 15 } else { 5 })?
+    set(t, RANGE, 2)?
     t
 }
 
 priv fn sound_type(sub: u32) -> u64 needs { Media } fails { com.Failed } {
     let t = new_type(0x73647561, sub)?
+    errdefer com.release(t)
     set(t, CHANNELS, 2)?
     set(t, SAMPLE_RATE, RATE.to_u64())?
     set(t, BITS, 16)?
@@ -115,18 +132,20 @@ pub fn manager(g: gpu.Device) -> u64 needs { Media } fails { com.Failed } {
     let token: u32 = 0
     let m: u64 = 0
     com.ok(Mf.manager(mut token, mut m), "video device")?
+    errdefer com.release(m)
     com.ok(com.Call.r2(com.method(m, 7), m, g.d3d, token.to_u64()), "video device")?
     m
 }
 
-priv fn options(g: gpu.Device) -> u64 needs { Media } fails { com.Failed } {
+priv fn options(g: gpu.Device, hardware: bool) -> u64 needs { Media } fails { com.Failed } {
     com.ok(Mf.startup(0x20070, 0), "video system")?
     let attrs: u64 = 0
     com.ok(Mf.attributes(mut attrs, 4), "video options")?
+    errdefer com.release(attrs)
     let m = manager(g)?
     defer com.release(m)
     set_object(attrs, MANAGER, m)?
-    set(attrs, HARDWARE, 1)?
+    if hardware { set(attrs, HARDWARE, 1)? }
     attrs
 }
 
@@ -137,6 +156,11 @@ pub fn bitrate(q: settings.Quality, w: i32, h: i32) -> u64 {
         .Balanced => std.num.clamp(pixels * 5 / 2, 700_000, 14_000_000)
         .High => std.num.clamp(pixels * 9 / 2, 1_200_000, 28_000_000)
     }
+}
+
+priv fn rate_for(q: settings.Quality, w: i32, h: i32, fps: i64) -> u64 {
+    let base = bitrate(q, w, h)
+    if fps <= 30 { base * 3 / 4 } else { base }
 }
 
 priv fn quality_score(q: settings.Quality) -> u64 {
@@ -152,35 +176,56 @@ pub fn create(g: gpu.Device, path: str, w: i32, h: i32) -> Writer needs { Media 
 }
 
 pub fn create_with_quality(g: gpu.Device, path: str, w: i32, h: i32, q: settings.Quality) -> Writer needs { Media } fails { com.Failed } {
-    let attrs = options(g)?
+    create_configured(g, path, w, h, settings.Values { quality: q })?
+}
+
+pub fn create_configured(g: gpu.Device, path: str, w: i32, h: i32, prefs: settings.Values) -> Writer needs { Media } fails { com.Failed } {
+    let fps = if prefs.fps > 0 { prefs.fps } else { FPS }
+    let hw = w >= HW_MIN_W && h >= HW_MIN_H
+    let want_hevc = hw && prefs.codec == .Hevc
+    if want_hevc && prefs.hdr {
+        if (try try_create(g, path, w, h, fps, prefs.quality, CODEC_HEVC, true, true, true)) is .Ok(writer) {
+            return writer
+        }
+    }
+    if want_hevc {
+        if (try try_create(g, path, w, h, fps, prefs.quality, CODEC_HEVC, prefs.hdr, false, true)) is .Ok(writer) {
+            return writer
+        }
+    }
+    try_create(g, path, w, h, fps, prefs.quality, CODEC_H264, prefs.hdr, false, hw)?
+}
+
+priv fn try_create(g: gpu.Device, path: str, w: i32, h: i32, fps: i64, q: settings.Quality, codec: u32, hdr: bool, p010: bool, hardware: bool) -> Writer needs { Media } fails { com.Failed } {
+    let converter = if hdr { convert.encoding_hdr(g, w, h, p010)? } else { convert.encoding(g, w, h)? }
+    errdefer converter.close()
+    if p010 && converter.format != convert.P010 {
+        fail com.Failed { what: "HDR10 P010 unsupported", code: 0 }
+    }
+    let attrs = options(g, hardware)?
     defer com.release(attrs)
     set(attrs, LOW_LATENCY, 1)?
     let raw: u64 = 0
     com.ok(Mf.writer(win.wide(path), 0, attrs, mut raw), "video file")?
     errdefer com.release(raw)
-    let rate = bitrate(q, w, h)
-    let coded = picture_type(0x34363248, w, h)?
+    let rate = rate_for(q, w, h, fps)
+    let coded = picture_type(codec, w, h, fps, p010)?
     defer com.release(coded)
     set(coded, BITRATE, rate)?
-    set(coded, PROFILE, 100)?
-    set(coded, MATRIX, 1)?
-    set(coded, TRANSFER, 5)?
-    set(coded, RANGE, 2)?
+    let profile: u64 = if codec == CODEC_HEVC { if p010 { 2 } else { 1 } } else { 100 }
+    set(coded, PROFILE, profile)?
     let index: u64 = 0
     com.ok(com.Call.o1(com.method(raw, 3), raw, coded, mut index), "video stream")?
-    let plain = picture_type(0x3231564e, w, h)?
+    let plain = picture_type(if p010 { FMT_P010 } else { FMT_NV12 }, w, h, fps, p010)?
     defer com.release(plain)
-    set(plain, MATRIX, 1)?
-    set(plain, TRANSFER, 5)?
-    set(plain, RANGE, 2)?
     let enc: u64 = 0
     com.ok(Mf.attributes(mut enc, 5), "encoder options")?
     defer com.release(enc)
     set(enc, RATE_CONTROL, 3)?
     set(enc, QUALITY, quality_score(q))?
     set(enc, MAX_BITRATE, rate)?
-    set(enc, GOP_SIZE, 120)?
-    set(enc, CABAC, 1)?
+    set(enc, GOP_SIZE, (fps * 2).to_u64())?
+    if codec == CODEC_H264 { set(enc, CABAC, 1)? }
     if com.Call.r3(com.method(raw, 4), raw, 0, plain, enc) < 0 {
         com.ok(com.Call.r3(com.method(raw, 4), raw, 0, plain, 0), "video encoder")?
     }
@@ -194,7 +239,7 @@ pub fn create_with_quality(g: gpu.Device, path: str, w: i32, h: i32, q: settings
     set(pcm, BYTE_RATE, RATE.to_u64() * 4)?
     com.ok(com.Call.r3(com.method(raw, 4), raw, 1, pcm, 0), "sound encoder")?
     com.ok(com.Call.r0(com.method(raw, 5), raw), "recording start")?
-    Writer { raw, converter: convert.encoding(g, w, h)?, w, h }
+    Writer { raw, converter, w, h, fps }
 }
 
 priv fn send(w: Writer, stream: u64, buffer: u64, time: i64, length: i64) needs { Media } fails { com.Failed } {
@@ -207,7 +252,9 @@ priv fn send(w: Writer, stream: u64, buffer: u64, time: i64, length: i64) needs 
     com.ok(com.Call.r2(com.method(w.raw, 6), w.raw, stream, sample), "writing the video")?
 }
 
-pub fn frame_time(n: i64) -> i64 { n * 10_000_000 / FPS }
+pub fn frame_time_at(n: i64, fps: i64) -> i64 { n * 10_000_000 / std.num.max(fps, 1) }
+
+pub fn frame_time(n: i64) -> i64 { frame_time_at(n, FPS) }
 
 pub fn Writer.frame(w: Writer, g: gpu.Device, texture: u64, n: i64) needs { Media } fails { com.Failed } {
     let coded = w.converter.encode(g, texture)?
@@ -215,8 +262,11 @@ pub fn Writer.frame(w: Writer, g: gpu.Device, texture: u64, n: i64) needs { Medi
     let buffer: u64 = 0
     com.ok(Mf.surface(gpu.TEXTURE, coded, 0, 0, mut buffer), "frame")?
     defer com.release(buffer)
-    com.ok(com.Call.r1(com.method(buffer, 6), buffer, (w.w * w.h * 3 / 2).to_u64()), "frame")?
-    send(w, 0, buffer, frame_time(n), frame_time(n + 1) - frame_time(n))?
+    let pixels = w.w.to_u64() * w.h.to_u64()
+    let bytes = if w.converter.format == convert.P010 { pixels * 3 } else { pixels * 3 / 2 }
+    com.ok(com.Call.r1(com.method(buffer, 6), buffer, bytes), "frame")?
+    let t = frame_time_at(n, w.fps)
+    send(w, 0, buffer, t, frame_time_at(n + 1, w.fps) - t)?
 }
 
 pub fn Writer.sound(w: Writer, samples: Vec<i16>, at: i64) needs { Media } fails { com.Failed } {
@@ -249,27 +299,53 @@ pub fn Writer.finish(w: Writer) needs { Media } fails { com.Failed } {
 }
 
 pub fn read(g: gpu.Device, path: str) -> Reader needs { Media } fails { com.Failed } {
-    let attrs = options(g)?
+    let r = read_with(g, path, true)?
+    if r.w < 64 || r.h < 64 {
+        r.close()
+        return read_with(g, path, false)?
+    }
+    r
+}
+
+priv fn read_with(g: gpu.Device, path: str, hardware: bool) -> Reader needs { Media } fails { com.Failed } {
+    com.ok(Mf.startup(0x20070, 0), "video system")?
+    let attrs: u64 = if hardware { options(g, true)? } else { 0 }
     defer com.release(attrs)
     let raw: u64 = 0
     com.ok(Mf.reader(win.wide(path), attrs, mut raw), "opening the video")?
     errdefer com.release(raw)
-    let plain = new_type(0x73646976, 0x3231564e)?
+    let plain = new_type(0x73646976, FMT_NV12)?
     defer com.release(plain)
     com.ok(com.Call.r3(com.method(raw, 7), raw, VIDEO_STREAM.to_u64(), 0, plain), "video decoder")?
     let pcm = sound_type(1)?
     defer com.release(pcm)
-    com.ok(com.Call.r3(com.method(raw, 7), raw, AUDIO_STREAM.to_u64(), 0, pcm), "sound decoder")?
+    let has_audio = com.Call.r3(com.method(raw, 7), raw, AUDIO_STREAM.to_u64(), 0, pcm) >= 0
     let current: u64 = 0
     com.ok(com.Call.o2(com.method(raw, 5), raw, VIDEO_STREAM.to_u64(), 0, mut current), "video size")?
     defer com.release(current)
     let size: u64 = 0
     com.ok(Mf.get(com.method(current, 8), current, FRAME_SIZE, mut size), "video size")?
+    let rate: u64 = 0
+    let fps = if Mf.get(com.method(current, 8), current, FRAME_RATE, mut rate) >= 0 {
+        let num = (rate >> 32).to_i64()
+        let den = (rate & 0xffff_ffff).to_i64()
+        if num > 0 && den > 0 { std.num.max((num + den / 2) / den, 1) } else { FPS }
+    } else {
+        FPS
+    }
     let v = Variant { kind: 0, value: 0 }
     com.ok(Mf.presentation(com.method(raw, 12), raw, 0xffff_ffff, DURATION, mut v), "video length")?
-    let w = (size >> 32).to_i32()
-    let h = (size & 0xffff_ffff).to_i32()
-    Reader { raw, converter: convert.decoding(g, w, h)?, w, h, length: v.value }
+    let buf_w = (size >> 32).to_i32()
+    let buf_h = (size & 0xffff_ffff).to_i32()
+    let w = buf_w
+    let h = buf_h
+    let area = Area {}
+    let got: u32 = 0
+    if Mf.get_area(com.method(current, 15), current, APERTURE, mut area, 16, mut got) >= 0 && got >= 16 && area.w > 0 && area.h > 0 {
+        w = area.w
+        h = area.h
+    }
+    Reader { raw, converter: convert.decoding(g, w, h)?, w, h, length: v.value, fps, has_audio, buf_w, buf_h }
 }
 
 pub fn Reader.close(r: Reader) needs { Media } {
@@ -300,19 +376,35 @@ pub fn Reader.show(r: Reader, f: Frame, g: gpu.Device, texture: u64) needs { Med
     let buffer: u64 = 0
     com.ok(com.Call.o1(com.method(f.sample, 40), f.sample, 0, mut buffer), "decoded frame")?
     defer com.release(buffer)
-    let dxgi = com.query(buffer, com.guid(0xe7174cfa, 0x1c9e, 0x48b1, [0x88, 0x66, 0x62, 0x62, 0x26, 0xbf, 0xc2, 0x58]), "decoded frame")?
-    defer com.release(dxgi)
-    let from: u64 = 0
-    com.ok(com.Call.g0(com.method(dxgi, 3), dxgi, gpu.TEXTURE, mut from), "decoded frame")?
+    let dxgi = com.query(buffer, com.guid(0xe7174cfa, 0x1c9e, 0x48b1, [0x88, 0x66, 0x62, 0x62, 0x26, 0xbf, 0xc2, 0x58]), "decoded frame") ?? 0
+    if dxgi != 0 {
+        defer com.release(dxgi)
+        let from: u64 = 0
+        com.ok(com.Call.g0(com.method(dxgi, 3), dxgi, gpu.TEXTURE, mut from), "decoded frame")?
+        defer com.release(from)
+        let sub: u64 = 0
+        com.ok(com.Call.o0(com.method(dxgi, 4), dxgi, mut sub), "decoded frame")?
+        r.converter.convert(g, texture, from, sub.to_u32())?
+        return
+    }
+    let data: u64 = 0
+    let max: u32 = 0
+    let used: u32 = 0
+    com.ok(Mf.lock(com.method(buffer, 3), buffer, mut data, mut max, mut used), "decoded frame")?
+    let bw = if r.buf_w > 0 { r.buf_w } else { r.w }
+    let bh = if r.buf_h > 0 { r.buf_h } else { r.h }
+    let calc = (used.to_i32() * 2 / std.num.max(bh * 3, 1)).to_u32()
+    let uploaded = try convert.upload_nv12(g, bw, bh, data, if calc >= bw.to_u32() { calc } else { bw.to_u32() })
+    let _ = com.Call.r0(com.method(buffer, 4), buffer)
+    let from = uploaded?
     defer com.release(from)
-    let sub: u64 = 0
-    com.ok(com.Call.o0(com.method(dxgi, 4), dxgi, mut sub), "decoded frame")?
-    r.converter.convert(g, texture, from, sub.to_u32())?
+    r.converter.convert(g, texture, from, 0)?
 }
 
 pub fn Frame.close(f: Frame) needs { Media } { com.release(f.sample) }
 
 pub fn Reader.sound(r: Reader) -> Option<Sound> needs { Media } fails { com.Failed } {
+    if !r.has_audio { return .None }
     let .Some(f) = next(r, AUDIO_STREAM)? else { return .None }
     defer com.release(f.sample)
     let buffer: u64 = 0
