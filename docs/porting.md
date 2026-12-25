@@ -22,9 +22,10 @@ The steps use Linux. macOS is the same with `macos` and `.MacOs`.
 
 4. Add your arm to `main` in `src/main.blood`: `.Linux => provide { linux.Backend } { launch() }`.
 5. Add your libraries to `ffi.linux` in `package.blood`.
-6. Mark every `@c_fn` with `@target(os = "linux")`. Without it the callback is compiled on the other systems too, and they fail to link.
 
-`blood check` covers all systems at once, so it must pass on each of them. Tests that call Windows carry `@tag("windows")`. Elsewhere, run `blood test --skip-tag gpu --skip-tag windows`. Give yours `@tag("linux")` and add the matching skip to the other systems' CI.
+`blood check` covers the code of all systems at once, so it must pass on each of them. A build leaves out what the current system doesn't reach.
+
+Tests that need Windows carry `@tag("windows")`, and so do the tests of shared code that need a real backend, such as those in `src/app_tests.blood`. Elsewhere, run `blood test --skip-tag gpu --skip-tag windows`. To run a shared one on your system, move its body to a function with `needs { Running }` and call that from a test with your backend and your own tag. Add the matching skip to the other systems' CI.
 
 ## Differences in shared code
 
@@ -117,7 +118,7 @@ A borderless window that stays above everything, isn't in the taskbar, and has p
 | `pointer() -> geo.Point` | The mouse, in screen coordinates. |
 | `monitor_at(p) -> Monitor` | The nearest monitor, with its full area. |
 | `still(g, monitor, hdr) -> Still` | One frame without the mouse pointer. `texture` is always SDR. `area` starts at `0, 0`. Set `hdr` only if the caller asked and the monitor is in HDR mode. The caller releases both. |
-| `windows(screen) -> Vec<Window>` | Visible windows from front to back, without minimized, hidden and click-through ones. `rect` is relative to `screen`, cut to it, and leaves out shadows. |
+| `windows(screen) -> Vec<windows.Window>` | Visible windows from front to back, without minimized, hidden and click-through ones. `rect` is relative to `screen`, cut to it, and leaves out shadows. |
 | `window_frame(handle) -> geo.Rect` | The window's current area in screen coordinates. |
 | `is_minimized(handle)`, `is_open(handle)` | |
 | `start(g, source, hdr) -> Session` | Starts a live capture with the mouse pointer. `w, h` is the source's size. |
@@ -133,15 +134,15 @@ MP4 files with one H.264 or HEVC stream and one AAC stream. Sound is 48 kHz, 16-
 
 | Operation | Contract |
 |---|---|
-| `create(g, path, w, h, prefs) -> Writer` | `w` and `h` are even and at least 48. Use `prefs.fps`, `prefs.codec` and `prefs.quality` (see `video.bitrate`). Fall back to H.264 if HEVC isn't available. `fps` is the real rate. |
+| `create(g, path, w, h, prefs) -> Writer` | `w` and `h` are even and at least 48. Use `prefs.fps`, `prefs.codec` and `prefs.quality` (see `video.rate_for`). Fall back to H.264 if HEVC isn't available. `fps` is the real rate. |
 | `write_frame(w, g, texture, n)` | Frame number `n`, shown at `video.frame_time_at(n, fps)`. Don't keep the texture. BT.709 color. |
 | `write_sound(w, samples, at)` | |
 | `finish(w)` | Completes the file and frees the writer. If it fails, the writer is still open and the caller calls `abandon`. |
 | `abandon(w)` | Frees the writer. The caller deletes the file. |
 | `open(g, path) -> Reader` | `length` is in 100 ns units, `fps` is rounded. |
 | `seek(r, time)` | The next frame is at or before `time`. |
-| `next_frame(r) -> Option<Frame>` | In order, with `time` from the start of the video. `.None` at the end. The caller calls `release_frame`. |
-| `next_sound(r) -> Option<Sound>` | The next piece of sound. `time` is in 100 ns units. `.None` at the end or without sound. Reading sound must not lose frames, and the other way round. |
+| `next_frame(r) -> Option<video.Frame>` | In order, with `time` from the start of the video. `.None` at the end. The caller calls `release_frame`. |
+| `next_sound(r) -> Option<video.Sound>` | The next piece of sound. `time` is in 100 ns units. `.None` at the end or without sound. Reading sound must not lose frames, and the other way round. |
 | `show(r, f, g, texture)` | Writes the frame's pixels to a texture of the video's size. |
 | `release_frame(f)`, `close(r)` | |
 
@@ -204,7 +205,7 @@ If `open` fails, the recording goes on without that sound.
 | Operation | Contract |
 |---|---|
 | `encode_png(pixels, w, h, deep) -> Vec<u8>` | No padding between rows. Normally BGR with 8 bits each. With `deep`, RGB with 16 bits each, little-endian. |
-| `copy_image(owner, image)` | BGRA pixels. Ignore the alpha. Offer at least PNG. |
+| `copy_image(owner, image)` | An `output.Image`, with BGRA pixels. Ignore the alpha. Offer at least PNG. |
 | `copy_file(owner, path) -> bool` | Copies the file itself, so it can be pasted in a chat or a file manager. |
 
 ## Worker
