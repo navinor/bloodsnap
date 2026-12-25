@@ -1,20 +1,19 @@
 namespace app
 
-pub fn open_recorded_clip(mut a: App, done: record.Finished) needs { Running } fails { com.Failed } {
+pub fn open_recorded_clip(mut a: App, done: record.Finished) needs { Running } fails { os.Failed } {
     let c = clip.open_recorded(a.g, done.path, done.w, done.h, done.frames, done.fps, done.strip, done.first_frame)?
     show_clip(mut a, move c)?
-    let s = gpu.surface(a.g, a.screen, 0)?
+    let s = os.Overlay.open(a.g, a.screen, false)?
     a.overlay = .Some(s)
-    a.opened = win.now() - FADE
+    a.opened = os.Clock.now() - FADE
     paint(mut a)?
-    let _ = win.Api.set_window_pos(s.hwnd, -1, a.screen.x, a.screen.y, a.screen.w, a.screen.h, 0x40)
-    let _ = win.Api.set_foreground(s.hwnd)
+    os.Overlay.show(s)
 }
 
-pub fn show_clip(mut a: App, move c: clip.Clip) needs { Running } fails { com.Failed } {
+pub fn show_clip(mut a: App, move c: clip.Clip) needs { Running } fails { os.Failed } {
     let p = c.player
     a.clip = .Some(c)
-    a.picture = gpu.bitmap(a.g, p.texture, false)?
+    a.picture = os.Gpu.picture(a.g, p.texture)?
     a.bounds = geo.Rect { x: 0, y: 0, w: p.w, h: p.h }
     a.shot = a.bounds
     a.marks = []
@@ -36,8 +35,7 @@ pub fn copy_video(mut a: App) needs { Running } {
     let whole = c.range.start == 0 && c.range.end == c.range.count
     if whole && a.marks.is_empty() && a.shot == a.bounds {
         let path = c.path.clone()
-        let owner = if a.overlay is .Some(s) { s.hwnd } else { 0 }
-        if output.file_to_clipboard(owner, path) {
+        if os.Clipboard.copy_file(a.overlay, path) {
             let pinned = if path == a.temp_clip { path } else { "" }
             track_clipboard(mut a, pinned)
             close(mut a)
@@ -59,7 +57,7 @@ priv fn gif_delay(index: u64, fps: i64) -> u16 {
 pub fn export_gif(mut a: App, temp_only: bool) needs { Running } {
     let .Some(held) = a.clip.take() else { return }
     let c = held
-    c.player.pause()
+    os.Playback.pause(c.player)
     a.playing = false
     let should_close = false
     try {
@@ -72,14 +70,14 @@ pub fn export_gif(mut a: App, temp_only: bool) needs { Running } {
         }
         let crop = geo.even(a.shot)
         let size = gif.size_for(crop.w, crop.h, a.settings.gif_max_dim)
-        let reader = video.read(a.g, c.path)?
-        defer reader.close()
-        let texture = gpu.texture(a.g, a.bounds.w, a.bounds.h)?
-        defer com.release(texture)
-        let picture = gpu.bitmap(a.g, texture, false)?
-        defer com.release(picture)
-        let rendered = gpu.texture(a.g, size.w, size.h)?
-        defer com.release(rendered)
+        let reader = os.Video.open(a.g, c.path)?
+        defer os.Video.close(reader)
+        let texture = os.Gpu.texture(a.g, a.bounds.w, a.bounds.h)?
+        defer os.Gpu.release(texture)
+        let picture = os.Gpu.picture(a.g, texture)?
+        defer os.Gpu.release(picture)
+        let rendered = os.Gpu.texture(a.g, size.w, size.h)?
+        defer os.Gpu.release(rendered)
         let hist = gif.new_histogram()
         let span = std.num.max(c.range.end - c.range.start, 1)
         let samples = std.num.min(span, 8)
@@ -87,51 +85,50 @@ pub fn export_gif(mut a: App, temp_only: bool) needs { Running } {
         for s in 0..samples {
             let at = c.range.start + span * s / samples
             if last_sampled < 0 || at > last_sampled + c.fps * 2 {
-                reader.seek(video.frame_time_at(at, c.fps))?
+                os.Video.seek(reader, video.frame_time_at(at, c.fps))?
             }
             let picked: Option<video.Frame> = .None
             while true {
-                let .Some(f) = reader.frame()? else { break }
+                let .Some(f) = os.Video.next_frame(reader)? else { break }
                 let n = (f.time * c.fps + 5_000_000) / 10_000_000
                 if n >= at {
                     picked = .Some(f)
                     last_sampled = n
                     break
                 }
-                f.close()
+                os.Video.release_frame(f)
             }
             let .Some(f) = picked else { break }
-            defer f.close()
-            reader.show(f, a.g, texture)?
+            defer os.Video.release_frame(f)
+            os.Video.show(reader, f, a.g, texture)?
             output.paint_scaled(a.g, rendered, picture, crop, size.w, size.h, a.marks, unit(a))?
-            gif.sample(mut hist, gpu.read(a.g, rendered, size.w, size.h)?)
+            gif.sample(mut hist, os.Gpu.read(a.g, rendered, size.w, size.h)?)
         }
         let palette = gif.build_palette(hist)
         let target_fps = std.num.clamp(a.settings.gif_fps, 1, c.fps)
         let start_time = video.frame_time_at(c.range.start, c.fps)
         let half_src = 5_000_000 / std.num.max(c.fps, 1)
-        reader.seek(start_time)?
+        os.Video.seek(reader, start_time)?
         let writer = gif.start_with_palette(size.w, size.h, gif_delay(0, target_fps), palette)
         let emitted: u64 = 0
         let next_time = start_time
         while true {
-            let .Some(f) = reader.frame()? else { break }
-            defer f.close()
+            let .Some(f) = os.Video.next_frame(reader)? else { break }
+            defer os.Video.release_frame(f)
             let n = (f.time * c.fps + 5_000_000) / 10_000_000
             if n >= c.range.end { break }
             if n >= c.range.start && f.time + half_src >= next_time {
-                reader.show(f, a.g, texture)?
+                os.Video.show(reader, f, a.g, texture)?
                 output.paint_scaled(a.g, rendered, picture, crop, size.w, size.h, a.marks, unit(a))?
-                writer.frame_exact(gpu.read(a.g, rendered, size.w, size.h)?, gif_delay(emitted, target_fps))
+                writer.frame_exact(os.Gpu.read(a.g, rendered, size.w, size.h)?, gif_delay(emitted, target_fps))
                 emitted += 1
                 next_time = start_time + emitted.to_i64() * 10_000_000 / target_fps
             }
         }
-        if emitted == 0 { fail com.Failed { what: "no frames in the selected range", code: 0 } }
+        if emitted == 0 { fail os.Failed { what: "no frames in the selected range", code: 0 } }
         std.sys.Fs.write(out, writer.finish())?
-        let owner = if a.overlay is .Some(s) { s.hwnd } else { 0 }
         if temp_only {
-            if output.file_to_clipboard(owner, out) {
+            if os.Clipboard.copy_file(a.overlay, out) {
                 track_clipboard(mut a, out)
                 should_close = true
             } else {
@@ -139,41 +136,40 @@ pub fn export_gif(mut a: App, temp_only: bool) needs { Running } {
                 complain(a, "Could not copy the GIF to the clipboard")
             }
         } else {
-            if output.file_to_clipboard(owner, out) {
+            if os.Clipboard.copy_file(a.overlay, out) {
                 track_clipboard(mut a, "")
             } else {
                 complain(a, "GIF created, but could not copy it to the clipboard")
             }
-            reveal(out)
+            os.Desktop.reveal(out)
         }
     } catch {
         std.sys.IoError { .. } => complain(a, "Could not create the GIF")
-        com.Failed { what, .. } => complain(a, "Could not create the GIF: $what")
+        os.Failed { what, .. } => complain(a, "Could not create the GIF: $what")
     }
     a.clip = .Some(c)
     if should_close { close(mut a) } else { layout(mut a) }
 }
 
-priv fn trim_tick(mut a: App) -> u32 needs { Running } fails { com.Failed } {
+priv fn trim_tick(mut a: App) -> u32 needs { Running } fails { os.Failed } {
     let .Some(held) = a.clip.take() else { return 0 }
     let c = held
     if c.job.is_some() {
-        let until = win.now() + 100_000
+        let until = os.Clock.now() + 100_000
         let done = false
-        let failed: Option<com.Failed> = .None
-        while !done && failed.is_none() && win.now() < until {
+        let failed: Option<os.Failed> = .None
+        while !done && failed.is_none() && os.Clock.now() < until {
             try { done = c.export_step(a.g, geo.even(a.shot), a.marks, unit(a))? } catch {
-                com.Failed { what, code } => failed = .Some(com.Failed { what: what.clone(), code })
+                os.Failed { what, code } => failed = .Some(os.Failed { what: what.clone(), code })
             }
         }
         a.time = "${c.progress()}%"
         a.dirty = true
         a.clip = .Some(c)
-        if failed is .Some(e) { fail com.Failed { what: e.what.clone(), code: e.code } }
+        if failed is .Some(e) { fail os.Failed { what: e.what.clone(), code: e.code } }
         if done {
-            let owner = if a.overlay is .Some(s) { s.hwnd } else { 0 }
             if a.export_temp {
-                if output.file_to_clipboard(owner, a.out) {
+                if os.Clipboard.copy_file(a.overlay, a.out) {
                     track_clipboard(mut a, a.out)
                 } else {
                     let _ = remove_quiet(a.out)
@@ -181,22 +177,22 @@ priv fn trim_tick(mut a: App) -> u32 needs { Running } fails { com.Failed } {
                 }
                 close(mut a)
             } else {
-                if output.file_to_clipboard(owner, a.out) {
+                if os.Clipboard.copy_file(a.overlay, a.out) {
                     track_clipboard(mut a, "")
                 } else {
                     complain(a, "Video exported, but could not copy it to the clipboard")
                 }
-                reveal(a.out)
+                os.Desktop.reveal(a.out)
                 close(mut a)
             }
         }
         return 0
     }
-    if c.player.update() { a.dirty = true }
-    let at = c.player.frame()
-    if a.playing && (at >= c.range.end || c.player.is_ended()) {
-        c.player.pause()
-        c.player.seek(c.range.start)
+    if os.Playback.update(c.player) { a.dirty = true }
+    let at = os.Playback.frame(c.player)
+    if a.playing && (at >= c.range.end || os.Playback.is_ended(c.player)) {
+        os.Playback.pause(c.player)
+        os.Playback.seek(c.player, c.range.start)
         a.playing = false
         layout(mut a)
     }
@@ -212,10 +208,10 @@ priv fn trim_tick(mut a: App) -> u32 needs { Running } fails { com.Failed } {
 pub fn toggle_play(mut a: App) needs { Running } {
     let .Some(c) = a.clip else { return }
     if a.playing {
-        c.player.pause()
+        os.Playback.pause(c.player)
     } else {
-        if c.at < c.range.start || c.at >= c.range.end - 1 { c.player.seek(c.range.start) }
-        c.player.play()
+        if c.at < c.range.start || c.at >= c.range.end - 1 { os.Playback.seek(c.player, c.range.start) }
+        os.Playback.play(c.player)
     }
     a.playing = !a.playing
     layout(mut a)
@@ -227,13 +223,13 @@ priv fn drag_strip(mut a: App, starting: bool) needs { Running } {
     let c = held
     if starting {
         a.grab = .Some(clip.grab_at(a.pointer.x, strip, c.range, ui.px(12, a.scale)))
-        c.player.pause()
+        os.Playback.pause(c.player)
         a.playing = false
     }
     if a.grab is .Some(grab) {
         let at = clip.frame_at(a.pointer.x, strip, c.range.count)
         c.range = c.range.trim(grab, at)
-        c.player.seek(match grab {
+        os.Playback.seek(c.player, match grab {
             .Start => c.range.start
             .End => c.range.end - 1
             .Seek => std.num.clamp(at, c.range.start, c.range.end - 1)
@@ -257,7 +253,7 @@ priv fn export(mut a: App, temp_only: bool) needs { Running } {
                 dest
             }
         } catch {
-            com.Failed { what, code } => {
+            os.Failed { what, code } => {
                 a.clip = .Some(c)
                 complain(a, "Could not save the video: $what ($code)")
                 return
@@ -268,18 +264,17 @@ priv fn export(mut a: App, temp_only: bool) needs { Running } {
                 return
             }
         }
-        let owner = if a.overlay is .Some(s) { s.hwnd } else { 0 }
-        if output.file_to_clipboard(owner, saved) {
+        if os.Clipboard.copy_file(a.overlay, saved) {
             track_clipboard(mut a, "")
         } else {
             complain(a, "Could not copy the video file")
         }
-        reveal(saved)
+        os.Desktop.reveal(saved)
         a.clip = .Some(c)
         close(mut a)
         return
     }
-    c.player.pause()
+    os.Playback.pause(c.player)
     a.playing = false
     a.export_temp = temp_only
     let out = try {
@@ -291,7 +286,7 @@ priv fn export(mut a: App, temp_only: bool) needs { Running } {
             output.new_path(true)?
         }
     } catch {
-        com.Failed { what, code } => {
+        os.Failed { what, code } => {
             a.export_temp = false
             a.clip = .Some(c)
             layout(mut a)
@@ -314,26 +309,22 @@ priv fn export(mut a: App, temp_only: bool) needs { Running } {
     if started is .Err(e) { complain(a, "Could not export the video: ${e.what} (${e.code})") }
 }
 
-priv fn reveal(path: str) needs { win.Api } {
-    let _ = win.Api.shell_open(0, win.wide("open"), win.wide("explorer.exe"), win.wide("/select,\"$path\""), 0, 1)
-}
-
 priv fn paint_strip(a: App) needs { Running } {
     let .Some(r) = ui.rect_of(a.panels, .Strip) else { return }
     let .Some(c) = a.clip else { return }
     let g = a.g
     let u = a.scale
-    draw.image(g, c.strip_picture, draw.rectf(r), draw.RectF { l: 0.0, t: 0.0, r: clip.STRIP_W.to_f32(), b: clip.THUMB_H.to_f32() }, true)
+    os.Draw.image(g, c.strip_picture, draw.rectf(r), draw.RectF { l: 0.0, t: 0.0, r: clip.STRIP_W.to_f32(), b: clip.THUMB_H.to_f32() }, true)
     let x = clip.x_of(c.range.start, r, c.range.count)
     let end = clip.x_of(c.range.end, r, c.range.count)
-    draw.fill(g, geo.Rect { w: x - r.x, ..r }, 0x141414, 0.8)
-    draw.fill(g, geo.Rect { x: end, w: r.right() - end, ..r }, 0x141414, 0.8)
+    os.Draw.fill(g, geo.Rect { w: x - r.x, ..r }, 0x141414, 0.8)
+    os.Draw.fill(g, geo.Rect { x: end, w: r.right() - end, ..r }, 0x141414, 0.8)
     let side = ui.px(7, u)
     let edge = ui.px(2, u)
-    draw.fill(g, geo.Rect { x, w: side, ..r }, g.accent, 1.0)
-    draw.fill(g, geo.Rect { x: end - side, w: side, ..r }, g.accent, 1.0)
-    draw.fill(g, geo.Rect { x, w: end - x, h: edge, ..r }, g.accent, 1.0)
-    draw.fill(g, geo.Rect { x, y: r.bottom() - edge, w: end - x, h: edge }, g.accent, 1.0)
+    os.Draw.fill(g, geo.Rect { x, w: side, ..r }, g.accent, 1.0)
+    os.Draw.fill(g, geo.Rect { x: end - side, w: side, ..r }, g.accent, 1.0)
+    os.Draw.fill(g, geo.Rect { x, w: end - x, h: edge, ..r }, g.accent, 1.0)
+    os.Draw.fill(g, geo.Rect { x, y: r.bottom() - edge, w: end - x, h: edge }, g.accent, 1.0)
     let head = clip.x_of(std.num.clamp(c.at, c.range.start, c.range.end), r, c.range.count)
-    draw.fill(g, geo.Rect { x: head - edge / 2, w: edge, ..r }, 0xffffff, 1.0)
+    os.Draw.fill(g, geo.Rect { x: head - edge / 2, w: edge, ..r }, 0xffffff, 1.0)
 }

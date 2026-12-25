@@ -1,0 +1,206 @@
+namespace win
+
+pub bundle Backend = {
+    Api, Thunks, com.Call, gpu.D3, draw.D2, capture.Rt, output.Wic, video.Mf, convert.Vp, audio.Wasapi, player.Engine, player.Listener,
+    os.Clock.Windows, os.Gpu.Windows, os.Draw.Windows, os.Overlay.Windows, os.Screen.Windows, os.Video.Windows,
+    os.Playback.Windows, os.Audio.Windows, os.Desktop.Windows, os.Clipboard.Windows, os.Worker.Windows,
+}
+
+const HIDDEN_FROM_CAPTURE: u32 = 0x11
+
+priv fn hwnd_of(owner: Option<os.Surface>) -> u64 { if owner is .Some(s) { s.win.hwnd } else { 0 } }
+
+pub layer os.Clock.Windows: os.Clock needs { Api } {
+    fn now() -> i64 { now() }
+    fn sleep(ms: u32) { Api.sleep(ms) }
+}
+
+pub layer os.Gpu.Windows: os.Gpu needs { com.Windows, gpu.D3 } {
+    fn open() -> os.Device fails { os.Failed } {
+        let g = gpu.open()?
+        os.Device { win: g, accent: g.accent }
+    }
+    fn close(g: os.Device) { g.win.close() }
+    fn is_lost(g: os.Device) -> bool { gpu.is_lost(g.win) }
+    fn texture(g: os.Device, w: i32, h: i32) -> u64 fails { os.Failed } { gpu.texture(g.win, w, h)? }
+    fn picture(g: os.Device, texture: u64) -> u64 fails { os.Failed } { gpu.bitmap(g.win, texture, false)? }
+    fn release(handle: u64) { com.release(handle) }
+    fn copy(g: os.Device, to: u64, x: i32, y: i32, from: u64, r: geo.Rect) { gpu.copy_at(g.win, to, x, y, from, r) }
+    fn read(g: os.Device, texture: u64, w: i32, h: i32) -> Vec<u8> fails { os.Failed } { gpu.read(g.win, texture, w, h)? }
+    fn begin(g: os.Device, texture: u64) fails { os.Failed } { gpu.begin(g.win, texture)? }
+    fn end(g: os.Device) fails { os.Failed } { gpu.end(g.win)? }
+    fn texture_hdr(g: os.Device, w: i32, h: i32) -> u64 fails { os.Failed } { gpu.texture_hdr(g.win, w, h)? }
+    fn picture_hdr(g: os.Device, texture: u64) -> u64 fails { os.Failed } { gpu.bitmap_hdr(g.win, texture, false)? }
+    fn begin_hdr(g: os.Device, texture: u64) fails { os.Failed } { gpu.begin_hdr(g.win, texture)? }
+    fn read_hdr(g: os.Device, texture: u64, w: i32, h: i32) -> Vec<u8> fails { os.Failed } { gpu.read_hdr(g.win, texture, w, h)? }
+    fn to_sdr(g: os.Device, texture: u64, w: i32, h: i32) -> u64 fails { os.Failed } { gpu.tonemap_to_sdr(g.win, texture, w, h)? }
+}
+
+pub layer os.Draw.Windows: os.Draw needs { draw.Drawing } {
+    fn clear(g: os.Device, c: u32, a: f32) { draw.clear(g.win, c, a) }
+    fn fill(g: os.Device, r: geo.Rect, c: u32, a: f32) { draw.fill(g.win, r, c, a) }
+    fn outline(g: os.Device, r: geo.Rect, radius: f32, w: f32, c: u32, a: f32) { draw.outline(g.win, r, radius, w, c, a) }
+    fn fill_round(g: os.Device, r: geo.Rect, radius: f32, c: u32, a: f32) { draw.fill_round(g.win, r, radius, c, a) }
+    fn dot(g: os.Device, p: draw.PointF, radius: f32, c: u32, a: f32) { draw.dot(g.win, p, radius, c, a) }
+    fn ring(g: os.Device, p: draw.PointF, radius: f32, w: f32, c: u32, a: f32) { draw.ring(g.win, p, radius, w, c, a) }
+    fn line(g: os.Device, a: draw.PointF, b: draw.PointF, w: f32, c: u32, alpha: f32) { draw.line(g.win, a, b, w, c, alpha) }
+    fn curve(g: os.Device, points: Vec<geo.Point>, w: f32, c: u32, a: f32) fails { os.Failed } { draw.curve(g.win, points, w, c, a)? }
+    fn image(g: os.Device, picture: u64, to: draw.RectF, from: draw.RectF, smooth: bool) { draw.image(g.win, picture, to, from, smooth) }
+    fn blur(g: os.Device, picture: u64, r: geo.Rect, sigma: f32) fails { os.Failed } { draw.blur(g.win, picture, r, sigma)? }
+    fn place(g: os.Device, scale: f32, x: f32, y: f32) { draw.place(g.win, scale, x, y) }
+    fn clip(g: os.Device, r: geo.Rect) { draw.clip(g.win, r) }
+    fn unclip(g: os.Device) { draw.unclip(g.win) }
+    fn label(g: os.Device, s: str, r: geo.Rect, size: f32, weight: u32, c: u32) fails { os.Failed } { draw.label(g.win, s, r, size, weight, c)? }
+    fn caption(g: os.Device, s: str, r: geo.Rect, size: f32, weight: u32, c: u32) fails { os.Failed } { draw.caption(g.win, s, r, size, weight, c)? }
+    fn icon(g: os.Device, code: u32, r: geo.Rect, size: f32, c: u32) fails { os.Failed } { draw.icon(g.win, code, r, size, c)? }
+    fn note(g: os.Device, s: str, at: geo.Point, size: f32, c: u32) fails { os.Failed } { draw.note(g.win, s, at, size, c)? }
+    fn measure(g: os.Device, s: str, size: f32, weight: u32) -> draw.PointF fails { os.Failed } { draw.measure(g.win, s, size, weight)? }
+}
+
+pub layer os.Overlay.Windows: os.Overlay needs { com.Windows, gpu.D3 } {
+    fn open(g: os.Device, area: geo.Rect, click_through: bool) -> os.Surface fails { os.Failed } {
+        os.Surface { win: gpu.surface(g.win, area, if click_through { gpu.PASS_THROUGH } else { 0 })?, area }
+    }
+    fn close(s: os.Surface) { s.win.close() }
+    fn begin(s: os.Surface, g: os.Device) fails { os.Failed } { s.win.begin(g.win)? }
+    fn end(s: os.Surface, g: os.Device, wait: bool) fails { os.Failed } { s.win.end(g.win, wait)? }
+    fn scale(s: os.Surface) -> f32 { Api.window_dpi(s.win.hwnd).to_f32() / 96.0 }
+    fn show(s: os.Surface) {
+        let _ = Api.set_window_pos(s.win.hwnd, -1, s.area.x, s.area.y, s.area.w, s.area.h, 0x40)
+        let _ = Api.set_foreground(s.win.hwnd)
+    }
+    fn show_quietly(s: os.Surface) {
+        let _ = Api.set_affinity(s.win.hwnd, HIDDEN_FROM_CAPTURE)
+        let _ = Api.show_window(s.win.hwnd, 4)
+    }
+    fn move_to(s: os.Surface, to: geo.Rect) { let _ = Api.set_window_pos(s.win.hwnd, -1, to.x, to.y, to.w, to.h, 0x50) }
+    fn hide(s: os.Surface) { let _ = Api.show_window(s.win.hwnd, 0) }
+}
+
+pub layer os.Screen.Windows: os.Screen needs { capture.Capturing } {
+    fn pointer() -> geo.Point {
+        let p = geo.Point { x: 0, y: 0 }
+        let _ = Api.cursor_pos(mut p)
+        p
+    }
+    fn monitor_at(p: geo.Point) -> os.Monitor {
+        let handle = Api.monitor_at((p.y.to_u32().to_u64() << 32) | p.x.to_u32().to_u64(), 2)
+        let none = Bounds { l: 0, t: 0, r: 0, b: 0 }
+        let info = MonitorInfo { size: 40, monitor: none, work: none, flags: 0 }
+        let _ = Api.monitor_info(handle, mut info)
+        let m = info.monitor
+        os.Monitor { handle, area: geo.Rect { x: m.l, y: m.t, w: m.r - m.l, h: m.b - m.t } }
+    }
+    fn still(g: os.Device, monitor: u64, hdr: bool) -> os.Still fails { os.Failed } { capture.best(g.win, monitor, hdr)? }
+    fn windows(screen: geo.Rect) -> Vec<windows.Window> { windows.list(screen) }
+    fn window_frame(handle: u64) -> geo.Rect { windows.frame(handle) }
+    fn is_minimized(handle: u64) -> bool { Api.is_iconic(handle) != 0 }
+    fn is_open(handle: u64) -> bool { Api.is_window(handle) != 0 }
+    fn start(g: os.Device, source: os.Source, hdr: bool) -> os.Session fails { os.Failed } {
+        let s = capture.open_hdr(g.win, source, true, hdr && capture.is_hdr_screen(source))?
+        os.Session { win: s, w: s.w, h: s.h, hdr: s.hdr }
+    }
+    fn pace(s: os.Session, fps: i64) { s.win.pace(fps) }
+    fn newest(s: os.Session, g: os.Device, area: geo.Rect) -> Option<u64> fails { os.Failed } { s.win.newest(g.win, area)? }
+    fn stop(s: os.Session) { s.win.close() }
+}
+
+pub layer os.Video.Windows: os.Video needs { video.Media } {
+    fn create(g: os.Device, path: str, w: i32, h: i32, prefs: settings.Values) -> os.Writer fails { os.Failed } {
+        let made = video.create_configured(g.win, path, w, h, prefs)?
+        os.Writer { win: made, fps: made.fps }
+    }
+    fn write_frame(w: os.Writer, g: os.Device, texture: u64, n: i64) fails { os.Failed } { w.win.frame(g.win, texture, n)? }
+    fn write_sound(w: os.Writer, samples: Vec<i16>, at: i64) fails { os.Failed } { w.win.sound(samples, at)? }
+    fn finish(w: os.Writer) fails { os.Failed } { w.win.finish()? }
+    fn abandon(w: os.Writer) { w.win.abandon() }
+    fn open(g: os.Device, path: str) -> os.Reader fails { os.Failed } {
+        let r = video.read(g.win, path)?
+        os.Reader { win: r, w: r.w, h: r.h, length: r.length, fps: r.fps }
+    }
+    fn seek(r: os.Reader, time: i64) fails { os.Failed } { r.win.seek(time)? }
+    fn next_frame(r: os.Reader) -> Option<video.Frame> fails { os.Failed } { r.win.frame()? }
+    fn next_sound(r: os.Reader) -> Option<video.Sound> fails { os.Failed } { r.win.sound()? }
+    fn show(r: os.Reader, f: video.Frame, g: os.Device, texture: u64) fails { os.Failed } { r.win.show(f, g.win, texture)? }
+    fn release_frame(f: video.Frame) { f.close() }
+    fn close(r: os.Reader) { r.win.close() }
+}
+
+pub layer os.Playback.Windows: os.Playback needs { player.Playing } {
+    fn open(g: os.Device, path: str, w: i32, h: i32, fps: i64) -> os.Player fails { os.Failed } {
+        let p = player.open_fps(g.win, path, w, h, fps)?
+        os.Player { win: p, texture: p.texture, w, h }
+    }
+    fn play(p: os.Player) { p.win.play() }
+    fn pause(p: os.Player) { p.win.pause() }
+    fn seek(p: os.Player, frame: i64) { p.win.seek(frame) }
+    fn frame(p: os.Player) -> i64 { p.win.frame() }
+    fn is_ended(p: os.Player) -> bool { p.win.is_ended() }
+    fn update(p: os.Player) -> bool { p.win.update() }
+    fn close(p: os.Player) { p.win.close() }
+}
+
+pub layer os.Audio.Windows: os.Audio needs { audio.Listening } {
+    fn open(microphone: bool) -> os.Input fails { os.Failed } { os.Input { win: audio.open(microphone)? } }
+    fn drain(mut i: os.Input, mut m: mixer.Mixer, origin: i64, keep: bool) -> bool { i.win.drain(mut m, origin, keep) }
+    fn close(i: os.Input) { i.win.close() }
+}
+
+pub layer os.Desktop.Windows: os.Desktop needs { com.Windows, Thunks } {
+    fn start(session: bool) -> Option<u64> fails { os.Failed } { start(session)? }
+    fn next_event() -> Option<os.Event> { next_event() }
+    fn wait(ms: u32) { wait(ms) }
+    fn rest(g: os.Device, child: Option<os.Child>) { if child is .Some(c) { wait_child(g.win, c.win) } else { rest(g.win) } }
+    fn settle() {
+        let _ = Api.compose()
+        let _ = Api.compose()
+    }
+    fn set_cursor(c: os.Cursor) {
+        let id: u64 = match c {
+            .Arrow => 32512
+            .Text => 32513
+            .Cross => 32515
+            .NwSe => 32642
+            .NeSw => 32643
+            .WestEast => 32644
+            .NorthSouth => 32645
+            .Move => 32646
+            .Hand => 32649
+        }
+        let _ = Api.set_cursor(Api.load_cursor(0, id))
+    }
+    fn open_tray(instance: u64) -> os.Tray fails { os.Failed } { os.Tray { win: open_tray(instance)? } }
+    fn close_tray(t: os.Tray) { t.win.close() }
+    fn use_shortcuts(t: os.Tray, v: settings.Values) -> Option<settings.Shortcut> { t.win.use_shortcuts(v) }
+    fn restart_as_admin(mut t: os.Tray, v: settings.Values) -> bool fails { os.Failed } { t.win.restart_as_admin(v)? }
+    fn alert(owner: Option<os.Surface>, text: str) { let _ = Api.message_box(hwnd_of(owner), wide(text), wide("Bloodsnap"), 0x10030) }
+    fn reveal(path: str) { let _ = Api.shell_open(0, wide("open"), wide("explorer.exe"), wide("/select,\"$path\""), 0, 1) }
+    fn folder(kind: os.Folder) -> str fails { os.Failed } { output.folder(kind)? }
+    fn local_time() -> os.LocalTime {
+        let t = SystemTime { year: 0, month: 0, weekday: 0, day: 0, hour: 0, minute: 0, second: 0, ms: 0 }
+        Api.local_time(mut t)
+        os.LocalTime {
+            year: t.year.to_i64(), month: t.month.to_i64(), day: t.day.to_i64(),
+            hour: t.hour.to_i64(), minute: t.minute.to_i64(), second: t.second.to_i64(),
+        }
+    }
+}
+
+pub layer os.Clipboard.Windows: os.Clipboard needs { output.Saving } {
+    fn encode_png(pixels: Vec<u8>, w: i32, h: i32, deep: bool) -> Vec<u8> fails { os.Failed } { output.encode_png(pixels, w, h, deep)? }
+    fn copy_image(owner: Option<os.Surface>, image: output.Image) fails { os.Failed } { output.to_clipboard(hwnd_of(owner), image)? }
+    fn copy_file(owner: Option<os.Surface>, path: str) -> bool { output.file_to_clipboard(hwnd_of(owner), path) }
+}
+
+pub layer os.Worker.Windows: os.Worker needs { Api } {
+    fn spawn(spec_path: str, stop: str) -> os.Child fails { os.Failed } { os.Child { win: spawn(spec_path, stop)? } }
+    fn is_done(c: os.Child) -> bool { c.win.wait_exit(0) }
+    fn stop(c: os.Child) { c.win.stop() }
+    fn quit(c: os.Child) { c.win.quit() }
+    fn wait_exit(c: os.Child, ms: u32) -> bool { c.win.wait_exit(ms) }
+    fn kill(c: os.Child) { c.win.kill() }
+    fn close(c: os.Child) { c.win.close() }
+    fn open_stop(name: str) -> u64 { open_stop(name) }
+    fn wait_stop(stop: u64, ms: u32) -> bool { wait_stop(stop, ms) }
+    fn close_stop(stop: u64) { let _ = Api.close_handle(stop) }
+}

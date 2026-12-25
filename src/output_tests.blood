@@ -1,0 +1,34 @@
+namespace output
+
+test "half_to_f32 decodes zero, normal, negative, subnormal, infinity and NaN values" {
+    assert half_to_f32(0x0000) == 0.0
+    assert half_to_f32(0x3800) == 0.5
+    assert half_to_f32(0x3c00) == 1.0
+    assert half_to_f32(0x4000) == 2.0
+    assert half_to_f32(0xbc00) == -1.0
+    assert half_to_f32(0x4a40) == 12.5
+    assert (half_to_f32(0x0001) - 5.9604645e-8).abs() < 1e-12
+    assert half_to_f32(0x7c00).is_infinite()
+    assert half_to_f32(0x7e00).is_nan()
+}
+
+test "scrgb_to_pq16 maps black, SDR white, 1000-nit highlight, and Rec.709 primaries accurately" {
+    let black = scrgb_to_pq16(0.0, 0.0, 0.0)
+    assert black.0 == 0 && black.1 == 0 && black.2 == 0
+
+    let sdr = scrgb_to_pq16(1.0, 1.0, 1.0)
+    assert sdr.0 == sdr.1 && sdr.1 == sdr.2
+    assert (sdr.0.to_i32() - 31841).abs() <= 2
+
+    let peak = scrgb_to_pq16(12.5, 12.5, 12.5)
+    assert peak.0 == peak.1 && peak.1 == peak.2
+    assert (peak.0.to_i32() - 49271).abs() <= 2
+
+    let red = scrgb_to_pq16(12.5, 0.0, 0.0)
+    assert (red.0.to_i32() - 45949).abs() <= 2
+    assert (red.1.to_i32() - 30897).abs() <= 2
+    assert (red.2.to_i32() - 22284).abs() <= 2
+
+    let non_finite = scrgb_to_pq16(std.f32.NAN, std.f32.INFINITY, -2.0)
+    assert non_finite.0 == 0 && non_finite.1 == 0 && non_finite.2 == 0
+}

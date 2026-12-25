@@ -1,0 +1,69 @@
+namespace win
+
+@derive(Copy)
+pub struct Child { process: u64 = 0, thread: u64 = 0, pid: u32 = 0, tid: u32 = 0, stop_event: u64 = 0 }
+
+const CREATE_NO_WINDOW: u32 = 0x0800_0000
+const EVENT_ACCESS: u32 = 0x0010_0002
+const WAIT_OBJECT_0: u32 = 0
+
+pub fn current_exe() -> str needs { Api } fails { os.Failed } {
+    let buf = Vec.filled<u16>(4096, 0)
+    let len = Api.module_path(0, mut buf, 4096)
+    if len == 0 || len >= 4096 {
+        fail os.Failed { what: "executable path", code: Api.last_error().to_i32() }
+    }
+    let path = std.sys.utf16_to_utf8(buf.slice(0, len.to_u64())) ?? ""
+    if path.is_empty() { fail os.Failed { what: "executable path", code: 0 } }
+    path
+}
+
+priv fn event_name(stop: str) -> Vec<u16> { wide("Local\\$stop") }
+
+pub fn spawn(spec_path: str, stop: str) -> Child needs { Api } fails { os.Failed } {
+    let exe = current_exe()?
+    let stop_event = Api.create_event(0, 0, 0, event_name(stop))
+    if stop_event == 0 {
+        fail os.Failed { what: "recording stop event", code: Api.last_error().to_i32() }
+    }
+    let cmd = wide("\"$exe\" ${worker.SESSION_FLAG} \"$spec_path\"")
+    let si = StartupInfo {}
+    let pi = ProcessInfo {}
+    if Api.create_process(wide(exe), mut cmd, 0, 0, 0, CREATE_NO_WINDOW, 0, 0, mut si, mut pi) == 0 {
+        let err = Api.last_error().to_i32()
+        let _ = Api.close_handle(stop_event)
+        fail os.Failed { what: "recording worker", code: err }
+    }
+    Child { process: pi.process, thread: pi.thread, pid: pi.pid, tid: pi.tid, stop_event }
+}
+
+pub fn Child.stop(c: Child) needs { Api } {
+    let _ = Api.allow_foreground(c.pid)
+    let _ = Api.set_event(c.stop_event)
+}
+
+pub fn Child.quit(c: Child) needs { Api } {
+    if c.tid != 0 { let _ = Api.post_thread(c.tid, QUIT, 0, 0) }
+}
+
+pub fn Child.wait_exit(c: Child, ms: u32) -> bool needs { Api } {
+    c.process == 0 || Api.wait_object(c.process, ms) == WAIT_OBJECT_0
+}
+
+pub fn Child.kill(c: Child) needs { Api } {
+    if c.process != 0 { let _ = Api.terminate_process(c.process, 1) }
+}
+
+pub fn Child.close(c: Child) needs { Api } {
+    if c.thread != 0 { let _ = Api.close_handle(c.thread) }
+    if c.process != 0 { let _ = Api.close_handle(c.process) }
+    if c.stop_event != 0 { let _ = Api.close_handle(c.stop_event) }
+}
+
+pub fn open_stop(stop: str) -> u64 needs { Api } { Api.open_event(EVENT_ACCESS, 0, event_name(stop)) }
+
+pub fn wait_stop(stop: u64, ms: u32) -> bool needs { Api } {
+    if stop != 0 { return Api.wait_handles(1, [stop], 0, ms, 0x4ff) == WAIT_OBJECT_0 }
+    let _ = Api.wait_input(0, 0, 0, ms, 0x4ff)
+    false
+}

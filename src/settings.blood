@@ -21,14 +21,21 @@ pub struct Values {
     microphone: bool = false
     copy_video: bool = false
     copy_shot: bool = true
-    quick_key: Shortcut = Shortcut { mods: 0, key: PRINT_SCREEN }
-    full_key: Shortcut = Shortcut { mods: CTRL, key: PRINT_SCREEN }
+    quick_key: Shortcut = default_key(true)
+    full_key: Shortcut = default_key(false)
 }
 
 pub const ALT: u32 = 1
 pub const CTRL: u32 = 2
 pub const SHIFT: u32 = 4
 pub const PRINT_SCREEN: u32 = 0x2c
+
+priv fn default_key(quick: bool) -> Shortcut {
+    match std.os.target() {
+        .MacOs => Shortcut { mods: CTRL | SHIFT, key: if quick { 0x31 } else { 0x32 } }
+        _ => Shortcut { mods: if quick { 0 } else { CTRL }, key: PRINT_SCREEN }
+    }
+}
 
 priv fn key_name(key: u32) -> str {
     match key {
@@ -58,8 +65,9 @@ priv fn key_name(key: u32) -> str {
 
 pub fn shortcut_name(s: Shortcut) -> str {
     let text = ""
-    if s.mods & CTRL != 0 { text.push("Ctrl+") }
-    if s.mods & ALT != 0 { text.push("Alt+") }
+    let mac = std.os.target() is .MacOs
+    if s.mods & CTRL != 0 { text.push(if mac { "Cmd+" } else { "Ctrl+" }) }
+    if s.mods & ALT != 0 { text.push(if mac { "Option+" } else { "Alt+" }) }
     if s.mods & SHIFT != 0 { text.push("Shift+") }
     text.push(key_name(s.key))
     text

@@ -21,39 +21,7 @@ priv fn u32_be(d: Vec<u8>, at: u64) -> u32 {
     (d[at].to_u32() << 24) | (d[at + 1].to_u32() << 16) | (d[at + 2].to_u32() << 8) | d[at + 3].to_u32()
 }
 
-test "half_to_f32 decodes zero, normal, negative, subnormal, infinity and NaN values" {
-    assert gpu.half_to_f32(0x0000) == 0.0
-    assert gpu.half_to_f32(0x3800) == 0.5
-    assert gpu.half_to_f32(0x3c00) == 1.0
-    assert gpu.half_to_f32(0x4000) == 2.0
-    assert gpu.half_to_f32(0xbc00) == -1.0
-    assert gpu.half_to_f32(0x4a40) == 12.5
-    assert (gpu.half_to_f32(0x0001) - 5.9604645e-8).abs() < 1e-12
-    assert gpu.half_to_f32(0x7c00).is_infinite()
-    assert gpu.half_to_f32(0x7e00).is_nan()
-}
-
-test "scrgb_to_pq16 maps black, SDR white, 1000-nit highlight, and Rec.709 primaries accurately" {
-    let black = output.scrgb_to_pq16(0.0, 0.0, 0.0)
-    assert black.0 == 0 && black.1 == 0 && black.2 == 0
-
-    let sdr = output.scrgb_to_pq16(1.0, 1.0, 1.0)
-    assert sdr.0 == sdr.1 && sdr.1 == sdr.2
-    assert (sdr.0.to_i32() - 31841).abs() <= 2
-
-    let peak = output.scrgb_to_pq16(12.5, 12.5, 12.5)
-    assert peak.0 == peak.1 && peak.1 == peak.2
-    assert (peak.0.to_i32() - 49271).abs() <= 2
-
-    let red = output.scrgb_to_pq16(12.5, 0.0, 0.0)
-    assert (red.0.to_i32() - 45949).abs() <= 2
-    assert (red.1.to_i32() - 30897).abs() <= 2
-    assert (red.2.to_i32() - 22284).abs() <= 2
-
-    let non_finite = output.scrgb_to_pq16(std.f32.NAN, std.f32.INFINITY, -2.0)
-    assert non_finite.0 == 0 && non_finite.1 == 0 && non_finite.2 == 0
-}
-
+@tag("windows")
 test "tonemap_to_sdr preserves SDR midtones and rolls off HDR highlights cleanly" {
     provide { std.sys.Host, std.Unsafe } {
         provide { win.Api, com.Call, gpu.D3, Upload } {
@@ -90,9 +58,10 @@ test "tonemap_to_sdr preserves SDR midtones and rolls off HDR highlights cleanly
     }
 }
 
+@tag("windows")
 test "png_hdr produces valid 16-bit HDR10 PNG with cICP chunk, no sRGB/gAMA conflict, and supports marks" {
     provide { std.sys.Host, std.Unsafe } {
-        provide { win.Api, com.Call, gpu.D3, draw.D2, output.Wic, Upload } {
+        provide { win.Backend, Upload } {
             let _ = com.Call.ro_init(1)
             let g = gpu.open()?
             let tex = gpu.texture_hdr(g, 8, 4)?
@@ -115,7 +84,7 @@ test "png_hdr produces valid 16-bit HDR10 PNG with cICP chunk, no sRGB/gAMA conf
             upload_fp16(g, tex, src, 8)
 
             let shot = geo.Rect { x: 0, y: 0, w: 8, h: 4 }
-            let data = output.png_hdr(g, tex, shot, [], 1.0)?
+            let data = output.png_hdr(os.Device { win: g, accent: 0 }, tex, shot, [], 1.0)?
             assert data.len() > 60
             assert data[0] == 0x89 && data[1] == 0x50 && data[2] == 0x4e && data[3] == 0x47
             assert u32_be(data, 8) == 13
@@ -139,11 +108,11 @@ test "png_hdr produces valid 16-bit HDR10 PNG with cICP chunk, no sRGB/gAMA conf
             }
             assert seen_idat && pos == data.len()
 
-            let cropped = output.png_hdr(g, tex, geo.Rect { x: 2, y: 1, w: 4, h: 2 }, [], 1.0)?
+            let cropped = output.png_hdr(os.Device { win: g, accent: 0 }, tex, geo.Rect { x: 2, y: 1, w: 4, h: 2 }, [], 1.0)?
             assert u32_be(cropped, 16) == 4 && u32_be(cropped, 20) == 2
             assert u32_be(cropped, 37) == 0x63494350
 
-            let marked = output.png_hdr(g, tex, shot, [.Box { rect: geo.Rect { x: 1, y: 1, w: 6, h: 2 }, color: 0xff0000 }], 1.0)?
+            let marked = output.png_hdr(os.Device { win: g, accent: 0 }, tex, shot, [.Box { rect: geo.Rect { x: 1, y: 1, w: 6, h: 2 }, color: 0xff0000 }], 1.0)?
             assert marked != data
             assert u32_be(marked, 33) == 4
             assert u32_be(marked, 45) == want_crc
@@ -151,6 +120,7 @@ test "png_hdr produces valid 16-bit HDR10 PNG with cICP chunk, no sRGB/gAMA conf
     }
 }
 
+@tag("windows")
 test "capture.still_hdr captures a monitor frame and hdr flag matches texture format" {
     provide { std.sys.Host, std.Unsafe } {
         provide { win.Api, com.Call, gpu.D3, capture.Rt } {
@@ -174,6 +144,7 @@ test "capture.still_hdr captures a monitor frame and hdr flag matches texture fo
 }
 
 @tag("gpu")
+@tag("windows")
 test "an HDR frame keeps its brightness in a standard H.264 video" {
     provide { std.sys.Host, std.Unsafe } {
         provide { win.Api, com.Call, gpu.D3, draw.D2, video.Mf, convert.Vp, Upload } {
@@ -195,7 +166,7 @@ test "an HDR frame keeps its brightness in a standard H.264 video" {
             defer r.close()
             let shown = gpu.texture(g, 320, 180)?
             defer com.release(shown)
-            let .Some(f) = r.frame()? else { fail com.Failed { what: "no frame", code: 0 } }
+            let .Some(f) = r.frame()? else { fail os.Failed { what: "no frame", code: 0 } }
             defer f.close()
             r.show(f, g, shown)?
             let got = gpu.read(g, shown, 320, 180)?[(90 * 320 + 160) * 4].to_i32()

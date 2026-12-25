@@ -33,11 +33,12 @@ test "spec and outcome round-trip including negative multi-monitor coordinates" 
     assert parse_outcome("clipboard_changed=1\n") == .None
 }
 
+@tag("windows")
 test "delegated recording closes pick overlay and records a clamped request without touching clipboard" {
     provide { std.sys.Host, std.Unsafe } {
-        provide { win.Api, com.Call, gpu.D3, draw.D2, capture.Rt, output.Wic, video.Mf, convert.Vp, audio.Wasapi, player.Engine, player.Listener } {
+        provide { win.Backend } {
             let _ = com.Call.ro_init(0)
-            let g = gpu.open()?
+            let g = os.Gpu.open()?
             let a = app.App {
                 g,
                 mode: .Pick,
@@ -61,11 +62,12 @@ test "delegated recording closes pick overlay and records a clamped request with
     }
 }
 
+@tag("windows")
 test "apply_outcome_state updates ink and preserves or replaces clipboard tracking on normal exit and crash" {
     provide { std.sys.Host, std.Unsafe } {
-        provide { win.Api, com.Call, gpu.D3, draw.D2, capture.Rt, output.Wic, video.Mf, convert.Vp, audio.Wasapi, player.Engine, player.Listener } {
+        provide { win.Backend } {
             let _ = com.Call.ro_init(0)
-            let g = gpu.open()?
+            let g = os.Gpu.open()?
             let old_clip = "C:\\temp\\old.mp4"
             let new_clip = "C:\\temp\\new.mp4"
 

@@ -37,21 +37,11 @@ pub struct Child { win: win.Child = win.Child {} }
 @derive(Copy)
 pub struct Monitor { handle: u64, area: geo.Rect }
 
-@derive(Copy)
-pub struct Window { handle: u64, rect: geo.Rect }
-
 @derive(Copy, Eq)
 pub enum Source { Monitor { handle: u64 }, Window { handle: u64 } }
 
 @derive(Copy)
 pub struct Still { texture: u64, hdr: u64 = 0, area: geo.Rect }
-
-@derive(Copy)
-pub struct Frame { sample: u64, time: i64 }
-
-pub struct Sound { samples: Vec<i16>, time: i64 }
-
-pub struct Image { pixels: Vec<u8>, w: i32, h: i32 }
 
 @derive(Copy)
 pub struct LocalTime { year: i64, month: i64, day: i64, hour: i64, minute: i64, second: i64 }
@@ -78,6 +68,7 @@ pub enum Event {
 }
 
 pub const FOREVER: u32 = 0xffff_ffff
+pub const MENU_FADE: u32 = 300
 
 pub service Clock {
     fn now() -> i64
@@ -141,7 +132,7 @@ pub service Screen {
     fn pointer() -> geo.Point
     fn monitor_at(p: geo.Point) -> Monitor
     fn still(g: Device, monitor: u64, hdr: bool) -> Still fails { Failed }
-    fn windows(screen: geo.Rect) -> Vec<Window>
+    fn windows(screen: geo.Rect) -> Vec<windows.Window>
     fn window_frame(handle: u64) -> geo.Rect
     fn is_minimized(handle: u64) -> bool
     fn is_open(handle: u64) -> bool
@@ -159,10 +150,10 @@ pub service Video {
     fn abandon(w: Writer)
     fn open(g: Device, path: str) -> Reader fails { Failed }
     fn seek(r: Reader, time: i64) fails { Failed }
-    fn next_frame(r: Reader) -> Option<Frame> fails { Failed }
-    fn next_sound(r: Reader) -> Option<Sound> fails { Failed }
-    fn show(r: Reader, f: Frame, g: Device, texture: u64) fails { Failed }
-    fn release_frame(f: Frame)
+    fn next_frame(r: Reader) -> Option<video.Frame> fails { Failed }
+    fn next_sound(r: Reader) -> Option<video.Sound> fails { Failed }
+    fn show(r: Reader, f: video.Frame, g: Device, texture: u64) fails { Failed }
+    fn release_frame(f: video.Frame)
     fn close(r: Reader)
 }
 
@@ -202,7 +193,7 @@ pub service Desktop {
 
 pub service Clipboard {
     fn encode_png(pixels: Vec<u8>, w: i32, h: i32, deep: bool) -> Vec<u8> fails { Failed }
-    fn copy_image(owner: Option<Surface>, image: Image) fails { Failed }
+    fn copy_image(owner: Option<Surface>, image: output.Image) fails { Failed }
     fn copy_file(owner: Option<Surface>, path: str) -> bool
 }
 

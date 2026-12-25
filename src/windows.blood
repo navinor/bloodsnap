@@ -1,37 +1,7 @@
 namespace windows
 
 @derive(Copy)
-pub struct Window { hwnd: u64, rect: geo.Rect }
-
-const CLOAKED: u32 = 14
-const FRAME: u32 = 9
-
-pub fn frame(hwnd: u64) -> geo.Rect needs { win.Api } {
-    let b = win.Bounds { l: 0, t: 0, r: 0, b: 0 }
-    let _ = win.Api.window_frame(hwnd, FRAME, mut b, 16)
-    geo.Rect { x: b.l, y: b.t, w: b.r - b.l, h: b.b - b.t }
-}
-
-priv fn is_pickable(hwnd: u64) -> bool needs { win.Api } {
-    if win.Api.is_visible(hwnd) == 0 || win.Api.is_iconic(hwnd) != 0 { return false }
-    if win.Api.window_long(hwnd, -20) & 0x20 != 0 { return false }
-    let cloak: u32 = 0
-    let _ = win.Api.window_cloak(hwnd, CLOAKED, mut cloak, 4)
-    cloak == 0
-}
-
-pub fn list(screen: geo.Rect) -> Vec<Window> needs { win.Api } {
-    let out: Vec<Window> = []
-    let hwnd = win.Api.top_window(0)
-    while hwnd != 0 {
-        if is_pickable(hwnd) {
-            let r = geo.intersect(frame(hwnd), screen)
-            if r.w > 8 && r.h > 8 { out.push(Window { hwnd, rect: r.offset(-screen.x, -screen.y) }) }
-        }
-        hwnd = win.Api.next_window(hwnd, 2)
-    }
-    out
-}
+pub struct Window { handle: u64, rect: geo.Rect }
 
 pub fn at(list: Vec<Window>, p: geo.Point) -> Option<Window> {
     for w in list {

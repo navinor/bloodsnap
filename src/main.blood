@@ -1,142 +1,63 @@
 namespace bloodsnap
 
-const HOTKEY: u32 = 0x312
-const QUIT: u32 = 0x12
-const TRAY_COMMAND: u32 = 0x111
-const TRAY_SET_VERSION: u32 = 4
-const TRAY_OPEN: u64 = 1
-const TRAY_QUIT: u64 = 2
-const TRAY_RECORD: u64 = 3
-const TRAY_SETTINGS: u64 = 4
-const WM_NULL: u32 = 0x0
-const WM_CONTEXTMENU: u32 = 0x7b
-const WM_LBUTTONDBLCLK: u32 = 0x203
-const TPM_RIGHTBUTTON: u32 = 0x2
-const TPM_RETURNCMD: u32 = 0x100
-const WAIT_TIMEOUT: u32 = 258
-const WAIT_INFINITE: u32 = 0xffff_ffff
-const ICON_ID: u64 = 101
-const MENU_FADE: u32 = 300
-const IDLE_AFTER: u32 = 5000
-
-priv fn register_class(class_name: str) needs { win.Api, win.Thunks, std.Unsafe } {
-    let name = win.wide(class_name)
-    let at = win.Api.global_alloc(0, name.len() * 2)
-    for i in 0..name.len() { std.ffi.MutPtr.from_raw<u16>(at).write_at(i, name[i]) }
-    let icon = win.Api.load_icon(win.Api.module(0), ICON_ID)
-    if icon == 0 { icon = win.Api.load_icon(0, 32512) }
-    let _ = win.Api.register_class(win.WndClass {
-        size: 80, style: 0, proc: win.Thunks.window_proc().raw(), class_extra: 0, window_extra: 0,
-        instance: win.Api.module(0), icon, cursor: 0, background: 0, menu: 0, name: at, small_icon: icon,
-    })
-}
-
-priv fn add_tray(hwnd: u64) -> win.TrayIcon needs { win.Api } {
-    let tip = win.wide("Bloodsnap")
-    let icon = win.Api.load_icon(win.Api.module(0), ICON_ID)
-    if icon == 0 { icon = win.Api.load_icon(0, 32512) }
-    let data = win.TrayIcon {
-        size: 976, hwnd, id: 1, flags: 0x7, callback: win.TRAY_MESSAGE,
-        icon, tip: [0; 128], state: 0, state_mask: 0,
-        info: [0; 256], timeout: 0, info_title: [0; 64], info_flags: 0,
-        guid: com.Guid { a: 0, b: 0, c: 0, d: [0; 8] }, balloon_icon: 0,
-    }
-    for i in 0..tip.len() { data.tip[i] = tip[i] }
-    let _ = win.Api.notify_icon(0, mut data)
-    data.timeout = 4
-    let _ = win.Api.notify_icon(TRAY_SET_VERSION, mut data)
-    data
-}
-
-priv fn remove_tray(mut data: win.TrayIcon) needs { win.Api } {
-    let _ = win.Api.notify_icon(2, mut data)
-}
-
-priv fn tray_menu(hwnd: u64) needs { win.Api } {
-    let menu = win.Api.create_menu()
-    if menu == 0 { return }
-    let _ = win.Api.append_menu(menu, 0, TRAY_OPEN, win.wide("Take a screenshot"))
-    let _ = win.Api.append_menu(menu, 0, TRAY_RECORD, win.wide("Start recording"))
-    let _ = win.Api.append_menu(menu, 0, TRAY_SETTINGS, win.wide("Settings"))
-    let _ = win.Api.append_menu(menu, 0, TRAY_QUIT, win.wide("Quit"))
-    let p = geo.Point { x: 0, y: 0 }
-    let _ = win.Api.cursor_pos(mut p)
-    let _ = win.Api.set_foreground(hwnd)
-    let picked = win.Api.track_menu(menu, TPM_RIGHTBUTTON | TPM_RETURNCMD, p.x, p.y, 0, hwnd, 0)
-    let _ = win.Api.post(hwnd, WM_NULL, 0, 0)
-    if picked != 0 { let _ = win.Api.post(hwnd, TRAY_COMMAND, picked.to_u64(), 0) }
-    let _ = win.Api.destroy_menu(menu)
-}
-
-priv fn start(mut a: app.App) needs { app.Running } fails { com.Failed } {
-    if gpu.is_lost(a.g) {
-        let fresh = gpu.open()?
-        a.g.close()
+priv fn start(mut a: app.App) needs { app.Running } fails { os.Failed } {
+    if os.Gpu.is_lost(a.g) {
+        let fresh = os.Gpu.open()?
+        os.Gpu.close(a.g)
         a.g = fresh
     }
     app.open(mut a)?
 }
 
 priv fn collect_if_done(mut a: app.App, mut child: Option<worker.Child>) needs { app.Running } {
-    if child is .Some(c) && c.is_done() {
+    if child is .Some(c) && os.Worker.is_done(c.process) {
         if child.take() is .Some(done) {
             worker.apply_outcome(mut a, done.collect())
         }
     }
 }
 
-priv fn handle(mut a: app.App, mut child: Option<worker.Child>, m: win.Msg) needs { app.Running } fails { com.Failed, std.sys.IoError } {
-    if m.id == HOTKEY {
-        collect_if_done(mut a, mut child)
-        if child is .Some(c) {
-            c.signal_stop()
-            return
+priv fn handle(mut a: app.App, mut child: Option<worker.Child>, e: os.Event) -> bool needs { app.Running } fails { os.Failed, std.sys.IoError } {
+    match e {
+        .Quit => return false
+        .Shortcut { quick, keys } => {
+            collect_if_done(mut a, mut child)
+            if child is .Some(c) {
+                os.Worker.stop(c.process)
+            } else if a.mode == .Idle {
+                a.quick_shot = quick
+                start(mut a)?
+            } else if a.mode == .Countdown {
+                app.close(mut a)
+            } else if a.mode == .Record {
+                app.stop_recording(mut a)?
+            } else {
+                app.set_shortcut(mut a, keys)
+            }
         }
-        if a.mode == .Idle {
-            a.quick_shot = m.wparam == app.QUICK_HOTKEY
-            start(mut a)?
-        } else if a.mode == .Countdown {
-            app.close(mut a)
-        } else if a.mode == .Record {
-            app.stop_recording(mut a)?
-        } else {
-            app.set_shortcut(mut a, settings.Shortcut { mods: (m.lparam & 7).to_u32(), key: ((m.lparam >> 16) & 0xffff).to_u32() })
+        .Tray(command) => {
+            collect_if_done(mut a, mut child)
+            if child.is_some() { return true }
+            if command == .RestartAsAdmin {
+                app.close(mut a)
+                return !os.Desktop.restart_as_admin(mut a.tray, a.settings)?
+            }
+            if a.mode == .Idle {
+                os.Clock.sleep(os.MENU_FADE)
+                start(mut a)?
+            }
+            if command == .Record && a.mode == .Pick { app.act(mut a, .Record)? }
+            if command == .Settings && a.mode == .Pick { app.act(mut a, .Settings)? }
         }
-        return
+        _ => app.handle_input(mut a, e)?
     }
-    if m.id == win.TRAY_EVENT {
-        let event = m.wparam.to_u32()
-        if event == WM_CONTEXTMENU { tray_menu(m.hwnd) }
-        if event == WM_LBUTTONDBLCLK { let _ = win.Api.post(m.hwnd, TRAY_COMMAND, TRAY_OPEN, 0) }
-        return
-    }
-    if m.id == TRAY_COMMAND {
-        let command = m.wparam & 0xffff
-        if command == TRAY_QUIT {
-            let _ = win.Api.post(0, QUIT, 0, 0)
-            return
-        }
-        collect_if_done(mut a, mut child)
-        if child.is_some() { return }
-        if a.mode == .Idle {
-            win.Api.sleep(MENU_FADE)
-            start(mut a)?
-        }
-        if command == TRAY_RECORD && a.mode == .Pick { app.act(mut a, .Record)? }
-        if command == TRAY_SETTINGS && a.mode == .Pick { app.act(mut a, .Settings)? }
-        return
-    }
-    app.handle_input(mut a, m)?
+    true
 }
 
-priv fn turn(mut a: app.App, mut child: Option<worker.Child>) -> bool needs { app.Running } fails { com.Failed, std.sys.IoError } {
+priv fn turn(mut a: app.App, mut child: Option<worker.Child>) -> bool needs { app.Running } fails { os.Failed, std.sys.IoError } {
     collect_if_done(mut a, mut child)
-    let m = win.Msg { hwnd: 0, id: 0, wparam: 0, lparam: 0, time: 0, x: 0, y: 0 }
-    while win.Api.peek(mut m, 0, 0, 0, 1) != 0 {
-        if m.id == QUIT { return false }
-        handle(mut a, mut child, m)?
-        let _ = win.Api.translate(m)
-        let _ = win.Api.dispatch(m)
+    while os.Desktop.next_event() is .Some(e) {
+        if !handle(mut a, mut child, e)? { return false }
     }
     if a.record_request.take() is .Some(req) {
         child = .Some(worker.spawn(req, a.ink, a.settings_path)?)
@@ -154,69 +75,35 @@ priv fn turn(mut a: app.App, mut child: Option<worker.Child>) -> bool needs { ap
     } else if a.dirty && a.mode != .Idle {
         app.paint(mut a)?
     } else if a.mode is .Countdown | .Record | .Trim {
-        let _ = win.Api.wait_input(0, 0, 0, wait, 0x4ff)
+        os.Desktop.wait(wait)
     } else if a.mode == .Idle {
-        if child is .Some(c) {
-            wait_child(a.g, c)
-        } else {
-            rest(a.g)
-        }
+        os.Desktop.rest(a.g, if child is .Some(c) { .Some(c.process) } else { .None })
     } else {
-        let _ = win.Api.wait_message()
+        os.Desktop.wait(os.FOREVER)
     }
     true
 }
 
-priv fn wait_child(g: gpu.Device, c: worker.Child) needs { com.Windows } {
-    let _ = win.Api.coarse_timer(1)
-    if win.Api.wait_handles(1, [c.process], 0, IDLE_AFTER, 0x4ff) == WAIT_TIMEOUT {
-        gpu.trim(g)
-        let _ = win.Api.trim_memory(-1, -1, -1)
-        let _ = win.Api.wait_handles(1, [c.process], 0, WAIT_INFINITE, 0x4ff)
-    }
-    let _ = win.Api.fine_timer(1)
-}
-
-priv fn rest(g: gpu.Device) needs { com.Windows } {
-    let _ = win.Api.coarse_timer(1)
-    if win.Api.wait_input(0, 0, 0, IDLE_AFTER, 0x4ff) == WAIT_TIMEOUT {
-        gpu.trim(g)
-        let _ = win.Api.trim_memory(-1, -1, -1)
-        let _ = win.Api.wait_message()
-    }
-    let _ = win.Api.fine_timer(1)
-}
-
-priv fn run() needs { app.Running, win.Thunks, std.sys.Env } fails { com.Failed } {
-    let users: [u32; 2] = [0; 2]
-    if win.Api.console_users(mut users, 2) == 1 { let _ = win.Api.free_console() }
-    let _ = win.Api.dpi_aware(-4)
+priv fn run() needs { app.Running, std.sys.Env } fails { os.Failed } {
     if worker.session_arg() is .Some(spec_path) {
-        com.ok(com.Call.ro_init(0), "Windows runtime")?
-        let _ = win.Api.fine_timer(1)
-        register_class("BloodsnapSurface")
+        let _ = os.Desktop.start(true)?
         worker.run_session(spec_path)?
         return
     }
-    let _ = win.Api.create_mutex(0, 0, win.wide("BloodsnapInstance"))
-    if win.Api.last_error() == 183 { return }
-    com.ok(com.Call.ro_init(0), "Windows runtime")?
-    let _ = win.Api.fine_timer(1)
+    let .Some(instance) = os.Desktop.start(false)? else { return }
     let _ = output.cleanup_other_temp("")
-    register_class("BloodsnapSurface")
-    let settings_path = "${output.folder(output.LOCAL_DATA)?}\\Bloodsnap\\settings.ini"
-    let a = app.App { g: gpu.open()?, settings: settings.load(settings_path), settings_path, delegate_record: true }
+    let settings_path = output.app_dir("settings.ini")?
+    let g = os.Gpu.open()?
+    let a = app.App { g, settings: settings.load(settings_path), settings_path, tray: os.Desktop.open_tray(instance)?, delegate_record: true }
     let child: Option<worker.Child> = .None
-    let tray_hwnd = win.Api.create_window(0, win.wide("BloodsnapSurface"), win.wide("Bloodsnap"), 0x80000000, 0, 0, 0, 0, 0, 0, win.Api.module(0), 0)
-    if tray_hwnd == 0 { fail com.Failed { what: "tray window", code: win.Api.last_error().to_i32() } }
-    let tray = add_tray(tray_hwnd)
-    if app.use_shortcuts(a.settings) is .Some(taken) {
-        app.complain(a, "${settings.shortcut_name(taken)} is already used by another app. Right-click the Bloodsnap icon and open Settings to pick another shortcut.")
+    if os.Desktop.use_shortcuts(a.tray, a.settings) is .Some(taken) {
+        let click = if std.os.target() is .MacOs { "Click the Bloodsnap icon in the menu bar" } else { "Right-click the Bloodsnap icon" }
+        app.complain(a, "${settings.shortcut_name(taken)} is already used by another app. $click and open Settings to pick another shortcut.")
     }
     let running = true
     while running {
         try { running = turn(mut a, mut child)? } catch {
-            com.Failed { what, code } => {
+            os.Failed { what, code } => {
                 app.close(mut a)
                 app.complain(a, "$what ($code)")
             }
@@ -227,30 +114,34 @@ priv fn run() needs { app.Running, win.Thunks, std.sys.Env } fails { com.Failed 
         }
     }
     if child.take() is .Some(c) {
-        c.request_quit()
-        if !c.wait_exit(2000) {
-            c.terminate()
-            let _ = c.wait_exit(1000)
+        os.Worker.quit(c.process)
+        if !os.Worker.wait_exit(c.process, 2000) {
+            os.Worker.kill(c.process)
+            let _ = os.Worker.wait_exit(c.process, 1000)
         }
         let _ = c.collect()
     }
     app.close(mut a)
     let _ = output.cleanup_other_temp("")
-    remove_tray(mut tray)
-    let _ = win.Api.destroy_window(tray_hwnd)
+    os.Desktop.close_tray(a.tray)
+}
+
+priv fn launch() -> u8 needs { app.Running, std.sys.Env } {
+    try { run()?; 0 } catch {
+        os.Failed { what, code } => {
+            os.Desktop.alert(.None, "$what ($code)")
+            1
+        }
+    }
 }
 
 pub fn main() -> u8 {
     provide { std.sys.Host, std.Unsafe } {
-        provide {
-            win.Api, win.Thunks, com.Call, gpu.D3, draw.D2, capture.Rt, output.Wic,
-            video.Mf, convert.Vp, audio.Wasapi, player.Engine, player.Listener,
-        } {
-            try { run()?; 0 } catch {
-                com.Failed { what, code } => {
-                    let _ = win.Api.message_box(0, win.wide("$what ($code)"), win.wide("Bloodsnap"), 0x10030)
-                    1
-                }
+        match std.os.target() {
+            .Windows => provide { win.Backend } { launch() }
+            _ => {
+                std.sys.Stdio.eprintln("Bloodsnap does not run on this system yet")
+                1
             }
         }
     }

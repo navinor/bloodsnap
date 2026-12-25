@@ -49,21 +49,21 @@ pub fn is_blank(m: Mark) -> bool {
     }
 }
 
-pub fn draw_one(g: gpu.Device, m: Mark, picture: u64, unit: f32) needs { draw.Drawing } fails { com.Failed } {
+pub fn draw_one(g: os.Device, m: Mark, picture: u64, unit: f32) needs { os.Draw } fails { os.Failed } {
     match m {
         .Stroke { points, color, highlight } => {
             let w = if highlight { 18.0 * unit } else { 3.0 * unit }
-            draw.curve(g, points, w, color, if highlight { 0.42 } else { 1.0 })?
+            os.Draw.curve(g, points, w, color, if highlight { 0.42 } else { 1.0 })?
         }
         .Arrow { from, to, color } => arrow(g, draw.center(from), draw.center(to), color, unit)
-        .Box { rect, color } => draw.outline(g, rect.inset(ui.px(2, unit)), 2.0 * unit, 3.0 * unit, color, 1.0)
-        .Text { at, text, color } => draw.note(g, text, at, 20.0 * unit, color)?
-        .Blur(rect) => draw.blur(g, picture, rect, 12.0 * unit)?
+        .Box { rect, color } => os.Draw.outline(g, rect.inset(ui.px(2, unit)), 2.0 * unit, 3.0 * unit, color, 1.0)
+        .Text { at, text, color } => os.Draw.note(g, text, at, 20.0 * unit, color)?
+        .Blur(rect) => os.Draw.blur(g, picture, rect, 12.0 * unit)?
         .Crop(_) => {}
     }
 }
 
-priv fn arrow(g: gpu.Device, a: draw.PointF, b: draw.PointF, color: u32, unit: f32) needs { draw.Drawing } {
+priv fn arrow(g: os.Device, a: draw.PointF, b: draw.PointF, color: u32, unit: f32) needs { os.Draw } {
     let dx = b.x - a.x
     let dy = b.y - a.y
     let len = (dx * dx + dy * dy).sqrt()
@@ -72,7 +72,7 @@ priv fn arrow(g: gpu.Device, a: draw.PointF, b: draw.PointF, color: u32, unit: f
     let ux = dx / len * head
     let uy = dy / len * head
     let w = 4.0 * unit
-    draw.line(g, a, b, w, color, 1.0)
-    draw.line(g, b, draw.PointF { x: b.x - ux * 0.82 + uy * 0.57, y: b.y - uy * 0.82 - ux * 0.57 }, w, color, 1.0)
-    draw.line(g, b, draw.PointF { x: b.x - ux * 0.82 - uy * 0.57, y: b.y - uy * 0.82 + ux * 0.57 }, w, color, 1.0)
+    os.Draw.line(g, a, b, w, color, 1.0)
+    os.Draw.line(g, b, draw.PointF { x: b.x - ux * 0.82 + uy * 0.57, y: b.y - uy * 0.82 - ux * 0.57 }, w, color, 1.0)
+    os.Draw.line(g, b, draw.PointF { x: b.x - ux * 0.82 - uy * 0.57, y: b.y - uy * 0.82 + ux * 0.57 }, w, color, 1.0)
 }

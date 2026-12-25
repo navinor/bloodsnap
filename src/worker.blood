@@ -1,10 +1,6 @@
 namespace worker
 
 pub const SESSION_FLAG: str = "--record-session"
-const QUIT: u32 = 0x12
-const CREATE_NO_WINDOW: u32 = 0x0800_0000
-const EVENT_ACCESS: u32 = 0x0010_0002
-const WAIT_OBJECT_0: u32 = 0
 
 @derive(Eq)
 pub struct Spec {
@@ -12,7 +8,7 @@ pub struct Spec {
     screen: geo.Rect
     area: geo.Rect
     dpi: u32
-    source: capture.Source
+    source: os.Source
     wanted: geo.Rect
     ink: u32
     settings_path: str
@@ -28,11 +24,7 @@ pub struct Outcome {
 }
 
 pub struct Child {
-    process: u64
-    thread: u64
-    pid: u32
-    tid: u32
-    stop_event: u64
+    process: os.Child
     spec_path: str
     result_path: str
 }
@@ -40,21 +32,6 @@ pub struct Child {
 pub fn session_arg() -> Option<str> needs { std.sys.Env } {
     let args = std.os.args()
     if args.len() == 2 && args[0] == SESSION_FLAG { .Some(args[1].clone()) } else { .None }
-}
-
-pub fn current_exe() -> str needs { win.Api } fails { com.Failed } {
-    let buf = Vec.filled<u16>(4096, 0)
-    let len = win.Api.module_path(0, mut buf, 4096)
-    if len == 0 || len >= 4096 {
-        fail com.Failed { what: "executable path", code: win.Api.last_error().to_i32() }
-    }
-    let path = std.sys.utf16_to_utf8(buf.slice(0, len.to_u64())) ?? ""
-    if path.is_empty() { fail com.Failed { what: "executable path", code: 0 } }
-    path
-}
-
-pub fn sessions_dir() -> str needs { com.Windows } fails { com.Failed } {
-    "${output.folder(output.LOCAL_DATA)?}\\Bloodsnap\\sessions"
 }
 
 priv fn show_rect(r: geo.Rect) -> str { "${r.x} ${r.y} ${r.w} ${r.h}" }
@@ -147,10 +124,10 @@ pub fn save_spec(path: str, s: Spec) needs { std.sys.Fs } fails { std.sys.IoErro
     std.sys.Fs.write(normalized, std.bytes.of_str(format_spec(s)))?
 }
 
-pub fn load_spec(path: str) -> Spec needs { std.sys.Fs } fails { com.Failed } {
+pub fn load_spec(path: str) -> Spec needs { std.sys.Fs } fails { os.Failed } {
     let normalized = normalize(path)
-    let bytes = std.sys.Fs.read_regular_bounded(normalized, 16384) ?? fail com.Failed { what: "recording session file", code: 0 }
-    parse_spec(bytes.into_str_lossy()) ?? fail com.Failed { what: "recording session parameters", code: 0 }
+    let bytes = std.sys.Fs.read_regular_bounded(normalized, 16384) ?? fail os.Failed { what: "recording session file", code: 0 }
+    parse_spec(bytes.into_str_lossy()) ?? fail os.Failed { what: "recording session parameters", code: 0 }
 }
 
 pub fn save_outcome(path: str, o: Outcome) needs { std.sys.Fs } {
@@ -171,22 +148,14 @@ priv fn remove_quiet(path: str) needs { std.sys.Fs } {
     let _ = try std.sys.Fs.remove(normalize(path))
 }
 
-pub fn spawn(req: app.RecordRequest, ink: u32, settings_path: str) -> Child needs { com.Windows, std.sys.Fs } fails { com.Failed, std.sys.IoError } {
-    spawn_with(current_exe()?, sessions_dir()?, req, ink, settings_path)?
-}
-
-pub fn spawn_with(exe: str, dir: str, req: app.RecordRequest, ink: u32, settings_path: str) -> Child needs { com.Windows, std.sys.Fs } fails { com.Failed, std.sys.IoError } {
+pub fn spawn(req: app.RecordRequest, ink: u32, settings_path: str) -> Child needs { app.Running } fails { os.Failed, std.sys.IoError } {
+    let dir = output.app_dir("sessions")?
     std.sys.Fs.make_dir_all(normalize(dir))?
-    let pid = win.Api.current_pid()
-    let stamp = win.now()
-    let event_name = "Local\\BloodsnapStop_${pid}_${stamp}"
-    let spec_path = "$dir\\req_${pid}_${stamp}.txt"
-    let result_path = "$dir\\res_${pid}_${stamp}.txt"
-    let stop_event = win.Api.create_event(0, 0, 0, win.wide(event_name))
-    if stop_event == 0 {
-        fail com.Failed { what: "recording stop event", code: win.Api.last_error().to_i32() }
-    }
-    let spec = Spec {
+    let stamp = "${std.os.current_pid()}_${os.Clock.now()}"
+    let stop_event = "BloodsnapStop_$stamp"
+    let spec_path = os.join(dir, "req_$stamp.txt")
+    let result_path = os.join(dir, "res_$stamp.txt")
+    save_spec(spec_path, Spec {
         monitor: req.monitor,
         screen: req.screen,
         area: req.area,
@@ -195,51 +164,15 @@ pub fn spawn_with(exe: str, dir: str, req: app.RecordRequest, ink: u32, settings
         wanted: req.wanted,
         ink,
         settings_path: settings_path.clone(),
-        stop_event: event_name,
+        stop_event: stop_event.clone(),
         result_path: result_path.clone(),
-    }
-    let wrote = try save_spec(spec_path, spec)
-    if wrote is .Err(e) {
-        let _ = win.Api.close_handle(stop_event)
-        fail e
-    }
-    let cmd = win.wide("\"$exe\" $SESSION_FLAG \"$spec_path\"")
-    let si = win.StartupInfo {}
-    let pi = win.ProcessInfo {}
-    if win.Api.create_process(win.wide(exe), mut cmd, 0, 0, 0, CREATE_NO_WINDOW, 0, 0, mut si, mut pi) == 0 {
-        let err = win.Api.last_error().to_i32()
-        let _ = win.Api.close_handle(stop_event)
-        remove_quiet(spec_path)
-        fail com.Failed { what: "recording worker", code: err }
-    }
-    Child { process: pi.process, thread: pi.thread, pid: pi.pid, tid: pi.tid, stop_event, spec_path, result_path }
+    })?
+    errdefer remove_quiet(spec_path)
+    Child { process: os.Worker.spawn(spec_path, stop_event)?, spec_path, result_path }
 }
 
-pub fn Child.is_done(c: Child) -> bool needs { win.Api } {
-    c.process == 0 || win.Api.wait_object(c.process, 0) == WAIT_OBJECT_0
-}
-
-pub fn Child.signal_stop(c: Child) needs { win.Api } {
-    let _ = win.Api.allow_foreground(c.pid)
-    let _ = win.Api.set_event(c.stop_event)
-}
-
-pub fn Child.request_quit(c: Child) needs { win.Api } {
-    if c.tid != 0 { let _ = win.Api.post_thread(c.tid, QUIT, 0, 0) }
-}
-
-pub fn Child.wait_exit(c: Child, ms: u32) -> bool needs { win.Api } {
-    c.process == 0 || win.Api.wait_object(c.process, ms) == WAIT_OBJECT_0
-}
-
-pub fn Child.terminate(c: Child) needs { win.Api } {
-    if c.process != 0 { let _ = win.Api.terminate_process(c.process, 1) }
-}
-
-pub fn Child.collect(c: Child) -> Option<Outcome> needs { win.Api, std.sys.Fs } {
-    if c.thread != 0 { let _ = win.Api.close_handle(c.thread) }
-    if c.process != 0 { let _ = win.Api.close_handle(c.process) }
-    if c.stop_event != 0 { let _ = win.Api.close_handle(c.stop_event) }
+pub fn Child.collect(c: Child) -> Option<Outcome> needs { os.Worker, std.sys.Fs } {
+    os.Worker.close(c.process)
     let outcome = load_outcome(c.result_path)
     remove_quiet(c.spec_path)
     remove_quiet(c.result_path)
@@ -265,7 +198,7 @@ pub fn apply_outcome(mut a: app.App, outcome: Option<Outcome>) needs { app.Runni
     let _ = output.cleanup_other_temp(a.clipboard_file)
 }
 
-priv fn handle_stop(mut a: app.App) needs { app.Running } fails { com.Failed, std.sys.IoError } {
+priv fn handle_stop(mut a: app.App) needs { app.Running } fails { os.Failed, std.sys.IoError } {
     if a.mode == .Countdown {
         app.close(mut a)
     } else if a.mode == .Record {
@@ -273,11 +206,11 @@ priv fn handle_stop(mut a: app.App) needs { app.Running } fails { com.Failed, st
     }
 }
 
-pub fn run_session(spec_path: str) needs { app.Running } fails { com.Failed } {
+pub fn run_session(spec_path: str) needs { app.Running } fails { os.Failed } {
     let spec = load_spec(spec_path)?
-    let stop_event = if spec.stop_event.is_empty() { 0 } else { win.Api.open_event(EVENT_ACCESS, 0, win.wide(spec.stop_event)) }
-    defer if stop_event != 0 { let _ = win.Api.close_handle(stop_event) }
-    let g = gpu.open()?
+    let stop = if spec.stop_event.is_empty() { 0 } else { os.Worker.open_stop(spec.stop_event) }
+    defer if stop != 0 { os.Worker.close_stop(stop) }
+    let g = os.Gpu.open()?
     let prefs = if spec.settings_path.is_empty() { settings.Values {} } else { settings.load(spec.settings_path) }
     let scale = if spec.dpi > 0 { spec.dpi.to_f32() / 96.0 } else { 1.0 }
     let a = app.App {
@@ -295,35 +228,26 @@ pub fn run_session(spec_path: str) needs { app.Running } fails { com.Failed } {
         app.start_recording(mut a, spec.source, spec.wanted)?
         let running = true
         while running && a.mode != .Idle {
-            let m = win.Msg { hwnd: 0, id: 0, wparam: 0, lparam: 0, time: 0, x: 0, y: 0 }
-            while win.Api.peek(mut m, 0, 0, 0, 1) != 0 {
-                if m.id == QUIT {
+            while os.Desktop.next_event() is .Some(e) {
+                if e is .Quit {
                     running = false
                     break
                 }
-                app.handle_input(mut a, m)?
-                let _ = win.Api.translate(m)
-                let _ = win.Api.dispatch(m)
+                app.handle_input(mut a, e)?
             }
             if !running || a.mode == .Idle { break }
-            if stop_event != 0 && win.Api.wait_object(stop_event, 0) == WAIT_OBJECT_0 {
-                handle_stop(mut a)?
-            }
+            if stop != 0 && os.Worker.wait_stop(stop, 0) { handle_stop(mut a)? }
             if a.mode == .Idle { break }
             let wait = app.tick(mut a)?
             if a.mode == .Idle { break }
             if a.dirty {
                 app.paint(mut a)?
-            } else if stop_event != 0 {
-                if win.Api.wait_handles(1, [stop_event], 0, wait, 0x4ff) == WAIT_OBJECT_0 {
-                    handle_stop(mut a)?
-                }
-            } else {
-                let _ = win.Api.wait_input(0, 0, 0, wait, 0x4ff)
+            } else if os.Worker.wait_stop(stop, wait) {
+                handle_stop(mut a)?
             }
         }
     } catch {
-        com.Failed { what, code } => {
+        os.Failed { what, code } => {
             app.close(mut a)
             app.complain(a, "$what ($code)")
         }

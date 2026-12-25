@@ -26,6 +26,15 @@ The steps use Linux. macOS is the same with `macos` and `.MacOs`.
 
 `blood check` covers all systems at once, so it must pass on each of them. Tests that call Windows carry `@tag("windows")`. Elsewhere, run `blood test --skip-tag gpu --skip-tag windows`. Give yours `@tag("linux")` and add the matching skip to the other systems' CI.
 
+## Differences in shared code
+
+Small differences are a `match std.os.target()` in shared code, not an operation:
+
+- **Default shortcuts.** `PrtSc` and `Ctrl+PrtSc`, or `Cmd+Shift+1` and `Cmd+Shift+2` on macOS.
+- **Key names.** `settings.shortcut_name`.
+- **HDR switch.** Only on Windows.
+- **Path separator.** `os.join`.
+
 ## Rules for every service
 
 - **Threads.** Everything is called from the main thread. Callbacks from the system may run on other threads, but they must not call shared code.
@@ -60,7 +69,7 @@ A `Device` owns everything needed to draw. A CPU renderer is fine. `accent` is t
 | `begin(g, texture)` | Points all `Draw` calls at `texture`. Never nested. |
 | `end(g)` | Finishes the drawing. Reports errors from the `Draw` calls since `begin`, which have no other way to fail. |
 
-`texture_hdr`, `picture_hdr`, `begin_hdr`, `read_hdr` and `to_sdr` have default bodies that fail. Leave them out if you never return an HDR `Still` or `Session`, because then nothing calls them. HDR textures are RGBA half floats in linear scRGB, where 1.0 is 80 nits.
+HDR capture is Windows only for now. Settings hides its switch on other systems, but an old settings file can still ask for it, so ignore `hdr` and `prefs.hdr` and never return an HDR `Still` or `Session`. Then nothing calls `texture_hdr`, `picture_hdr`, `begin_hdr`, `read_hdr` and `to_sdr`, and you can leave them out: their default bodies fail. HDR textures are RGBA half floats in linear scRGB, where 1.0 is 80 nits.
 
 ## Draw
 
@@ -170,7 +179,7 @@ If `open` fails, the recording goes on without that sound.
 | `rest(g, child)` | The app is idle. Sleeps until there is an event or `child` ends. A good place to give back memory. |
 | `settle()` | Waits until closed overlays are gone from the screen, so a capture can't contain them. |
 | `set_cursor(c)` | The pointer shape over the overlay. |
-| `open_tray(instance) -> Tray` | The icon, its tooltip, and its menu. The menu sends `Event.Tray`, and Quit sends `Event.Quit`. |
+| `open_tray(instance) -> Tray` | The icon, its tooltip, and its menu: Take a screenshot, Start recording, Settings, Quit. The menu sends `Event.Tray`, and Quit sends `Event.Quit`. |
 | `close_tray(t)` | |
 | `use_shortcuts(t, v) -> Option<settings.Shortcut>` | Replaces both global shortcuts with `v.quick_key` and `v.full_key`. Returns one that couldn't be registered. |
 | `restart_as_admin(mut t, v) -> bool` | Windows only. The default body returns false. |
@@ -182,10 +191,10 @@ If `open` fails, the recording goes on without that sound.
 ### Events
 
 - `Move`, `Down`, `Up`: the left button and the pointer, relative to the overlay under it, in physical pixels. Keep sending them while the button is held outside the overlay.
-- `Key { code, mods, down }`: `code` is a Windows virtual-key number, on every system. The app uses Esc 27, Tab 9, Enter 13, Space 32, `C` 67, `S` 83 and `Z` 90, and `settings.key_name` has all keys a shortcut can use. `mods` combines `settings.CTRL`, `ALT` and `SHIFT`. Send repeats while a key is held.
+- `Key { code, mods, down }`: `code` is a Windows virtual-key number, on every system. The app uses Esc 27, Tab 9, Enter 13, Space 32, `C` 67, `S` 83 and `Z` 90, and `settings.key_name` has all keys a shortcut can use. `mods` combines `settings.CTRL`, `ALT` and `SHIFT`. On macOS, Command is `CTRL` and Option is `ALT`; leave the Control key out. Shared code shows them as `Cmd+` and `Option+`. Send repeats while a key is held.
 - `Typed { unit }`: text from the keyboard layout, as a Unicode scalar value. Backspace is 8. It comes after its `Key`.
 - `Shortcut { quick, keys }`: a global shortcut. `quick` is true for `quick_key`. Holding the keys sends it once.
-- `Tray { command }`: a click in the menu. Double-clicking the icon sends `Capture`.
+- `Tray { command }`: a click in the menu. Double-clicking the icon sends `Capture`, except on macOS, where one click opens the menu and no double-click is expected.
 - `Quit`: the app must end.
 
 ## Clipboard
