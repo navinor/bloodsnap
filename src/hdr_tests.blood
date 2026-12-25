@@ -54,6 +54,7 @@ test "scrgb_to_pq16 maps black, SDR white, 1000-nit highlight, and Rec.709 prima
     assert non_finite.0 == 0 && non_finite.1 == 0 && non_finite.2 == 0
 }
 
+@tag("desktop")
 test "tonemap_to_sdr preserves SDR midtones and rolls off HDR highlights cleanly" {
     provide { std.sys.Host, std.Unsafe } {
         provide { win.Api, com.Call, gpu.D3, Upload } {
@@ -90,6 +91,7 @@ test "tonemap_to_sdr preserves SDR midtones and rolls off HDR highlights cleanly
     }
 }
 
+@tag("desktop")
 test "png_hdr produces valid 16-bit HDR10 PNG with cICP chunk, no sRGB/gAMA conflict, and supports marks" {
     provide { std.sys.Host, std.Unsafe } {
         provide { win.Api, com.Call, gpu.D3, draw.D2, output.Wic, Upload } {
@@ -151,6 +153,7 @@ test "png_hdr produces valid 16-bit HDR10 PNG with cICP chunk, no sRGB/gAMA conf
     }
 }
 
+@tag("desktop")
 test "capture.still_hdr captures a monitor frame and hdr flag matches texture format" {
     provide { std.sys.Host, std.Unsafe } {
         provide { win.Api, com.Call, gpu.D3, capture.Rt } {

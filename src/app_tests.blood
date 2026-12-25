@@ -1,5 +1,6 @@
 namespace app
 
+@tag("desktop")
 test "closing an overlay keeps the recording preferences for the next capture" {
     provide { std.sys.Host, std.Unsafe } {
         provide { win.Api, com.Call, gpu.D3, draw.D2, capture.Rt, output.Wic, video.Mf, convert.Vp, audio.Wasapi, player.Engine, player.Listener } {
@@ -62,6 +63,7 @@ priv fn press(mut a: App, action: ui.Action) needs { Running } fails { com.Faile
     drag(mut a, x, y, x, y)?
 }
 
+@tag("desktop")
 test "a dragged screenshot keeps every pixel, and marks change only what they cover" {
     provide { std.sys.Host, std.Unsafe } {
         provide { win.Api, com.Call, gpu.D3, draw.D2, capture.Rt, output.Wic, video.Mf, convert.Vp, audio.Wasapi, player.Engine, player.Listener, Upload } {
@@ -87,6 +89,7 @@ test "a dragged screenshot keeps every pixel, and marks change only what they co
     }
 }
 
+@tag("desktop")
 test "crop then undo brings back the shot and keeps marks in place" {
     provide { std.sys.Host, std.Unsafe } {
         provide { win.Api, com.Call, gpu.D3, draw.D2, capture.Rt, output.Wic, video.Mf, convert.Vp, audio.Wasapi, player.Engine, player.Listener, Upload } {
@@ -107,6 +110,7 @@ test "crop then undo brings back the shot and keeps marks in place" {
     }
 }
 
+@tag("desktop")
 test "quick screenshot hides the top toolbar in pick mode and schedules a copy even when automatic copy is off" {
     provide { std.sys.Host, std.Unsafe } {
         provide { win.Api, com.Call, gpu.D3, draw.D2, capture.Rt, output.Wic, video.Mf, convert.Vp, audio.Wasapi, player.Engine, player.Listener, Upload } {
@@ -123,6 +127,7 @@ test "quick screenshot hides the top toolbar in pick mode and schedules a copy e
     }
 }
 
+@tag("desktop")
 test "dragging the capture bar moves it, stays on screen, and never presses the button under it" {
     provide { std.sys.Host, std.Unsafe } {
         provide { win.Api, com.Call, gpu.D3, draw.D2, capture.Rt, output.Wic, video.Mf, convert.Vp, audio.Wasapi, player.Engine, player.Listener, Upload } {
@@ -153,6 +158,7 @@ test "recording countdown steps 3, 2, 1 across three full seconds before startin
     assert countdown_number(45_000_000) == 0
 }
 
+@tag("desktop")
 test "temporary recordings are removed on close unless pinned on the clipboard" {
     provide { std.sys.Host, std.Unsafe } {
         provide { win.Api, com.Call, gpu.D3, draw.D2, capture.Rt, output.Wic, video.Mf, convert.Vp, audio.Wasapi, player.Engine, player.Listener } {
@@ -182,6 +188,7 @@ test "temporary recordings are removed on close unless pinned on the clipboard" 
     }
 }
 
+@tag("desktop")
 test "record drag and trim crop resize clamp live to at least 48x48" {
     provide { std.sys.Host, std.Unsafe } {
         provide { win.Api, com.Call, gpu.D3, draw.D2, capture.Rt, output.Wic, video.Mf, convert.Vp, audio.Wasapi, player.Engine, player.Listener, Upload } {

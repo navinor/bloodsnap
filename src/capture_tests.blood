@@ -22,6 +22,7 @@ priv fn differing_percent(g: gpu.Device, monitor: u64) -> u64 needs { Capturing 
     if steady == 0 { 100 } else { wrong * 100 / steady }
 }
 
+@tag("desktop")
 test "the instant capture matches the slower one wherever the screen holds still" {
     provide { std.sys.Host, std.Unsafe } {
         provide { win.Api, com.Call, gpu.D3, Rt } {

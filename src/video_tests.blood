@@ -39,6 +39,7 @@ priv fn fp16_texture(g: gpu.Device, w: i32, h: i32) -> u64 needs { com.Windows, 
     out
 }
 
+@tag("desktop")
 test "a written video reads back with every frame in order and its sound" {
     provide { std.sys.Host, std.Unsafe } {
         provide { win.Api, com.Call, gpu.D3, draw.D2, Mf, convert.Vp } {
@@ -85,6 +86,7 @@ test "a written video reads back with every frame in order and its sound" {
     }
 }
 
+@tag("desktop")
 test "minimum 48x48 video writes and reads back cleanly" {
     assert MIN_W == 48 && MIN_H == 48
     provide { std.sys.Host, std.Unsafe } {
@@ -124,6 +126,7 @@ test "minimum 48x48 video writes and reads back cleanly" {
     }
 }
 
+@tag("desktop")
 test "30 fps video records and reads back with 30 fps timestamps" {
     assert frame_time_at(30, 30) == 10_000_000
     assert frame_time_at(1, 30) == 333_333
@@ -162,6 +165,7 @@ test "30 fps video records and reads back with 30 fps timestamps" {
     }
 }
 
+@tag("desktop")
 test "HEVC SDR and HDR10 videos write and read back cleanly" {
     provide { std.sys.Host, std.Unsafe } {
         provide { win.Api, com.Call, gpu.D3, draw.D2, Mf, convert.Vp } {

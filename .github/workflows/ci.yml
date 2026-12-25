@@ -1,0 +1,109 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+    tags: ['v*.*.*']
+    paths-ignore: ['**.md', 'docs/**']
+  pull_request:
+    paths-ignore: ['**.md', 'docs/**']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    env:
+      BLOOD_CC: C:\Program Files\LLVM\bin\clang.exe
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Read versions
+        id: versions
+        run: |
+          $blood = [regex]::Match((Get-Content -Raw package.blood), 'toolchain: "([\d.]+)"').Groups[1].Value
+          $app = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME.TrimStart('v') } else { '0.0.0' }
+          "blood=$blood", "app=$app" >> $env:GITHUB_OUTPUT
+
+      - name: Cache Blood
+        id: toolchain
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~\blood
+          key: blood-windows-x86_64-${{ steps.versions.outputs.blood }}
+
+      - name: Install Blood
+        if: steps.toolchain.outputs.cache-hit != 'true'
+        env:
+          BLOOD_VERSION: ${{ steps.versions.outputs.blood }}
+        run: |
+          Invoke-WebRequest "https://raw.githubusercontent.com/anomalyco/blood/v$env:BLOOD_VERSION/tools/install/install.ps1" -OutFile "$env:RUNNER_TEMP\install.ps1"
+          & "$env:RUNNER_TEMP\install.ps1" -Version $env:BLOOD_VERSION -InstallRoot "$HOME\blood" -NoPathUpdate -SkipDoctor
+
+      - name: Add Blood to PATH
+        run: Add-Content $env:GITHUB_PATH "$HOME\blood\bin"
+
+      # Releases build from scratch, so a stale store can never reach users.
+      - name: Restore compiled code
+        id: store
+        if: github.ref_type != 'tag'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .blood
+          key: store-${{ steps.versions.outputs.blood }}-${{ github.sha }}
+          restore-keys: store-${{ steps.versions.outputs.blood }}-
+
+      - name: Check
+        run: blood check
+
+      - name: Test
+        run: blood test --skip-tag desktop
+
+      - name: Package
+        env:
+          VERSION: ${{ steps.versions.outputs.app }}
+        run: .\tools\release.ps1 -Version $env:VERSION
+
+      - name: Install and uninstall
+        env:
+          VERSION: ${{ steps.versions.outputs.app }}
+        run: .\tools\test-installer.ps1 -Version $env:VERSION
+
+      - name: Save compiled code
+        if: github.ref == 'refs/heads/master'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .blood
+          key: ${{ steps.store.outputs.cache-primary-key }}
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bloodsnap-windows
+          path: dist
+          retention-days: 7
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: windows
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: bloodsnap-windows
+          path: dist
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --generate-notes --title "Bloodsnap $GITHUB_REF_NAME"
