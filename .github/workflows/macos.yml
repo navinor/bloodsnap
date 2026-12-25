@@ -98,6 +98,10 @@ jobs:
           cat out/retina/display.txt
           bash tools/macos/try-screenshots.sh "$PWD/dist/Bloodsnap.app/Contents/MacOS/bloodsnap" "$PWD/out/retina" "$PWD/drive"
 
+      - name: See what Gatekeeper says
+        if: ${{ !cancelled() }}
+        run: bash tools/macos/try-download.sh dist/*.zip "$PWD/out/download"
+
       - name: Keep crash reports
         if: ${{ !cancelled() }}
         run: cp ~/Library/Logs/DiagnosticReports/bloodsnap* out/ || echo "No crashes"

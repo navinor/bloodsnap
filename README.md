@@ -37,7 +37,7 @@ If you prefer no installer, take the `.zip` and run `bloodsnap.exe` from anywher
 | Platform | Status |
 |---|---|
 | Windows 11, x64 | Available |
-| macOS | Planned |
+| macOS 15 or newer, Apple silicon | [Preview](#macos), no release yet |
 | Linux | Planned |
 
 ## Use
@@ -64,6 +64,23 @@ Windows blocks shortcuts without `Ctrl` or `Alt`, such as plain `PrtSc`, while a
 **Recordings.** Choose Record, then pick a region, window or screen. Recording starts after a three-second countdown. When you stop, trim the clip, crop it or draw on it, then copy or save it as MP4 or GIF. Saved files go to `Videos\Screen Recordings`.
 
 Drag the capture bar or the recording bar to move it out of the way.
+
+### macOS
+
+Bloodsnap sits in the menu bar. Click its icon for the menu.
+
+| Key | Action |
+|---|---|
+| `Cmd+Shift+1` | Copy a region, with no toolbar |
+| `Cmd+Shift+2` | Open the full capture bar, or stop a recording |
+| `Cmd+C`, `Cmd+S`, `Cmd+Z` | Copy, save, undo |
+
+Shortcuts can use Command, Option and Shift, but not the Control key.
+
+- **Permission.** macOS asks for Screen & System Audio Recording the first time. Turn Bloodsnap on in System Settings, under Privacy & Security, and press the shortcut again.
+- **Opening it.** The app has no paid Apple signature, so macOS blocks a downloaded copy. Try to open it once, then choose **Open Anyway** in System Settings, under Privacy & Security. An update counts as a new app, so macOS asks for the permission again.
+- **Files.** Screenshots go to `Pictures/Screenshots`, recordings to `Movies/Screen Recordings`, and settings to `~/Library/Application Support/Bloodsnap`.
+- **HDR.** Screens are always captured in normal colors.
 
 ## Settings
 
@@ -101,11 +118,18 @@ You need [Blood](https://github.com/anomalyco/blood) `0.0.23`, Clang 16 or newer
 
 ```powershell
 blood check
-blood test --skip-tag gpu
+blood test --skip-tag gpu --skip-tag macos
 powershell -ExecutionPolicy Bypass -File tools\build.ps1
 ```
 
 Tests tagged `gpu` make real videos, so they need a graphics card. Plain `blood test` runs them too, and it replaces what is on your clipboard.
+
+On a Mac you need Blood and the Xcode command line tools. This builds `dist/Bloodsnap.app` and its zip:
+
+```sh
+blood test --skip-tag gpu --skip-tag windows
+bash tools/macos/package.sh
+```
 
 To publish a release, set the version in `src/version.blood` and push the matching tag, such as `v1.0.1`. CI builds the installer and the zip, installs and removes the result once, and attaches both files to a new GitHub release.
 
