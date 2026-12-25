@@ -1,1 +1,29 @@
 101 ICON "assets\\bloodshot.ico"
+
+1 VERSIONINFO
+FILEVERSION 1,0,0,0
+PRODUCTVERSION 1,0,0,0
+FILEFLAGSMASK 0x3f
+FILEFLAGS 0x0
+FILEOS 0x40004
+FILETYPE 0x1
+FILESUBTYPE 0x0
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "FileDescription", "Bloodshot Screenshot & Screen Recorder"
+            VALUE "FileVersion", "1.0.0.0"
+            VALUE "InternalName", "bloodshot"
+            VALUE "LegalCopyright", "MIT License"
+            VALUE "OriginalFilename", "bloodshot.exe"
+            VALUE "ProductName", "Bloodshot"
+            VALUE "ProductVersion", "1.0.0.0"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END
