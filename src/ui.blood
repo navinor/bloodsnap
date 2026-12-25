@@ -29,9 +29,15 @@ pub enum Action {
     Line
     Settings
     Preset { quality: settings.Quality }
+    Fps { value: i64 }
+    Codec { codec: settings.Codec }
+    GifFps { value: i64 }
+    GifSize { max_dim: i32 }
+    Hdr
     SystemSound
     Microphone
     CopyVideo
+    CopyGif
     AutoCopy
     Gif
     CopyShot
@@ -65,9 +71,11 @@ pub fn icon(a: Action) -> u32 {
         .Blur => 0xe80a
         .Crop => 0xe7a8
         .Settings => 0xe713
+        .Hdr => 0xe706
         .SystemSound => 0xe767
         .Microphone => 0xe720
         .CopyVideo => 0xe16b
+        .CopyGif => 0xe7c4
         .AutoCopy => 0xe714
         .Gif => 0xe7c4
         .CopyShot => 0xe722
@@ -88,14 +96,24 @@ pub fn label(a: Action) -> str {
         .Save => "Save"
         .Copy => "Copy"
         .Stop => "Stop"
-        .Export => "Export"
+        .Export => "Save MP4"
         .Settings => "Settings"
         .Preset { quality } => settings.quality_name(quality)
+        .Fps { value } => "$value fps"
+        .Codec { codec } => settings.codec_name(codec)
+        .GifFps { value } => "$value fps"
+        .GifSize { max_dim } => match max_dim {
+            1280 => "720p"
+            1920 => "1080p"
+            _ => "Original"
+        }
+        .Hdr => "Capture HDR screens in HDR"
         .SystemSound => "Record system audio"
         .Microphone => "Start with microphone on"
-        .CopyVideo => "Copy original video"
+        .CopyVideo => "Copy MP4"
+        .CopyGif => "Copy GIF"
         .AutoCopy => "Copy MP4 when recording stops"
-        .Gif => "GIF"
+        .Gif => "Save GIF"
         .CopyShot => "Copy screenshots automatically"
         _ => ""
     }
@@ -106,13 +124,13 @@ priv fn width(a: Action) -> i32 {
         .Shot => 114
         .Record => 90
         .Save => 78
-        .Copy | .Export => 72
+        .Copy => 72
+        .Export | .CopyVideo => 88
+        .CopyGif | .Gif => 86
         .Stop => 56
         .Time => 62
         .Strip => 320
         .Settings => 96
-        .CopyVideo => 160
-        .Gif => 64
         .Line => 9
         .Ink(_) => 32
         _ => 38
@@ -226,12 +244,12 @@ priv fn button(g: gpu.Device, b: Button, column: bool, look: Look) needs { draw.
             return
         }
         .Strip => return
-        .Preset { .. } => {
+        .Preset { .. } | .Fps { .. } | .Codec { .. } | .GifFps { .. } | .GifSize { .. } => {
             let bg = if active { g.accent } else { 0xffffff }
             draw.fill_round(g, r, radius, bg, if active { 1.0 } else if hover { 0.14 } else { 0.065 })
             draw.label(g, label(b.action), r, 13.0 * s, 600, if active { 0x101820 } else { 0xf2f2f2 })?
         }
-        .SystemSound | .Microphone | .CopyShot | .AutoCopy => {
+        .Hdr | .SystemSound | .Microphone | .CopyShot | .AutoCopy => {
             if hover { draw.fill_round(g, r, radius, 0xffffff, 0.06) }
             draw.icon(g, icon(b.action), geo.Rect { w: px(38, s), ..r }, 16.0 * s, 0xdedede)?
             let text = geo.Rect { x: r.x + px(42, s), w: r.w - px(110, s), ..r }
@@ -256,7 +274,11 @@ priv fn button(g: gpu.Device, b: Button, column: bool, look: Look) needs { draw.
         .Copy | .Export | .Stop => {
             let fill = if b.action == .Stop { RED } else { g.accent }
             draw.fill_round(g, r, radius, fill, if hover { 0.88 } else { 1.0 })
-            draw.label(g, label(b.action), r, 14.0 * s, 600, if b.action == .Stop { 0x2d0500 } else { 0x001a2b })?
+            draw.label(g, label(b.action), r, 13.5 * s, 600, if b.action == .Stop { 0x2d0500 } else { 0x001a2b })?
+        }
+        .CopyVideo | .CopyGif | .Gif => {
+            draw.fill_round(g, r, radius, 0xffffff, if hover { 0.14 } else { 0.08 })
+            draw.label(g, label(b.action), r, 13.0 * s, 600, if hover { 0xffffff } else { 0xe8e8e8 })?
         }
         _ => {
             if active { draw.fill_round(g, r, radius, 0xffffff, 0.08) } else if hover { draw.fill_round(g, r, radius, 0xffffff, 0.06) }

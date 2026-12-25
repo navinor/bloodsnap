@@ -1,8 +1,17 @@
 namespace settings
 
 test "settings handle CRLF, ignore bad values and never enable the mic by accident" {
-    let v = parse("quality=Compact\r\nsystem_sound=maybe\r\nmicrophone=yes\r\ncopy_video=on\r\nunknown\r\n")
-    assert v.quality == .Compact && v.system_sound && !v.microphone && v.copy_video
+    let v = parse("quality=Compact\r\nfps=120\r\ncodec=AV1\r\ngif_fps=60\r\ngif_max_dim=720\r\nhdr=yes\r\nsystem_sound=maybe\r\nmicrophone=yes\r\ncopy_video=on\r\nunknown\r\n")
+    assert v.quality == .Compact
+    assert v.fps == 60
+    assert v.codec == .H264
+    assert v.gif_fps == 15
+    assert v.gif_max_dim == 1280
+    assert !v.hdr
+    assert v.system_sound
+    assert !v.microphone
+    assert v.copy_video
+    assert v.copy_shot
 }
 
 test "all recording choices survive saving and reopening" {
@@ -10,11 +19,43 @@ test "all recording choices survive saving and reopening" {
         let dir = std.r#test.TempDir.with_prefix("bloodshot")?
         defer std.r#test.TempDir.close_quiet(move dir)
         let path = "${dir.path()}/settings.ini"
-        let v = Values { quality: .High, system_sound: false, microphone: true, copy_video: true, copy_shot: false }
+        let v = Values {
+            quality: .High,
+            fps: 30,
+            codec: .Hevc,
+            gif_fps: 24,
+            gif_max_dim: 0,
+            hdr: true,
+            system_sound: false,
+            microphone: true,
+            copy_video: true,
+            copy_shot: false,
+        }
         assert load(path) == Values {}
         save(path, v)?
         assert load(path) == v
     }
+}
+
+test "all valid fps, codec, gif_fps, gif_max_dim, and hdr options parse cleanly" {
+    assert codec_name(.H264) == "H.264" && codec_name(.Hevc) == "HEVC"
+
+    let a = parse("quality=Balanced\nfps=30\ncodec=H.264\ngif_fps=10\ngif_max_dim=1280\nhdr=off\n")
+    assert a.quality == .Balanced && a.fps == 30 && a.codec == .H264 && a.gif_fps == 10 && a.gif_max_dim == 1280 && !a.hdr
+
+    let b = parse("quality=High\nfps=60\ncodec=HEVC\ngif_fps=15\ngif_max_dim=1920\nhdr=on\n")
+    assert b.quality == .High && b.fps == 60 && b.codec == .Hevc && b.gif_fps == 15 && b.gif_max_dim == 1920 && b.hdr
+
+    let c = parse("gif_fps=24\ngif_max_dim=0\n")
+    assert c.gif_fps == 24 && c.gif_max_dim == 0
+
+    let d = parse("gif_fps=30\n")
+    assert d.gif_fps == 30
+}
+
+test "invalid values for every field fall back to defaults" {
+    let v = parse("quality=Ultra\nfps=0\ncodec=hevc\ngif_fps=-5\ngif_max_dim=4096\nhdr=true\nsystem_sound=0\nmicrophone=1\ncopy_video=yes\ncopy_shot=no\n")
+    assert v == Values {}
 }
 
 test "settings accept Windows-style paths" {
@@ -22,7 +63,7 @@ test "settings accept Windows-style paths" {
         let dir = std.r#test.TempDir.with_prefix("bloodshot")?
         defer std.r#test.TempDir.close_quiet(move dir)
         let path = std.text.replace("${dir.path()}/settings.ini", "/", "\\")
-        let v = Values { quality: .Compact, copy_video: true }
+        let v = Values { quality: .Compact, fps: 30, codec: .Hevc, gif_fps: 30, gif_max_dim: 1920, hdr: true, copy_video: true }
         save(path, v)?
         assert load(path) == v
     }

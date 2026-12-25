@@ -50,7 +50,15 @@ priv fn active(a: App) -> Vec<ui.Action> {
     if a.mode is .Countdown | .Record { return [] }
     if a.mode == .Settings {
         let v = a.settings
-        let on: Vec<ui.Action> = [.Settings, .Preset { quality: v.quality }]
+        let on: Vec<ui.Action> = [
+            .Settings,
+            .Preset { quality: v.quality },
+            .Fps { value: v.fps },
+            .Codec { codec: v.codec },
+            .GifFps { value: v.gif_fps },
+            .GifSize { max_dim: v.gif_max_dim },
+        ]
+        if v.hdr { on.push(.Hdr) }
         if v.system_sound { on.push(.SystemSound) }
         if v.microphone { on.push(.Microphone) }
         if v.copy_video { on.push(.AutoCopy) }

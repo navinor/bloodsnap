@@ -1,7 +1,18 @@
 namespace app
 
-const PANEL_W: i32 = 436
-const PANEL_H: i32 = 348
+const PANEL_W: i32 = 480
+const PANEL_H: i32 = 556
+
+priv fn push_segment(mut buttons: Vec<ui.Button>, actions: Vec<ui.Action>, x: i32, y: i32, total_w: i32, h: i32, gap: i32) {
+    let n = actions.len().to_i32()
+    let avail = total_w - gap * (n - 1)
+    for i in 0..actions.len() {
+        let idx = i.to_i32()
+        let x0 = x + avail * idx / n + gap * idx
+        let x1 = x + avail * (idx + 1) / n + gap * idx
+        buttons.push(ui.Button { action: actions[i], rect: geo.Rect { x: x0, y, w: x1 - x0, h } })
+    }
+}
 
 pub fn settings_panel(a: App) -> ui.Panel {
     let s = a.scale
@@ -9,20 +20,23 @@ pub fn settings_panel(a: App) -> ui.Panel {
     let h = ui.px(PANEL_H, s)
     let x = (a.area.w - w) / 2
     let y = if a.picture == 0 { (a.area.h - h) / 2 } else { ui.px(66, s) }
+    let ctrl_x = ui.px(140, s)
+    let ctrl_w = w - ui.px(160, s)
+    let row_h = ui.px(32, s)
+    let gap = ui.px(4, s)
     let buttons: Vec<ui.Button> = []
-    let qualities: [settings.Quality; 3] = [settings.Quality.Compact, settings.Quality.Balanced, settings.Quality.High]
-    for i in 0..qualities.len() {
-        let q = qualities[i]
-        let rect = geo.Rect { x: ui.px(20 + 133 * i.to_i32(), s), y: ui.px(86, s), w: ui.px(130, s), h: ui.px(32, s) }
-        buttons.push(ui.Button { action: .Preset { quality: q }, rect })
-    }
-    let switches: [ui.Action; 4] = [.SystemSound, .Microphone, .AutoCopy, .CopyShot]
+    push_segment(mut buttons, [.Preset { quality: .Compact }, .Preset { quality: .Balanced }, .Preset { quality: .High }], ctrl_x, ui.px(80, s), ctrl_w, row_h, gap)
+    push_segment(mut buttons, [.Fps { value: 30 }, .Fps { value: 60 }], ctrl_x, ui.px(118, s), ctrl_w, row_h, gap)
+    push_segment(mut buttons, [.Codec { codec: .H264 }, .Codec { codec: .Hevc }], ctrl_x, ui.px(156, s), ctrl_w, row_h, gap)
+    push_segment(mut buttons, [.GifFps { value: 10 }, .GifFps { value: 15 }, .GifFps { value: 24 }, .GifFps { value: 30 }], ctrl_x, ui.px(238, s), ctrl_w, row_h, gap)
+    push_segment(mut buttons, [.GifSize { max_dim: 1280 }, .GifSize { max_dim: 1920 }, .GifSize { max_dim: 0 }], ctrl_x, ui.px(276, s), ctrl_w, row_h, gap)
+    let switches: [ui.Action; 5] = [.Hdr, .SystemSound, .Microphone, .AutoCopy, .CopyShot]
     for i in 0..switches.len() {
-        let rect = geo.Rect { x: ui.px(10, s), y: ui.px(152 + 46 * i.to_i32(), s), w: w - ui.px(20, s), h: ui.px(44, s) }
+        let rect = geo.Rect { x: ui.px(10, s), y: ui.px(330 + 44 * i.to_i32(), s), w: w - ui.px(20, s), h: ui.px(42, s) }
         buttons.push(ui.Button { action: switches[i], rect })
     }
     if a.picture == 0 {
-        let rect = geo.Rect { x: w - ui.px(46, s), y: ui.px(10, s), w: ui.px(36, s), h: ui.px(32, s) }
+        let rect = geo.Rect { x: w - ui.px(46, s), y: ui.px(12, s), w: ui.px(36, s), h: ui.px(32, s) }
         buttons.push(ui.Button { action: .Close, rect })
     }
     ui.Panel { rect: geo.Rect { x: 0, y: 0, w, h }, buttons, column: false }.at(x, y)
@@ -32,19 +46,31 @@ pub fn paint_settings(a: App) needs { Running } fails { com.Failed } {
     let s = a.scale
     let r = a.panels[a.panels.len() - 1].rect
     let left = r.x + ui.px(20, s)
-    let title = geo.Rect { x: left, y: r.y + ui.px(10, s), w: r.w - ui.px(70, s), h: ui.px(32, s) }
+    let inner_w = r.w - ui.px(40, s)
+    let label_w = ui.px(112, s)
+    let row_h = ui.px(32, s)
+    let title = geo.Rect { x: left, y: r.y + ui.px(14, s), w: r.w - ui.px(70, s), h: ui.px(30, s) }
     draw.caption(a.g, "Bloodshot settings", title, 19.0 * s, 650, 0xffffff)?
-    let caption = geo.Rect { y: r.y + ui.px(48, s), ..title }
-    draw.caption(a.g, "Video quality", caption, 14.0 * s, 550, 0xf6f6f6)?
-    let hint = geo.Rect { y: r.y + ui.px(119, s), w: r.w - ui.px(40, s), ..title }
-    draw.caption(a.g, "MP4 / H.264 / 60 fps", hint, 12.0 * s, 400, 0xbcbcbc)?
-    draw.fill(a.g, geo.Rect { x: left, y: r.y + ui.px(151, s), w: hint.w, h: 1 }, 0xffffff, 0.12)
+    draw.caption(a.g, "Video", geo.Rect { x: left, y: r.y + ui.px(54, s), w: inner_w, h: ui.px(20, s) }, 13.0 * s, 600, 0xbcbcbc)?
+    draw.caption(a.g, "Quality", geo.Rect { x: left, y: r.y + ui.px(80, s), w: label_w, h: row_h }, 14.0 * s, 450, 0xf2f2f2)?
+    draw.caption(a.g, "Frame rate", geo.Rect { x: left, y: r.y + ui.px(118, s), w: label_w, h: row_h }, 14.0 * s, 450, 0xf2f2f2)?
+    draw.caption(a.g, "Codec", geo.Rect { x: left, y: r.y + ui.px(156, s), w: label_w, h: row_h }, 14.0 * s, 450, 0xf2f2f2)?
+    draw.fill(a.g, geo.Rect { x: left, y: r.y + ui.px(202, s), w: inner_w, h: 1 }, 0xffffff, 0.10)
+    draw.caption(a.g, "GIF", geo.Rect { x: left, y: r.y + ui.px(212, s), w: inner_w, h: ui.px(20, s) }, 13.0 * s, 600, 0xbcbcbc)?
+    draw.caption(a.g, "Frame rate", geo.Rect { x: left, y: r.y + ui.px(238, s), w: label_w, h: row_h }, 14.0 * s, 450, 0xf2f2f2)?
+    draw.caption(a.g, "Max size", geo.Rect { x: left, y: r.y + ui.px(276, s), w: label_w, h: row_h }, 14.0 * s, 450, 0xf2f2f2)?
+    draw.fill(a.g, geo.Rect { x: left, y: r.y + ui.px(322, s), w: inner_w, h: 1 }, 0xffffff, 0.12)
 }
 
 pub fn change_setting(mut a: App, action: ui.Action) needs { Running } {
     let v = a.settings
     match action {
         .Preset { quality } => v.quality = quality
+        .Fps { value } => v.fps = value
+        .Codec { codec } => v.codec = codec
+        .GifFps { value } => v.gif_fps = value
+        .GifSize { max_dim } => v.gif_max_dim = max_dim
+        .Hdr => v.hdr = !v.hdr
         .SystemSound => v.system_sound = !v.system_sound
         .Microphone => v.microphone = !v.microphone
         .AutoCopy => v.copy_video = !v.copy_video

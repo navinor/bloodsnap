@@ -362,7 +362,7 @@ pub fn act(mut a: App, action: ui.Action) needs { Running } fails { com.Failed, 
             a.mode = if a.mode == .Settings { .Pick } else { .Settings }
             layout(mut a)
         }
-        .Preset { .. } | .SystemSound | .Microphone | .AutoCopy | .CopyShot => change_setting(mut a, action)
+        .Preset { .. } | .Fps { .. } | .Codec { .. } | .GifFps { .. } | .GifSize { .. } | .Hdr | .SystemSound | .Microphone | .AutoCopy | .CopyShot => change_setting(mut a, action)
         .Full => if a.recording { start_recording(mut a, .Monitor(a.monitor), a.area)? } else { take(mut a, a.area) }
         .Close => close(mut a)
         .Pen | .Highlighter | .Arrow | .Box | .Text | .Blur | .Crop => {

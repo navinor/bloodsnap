@@ -4,8 +4,16 @@ namespace settings
 pub enum Quality { Compact, Balanced, High }
 
 @derive(Copy, Eq, Show)
+pub enum Codec { H264, Hevc }
+
+@derive(Copy, Eq, Show)
 pub struct Values {
     quality: Quality = .Balanced
+    fps: i64 = 60
+    codec: Codec = .H264
+    gif_fps: i64 = 15
+    gif_max_dim: i32 = 1280
+    hdr: bool = false
     system_sound: bool = true
     microphone: bool = false
     copy_video: bool = false
@@ -20,6 +28,13 @@ pub fn quality_name(q: Quality) -> str {
     }
 }
 
+pub fn codec_name(c: Codec) -> str {
+    match c {
+        .H264 => "H.264"
+        .Hevc => "HEVC"
+    }
+}
+
 pub fn load(path: str) -> Values needs { std.sys.Fs } {
     let normalized = normalize(path)
     let bytes = std.sys.Fs.read_regular_bounded(normalized, 1024) ?? return Values {}
@@ -30,7 +45,8 @@ priv fn switch_text(on: bool) -> str { if on { "on" } else { "off" } }
 
 pub fn save(path: str, v: Values) needs { std.sys.Fs } fails { std.sys.IoError } {
     let normalized = normalize(path)
-    let text = "quality=${quality_name(v.quality)}\n"
+    let text = "quality=${quality_name(v.quality)}\nfps=${v.fps}\ncodec=${codec_name(v.codec)}\n"
+    text.push("gif_fps=${v.gif_fps}\ngif_max_dim=${v.gif_max_dim}\nhdr=${switch_text(v.hdr)}\n")
     text.push("system_sound=${switch_text(v.system_sound)}\nmicrophone=${switch_text(v.microphone)}\n")
     text.push("copy_video=${switch_text(v.copy_video)}\ncopy_shot=${switch_text(v.copy_shot)}\n")
     if (try std.path.parent(normalized)) is .Ok(dir) { std.sys.Fs.make_dir_all(dir)? }
@@ -45,22 +61,58 @@ priv fn parse(text: str) -> Values {
         let pair = std.text.split_once(line, "=") ?? continue
         let key = pair.before.trim()
         let value = pair.after.trim()
-        if key == "quality" {
-            out.quality = match value {
-                "Compact" => .Compact
-                "High" => .High
-                _ => .Balanced
-            }
-            continue
-        }
-        if value != "on" && value != "off" { continue }
-        let on = value == "on"
         match key {
-            "system_sound" => out.system_sound = on
-            "microphone" => out.microphone = on
-            "copy_video" => out.copy_video = on
-            "copy_shot" => out.copy_shot = on
-            _ => {}
+            "quality" => {
+                match value {
+                    "Compact" => out.quality = .Compact
+                    "Balanced" => out.quality = .Balanced
+                    "High" => out.quality = .High
+                    _ => {}
+                }
+            }
+            "fps" => {
+                match value {
+                    "30" => out.fps = 30
+                    "60" => out.fps = 60
+                    _ => {}
+                }
+            }
+            "codec" => {
+                match value {
+                    "H.264" => out.codec = .H264
+                    "HEVC" => out.codec = .Hevc
+                    _ => {}
+                }
+            }
+            "gif_fps" => {
+                match value {
+                    "10" => out.gif_fps = 10
+                    "15" => out.gif_fps = 15
+                    "24" => out.gif_fps = 24
+                    "30" => out.gif_fps = 30
+                    _ => {}
+                }
+            }
+            "gif_max_dim" => {
+                match value {
+                    "1280" => out.gif_max_dim = 1280
+                    "1920" => out.gif_max_dim = 1920
+                    "0" => out.gif_max_dim = 0
+                    _ => {}
+                }
+            }
+            _ => {
+                if value != "on" && value != "off" { continue }
+                let on = value == "on"
+                match key {
+                    "hdr" => out.hdr = on
+                    "system_sound" => out.system_sound = on
+                    "microphone" => out.microphone = on
+                    "copy_video" => out.copy_video = on
+                    "copy_shot" => out.copy_shot = on
+                    _ => {}
+                }
+            }
         }
     }
     out
