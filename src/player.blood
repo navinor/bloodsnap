@@ -8,7 +8,7 @@ pub struct Player { engine: u64, texture: u64, w: i32, h: i32, fps: i64 = video.
 pub struct Target { l: i32, t: i32, r: i32, b: i32 }
 
 pub extern service Engine {
-    fn alloc_text(s: u64) -> u64 = "SysAllocString"
+    fn alloc_text(@ptr s: [u16]) -> u64 = "SysAllocString"
     fn free_text(s: u64) = "SysFreeString"
     @indirect fn seconds(f: u64, me: u64) -> f64
     @indirect fn seek(f: u64, me: u64, at: f64) -> i32
@@ -19,26 +19,62 @@ pub extern service Engine {
 pub extern service Listener {
     @c_symbol("bloodsnap_listener_query")
     fn query() -> std.ffi.CFn<fn(u64, u64, u64) -> i32>
-    @c_symbol("bloodsnap_listener_count")
-    fn count() -> std.ffi.CFn<fn(u64) -> u32>
+    @c_symbol("bloodsnap_listener_add_ref")
+    fn add_ref() -> std.ffi.CFn<fn(u64) -> u32>
+    @c_symbol("bloodsnap_listener_release")
+    fn release() -> std.ffi.CFn<fn(u64) -> u32>
     @c_symbol("bloodsnap_listener_event")
     fn event() -> std.ffi.CFn<fn(u64, u32, u64, u32) -> i32>
 }
 
 pub bundle Playing = { video.Media, Engine, Listener }
 
+const IID_UNKNOWN: com.Guid = com.Guid { a: 0x00000000, b: 0x0000, c: 0x0000, d: [0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46] }
+const IID_NOTIFY: com.Guid = com.Guid { a: 0xfee7c112, b: 0xe776, c: 0x42b5, d: [0x9b, 0xbf, 0x00, 0x48, 0x52, 0x4e, 0x2b, 0xd5] }
+
 @c_fn("bloodsnap_listener_query")
 pub fn listener_query(me: u64, id: u64, out: u64) -> i32 {
-    provide { std.Unsafe } {
-        let kind = std.ffi.Ptr.from_raw<u32>(id).read()
-        let known = kind == 0 || kind == 0xfee7c112
+    provide { std.Unsafe, win.Api } {
+        let got = std.ffi.Ptr.from_raw<com.Guid>(id).read()
+        let known = got == IID_UNKNOWN || got == IID_NOTIFY
+        if known {
+            win.Api.cs_enter(me + 48)
+            let p = std.ffi.MutPtr.from_raw<u64>(me + 40)
+            p.write(p.read() + 1)
+            win.Api.cs_leave(me + 48)
+        }
         std.ffi.MutPtr.from_raw<u64>(out).write(if known { me } else { 0 })
         if known { 0 } else { -2147467262 }
     }
 }
 
-@c_fn("bloodsnap_listener_count")
-pub fn listener_count(me: u64) -> u32 { 1 }
+@c_fn("bloodsnap_listener_add_ref")
+pub fn listener_add_ref(me: u64) -> u32 {
+    provide { std.Unsafe, win.Api } {
+        win.Api.cs_enter(me + 48)
+        let p = std.ffi.MutPtr.from_raw<u64>(me + 40)
+        let n = p.read() + 1
+        p.write(n)
+        win.Api.cs_leave(me + 48)
+        n.to_u32()
+    }
+}
+
+@c_fn("bloodsnap_listener_release")
+pub fn listener_release(me: u64) -> u32 {
+    provide { std.Unsafe, win.Api } {
+        win.Api.cs_enter(me + 48)
+        let p = std.ffi.MutPtr.from_raw<u64>(me + 40)
+        let n = p.read() - 1
+        p.write(n)
+        win.Api.cs_leave(me + 48)
+        if n == 0 {
+            win.Api.cs_delete(me + 48)
+            let _ = win.Api.global_free(me)
+        }
+        n.to_u32()
+    }
+}
 
 @c_fn("bloodsnap_listener_event")
 pub fn listener_event(me: u64, event: u32, a: u64, b: u32) -> i32 { 0 }
@@ -47,23 +83,23 @@ const CALLBACK: com.Guid = com.Guid { a: 0xc60381b8, b: 0x83a4, c: 0x41f8, d: [0
 const DEVICE: com.Guid = com.Guid { a: 0x065702da, b: 0x1094, c: 0x486d, d: [0x86, 0x17, 0xee, 0x7c, 0xc4, 0xee, 0x46, 0x48] }
 const FORMAT: com.Guid = com.Guid { a: 0x5066893c, b: 0x8cf9, c: 0x42bc, d: [0x8b, 0x8a, 0x47, 0x22, 0x12, 0xe5, 0x27, 0x26] }
 
-priv fn listener() -> u64 needs { Playing } {
-    let at = win.Api.global_alloc(0, 40)
+priv fn listener() -> u64 needs { Playing } fails { com.Failed } {
+    let at = win.Api.global_alloc(0, 96)
+    if at == 0 { fail com.Failed { what: "video player callback", code: win.Api.last_error().to_i32() } }
     let words = std.ffi.MutPtr.from_raw<u64>(at)
     words.write_at(0, at + 8)
     words.write_at(1, Listener.query().raw())
-    words.write_at(2, Listener.count().raw())
-    words.write_at(3, Listener.count().raw())
+    words.write_at(2, Listener.add_ref().raw())
+    words.write_at(3, Listener.release().raw())
     words.write_at(4, Listener.event().raw())
+    words.write_at(5, 1)
+    win.Api.cs_init(at + 48)
     at
 }
 
-priv fn text(s: str) -> u64 needs { Playing } {
-    let units = win.wide(s)
-    let at = win.Api.global_alloc(0, units.len() * 2)
-    for i in 0..units.len() { std.ffi.MutPtr.from_raw<u16>(at).write_at(i, units[i]) }
-    let out = Engine.alloc_text(at)
-    let _ = win.Api.global_free(at)
+priv fn text(s: str) -> u64 needs { Playing } fails { com.Failed } {
+    let out = Engine.alloc_text(win.wide(s))
+    if out == 0 { fail com.Failed { what: "video path", code: 0 } }
     out
 }
 
@@ -82,7 +118,9 @@ pub fn open_fps(g: gpu.Device, path: str, w: i32, h: i32, fps: i64) -> Player ne
     defer com.release(attrs)
     let m = video.manager(g)?
     defer com.release(m)
-    video.set_object(attrs, CALLBACK, listener())?
+    let cb = listener()?
+    defer com.release(cb)
+    video.set_object(attrs, CALLBACK, cb)?
     video.set_object(attrs, DEVICE, m)?
     video.set(attrs, FORMAT, 87)?
     let engine: u64 = 0
@@ -91,7 +129,7 @@ pub fn open_fps(g: gpu.Device, path: str, w: i32, h: i32, fps: i64) -> Player ne
         let _ = com.Call.r0(com.method(engine, 42), engine)
         com.release(engine)
     }
-    let source = text(path)
+    let source = text(path)?
     defer Engine.free_text(source)
     com.ok(com.Call.r1(com.method(engine, 6), engine, source), "playing the video")?
     let rate = if fps > 0 { fps } else { video.FPS }
@@ -123,4 +161,23 @@ pub fn Player.update(p: Player) -> bool needs { Playing } {
     let time: i64 = 0
     if Engine.tick(com.method(p.engine, 44), p.engine, mut time) != 0 { return false }
     Engine.transfer(com.method(p.engine, 43), p.engine, p.texture, 0, Target { l: 0, t: 0, r: p.w, b: p.h }, 0) >= 0
+}
+
+test "player listener checks full 16-byte GUIDs and frees on final release" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { win.Api, com.Call, gpu.D3, video.Mf, convert.Vp, Engine, Listener } {
+            let cb = listener()?
+            let unknown = com.query(cb, IID_UNKNOWN, "IUnknown")?
+            assert unknown == cb
+            let notify = com.query(cb, IID_NOTIFY, "IMFMediaEngineNotify")?
+            assert notify == cb
+            let spoof_zero = com.Guid { a: 0, b: 0, c: 0, d: [0, 0, 0, 0, 0, 0, 0, 1] }
+            let spoof_notify = com.Guid { a: 0xfee7c112, b: 0xe776, c: 0x42b5, d: [0x9b, 0xbf, 0x00, 0x48, 0x52, 0x4e, 0x2b, 0xd6] }
+            assert (try com.query(cb, spoof_zero, "spoof0")).is_err()
+            assert (try com.query(cb, spoof_notify, "spoof1")).is_err()
+            assert com.Call.r0(com.method(cb, 2), cb) == 2
+            assert com.Call.r0(com.method(cb, 2), cb) == 1
+            assert com.Call.r0(com.method(cb, 2), cb) == 0
+        }
+    }
 }

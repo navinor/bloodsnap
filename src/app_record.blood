@@ -170,14 +170,22 @@ priv fn follow(mut a: App, h: u64) needs { Running } {
 pub fn stop_recording(mut a: App) needs { Running } fails { com.Failed, std.sys.IoError } {
     let .Some(held) = a.recorder.take() else { return }
     let r = held
+    let path = r.path.clone()
     close_surfaces(mut a)
     if r.latest == 0 {
         r.abandon()
-        std.sys.Fs.remove(r.path)?
+        let _ = remove_quiet(path)
         close(mut a)
         return
     }
-    let done = r.finish(a.g)?
+    let finished = try r.finish(a.g)
+    let done = match move finished {
+        .Ok(d) => d
+        .Err(e) => {
+            let _ = remove_quiet(path)
+            fail com.Failed { what: e.what.clone(), code: e.code }
+        }
+    }
     if a.settings.copy_video {
         if output.file_to_clipboard(0, done.path) {
             track_clipboard(mut a, done.path)

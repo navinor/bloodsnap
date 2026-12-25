@@ -3,18 +3,25 @@ namespace mixer
 pub struct Mixer { base: i64 = 0, sum: Vec<i32> = [] }
 
 const JITTER: i64 = 1440
+pub const MAX_SAMPLES: u64 = 48000 * 2 * 5
 
 pub fn position(clock: i64, next: i64) -> i64 {
-    let at = clock * 48 / 10_000
-    if (at - next).abs() < JITTER { next } else { at }
+    let at = clock / 10_000 * 48 + clock % 10_000 * 48 / 10_000
+    if at > next - JITTER && at < next + JITTER { next } else { at }
 }
 
 pub fn Mixer.add(mut m: Mixer, at: i64, samples: Vec<i16>) {
+    if samples.is_empty() { return }
+    let max_frames = (MAX_SAMPLES / 2).to_i64()
+    if at >= m.base + max_frames { return }
+    let span = ((samples.len() + 1) / 2).to_i64()
+    if at <= m.base - span { return }
     let start = (at - m.base) * 2
     for i in 0..samples.len() {
         let to = start + i.to_i64()
         if to < 0 { continue }
         let k = to.to_u64()
+        if k >= MAX_SAMPLES { break }
         while m.sum.len() <= k { m.sum.push(0) }
         m.sum[k] += samples[i].to_i32()
     }

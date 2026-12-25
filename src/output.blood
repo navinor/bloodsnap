@@ -97,7 +97,9 @@ priv fn encode_png(pixels: Vec<u8>, w: i32, h: i32, format: com.Guid, stride: u3
     let end: u64 = 0
     com.ok(com.Call.o2(com.method(stream, 5), stream, 0, 1, mut end), "PNG length")?
     let out = Vec.filled<u8>(end, 0)
-    win.Api.copy_in(mut out, win.Api.global_lock(mem), end)
+    let ptr = win.Api.global_lock(mem)
+    if ptr == 0 { fail com.Failed { what: "PNG bytes", code: win.Api.last_error().to_i32() } }
+    win.Api.copy_in(mut out, ptr, end)
     let _ = win.Api.global_unlock(mem)
     out
 }
@@ -217,10 +219,15 @@ pub fn dib(image: Image) -> Vec<u8> {
     out
 }
 
-priv fn memory(head: Option<DibHeader>, data: Vec<u8>) -> u64 needs { com.Windows } {
+priv fn memory(head: Option<DibHeader>, data: Vec<u8>) -> u64 needs { com.Windows } fails { com.Failed } {
     let start: u64 = if head.is_some() { 40 } else { 0 }
     let mem = win.Api.global_alloc(2, start + data.len())
+    if mem == 0 { fail com.Failed { what: "clipboard memory", code: win.Api.last_error().to_i32() } }
     let at = win.Api.global_lock(mem)
+    if at == 0 {
+        let _ = win.Api.global_free(mem)
+        fail com.Failed { what: "clipboard memory", code: win.Api.last_error().to_i32() }
+    }
     if head is .Some(h) { std.ffi.MutPtr.from_raw<DibHeader>(at).write(h) }
     win.Api.copy_out(at + start, data, data.len())
     let _ = win.Api.global_unlock(mem)
@@ -237,10 +244,18 @@ pub fn to_clipboard(hwnd: u64, image: Image) needs { Saving } fails { com.Failed
         if tries > 40 { fail com.Failed { what: "the clipboard is busy", code: 0 } }
         win.Api.sleep(5)
     }
+    defer { let _ = win.Api.close_clipboard() }
     let _ = win.Api.empty_clipboard()
-    let _ = win.Api.set_clipboard(win.Api.clipboard_format(win.wide("PNG")), memory(.None, file))
-    let _ = win.Api.set_clipboard(8, memory(.Some(head), flipped))
-    let _ = win.Api.close_clipboard()
+    let png_mem = memory(.None, file)?
+    if win.Api.set_clipboard(win.Api.clipboard_format(win.wide("PNG")), png_mem) == 0 {
+        let _ = win.Api.global_free(png_mem)
+        fail com.Failed { what: "the clipboard rejected the image", code: win.Api.last_error().to_i32() }
+    }
+    let dib_mem = memory(.Some(head), flipped)?
+    if win.Api.set_clipboard(8, dib_mem) == 0 {
+        let _ = win.Api.global_free(dib_mem)
+        fail com.Failed { what: "the clipboard rejected the image", code: win.Api.last_error().to_i32() }
+    }
 }
 
 pub fn file_to_clipboard(hwnd: u64, path: str) -> bool needs { win.Api, com.Call, std.Unsafe } {
@@ -248,7 +263,12 @@ pub fn file_to_clipboard(hwnd: u64, path: str) -> bool needs { win.Api, com.Call
         let wide = win.wide(path)
         let bytes = wide.len() * 2
         let mem = win.Api.global_alloc(2, 20 + bytes + 2)
+        if mem == 0 { fail com.Failed { what: "clipboard memory", code: win.Api.last_error().to_i32() } }
         let at = win.Api.global_lock(mem)
+        if at == 0 {
+            let _ = win.Api.global_free(mem)
+            fail com.Failed { what: "clipboard memory", code: win.Api.last_error().to_i32() }
+        }
         std.ffi.MutPtr.from_raw<DropFiles>(at).write(DropFiles {})
         for i in 0..wide.len() { std.ffi.MutPtr.from_raw<u16>(at + 20).write_at(i, wide[i]) }
         std.ffi.MutPtr.from_raw<u16>(at + 20).write_at(wide.len(), 0)

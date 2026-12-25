@@ -32,6 +32,7 @@ pub bundle Recording = { capture.Capturing, draw.D2, video.Mf, convert.Vp, audio
 const SOUND_DELAY: i64 = 14400
 const ASLEEP: i64 = 20_000_000
 const THUMB_SLOTS: i32 = 16
+pub const MAX_CATCHUP: i64 = 4
 
 pub fn Clock.elapsed(c: Clock, now: i64) -> i64 { (c.paused ?? now) - c.origin }
 
@@ -52,6 +53,14 @@ pub fn Clock.skip_sleep(mut c: Clock, now: i64) {
 pub fn frames_due_at(elapsed: i64, fps: i64) -> i64 { elapsed * fps / 10_000_000 + 1 }
 
 pub fn frames_due(elapsed: i64) -> i64 { frames_due_at(elapsed, video.FPS) }
+
+pub fn catchup_due(mut clock: Clock, frames: i64, now: i64, fps: i64) -> i64 {
+    let due = frames_due_at(clock.elapsed(now), fps)
+    let limit = frames + MAX_CATCHUP
+    if due <= limit { return due }
+    clock.origin += video.frame_time_at(due - limit, fps)
+    limit
+}
 
 pub fn start(g: gpu.Device, source: capture.Source, wanted: geo.Rect, path: str, prefs: settings.Values) -> Recorder needs { Recording } fails { com.Failed } {
     let session = capture.open_hdr(g, source, true, prefs.hdr)?
@@ -94,9 +103,11 @@ pub fn Recorder.step(mut r: Recorder, g: gpu.Device) needs { Recording } fails {
         r.latest = tex
     }
     if r.latest == 0 { return }
-    if r.frames == 0 && r.clock.origin == 0 { r.clock.origin = win.now() }
-    r.clock.skip_sleep(win.now())
+    let now = win.now()
+    if r.frames == 0 && r.clock.origin == 0 { r.clock.origin = now }
+    r.clock.skip_sleep(now)
     let live = r.clock.paused.is_none()
+    let due = if live { catchup_due(mut r.clock, r.frames, now, r.fps) } else { r.frames }
     if r.system is .Some(i) {
         let input = i
         let heard = input.drain(mut r.mixer, r.clock.origin, live && r.sound_on)
@@ -120,7 +131,6 @@ pub fn Recorder.step(mut r: Recorder, g: gpu.Device) needs { Recording } fails {
     if r.frames >= r.next_thumb {
         capture_thumb(mut r, g)?
     }
-    let due = frames_due_at(r.clock.elapsed(win.now()), r.fps)
     while r.frames < due {
         r.writer.frame(g, r.latest, r.frames)?
         r.frames += 1
@@ -157,6 +167,7 @@ priv fn capture_thumb(mut r: Recorder, g: gpu.Device) needs { Recording } fails 
 
 priv fn build_strip(r: Recorder, g: gpu.Device) -> u64 needs { Recording } fails { com.Failed } {
     let strip = gpu.texture(g, clip.THUMB_W * clip.THUMBS, clip.THUMB_H)?
+    errdefer com.release(strip)
     gpu.begin(g, strip)?
     draw.clear(g, 0x2b3338, 1.0)
     gpu.end(g)?
@@ -222,19 +233,29 @@ pub fn Recorder.finish(mut r: Recorder, g: gpu.Device) -> Finished needs { Recor
     stop_inputs(r)
     let writer = r.writer
     errdefer writer.abandon()
-    if r.latest != 0 && r.thumb_count < THUMB_SLOTS {
-        capture_thumb(mut r, g)?
-    }
-    let strip = build_strip(r, g)?
+    let thumb_buf = r.thumb_buf
+    r.thumb_buf = 0
+    defer com.release(thumb_buf)
+    let latest = r.latest
+    r.latest = 0
+    defer com.release(latest)
     let first_frame = r.first_frame
     r.first_frame = 0
-    com.release(r.thumb_buf)
-    r.thumb_buf = 0
-    errdefer com.release(strip)
     errdefer com.release(first_frame)
+    if latest != 0 && r.thumb_count < THUMB_SLOTS {
+        r.latest = latest
+        r.thumb_buf = thumb_buf
+        let captured = try capture_thumb(mut r, g)
+        r.latest = 0
+        r.thumb_buf = 0
+        com.pass(captured)?
+    }
+    r.thumb_buf = thumb_buf
+    let built = try build_strip(r, g)
+    r.thumb_buf = 0
+    let strip = built?
+    errdefer com.release(strip)
     if r.frames > 0 { sound(mut r, r.frames * video.RATE / r.fps)? }
-    com.release(r.latest)
-    r.latest = 0
     writer.finish()?
     Finished { path: r.path.clone(), w: r.area.w, h: r.area.h, frames: r.frames, fps: r.fps, hdr: r.hdr, strip, first_frame }
 }

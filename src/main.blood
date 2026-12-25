@@ -74,7 +74,11 @@ priv fn tray_menu(hwnd: u64) needs { win.Api } {
 }
 
 priv fn start(mut a: app.App) needs { app.Running } fails { com.Failed } {
-    if gpu.is_lost(a.g) { a.g = gpu.open()? }
+    if gpu.is_lost(a.g) {
+        a.g.close()
+        a.g = gpu.empty()
+        a.g = gpu.open()?
+    }
     app.open(mut a)?
 }
 
@@ -182,10 +186,15 @@ priv fn run() needs { app.Running, win.Thunks } fails { com.Failed } {
     let settings_path = "${output.folder(output.LOCAL_DATA)?}\\Bloodsnap\\settings.ini"
     let a = app.App { g: gpu.open()?, settings: settings.load(settings_path), settings_path }
     let tray_hwnd = win.Api.create_window(0, win.wide("BloodsnapSurface"), win.wide("Bloodsnap"), 0x80000000, 0, 0, 0, 0, 0, 0, win.Api.module(0), 0)
-    if tray_hwnd == 0 { fail com.Failed { what: "tray window", code: win.Api.last_error().to_i32() } }
+    if tray_hwnd == 0 {
+        a.g.close()
+        fail com.Failed { what: "tray window", code: win.Api.last_error().to_i32() }
+    }
     let tray = add_tray(tray_hwnd)
     if win.Api.register_hotkey(0, QUICK_HOTKEY.to_i32(), MOD_NOREPEAT, VK_SNAPSHOT) == 0 || win.Api.register_hotkey(0, REGULAR_HOTKEY.to_i32(), MOD_CONTROL | MOD_NOREPEAT, VK_SNAPSHOT) == 0 {
         remove_tray(mut tray)
+        let _ = win.Api.destroy_window(tray_hwnd)
+        a.g.close()
         fail com.Failed { what: "Print Screen is already used by another app", code: 0 }
     }
     let running = true
@@ -205,6 +214,7 @@ priv fn run() needs { app.Running, win.Thunks } fails { com.Failed } {
     let _ = output.cleanup_other_temp("")
     remove_tray(mut tray)
     let _ = win.Api.destroy_window(tray_hwnd)
+    a.g.close()
 }
 
 pub fn main() -> u8 {

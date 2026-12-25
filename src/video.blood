@@ -101,6 +101,7 @@ pub fn set_object(me: u64, key: com.Guid, v: u64) needs { Media } fails { com.Fa
 priv fn new_type(major: u32, sub: u32) -> u64 needs { Media } fails { com.Failed } {
     let t: u64 = 0
     com.ok(Mf.media_type(mut t), "media type")?
+    errdefer com.release(t)
     com.ok(Mf.set_guid(com.method(t, 24), t, MAJOR, media(major)), "media type")?
     com.ok(Mf.set_guid(com.method(t, 24), t, SUBTYPE, media(sub)), "media type")?
     t
@@ -199,7 +200,12 @@ pub fn create_configured(g: gpu.Device, path: str, w: i32, h: i32, prefs: settin
             return writer
         }
     }
-    try_create(g, path, w, h, fps, prefs.quality, CODEC_H264, prefs.hdr, false, hw)?
+    if hw {
+        if (try try_create(g, path, w, h, fps, prefs.quality, CODEC_H264, prefs.hdr, false, true)) is .Ok(writer) {
+            return writer
+        }
+    }
+    try_create(g, path, w, h, fps, prefs.quality, CODEC_H264, prefs.hdr, false, false)?
 }
 
 priv fn try_create(g: gpu.Device, path: str, w: i32, h: i32, fps: i64, q: settings.Quality, codec: u32, hdr: bool, p010: bool, hardware: bool) -> Writer needs { Media } fails { com.Failed } {
@@ -307,12 +313,11 @@ pub fn Writer.finish(w: Writer) needs { Media } fails { com.Failed } {
 }
 
 pub fn read(g: gpu.Device, path: str) -> Reader needs { Media } fails { com.Failed } {
-    let r = read_with(g, path, true)?
-    if r.w < 64 || r.h < 64 {
+    if (try read_with(g, path, true)) is .Ok(r) {
+        if r.w >= 64 && r.h >= 64 { return r }
         r.close()
-        return read_with(g, path, false)?
     }
-    r
+    read_with(g, path, false)?
 }
 
 priv fn read_with(g: gpu.Device, path: str, hardware: bool) -> Reader needs { Media } fails { com.Failed } {

@@ -123,5 +123,9 @@ pub extern service Api {
     fn copy_in(@ptr mut to: [u8], from: u64, n: u64) = "RtlMoveMemory"
     fn copy_out(to: u64, @ptr from: [u8], n: u64) = "RtlMoveMemory"
     fn co_free(p: u64) = "CoTaskMemFree"
+    fn cs_init(cs: u64) = "InitializeCriticalSection"
+    fn cs_enter(cs: u64) = "EnterCriticalSection"
+    fn cs_leave(cs: u64) = "LeaveCriticalSection"
+    fn cs_delete(cs: u64) = "DeleteCriticalSection"
 }
 

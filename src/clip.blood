@@ -69,6 +69,7 @@ pub fn open(g: gpu.Device, path: str) -> Clip needs { Clipping } fails { com.Fai
     let fps = std.num.max(r.fps, 1)
     let count = std.num.max((r.length * fps + 5_000_000) / 10_000_000, 1)
     let strip = thumbs(g, r)?
+    errdefer com.release(strip)
     let p = player.open_fps(g, path, r.w, r.h, fps)?
     errdefer p.close()
     Clip {
@@ -95,6 +96,7 @@ pub fn open_recorded(g: gpu.Device, path: str, w: i32, h: i32, count: i64, fps: 
 
 priv fn thumbs(g: gpu.Device, r: video.Reader) -> u64 needs { Clipping } fails { com.Failed } {
     let strip = gpu.texture(g, THUMB_W * THUMBS, THUMB_H)?
+    errdefer com.release(strip)
     let tex = gpu.texture(g, r.w, r.h)?
     defer com.release(tex)
     let picture = gpu.bitmap(g, tex, false)?

@@ -1,6 +1,6 @@
 namespace com
 
-@derive(Copy)
+@derive(Copy, Eq)
 @repr(C)
 pub struct Guid { a: u32, b: u16, c: u16, d: [u8; 8] }
 

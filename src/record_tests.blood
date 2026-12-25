@@ -45,3 +45,27 @@ test "frames_due_at schedules frames accurately for 30 fps and 60 fps" {
     assert frames_due_at(166_667, 60) == 2
     assert frames_due_at(SECOND, 60) == 61
 }
+
+test "stalled encoder catch-up caps frames per tick and shifts the clock" {
+    let c = Clock { origin: SECOND }
+    c.skip_sleep(2 * SECOND)
+    let small = catchup_due(mut c, 60, 2 * SECOND + 500_000, 60)
+    assert small == 64 && c.origin == SECOND
+
+    let stalled = Clock { origin: SECOND }
+    stalled.skip_sleep(2 * SECOND)
+    let now = 2 * SECOND + 19_000_000
+    stalled.skip_sleep(now)
+    let due = catchup_due(mut stalled, 61, now, 60)
+    assert due == 61 + MAX_CATCHUP
+    let next_due = catchup_due(mut stalled, due, now + 166_667, 60)
+    assert next_due == due + 1
+
+    let slow30 = Clock { origin: SECOND }
+    slow30.skip_sleep(2 * SECOND)
+    slow30.skip_sleep(now)
+    let due30 = catchup_due(mut slow30, 31, now, 30)
+    assert due30 == 31 + MAX_CATCHUP
+    let next30 = catchup_due(mut slow30, due30, now + 333_334, 30)
+    assert next30 == due30 + 1
+}

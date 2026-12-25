@@ -26,6 +26,7 @@ pub extern service Rt {
 pub bundle Capturing = { com.Windows, gpu.D3, Rt }
 
 const ITEM: com.Guid = com.Guid { a: 0x79c3f95b, b: 0x31f7, c: 0x4ec2, d: [0xa4, 0x64, 0x63, 0x2e, 0xf5, 0xd3, 0x07, 0x60] }
+const WAIT_TIMEOUT: i32 = -2005270489
 
 pub fn open(g: gpu.Device, source: Source, cursor: bool) -> Session needs { Capturing } fails { com.Failed } {
     open_hdr(g, source, cursor, false)?
@@ -40,6 +41,7 @@ pub fn open_hdr(g: gpu.Device, source: Source, cursor: bool, hdr: bool) -> Sessi
         .Monitor(handle) => com.Call.g1(com.method(interop, 4), interop, handle, ITEM, mut item)
     }
     com.ok(code, "capture source")?
+    errdefer com.release(item)
     let size: u64 = 0
     com.ok(com.Call.o0(com.method(item, 7), item, mut size), "capture size")?
     let inspectable: u64 = 0
@@ -60,14 +62,26 @@ pub fn open_hdr(g: gpu.Device, source: Source, cursor: bool, hdr: bool) -> Sessi
     } else {
         com.ok(com.Call.o4(com.method(pools, 6), pools, device, gpu.FORMAT_BGRA8.to_u64(), 3, size, mut pool), "capture frames")?
     }
+    errdefer {
+        com.close(pool)
+        com.release(pool)
+    }
     let session: u64 = 0
     com.ok(com.Call.o1(com.method(pool, 10), pool, item, mut session), "capture session")?
-    let pointer = com.query(session, com.guid(0x2c39ae40, 0x7d2e, 0x5044, [0x80, 0x4e, 0x8b, 0x67, 0x99, 0xd4, 0xcf, 0x9e]), "capture pointer")?
-    let _ = com.Call.r1(com.method(pointer, 7), pointer, if cursor { 1 } else { 0 })
-    com.release(pointer)
-    let border = com.query(session, com.guid(0xf2cdd966, 0x22ae, 0x5ea1, [0x95, 0x96, 0x3a, 0x28, 0x93, 0x44, 0xc3, 0xbe]), "capture border")?
-    let _ = com.Call.r1(com.method(border, 7), border, 0)
-    com.release(border)
+    errdefer {
+        com.close(session)
+        com.release(session)
+    }
+    let pointer = com.query(session, com.guid(0x2c39ae40, 0x7d2e, 0x5044, [0x80, 0x4e, 0x8b, 0x67, 0x99, 0xd4, 0xcf, 0x9e]), "capture pointer") ?? 0
+    if pointer != 0 {
+        let _ = com.Call.r1(com.method(pointer, 7), pointer, if cursor { 1 } else { 0 })
+        com.release(pointer)
+    }
+    let border = com.query(session, com.guid(0xf2cdd966, 0x22ae, 0x5ea1, [0x95, 0x96, 0x3a, 0x28, 0x93, 0x44, 0xc3, 0xbe]), "capture border") ?? 0
+    if border != 0 {
+        let _ = com.Call.r1(com.method(border, 7), border, 0)
+        com.release(border)
+    }
     com.ok(com.Call.r0(com.method(session, 6), session), "capture start")?
     Session { item, pool, session, w: (size & 0xffff_ffff).to_i32(), h: (size >> 32).to_i32(), hdr: actual_hdr }
 }
@@ -84,7 +98,11 @@ priv fn newest_frame(s: Session) -> u64 needs { Capturing } fails { com.Failed }
     let frame: u64 = 0
     while true {
         let next: u64 = 0
-        com.ok(com.Call.o0(com.method(s.pool, 7), s.pool, mut next), "capture frame")?
+        let code = com.Call.o0(com.method(s.pool, 7), s.pool, mut next)
+        if code < 0 {
+            com.release(frame)
+            com.ok(code, "capture frame")?
+        }
         if next == 0 { break }
         com.release(frame)
         frame = next
@@ -165,17 +183,24 @@ pub fn instant(g: gpu.Device, monitor: u64) -> Still needs { Capturing } fails {
     while win.now() - started < 1_000_000 {
         let info = FrameInfo { more: [0; 8] }
         let frame: u64 = 0
-        com.ok(Rt.next_frame(com.method(copy, 8), copy, 100, mut info, mut frame), "screen copy")?
-        defer com.release(frame)
-        // Frames that were never presented are black: https://learn.microsoft.com/windows/win32/api/dxgi1_2/ns-dxgi1_2-dxgi_outdupl_frame_info
-        if info.presented != 0 {
-            let from = com.query(frame, gpu.TEXTURE, "screen copy")?
-            defer com.release(from)
-            let texture = gpu.texture(g, area.w, area.h)?
-            gpu.copy(g, texture, from, area)
-            return Still { texture, area }
+        let code = Rt.next_frame(com.method(copy, 8), copy, 25, mut info, mut frame)
+        if code == WAIT_TIMEOUT { continue }
+        com.ok(code, "screen copy")?
+        let captured = try {
+            // Frames that were never presented are black: https://learn.microsoft.com/windows/win32/api/dxgi1_2/ns-dxgi1_2-dxgi_outdupl_frame_info
+            if info.presented != 0 {
+                let from = com.query(frame, gpu.TEXTURE, "screen copy")?
+                defer com.release(from)
+                let texture = gpu.texture(g, area.w, area.h)?
+                gpu.copy(g, texture, from, area)
+                Option<u64>.Some(texture)
+            } else {
+                Option<u64>.None
+            }
         }
+        com.release(frame)
         let _ = com.Call.r0(com.method(copy, 14), copy)
+        if captured? is .Some(texture) { return Still { texture, area } }
     }
     fail com.Failed { what: "screen copy timed out", code: 0 }
 }

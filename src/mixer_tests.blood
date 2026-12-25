@@ -26,4 +26,18 @@ test "small clock jitter continues the stream but a real gap moves it" {
     assert position(10_000_000, 48_000) == 48_000
     assert position(10_000_000, 47_900) == 47_900
     assert position(20_000_000, 48_000) == 96_000
+    assert position(1_000_000_000_000_000_000, 0) == 4_800_000_000_000_000
+}
+
+test "huge timestamp jumps and extreme offsets never explode mixer memory" {
+    let m = Mixer {}
+    m.add(3600 * 48_000, [1000, -1000])
+    assert m.sum.is_empty()
+    m.add(-9_000_000_000_000_000, [500, 500])
+    m.add(9_000_000_000_000_000, [500, 500])
+    assert m.sum.is_empty()
+    let edge = (MAX_SAMPLES / 2).to_i64() - 1
+    m.add(edge, [11, 22, 33, 44])
+    assert m.sum.len() == MAX_SAMPLES
+    assert m.sum[MAX_SAMPLES - 2] == 11 && m.sum[MAX_SAMPLES - 1] == 22
 }

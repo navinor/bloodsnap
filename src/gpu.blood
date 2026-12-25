@@ -102,33 +102,69 @@ const SURFACE: com.Guid = com.Guid { a: 0xcafcb56c, b: 0x6ac3, c: 0x4889, d: [0x
 const HDR_TONEMAP: com.Guid = com.Guid { a: 0x7b0b748d, b: 0x4610, c: 0x4486, d: [0xa9, 0x0c, 0x99, 0x9d, 0x9a, 0x2e, 0x2b, 0x11] }
 const COLOR_MGMT: com.Guid = com.Guid { a: 0x1a28524c, b: 0xfdd6, c: 0x4aa4, d: [0xae, 0x8f, 0x83, 0x7e, 0xb8, 0x26, 0x7b, 0x37] }
 
+const FINISH_TIMEOUT: i64 = 20_000_000
+
+pub fn empty() -> Device {
+    Device { d3d: 0, context: 0, threads: 0, dxgi: 0, factory: 0, d2d: 0, dc: 0, brush: 0, text: 0, round: 0, comp: 0, accent: 0 }
+}
+
 pub fn open() -> Device needs { com.Windows, D3 } fails { com.Failed } {
     let d3d: u64 = 0
     let context: u64 = 0
     let level: u32 = 0
     com.ok(D3.create_device(0, 1, 0, 0x820, 0, 0, 7, mut d3d, mut level, mut context), "graphics device")?
+    errdefer com.release(d3d)
+    errdefer com.release(context)
     let threads = com.query(context, com.guid(0x9b7e4e00, 0x342c, 0x4106, [0xa1, 0x9f, 0x4f, 0x27, 0x04, 0xf6, 0x89, 0xf0]), "graphics threads")?
+    errdefer com.release(threads)
     let _ = com.Call.r1(com.method(threads, 5), threads, 1)
     let dxgi = com.query(d3d, com.guid(0x54ec77fa, 0x1377, 0x44e6, [0x8c, 0x32, 0x88, 0xfd, 0x5f, 0x44, 0xc8, 0x4c]), "graphics adapter")?
+    errdefer com.release(dxgi)
     let factory: u64 = 0
     com.ok(D3.create_factory(0, com.guid(0x50c83a1c, 0xe072, 0x4c48, [0x87, 0xb0, 0x36, 0x30, 0xfa, 0x36, 0xa6, 0xd0]), mut factory), "graphics factory")?
+    errdefer com.release(factory)
     let d2d: u64 = 0
     com.ok(D3.create_d2d(0, com.guid(0xbb12d362, 0xdaee, 0x4b9a, [0xaa, 0x1d, 0x14, 0xba, 0x40, 0x1c, 0xfa, 0x1f]), 0, mut d2d), "drawing factory")?
+    errdefer com.release(d2d)
     let drawing: u64 = 0
     com.ok(com.Call.o1(com.method(d2d, 17), d2d, dxgi, mut drawing), "drawing device")?
     let dc: u64 = 0
-    com.ok(com.Call.o1(com.method(drawing, 4), drawing, 0, mut dc), "drawing context")?
-    com.release(drawing)
+    {
+        defer com.release(drawing)
+        com.ok(com.Call.o1(com.method(drawing, 4), drawing, 0, mut dc), "drawing context")?
+    }
+    errdefer com.release(dc)
     let brush: u64 = 0
     com.ok(D3.solid(com.method(dc, 8), dc, Color { r: 0.0, g: 0.0, b: 0.0, a: 1.0 }, 0, mut brush), "brush")?
+    errdefer com.release(brush)
     let round: u64 = 0
     let caps = StrokeProps { start: 2, end: 2, dash: 2, join: 2, miter: 10.0, style: 0, offset: 0.0 }
     com.ok(D3.stroke(com.method(d2d, 11), d2d, caps, 0, 0, mut round), "round stroke")?
+    errdefer com.release(round)
     let text: u64 = 0
     com.ok(D3.create_text(0, com.guid(0xb859ee5a, 0xd838, 0x4b5b, [0xa2, 0xe8, 0x1a, 0xdc, 0x7d, 0x93, 0xdb, 0x48]), mut text), "text")?
+    errdefer com.release(text)
     let comp: u64 = 0
     com.ok(D3.create_comp(dxgi, com.guid(0xc37ea93a, 0xe7aa, 0x450d, [0xb1, 0x6f, 0x97, 0x46, 0xcb, 0x04, 0x07, 0xf3]), mut comp), "composition")?
     Device { d3d, context, threads, dxgi, factory, d2d, dc, brush, text, round, comp, accent: win.accent() }
+}
+
+pub fn Device.close(g: Device) needs { com.Windows } {
+    com.release(g.comp)
+    com.release(g.text)
+    com.release(g.round)
+    com.release(g.brush)
+    com.release(g.dc)
+    com.release(g.d2d)
+    com.release(g.factory)
+    com.release(g.dxgi)
+    com.release(g.threads)
+    if g.context != 0 {
+        com.Call.v0(com.method(g.context, 110), g.context)
+        com.Call.v0(com.method(g.context, 111), g.context)
+    }
+    com.release(g.context)
+    com.release(g.d3d)
 }
 
 priv fn make(g: Device, d: TextureDesc) -> u64 needs { com.Windows, D3 } fails { com.Failed } {
@@ -154,9 +190,10 @@ pub fn copy_at(g: Device, to: u64, x: i32, y: i32, from: u64, r: geo.Rect) needs
     D3.copy_box(com.method(g.context, 46), g.context, to, 0, x.to_u32(), y.to_u32(), 0, from, 0, b)
 }
 
-pub fn is_lost(g: Device) -> bool needs { com.Windows } { com.Call.r0(com.method(g.d3d, 39), g.d3d) < 0 }
+pub fn is_lost(g: Device) -> bool needs { com.Windows } { g.d3d == 0 || com.Call.r0(com.method(g.d3d, 39), g.d3d) < 0 }
 
 pub fn trim(g: Device) needs { com.Windows } {
+    if g.dxgi == 0 || g.context == 0 { return }
     let device = com.query(g.dxgi, com.guid(0x6007896c, 0x3244, 0x4afd, [0xbf, 0x18, 0xa6, 0xd3, 0xbe, 0xda, 0x50, 0x23]), "graphics memory") ?? return
     defer com.release(device)
     com.Call.v0(com.method(g.context, 110), g.context)
@@ -169,10 +206,13 @@ pub fn finish(g: Device) needs { com.Windows, D3 } fails { com.Failed } {
     defer com.release(query)
     com.Call.v1(com.method(g.context, 28), g.context, query)
     let done: u32 = 0
+    let started = win.now()
     while true {
         let code = D3.is_done(com.method(g.context, 29), g.context, query, mut done, 4, 0)
         com.ok(code, "graphics wait")?
         if code == 0 { return }
+        if is_lost(g) { fail com.Failed { what: "graphics device lost", code: if g.d3d == 0 { 0 } else { com.Call.r0(com.method(g.d3d, 39), g.d3d) } } }
+        if win.now() - started >= FINISH_TIMEOUT { fail com.Failed { what: "graphics wait timed out", code: 0 } }
         win.Api.sleep(0)
     }
 }
@@ -292,13 +332,17 @@ pub const PASS_THROUGH: u32 = 0x8080020
 pub fn surface(g: Device, area: geo.Rect, extra: u32) -> Surface needs { com.Windows, D3 } fails { com.Failed } {
     let hwnd = win.Api.create_window(0x200088 | extra, win.wide("BloodsnapSurface"), win.wide("Bloodsnap"), 0x80000000, area.x, area.y, area.w, area.h, 0, 0, win.Api.module(0), 0)
     if hwnd == 0 { fail com.Failed { what: "window", code: win.Api.last_error().to_i32() } }
+    errdefer { let _ = win.Api.destroy_window(hwnd) }
     let swap: u64 = 0
     let d = SwapDesc { w: area.w.to_u32(), h: area.h.to_u32() }
     com.ok(D3.swap_chain(com.method(g.factory, 24), g.factory, g.d3d, d, 0, mut swap), "swap chain")?
+    errdefer com.release(swap)
     let target: u64 = 0
     com.ok(com.Call.o2(com.method(g.comp, 6), g.comp, hwnd, 1, mut target), "composition target")?
+    errdefer com.release(target)
     let visual: u64 = 0
     com.ok(com.Call.o0(com.method(g.comp, 7), g.comp, mut visual), "visual")?
+    errdefer com.release(visual)
     com.ok(com.Call.r1(com.method(visual, 15), visual, swap), "visual content")?
     com.ok(com.Call.r1(com.method(target, 3), target, visual), "visual root")?
     com.ok(com.Call.r0(com.method(g.comp, 3), g.comp), "composition")?
@@ -344,4 +388,20 @@ pub fn end(g: Device) needs { com.Windows } fails { com.Failed } {
     com.Call.v1(com.method(g.dc, 74), g.dc, 0)
     com.Call.v0(com.method(g.threads, 4), g.threads)
     com.ok(code, "drawing")?
+}
+
+test "closing a device and checking an empty device are safe" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { win.Api, com.Call, D3 } {
+            let _ = com.Call.ro_init(1)
+            let none = empty()
+            assert is_lost(none)
+            trim(none)
+            none.close()
+            let g = open()?
+            assert !is_lost(g)
+            finish(g)?
+            g.close()
+        }
+    }
 }

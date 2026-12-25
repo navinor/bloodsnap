@@ -18,6 +18,7 @@ pub bundle Listening = { com.Windows, Wasapi }
 const SHARED_CONVERT: u32 = 0x88000000
 const LOOPBACK: u32 = 0x20000
 const SILENT: u32 = 2
+const TIMESTAMP_ERROR: u32 = 4
 
 pub fn open(microphone: bool) -> Input needs { Listening } fails { com.Failed } {
     let devices: u64 = 0
@@ -55,7 +56,7 @@ pub fn Input.drain(mut i: Input, mut m: mixer.Mixer, origin: i64, keep: bool) ->
         if code < 0 { return false }
         if frames == 0 { return true }
         if keep {
-            let at = mixer.position(clock.to_i64() - origin, i.next)
+            let at = if flags & TIMESTAMP_ERROR != 0 { i.next } else { mixer.position(clock.to_i64() - origin, i.next) }
             if flags & SILENT == 0 { m.add(at, samples(data, frames.to_u64() * 2)) }
             i.next = at + frames.to_i64()
         }
