@@ -40,6 +40,21 @@ priv fn grab(from: u64, visual: u64, depth: i32, r: geo.Rect, pen: u64, x: i32, 
     grab_into(s, from, depth, r, pen, x, y)
 }
 
+/// Like `grab`, but keeps its shared memory for the next frame.
+priv fn grab_again(from: u64, visual: u64, depth: i32, r: geo.Rect, pen: u64, x: i32, y: i32) -> bool needs { Capturing } fails { os.Failed } {
+    if r.is_empty() { return true }
+    let s = Memory.get()
+    let old = s.live.shared
+    if old.w != r.w || old.h != r.h || old.depth != depth {
+        unshare(s.x, old)
+        s.live.shared = Shared {}
+        Memory.set(s)
+        s.live.shared = share(s.x, visual, depth, r.w, r.h)?
+        Memory.set(s)
+    }
+    grab_into(s.live.shared, from, depth, r, pen, x, y)
+}
+
 priv fn grab_into(s: Shared, from: u64, depth: i32, r: geo.Rect, pen: u64, x: i32, y: i32) -> bool needs { Capturing } {
     if Shm.get(Memory.get().x.raw, from, s.image, r.x, r.y, ALL_PLANES) == 0 { return false }
     let picture = Cairo.image_over(s.pixels, format_of(depth), s.w, s.h, s.stride)
@@ -156,11 +171,10 @@ pub fn start_capture(source: os.Source) -> os.Session needs { Capturing } fails 
         .Window(w) => frame_of(w)
     }
     if area.is_empty() { fail os.Failed { what: "That part of the screen is gone", code: 0 } }
-    let shared = share(d, d.visual, d.depth, area.w, area.h)?
     let redirected = !is_composited(d)
     if redirected { Composite.redirect(d.raw, d.root, AUTOMATIC) }
     let w = if source is .Window(w) { w } else { 0 }
-    s.live = Live { source: w, top: if w == 0 { 0 } else { top_of(d, w) }, area, shared, redirected }
+    s.live = Live { source: w, top: if w == 0 { 0 } else { top_of(d, w) }, area, redirected }
     Memory.set(s)
     os.Session { w: area.w, h: area.h }
 }
@@ -197,13 +211,7 @@ priv fn screen_frame(s: State, area: geo.Rect, pen: u64) -> bool needs { Capturi
     let on_screen = area.offset(s.live.area.x, s.live.area.y)
     let whole = geo.intersect(area, geo.Rect { x: 0, y: 0, ..s.live.area })
     let r = whole.offset(s.live.area.x, s.live.area.y)
-    let is_all = whole == geo.Rect { x: 0, y: 0, ..s.live.area }
-    let done = if is_all {
-        grab_into(s.live.shared, s.x.root, s.x.depth, r, pen, whole.x - area.x, whole.y - area.y)
-    } else {
-        grab(s.x.root, s.x.visual, s.x.depth, r, pen, whole.x - area.x, whole.y - area.y)?
-    }
-    if !done { return false }
+    if !grab_again(s.x.root, s.x.visual, s.x.depth, r, pen, whole.x - area.x, whole.y - area.y)? { return false }
     for p in s.shown { if p.window != 0 && p.quiet { remove_pane(s.x, p, on_screen, pen)? } }
     draw_pointer(s.x, on_screen, pen)?
     true
@@ -258,7 +266,7 @@ priv fn window_frame(s: State, area: geo.Rect, pen: u64) -> bool needs { Capturi
     let frame = frame_of(live.source)
     let content = geo.intersect(area, geo.Rect { x: 0, y: 0, ..frame })
     let inside = geo.intersect(content.offset(frame.x - a.x, frame.y - a.y), geo.Rect { x: 0, y: 0, w: a.w, h: a.h })
-    if !grab(live.pixmap, a.visual, a.depth, inside, pen, content.x - area.x, content.y - area.y)? { return false }
+    if !grab_again(live.pixmap, a.visual, a.depth, inside, pen, content.x - area.x, content.y - area.y)? { return false }
     draw_pointer(s.x, area.offset(frame.x, frame.y), pen)?
     true
 }
