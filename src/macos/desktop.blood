@@ -29,7 +29,6 @@ pub extern service Session {
     @objc("sharedApplication") fn app(c: Id) -> Id
     @objc("setActivationPolicy:") fn set_policy(o: Id, policy: i64) -> u8
     @objc("finishLaunching") fn finish_launching(o: Id)
-    @objc("activateIgnoringOtherApps:") fn activate(o: Id, on: u8)
     @objc("nextEventMatchingMask:untilDate:inMode:dequeue:") fn next(o: Id, mask: u64, until: u64, mode: u64, take: u8) -> u64
     @objc("sendEvent:") fn send(o: Id, event: u64)
     @objc("postEvent:atStart:") fn post(o: Id, event: u64, first: u8)
@@ -78,7 +77,8 @@ pub extern service Session {
     @objc("setInformativeText:") fn set_text(o: Id, s: u64)
     @objc("addButtonWithTitle:") fn add_button(o: Id, s: u64) -> u64
     @objc("setKeyEquivalent:") fn set_key(o: Id, key: u64)
-    @objc("setLevel:") fn set_level(o: Id, level: i64)
+    @objc("styleMask") fn style(o: Id) -> u64
+    @objc("setStyleMask:") fn set_style(o: Id, style: u64)
     @objc("runModal") fn run(o: Id) -> i64
     @objc("sharedWorkspace") fn workspace(c: Id) -> Id
     @objc("URLWithString:") fn link(c: Id, s: u64) -> u64
@@ -314,7 +314,8 @@ pub fn has_event_within(ms: u32) -> bool needs { Desk } {
     Session.next(shared_app(), EVERY_EVENT, until, constant(c"NSDefaultRunLoopMode"), 0) != 0
 }
 
-priv fn show_alert(words: str) needs { Desk } {
+// macOS puts a running alert on its own low level, and keeps an app without a Dock icon from activating itself.
+priv fn show_alert(owner: Option<os.Surface>, words: str) needs { Desk } {
     let pool = Runtime.pool_push()
     defer Runtime.pool_pop(pool)
     let asks = words.starts_with(NEEDS_PERMISSION)
@@ -325,9 +326,11 @@ priv fn show_alert(words: str) needs { Desk } {
         let _ = Session.add_button(box, text("Open System Settings"))
         Session.set_key(id(Session.add_button(box, text("Not Now"))), text("\u{1b}"))
     }
-    Session.set_level(id(Session.window(box)), ABOVE_ALL + 1)
-    Session.activate(shared_app(), 1)
+    let panel = id(Session.window(box))
+    Session.set_style(panel, Session.style(panel) | NONACTIVATING)
+    if owner is .Some(s) { Windows.set_level(id(s.macos.window), 0) }
     let picked = Session.run(box)
+    if owner is .Some(s) { Windows.set_level(id(s.macos.window), ABOVE_ALL) }
     release(box.raw())
     if asks && picked == FIRST_BUTTON {
         let _ = Session.open(Session.workspace(Session.workspace_class()), Session.link(Session.url_class(), text(PERMISSION_PAGE)))
@@ -392,7 +395,7 @@ pub layer os.Desktop.MacOs: os.Desktop needs { Desk, Working } {
         if !quick { .Some(v.quick_key) } else if !full { .Some(v.full_key) } else { .None }
     }
 
-    fn alert(owner: Option<os.Surface>, words: str) { show_alert(words) }
+    fn alert(owner: Option<os.Surface>, words: str) { show_alert(owner, words) }
 
     fn reveal(path: str) {
         let pool = Runtime.pool_push()

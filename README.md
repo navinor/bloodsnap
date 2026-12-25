@@ -73,6 +73,7 @@ The app has no paid Apple signature, so macOS blocks a downloaded copy until you
 2. Open **System Settings > Privacy & Security**, scroll down to Security and choose **Open Anyway**. The button is there for [about an hour](https://support.apple.com/guide/mac-help/mh40616/mac) after step 1.
 3. Confirm with your password.
 4. Bloodsnap asks to record the screen and audio. Turn it on under **Privacy & Security > Screen & System Audio Recording**, then press the shortcut again.
+5. If macOS says Bloodsnap wants to "bypass the system private window picker", choose **Allow**. Bloodsnap uses its own window picker.
 
 After an update, repeat these steps. macOS [ties the permission to one exact build](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements) of an app without a paid signature. If Bloodsnap is already in the list but can't see the screen, remove it with the minus button and add it again.
 

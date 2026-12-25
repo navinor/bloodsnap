@@ -21,9 +21,10 @@ record() {
   sleep 5
   screencapture -x "$out/$1-recording.png"
   "$drive" key 19 cmd shift
-  sleep 2.5
+  sleep 5
+  screencapture -x "$out/$1-clip.png"
   "$drive" key 8 cmd
-  sleep 1.5
+  sleep 3
   file=$("$drive" board "$out/none.png" | sed -n 's/^files: \["\(.*\)"\]$/\1/p')
   cp "$file" "$out/$1.mp4"
   "$drive" movie "$out/$1.mp4" "$out/$1" | tee "$out/$1.txt"

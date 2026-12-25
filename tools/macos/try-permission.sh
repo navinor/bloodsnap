@@ -11,12 +11,13 @@ running() { pgrep -x bloodsnap > /dev/null && echo "$1: running" || echo "$1: no
 
 open -n --stderr "$out/app.txt" "$app"
 step 1-first-start 4
+running "first start" | tee "$out/result.txt"
 "$drive" key 18 cmd shift
 step 2-shortcut-without-permission 3
 "$drive" windows > "$out/windows.txt"
 "$drive" key 53
 step 3-message-closed 2
-running "message closed" | tee "$out/result.txt"
+running "message closed" | tee -a "$out/result.txt"
 
 codesign -d -r- "$app" 2> /dev/null | sed -n 's/^.*designated => //p' | csreq -r- -b "$out/requirement.bin"
 sudo sqlite3 "$db" "INSERT OR REPLACE INTO access (service,client,client_type,auth_value,auth_reason,auth_version,csreq,flags) VALUES ('kTCCServiceScreenCapture','$id',0,2,4,1,X'$(xxd -p "$out/requirement.bin" | tr -d '\n')',0)"
@@ -39,6 +40,7 @@ try() {
   "$drive" await > "$out/await.txt" && echo "$1: captures" | tee -a "$out/result.txt" || echo "$1: does not capture" | tee -a "$out/result.txt"
   running "$1" | tee -a "$out/result.txt"
   step "$1" 0
+  "$drive" windows > "$out/$1.txt"
   "$drive" key 53
   killall bloodsnap
   sleep 1
