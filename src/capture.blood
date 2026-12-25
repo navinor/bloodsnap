@@ -72,6 +72,12 @@ pub fn open_hdr(g: gpu.Device, source: Source, cursor: bool, hdr: bool) -> Sessi
     Session { item, pool, session, w: (size & 0xffff_ffff).to_i32(), h: (size >> 32).to_i32(), hdr: actual_hdr }
 }
 
+pub fn Session.pace(s: Session, fps: i64) needs { Capturing } {
+    let timing = com.query(s.session, com.guid(0x67c0ea62, 0x1f85, 0x5061, [0x92, 0x5a, 0x23, 0x9b, 0xe0, 0xac, 0x09, 0xcb]), "capture rate") ?? return
+    let _ = com.Call.r1(com.method(timing, 7), timing, (5_000_000 / fps).to_u64())
+    com.release(timing)
+}
+
 pub fn Session.close(s: Session) needs { Capturing } {
     com.close(s.session)
     com.close(s.pool)

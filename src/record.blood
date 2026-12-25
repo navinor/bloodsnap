@@ -59,7 +59,8 @@ pub fn start(g: gpu.Device, source: capture.Source, wanted: geo.Rect, path: str,
     let whole = geo.Rect { x: 0, y: 0, w: session.w, h: session.h }
     let area = geo.even(if source is .Window(_) { whole } else { geo.intersect(wanted, whole) })
     if area.w < video.MIN_W || area.h < video.MIN_H { fail com.Failed { what: "That window is too small to record", code: 0 } }
-    let actual_prefs = settings.Values { hdr: session.hdr, ..prefs }
+    let actual_prefs = settings.Values { hdr: session.hdr, fps: video.fps_for(prefs.fps, area.w, area.h), ..prefs }
+    session.pace(actual_prefs.fps)
     let writer = video.create_configured(g, path, area.w, area.h, actual_prefs)?
     errdefer writer.abandon()
     let thumb_buf = gpu.texture(g, clip.THUMB_W * THUMB_SLOTS, clip.THUMB_H)?

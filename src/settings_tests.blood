@@ -1,7 +1,7 @@
 namespace settings
 
 test "settings handle CRLF, ignore bad values and never enable the mic by accident" {
-    let v = parse("quality=Compact\r\nfps=120\r\ncodec=AV1\r\ngif_fps=60\r\ngif_max_dim=720\r\nhdr=yes\r\nsystem_sound=maybe\r\nmicrophone=yes\r\ncopy_video=on\r\nunknown\r\n")
+    let v = parse("quality=Compact\r\nfps=90\r\ncodec=AV1\r\ngif_fps=60\r\ngif_max_dim=720\r\nhdr=yes\r\nsystem_sound=maybe\r\nmicrophone=yes\r\ncopy_video=on\r\nunknown\r\n")
     assert v.quality == .Compact
     assert v.fps == 60
     assert v.codec == .H264
@@ -49,8 +49,8 @@ test "all valid fps, codec, gif_fps, gif_max_dim, and hdr options parse cleanly"
     let c = parse("gif_fps=24\ngif_max_dim=0\n")
     assert c.gif_fps == 24 && c.gif_max_dim == 0
 
-    let d = parse("gif_fps=30\n")
-    assert d.gif_fps == 30
+    let d = parse("fps=120\ngif_fps=30\n")
+    assert d.fps == 120 && d.gif_fps == 30
 }
 
 test "invalid values for every field fall back to defaults" {

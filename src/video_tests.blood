@@ -11,6 +11,13 @@ test "presets stay distinct for small regions and cap the rate for large screens
     assert bitrate(.High, 7680, 4320) <= 60_000_000
 }
 
+test "120 fps is kept up to 4K, and larger recordings stay at 60" {
+    assert fps_for(120, 3840, 2160) == 120
+    assert fps_for(120, 5120, 1440) == 120
+    assert fps_for(120, 5120, 2160) == 60
+    assert fps_for(30, 7680, 4320) == 30
+}
+
 priv fn shade(n: i64) -> u32 { (40 + n * 3).to_u32() * 0x010101 }
 
 priv fn painted_sized(g: gpu.Device, w: i32, h: i32, n: i64) -> u64 needs { draw.Drawing } fails { com.Failed } {
