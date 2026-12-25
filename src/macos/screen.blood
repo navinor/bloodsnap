@@ -1,0 +1,172 @@
+namespace macos
+
+pub extern service Sharing {
+    fn windows(how: u32, near: u32) -> u64 = "CGWindowListCopyWindowInfo"
+    fn window_bounds(entry: u64, mut out: Rect) -> u8 = "CGRectMakeWithDictionaryRepresentation"
+    fn ask() -> u8 = "CGRequestScreenCaptureAccess"
+    fn sample_image(sample: u64) -> u64 = "CMSampleBufferGetImageBuffer"
+    fn own_process() -> i32 = "getpid"
+    @objc("count") fn count(o: Id) -> u64
+    @objc("objectAtIndex:") fn at(o: Id, i: u64) -> Id
+    @objc("objectForKey:") fn get(o: Id, key: u64) -> u64
+    @objc("longLongValue") fn number(o: Id) -> i64
+    @objc("doubleValue") fn decimal(o: Id) -> f64
+    @objc_class("SCShareableContent") fn content_class() -> Id
+    @objc_class("SCContentFilter") fn filter_class() -> Id
+    @objc_class("SCStreamConfiguration") fn settings_class() -> Id
+    @objc_class("SCScreenshotManager") fn screenshot_class() -> Id
+    @objc_class("NSMutableArray") fn list_class() -> Id
+    @objc("array") fn new_list(c: Id) -> Id
+    @objc("addObject:") fn add(o: Id, item: u64)
+    @objc("getShareableContentExcludingDesktopWindows:onScreenWindowsOnly:completionHandler:") fn load(c: Id, no_desktop: u8, visible: u8, done: u64)
+    @objc("displays") fn displays(o: Id) -> Id
+    @objc("windows") fn all_windows(o: Id) -> Id
+    @objc("applications") fn applications(o: Id) -> Id
+    @objc("displayID") fn display_id(o: Id) -> u32
+    @objc("windowID") fn window_id(o: Id) -> u32
+    @objc("processID") fn process_id(o: Id) -> i32
+    @objc("alloc") fn alloc(c: Id) -> Id
+    @objc("new") fn make(c: Id) -> Id
+    @objc("initWithDisplay:excludingApplications:exceptingWindows:") fn whole_display(o: Id, display: u64, apps: u64, windows: u64) -> u64
+    @objc("setWidth:") fn set_width(o: Id, n: u64)
+    @objc("setHeight:") fn set_height(o: Id, n: u64)
+    @objc("setShowsCursor:") fn set_cursor(o: Id, on: u8)
+    @objc("setPixelFormat:") fn set_format(o: Id, format: u32)
+    @objc("setColorSpaceName:") fn set_colors(o: Id, name: u64)
+    @objc("captureSampleBufferWithFilter:configuration:completionHandler:") fn capture(c: Id, filter: u64, settings: u64, done: u64)
+}
+
+pub bundle Capturing = { Painting, Placing, Waiting, Errors, Sharing }
+
+const VISIBLE: u32 = 1
+const ONE_WINDOW: u32 = 8
+const DENIED: i32 = -3801
+const DOCK_LEVEL: i64 = 20
+pub const NEEDS_PERMISSION: str = "Bloodsnap can't see your screen yet. Turn it on in System Settings, under Privacy & Security, Screen & System Audio Recording. Then try again."
+
+pub fn content() -> u64 needs { Capturing } fails { os.Failed } {
+    let r = new_reply()
+    Sharing.load(Sharing.content_class(), 0, 1, r.block)
+    try { r.result("screen capture", 10)? } catch {
+        os.Failed { what, code } => {
+            if code == DENIED { fail os.Failed { what: NEEDS_PERMISSION, code } }
+            fail os.Failed { what: what.clone(), code }
+        }
+    }
+}
+
+// Newer systems ignore a window's own wish to stay out of captures, so the filter leaves out this whole process.
+pub fn display_filter(shared: u64, display: u32) -> u64 needs { Capturing } fails { os.Failed } {
+    let own = Sharing.new_list(Sharing.list_class())
+    let apps = Sharing.applications(id(shared))
+    for i in 0..Sharing.count(apps) {
+        let app = Sharing.at(apps, i)
+        if Sharing.process_id(app) == Sharing.own_process() { Sharing.add(own, app.raw()) }
+    }
+    let list = Sharing.displays(id(shared))
+    for i in 0..Sharing.count(list) {
+        let d = Sharing.at(list, i)
+        if Sharing.display_id(d) == display {
+            return Sharing.whole_display(Sharing.alloc(Sharing.filter_class()), d.raw(), own.raw(), Sharing.new_list(Sharing.list_class()).raw())
+        }
+    }
+    fail os.Failed { what: "that screen is gone", code: 0 }
+}
+
+priv fn take_still(monitor: u64) -> os.Still needs { Capturing } fails { os.Failed } {
+    let pool = Runtime.pool_push()
+    defer Runtime.pool_pop(pool)
+    let list = displays()
+    let d = list[0]
+    for x in list { if x.id.to_u64() == monitor { d = x } }
+    let shared = content()?
+    defer release(shared)
+    let filter = display_filter(shared, d.id)?
+    defer release(filter)
+    let look = Sharing.make(Sharing.settings_class())
+    defer release(look.raw())
+    Sharing.set_width(look, d.area.w.to_u64())
+    Sharing.set_height(look, d.area.h.to_u64())
+    Sharing.set_cursor(look, 0)
+    Sharing.set_format(look, BGRA)
+    Sharing.set_colors(look, constant(c"kCGColorSpaceSRGB"))
+    let r = new_reply()
+    Sharing.capture(Sharing.screenshot_class(), filter, look.raw(), r.block)
+    let sample = r.result("screen capture", 10)?
+    defer release(sample)
+    let pixels = Sharing.sample_image(sample)
+    if pixels == 0 { fail os.Failed { what: "screen capture", code: 0 } }
+    os.Still { texture: Runtime.retain(pixels), area: geo.Rect { x: 0, y: 0, w: d.area.w, h: d.area.h } }
+}
+
+priv fn read_bounds(entry: Id) -> Rect needs { Capturing } {
+    let out = Rect { at: Point { x: 0.0, y: 0.0 }, size: Size { w: 0.0, h: 0.0 } }
+    let _ = Sharing.window_bounds(Sharing.get(entry, constant(c"kCGWindowBounds")), mut out)
+    out
+}
+
+priv fn read_number(entry: Id, key: u64) -> i64 needs { Sharing } {
+    let n = Sharing.get(entry, key)
+    if n == 0 { 0 } else { Sharing.number(id(n)) }
+}
+
+priv fn find_window(handle: u64) -> Option<(Rect, bool)> needs { Capturing } {
+    let pool = Runtime.pool_push()
+    defer Runtime.pool_pop(pool)
+    let list = id(Sharing.windows(ONE_WINDOW, handle.to_u32()))
+    defer release(list.raw())
+    if Sharing.count(list) == 0 { return .None }
+    let entry = Sharing.at(list, 0)
+    .Some((read_bounds(entry), read_number(entry, constant(c"kCGWindowIsOnscreen")) != 0))
+}
+
+pub fn list_windows(screen: geo.Rect) -> Vec<os.Window> needs { Capturing } {
+    let pool = Runtime.pool_push()
+    defer Runtime.pool_pop(pool)
+    let d = display_at(displays(), geo.Point { x: screen.x + screen.w / 2, y: screen.y + screen.h / 2 })
+    let list = id(Sharing.windows(VISIBLE, 0))
+    defer release(list.raw())
+    let out: Vec<os.Window> = []
+    for i in 0..Sharing.count(list) {
+        let entry = Sharing.at(list, i)
+        let level = read_number(entry, constant(c"kCGWindowLayer"))
+        if level < 0 || level >= DOCK_LEVEL { continue }
+        if Sharing.decimal(id(Sharing.get(entry, constant(c"kCGWindowAlpha")))) == 0.0 { continue }
+        let r = geo.intersect(d.to_pixels(read_bounds(entry)), screen)
+        if r.w > 8 && r.h > 8 {
+            out.push(os.Window { handle: read_number(entry, constant(c"kCGWindowNumber")).to_u64(), rect: r.offset(-screen.x, -screen.y) })
+        }
+    }
+    out
+}
+
+pub layer os.Screen.MacOs: os.Screen needs { Capturing } {
+    fn pointer() -> geo.Point { pointer() }
+
+    fn monitor_at(p: geo.Point) -> os.Monitor {
+        let d = display_at(displays(), p)
+        os.Monitor { handle: d.id.to_u64(), area: d.area }
+    }
+
+    fn still(g: os.Device, monitor: u64, hdr: bool) -> os.Still fails { os.Failed } { take_still(monitor)? }
+
+    fn windows(screen: geo.Rect) -> Vec<os.Window> { list_windows(screen) }
+
+    fn window_frame(handle: u64) -> geo.Rect {
+        let .Some(found) = find_window(handle) else { return geo.Rect { x: 0, y: 0, w: 0, h: 0 } }
+        let r = found.0
+        display_at_point(displays(), Point { x: r.at.x + r.size.w / 2.0, y: r.at.y + r.size.h / 2.0 }).to_pixels(r)
+    }
+
+    fn is_minimized(handle: u64) -> bool { find_window(handle) is .Some(found) && !found.1 }
+
+    fn is_open(handle: u64) -> bool { find_window(handle).is_some() }
+
+    fn start(g: os.Device, source: os.Source, hdr: bool) -> os.Session fails { os.Failed } { fail os.Failed { what: "recording", code: 0 } }
+
+    fn pace(s: os.Session, fps: i64) {}
+
+    fn newest(s: os.Session, g: os.Device, area: geo.Rect) -> Option<u64> fails { os.Failed } { .None }
+
+    fn stop(s: os.Session) {}
+}

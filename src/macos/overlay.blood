@@ -1,0 +1,169 @@
+namespace macos
+
+@derive(Copy)
+pub struct Surface { window: u64 = 0, layer: u64 = 0, state: u64 = 0, scale: f64 = 1.0, pause: i64 = 0 }
+
+@derive(Copy)
+@repr(C)
+struct Buffers { front: u64 = 0, back: u64 = 0, shown: i64 = 0 }
+
+pub extern service Windows {
+    fn allocate_class(parent: Id, name: std.ffi.CStr, extra: u64) -> u64 = "objc_allocateClassPair"
+    fn register_class(class: Id) = "objc_registerClassPair"
+    fn find_class(name: std.ffi.CStr) -> u64 = "objc_getClass"
+    fn add_method(class: Id, name: u64, code: u64, types: std.ffi.CStr) -> u8 = "class_addMethod"
+    fn selector(name: std.ffi.CStr) -> u64 = "sel_registerName"
+    fn surface(pixels: u64) -> u64 = "CVPixelBufferGetIOSurface"
+    fn describe(space: u64) -> u64 = "CGColorSpaceCopyPropertyList"
+    fn set_value(surface: u64, key: u64, value: u64) = "IOSurfaceSetValue"
+    @target(os: "macos")
+    @c_symbol("bloodsnap_yes")
+    fn yes() -> std.ffi.CFn<fn(u64, u64) -> u8>
+    @objc_class("NSPanel") fn panel_class() -> Id
+    @objc_class("NSColor") fn color_class() -> Id
+    @objc_class("CALayer") fn layer_class() -> Id
+    @objc_class("CATransaction") fn transaction_class() -> Id
+    @objc("alloc") fn alloc(c: Id) -> Id
+    @objc("initWithContentRect:styleMask:backing:defer:") fn init(o: Id, move r: Rect, style: u64, backing: u64, later: u8) -> u64
+    @objc("setReleasedWhenClosed:") fn release_when_closed(o: Id, on: u8)
+    @objc("setLevel:") fn set_level(o: Id, level: i64)
+    @objc("setOpaque:") fn set_opaque(o: Id, on: u8)
+    @objc("setHasShadow:") fn set_shadow(o: Id, on: u8)
+    @objc("clearColor") fn clear_color(c: Id) -> u64
+    @objc("setBackgroundColor:") fn set_background(o: Id, color: u64)
+    @objc("setHidesOnDeactivate:") fn hide_when_inactive(o: Id, on: u8)
+    @objc("setAcceptsMouseMovedEvents:") fn accept_moves(o: Id, on: u8)
+    @objc("setIgnoresMouseEvents:") fn ignore_mouse(o: Id, on: u8)
+    @objc("setCollectionBehavior:") fn set_behavior(o: Id, behavior: u64)
+    @objc("setAnimationBehavior:") fn set_animation(o: Id, behavior: i64)
+    @objc("contentView") fn content(o: Id) -> Id
+    @objc("setLayer:") fn set_layer(view: Id, layer: u64)
+    @objc("setWantsLayer:") fn wants_layer(view: Id, on: u8)
+    @objc("layer") fn new_layer(c: Id) -> Id
+    @objc("setContentsGravity:") fn set_gravity(layer: Id, how: u64)
+    @objc("setContentsScale:") fn set_scale(layer: Id, scale: f64)
+    @objc("setContents:") fn set_contents(layer: Id, contents: u64)
+    @objc("begin") fn begin_change(c: Id)
+    @objc("setDisableActions:") fn disable_actions(c: Id, on: u8)
+    @objc("commit") fn commit(c: Id)
+    @objc("flush") fn flush(c: Id)
+    @objc("makeKeyAndOrderFront:") fn show_with_keys(o: Id, sender: u64)
+    @objc("orderFrontRegardless") fn show(o: Id)
+    @objc("orderOut:") fn hide(o: Id, sender: u64)
+    @objc("setFrame:display:") fn set_frame(o: Id, move r: Rect, display: u8)
+    @objc("close") fn close(o: Id)
+}
+
+pub bundle Showing = { Painting, Placing, Windows, Time }
+
+const NONACTIVATING: u64 = 0x80
+const BUFFERED: u64 = 2
+const ABOVE_ALL: i64 = 1000
+// All spaces, stationary, out of the window cycle, and next to full screen apps.
+const EVERYWHERE: u64 = 0x151
+const NO_ANIMATION: i64 = 2
+
+@target(os = "macos")
+@c_fn("bloodsnap_yes")
+pub fn answer_yes(me: u64, name: u64) -> u8 { 1 }
+
+priv fn panel_class() -> Id needs { Showing } {
+    let known = Windows.find_class(c"BloodsnapPanel")
+    if known != 0 { return id(known) }
+    let class = id(Windows.allocate_class(Windows.panel_class(), c"BloodsnapPanel", 0))
+    let _ = Windows.add_method(class, Windows.selector(c"canBecomeKeyWindow"), Windows.yes().raw(), c"B@:")
+    Windows.register_class(class)
+    class
+}
+
+// AppKit measures up from the bottom of the main display.
+priv fn flipped(r: Rect) -> Rect needs { Showing } {
+    Rect { at: Point { x: r.at.x, y: Displays.bounds(Displays.main()).size.h - r.at.y - r.size.h }, size: r.size }
+}
+
+priv fn screen_texture(g: os.Device, w: i32, h: i32) -> u64 needs { Showing } fails { os.Failed } {
+    let out = make_texture(w, h)?
+    let colors = Windows.describe(g.macos.space)
+    Windows.set_value(Windows.surface(out), text("IOSurfaceColorSpace"), colors)
+    release(colors)
+    out
+}
+
+priv fn buffers(s: os.Surface) -> Buffers needs { Showing } { std.ffi.Ptr.from_raw<Buffers>(s.macos.state).read() }
+
+pub layer os.Overlay.MacOs: os.Overlay needs { Showing, os.Gpu } {
+    fn open(g: os.Device, area: geo.Rect, click_through: bool) -> os.Surface fails { os.Failed } {
+        let pool = Runtime.pool_push()
+        defer Runtime.pool_pop(pool)
+        let d = display_at(displays(), geo.Point { x: area.x + area.w / 2, y: area.y + area.h / 2 })
+        let made = Windows.init(Windows.alloc(panel_class()), flipped(d.to_points(area)), NONACTIVATING, BUFFERED, 0)
+        if made == 0 { fail os.Failed { what: "window", code: 0 } }
+        let w = id(made)
+        Windows.release_when_closed(w, 0)
+        Windows.set_level(w, ABOVE_ALL)
+        Windows.set_opaque(w, 0)
+        Windows.set_shadow(w, 0)
+        Windows.set_background(w, Windows.clear_color(Windows.color_class()))
+        Windows.hide_when_inactive(w, 0)
+        Windows.accept_moves(w, 1)
+        Windows.ignore_mouse(w, if click_through { 1 } else { 0 })
+        Windows.set_behavior(w, EVERYWHERE)
+        Windows.set_animation(w, NO_ANIMATION)
+        let layer = Windows.new_layer(Windows.layer_class())
+        Windows.set_gravity(layer, constant(c"kCAGravityTopLeft"))
+        Windows.set_scale(layer, d.scale)
+        let view = Windows.content(w)
+        Windows.set_layer(view, layer.raw())
+        Windows.wants_layer(view, 1)
+        let state = Runtime.calloc(1, 24)
+        let front = screen_texture(g, area.w, area.h)?
+        let back = screen_texture(g, area.w, area.h)?
+        std.ffi.MutPtr.from_raw<Buffers>(state).write(Buffers { front, back })
+        os.Surface { macos: Surface { window: made, layer: layer.raw(), state, scale: d.scale, pause: (10_000_000.0 / d.rate).to_i64() }, area }
+    }
+
+    fn close(s: os.Surface) {
+        let pool = Runtime.pool_push()
+        defer Runtime.pool_pop(pool)
+        let b = buffers(s)
+        Windows.set_contents(id(s.macos.layer), 0)
+        Windows.close(id(s.macos.window))
+        release(s.macos.window)
+        Windows.flush(Windows.transaction_class())
+        release(b.front)
+        release(b.back)
+        Runtime.free(s.macos.state)
+    }
+
+    fn begin(s: os.Surface, g: os.Device) fails { os.Failed } { os.Gpu.begin(g, buffers(s).back)? }
+
+    fn end(s: os.Surface, g: os.Device, wait: bool) fails { os.Failed } {
+        os.Gpu.end(g)?
+        let pool = Runtime.pool_push()
+        defer Runtime.pool_pop(pool)
+        let b = buffers(s)
+        let changes = Windows.transaction_class()
+        Windows.begin_change(changes)
+        Windows.disable_actions(changes, 1)
+        Windows.set_contents(id(s.macos.layer), Windows.surface(b.back))
+        Windows.commit(changes)
+        Windows.flush(changes)
+        let left = b.shown + s.macos.pause - ticks()
+        if wait && left > 0 { let _ = Time.pause((left / 10).to_u32()) }
+        std.ffi.MutPtr.from_raw<Buffers>(s.macos.state).write(Buffers { front: b.back, back: b.front, shown: ticks() })
+    }
+
+    fn scale(s: os.Surface) -> f32 { s.macos.scale.to_f32() }
+
+    fn show(s: os.Surface) { Windows.show_with_keys(id(s.macos.window), 0) }
+
+    fn show_quietly(s: os.Surface) { Windows.show(id(s.macos.window)) }
+
+    fn move_to(s: os.Surface, to: geo.Rect) {
+        let d = display_at(displays(), geo.Point { x: to.x + to.w / 2, y: to.y + to.h / 2 })
+        Windows.set_frame(id(s.macos.window), flipped(d.to_points(to)), 0)
+        Windows.show(id(s.macos.window))
+    }
+
+    fn hide(s: os.Surface) { Windows.hide(id(s.macos.window), 0) }
+}

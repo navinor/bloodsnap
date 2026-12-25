@@ -1,0 +1,73 @@
+namespace macos
+
+pub extern service Blocks {
+    @target(os: "macos")
+    @c_symbol("bloodsnap_block_done")
+    fn done() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>
+    fn semaphore(n: i64) -> u64 = "dispatch_semaphore_create"
+    fn signal(s: u64) -> i64 = "dispatch_semaphore_signal"
+    fn wait(s: u64, until: u64) -> i64 = "dispatch_semaphore_wait"
+    fn deadline(from: u64, ns: i64) -> u64 = "dispatch_time"
+    fn drop(s: u64) = "dispatch_release"
+}
+
+pub bundle Waiting = { Base, Blocks }
+
+@derive(Copy)
+pub struct Reply { block: u64 }
+
+const HEADER: u64 = 4
+const GLOBAL: u64 = 0x1000_0000
+
+// Block layout: https://clang.llvm.org/docs/Block-ABI-Apple.html
+pub fn new_block(code: u64, held: u64) -> u64 needs { Base } {
+    let info = (HEADER + held) * 8
+    let at = Runtime.calloc(1, info + 16)
+    let word = std.ffi.MutPtr.from_raw<u64>(at)
+    word.write_at(0, Runtime.symbol(EVERY_IMAGE, c"_NSConcreteGlobalBlock"))
+    word.write_at(1, GLOBAL)
+    word.write_at(2, code)
+    word.write_at(3, at + info)
+    word.write_at(HEADER + held + 1, info)
+    at
+}
+
+@target(os = "macos")
+@c_fn("bloodsnap_block_done")
+pub fn block_done(me: u64, result: u64, error: u64) {
+    provide { std.Unsafe, Runtime, Blocks } {
+        let word = std.ffi.MutPtr.from_raw<u64>(me)
+        word.write_at(5, if result != 0 { Runtime.retain(result) } else { 0 })
+        word.write_at(6, if error != 0 { Runtime.retain(error) } else { 0 })
+        let _ = Blocks.signal(std.ffi.Ptr.from_raw<u64>(me).read_at(4))
+    }
+}
+
+pub fn new_reply() -> Reply needs { Waiting } {
+    let block = new_block(Blocks.done().raw(), 3)
+    std.ffi.MutPtr.from_raw<u64>(block).write_at(4, Blocks.semaphore(0))
+    Reply { block }
+}
+
+// A reply that comes after the time limit still writes to the block, so only an answered block is freed.
+pub fn Reply.result(r: Reply, what: str, seconds: i64) -> u64 needs { Waiting, Errors } fails { os.Failed } {
+    let word = std.ffi.Ptr.from_raw<u64>(r.block)
+    if Blocks.wait(word.read_at(4), Blocks.deadline(0, seconds * 1_000_000_000)) != 0 {
+        fail os.Failed { what: "$what timed out", code: 0 }
+    }
+    let result = word.read_at(5)
+    let error = word.read_at(6)
+    Blocks.drop(word.read_at(4))
+    Runtime.free(r.block)
+    if error != 0 {
+        let code = Errors.code(id(error)).to_i32()
+        release(error)
+        release(result)
+        fail os.Failed { what: what.clone(), code }
+    }
+    result
+}
+
+pub extern service Errors {
+    @objc("code") fn code(e: Id) -> i64
+}
