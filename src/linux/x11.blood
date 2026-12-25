@@ -187,6 +187,7 @@ priv fn input_method(raw: u64) -> u64 needs { X } {
 
 pub fn atom(d: XDisplay, name: std.ffi.CStr) -> u64 needs { X } { X.atom(d.raw, name, 0) }
 
+/// Xlib widens each 32-bit value to a signed 64-bit one, so the upper half is cut off.
 pub fn words(d: XDisplay, w: u64, name: std.ffi.CStr) -> Vec<u64> needs { Xlib } {
     let kind: u64 = 0
     let format: i32 = 0
@@ -197,7 +198,7 @@ pub fn words(d: XDisplay, w: u64, name: std.ffi.CStr) -> Vec<u64> needs { Xlib }
     if X.property(d.raw, w, atom(d, name), 0, 4096, 0, 0, mut kind, mut format, mut n, mut left, mut data) != 0 || data == 0 { return out }
     if format == 32 {
         let at = std.ffi.Ptr.from_raw<u64>(data)
-        for i in 0..n { out.push(at.read_at(i)) }
+        for i in 0..n { out.push(at.read_at(i) & 0xffff_ffff) }
     }
     let _ = X.free(data)
     out
