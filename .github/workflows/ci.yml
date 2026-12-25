@@ -30,7 +30,8 @@ jobs:
         id: versions
         run: |
           $blood = [regex]::Match((Get-Content -Raw package.blood), 'toolchain: "([\d.]+)"').Groups[1].Value
-          $app = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME.TrimStart('v') } else { '0.0.0' }
+          $app = .\tools\version.ps1
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne "v$app") { throw "Tag $env:GITHUB_REF_NAME does not match version $app" }
           "blood=$blood", "app=$app" >> $env:GITHUB_OUTPUT
 
       - name: Cache Blood
@@ -71,9 +72,7 @@ jobs:
         run: blood test --skip-tag gpu
 
       - name: Package
-        env:
-          VERSION: ${{ steps.versions.outputs.app }}
-        run: .\tools\release.ps1 -Version $env:VERSION
+        run: .\tools\release.ps1
 
       - name: Install and uninstall
         env:

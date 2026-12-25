@@ -7,12 +7,20 @@ pub extern service Thunks {
 
 pub const TRAY_MESSAGE: u32 = 0x8001
 pub const TRAY_EVENT: u32 = 0x8002
+pub const MENU_HOTKEY: u32 = 0x8003
+const HOTKEY: u32 = 0x312
 
 @c_fn("bloodsnap_window_proc")
 pub fn window_proc(h: u64, id: u32, w: u64, l: i64) -> i64 {
     provide { Api } {
         if id == TRAY_MESSAGE {
             let _ = Api.post(h, TRAY_EVENT, (l & 0xffff).to_u64(), 0)
+            return 0
+        }
+        // The menu's own message loop delivers shortcuts here, and main's loop never sees them.
+        if id == HOTKEY {
+            let _ = Api.end_menu()
+            let _ = Api.post(h, MENU_HOTKEY, w, l)
             return 0
         }
         Api.default_proc(h, id, w, l)
