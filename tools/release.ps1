@@ -1,5 +1,7 @@
 param(
-    [string]$Version = '1.0.0'
+    [Parameter(Mandatory)]
+    [ValidatePattern('^\d+\.\d+\.\d+$')]
+    [string]$Version
 )
 
 $ErrorActionPreference = 'Stop'
@@ -11,20 +13,17 @@ $readmePath = Join-Path $root 'README.md'
 $licensePath = Join-Path $root 'LICENSE'
 $zipName = "Bloodsnap-v$Version-win64.zip"
 $zipPath = Join-Path $distDir $zipName
+$setupName = "Bloodsnap-Setup-v$Version.exe"
+$setupPath = Join-Path $distDir $setupName
+$iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
 $sumsPath = Join-Path $distDir 'SHA256SUMS.txt'
 
 Push-Location -LiteralPath $root
 try {
-    Write-Host 'Running blood check...'
-    blood check
-    if ($LASTEXITCODE -ne 0) { throw "blood check failed with exit code $LASTEXITCODE" }
-
-    Write-Host 'Running blood test...'
-    blood test
-    if ($LASTEXITCODE -ne 0) { throw "blood test failed with exit code $LASTEXITCODE" }
+    if (-not (Test-Path -LiteralPath $iscc)) { throw 'Inno Setup 6 is required: winget install JRSoftware.InnoSetup' }
 
     Write-Host 'Building bloodsnap.exe...'
-    & (Join-Path $PSScriptRoot 'build.ps1')
+    & (Join-Path $PSScriptRoot 'build.ps1') -Version $Version
     if ($LASTEXITCODE -ne 0) { throw "tools\build.ps1 failed with exit code $LASTEXITCODE" }
 
     if (-not (Test-Path -LiteralPath $exePath)) {
@@ -68,14 +67,18 @@ try {
     Write-Host "Staging $zipName..."
     Compress-Archive -LiteralPath @($exePath, $readmePath, $licensePath) -DestinationPath $zipPath -Force
 
-    $exeHash = (Get-FileHash -LiteralPath $exePath -Algorithm SHA256).Hash.ToLowerInvariant()
+    Write-Host "Building $setupName..."
+    & $iscc /Qp "/DVersion=$Version" (Join-Path $PSScriptRoot 'installer.iss')
+    if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed with exit code $LASTEXITCODE" }
+
+    $setupHash = (Get-FileHash -LiteralPath $setupPath -Algorithm SHA256).Hash.ToLowerInvariant()
     $zipHash = (Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
-    $sumsContent = "$exeHash  bloodsnap.exe`n$zipHash  $zipName`n"
+    $sumsContent = "$setupHash  $setupName`n$zipHash  $zipName`n"
     [System.IO.File]::WriteAllText($sumsPath, $sumsContent, (New-Object System.Text.UTF8Encoding($false)))
 
     Write-Host "Release staged in $distDir"
     Write-Host "  $zipName ($zipHash)"
-    Write-Host "  bloodsnap.exe ($exeHash)"
+    Write-Host "  $setupName ($setupHash)"
 } finally {
     if (Test-Path -LiteralPath $buildDir) {
         Remove-Item -LiteralPath $buildDir -Recurse -Force

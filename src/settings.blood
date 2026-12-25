@@ -74,6 +74,7 @@ priv fn parse(text: str) -> Values {
                 match value {
                     "30" => out.fps = 30
                     "60" => out.fps = 60
+                    "120" => out.fps = 120
                     _ => {}
                 }
             }

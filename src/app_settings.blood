@@ -26,7 +26,7 @@ pub fn settings_panel(a: App) -> ui.Panel {
     let gap = ui.px(4, s)
     let buttons: Vec<ui.Button> = []
     push_segment(mut buttons, [.Preset { quality: .Compact }, .Preset { quality: .Balanced }, .Preset { quality: .High }], ctrl_x, ui.px(80, s), ctrl_w, row_h, gap)
-    push_segment(mut buttons, [.Fps { value: 30 }, .Fps { value: 60 }], ctrl_x, ui.px(118, s), ctrl_w, row_h, gap)
+    push_segment(mut buttons, [.Fps { value: 30 }, .Fps { value: 60 }, .Fps { value: 120 }], ctrl_x, ui.px(118, s), ctrl_w, row_h, gap)
     push_segment(mut buttons, [.Codec { codec: .H264 }, .Codec { codec: .Hevc }], ctrl_x, ui.px(156, s), ctrl_w, row_h, gap)
     push_segment(mut buttons, [.GifFps { value: 10 }, .GifFps { value: 15 }, .GifFps { value: 24 }, .GifFps { value: 30 }], ctrl_x, ui.px(238, s), ctrl_w, row_h, gap)
     push_segment(mut buttons, [.GifSize { max_dim: 1280 }, .GifSize { max_dim: 1920 }, .GifSize { max_dim: 0 }], ctrl_x, ui.px(276, s), ctrl_w, row_h, gap)

@@ -44,6 +44,7 @@ pub bundle Media = { convert.Converting, Mf }
 
 pub const RATE: i64 = 48000
 pub const FPS: i64 = 60
+const FAST_PIXELS: i64 = 3840 * 2160
 pub const MIN_W: i32 = 48
 pub const MIN_H: i32 = 48
 const HW_MIN_W: i32 = 146
@@ -166,7 +167,11 @@ pub fn bitrate(q: settings.Quality, w: i32, h: i32) -> u64 {
 
 priv fn rate_for(q: settings.Quality, w: i32, h: i32, fps: i64) -> u64 {
     let base = bitrate(q, w, h)
-    if fps <= 30 { base * 3 / 4 } else { base }
+    if fps <= 30 { base * 3 / 4 } else if fps > 60 { base * 3 / 2 } else { base }
+}
+
+pub fn fps_for(wanted: i64, w: i32, h: i32) -> i64 {
+    if w.to_i64() * h.to_i64() > FAST_PIXELS { std.num.min(wanted, FPS) } else { wanted }
 }
 
 priv fn quality_score(q: settings.Quality) -> u64 {
@@ -188,20 +193,17 @@ pub fn create_with_quality(g: gpu.Device, path: str, w: i32, h: i32, q: settings
 pub fn create_configured(g: gpu.Device, path: str, w: i32, h: i32, prefs: settings.Values) -> Writer needs { Media } fails { com.Failed } {
     let fps = if prefs.fps > 0 { prefs.fps } else { FPS }
     let hw = w >= HW_MIN_W && h >= HW_MIN_H
-    let want_hevc = hw && prefs.codec == .Hevc
-    if want_hevc && prefs.hdr {
+    if hw && prefs.codec == .Hevc && prefs.hdr {
         if (try try_create(g, path, w, h, fps, prefs.quality, CODEC_HEVC, true, true, true)) is .Ok(writer) {
             return writer
         }
     }
-    if want_hevc {
-        if (try try_create(g, path, w, h, fps, prefs.quality, CODEC_HEVC, prefs.hdr, false, true)) is .Ok(writer) {
-            return writer
-        }
-    }
     if hw {
-        if (try try_create(g, path, w, h, fps, prefs.quality, CODEC_H264, prefs.hdr, false, true)) is .Ok(writer) {
-            return writer
+        let order: [u32; 2] = if prefs.codec == .Hevc { [CODEC_HEVC, CODEC_H264] } else { [CODEC_H264, CODEC_HEVC] }
+        for codec in order {
+            if (try try_create(g, path, w, h, fps, prefs.quality, codec, prefs.hdr, false, true)) is .Ok(writer) {
+                return writer
+            }
         }
     }
     try_create(g, path, w, h, fps, prefs.quality, CODEC_H264, prefs.hdr, false, false)?

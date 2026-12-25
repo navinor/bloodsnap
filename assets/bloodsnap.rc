@@ -1,8 +1,8 @@
 101 ICON "assets\\bloodsnap.ico"
 
 1 VERSIONINFO
-FILEVERSION 1,0,0,0
-PRODUCTVERSION 1,0,0,0
+FILEVERSION 0,0,0,0
+PRODUCTVERSION 0,0,0,0
 FILEFLAGSMASK 0x3f
 FILEFLAGS 0x0
 FILEOS 0x40004
@@ -14,12 +14,12 @@ BEGIN
         BLOCK "040904B0"
         BEGIN
             VALUE "FileDescription", "Bloodsnap Screenshot & Screen Recorder"
-            VALUE "FileVersion", "1.0.0.0"
+            VALUE "FileVersion", "0.0.0.0"
             VALUE "InternalName", "bloodsnap"
             VALUE "LegalCopyright", "MIT License"
             VALUE "OriginalFilename", "bloodsnap.exe"
             VALUE "ProductName", "Bloodsnap"
-            VALUE "ProductVersion", "1.0.0.0"
+            VALUE "ProductVersion", "0.0.0.0"
         END
     END
     BLOCK "VarFileInfo"
