@@ -1,0 +1,34 @@
+namespace gpu
+
+test "trim clears D2D and D3D state cleanly and preserves subsequent rendering" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { win.Api, com.Call, D3, draw.D2 } {
+            let _ = com.Call.ro_init(1)
+            let g = open()?
+            assert g.factory != 0
+
+            let hdr = texture_hdr(g, 64, 64)?
+            defer com.release(hdr)
+            blacken_hdr(g, hdr)?
+            let sdr = tonemap_to_sdr(g, hdr, 64, 64)?
+            defer com.release(sdr)
+
+            let pic = bitmap(g, sdr, false)?
+            defer com.release(pic)
+            let target = texture(g, 64, 64)?
+            defer com.release(target)
+            begin(g, target)?
+            draw.blur(g, pic, geo.Rect { x: 0, y: 0, w: 64, h: 64 }, 6.0)?
+            end(g)?
+
+            trim(g)
+            trim(g)
+
+            begin(g, target)?
+            draw.clear(g, 0x336699, 1.0)
+            end(g)?
+            let px = read(g, target, 64, 64)?
+            assert px[0] == 0x99 && px[1] == 0x66 && px[2] == 0x33
+        }
+    }
+}

@@ -71,7 +71,6 @@ pub struct Color { r: f32, g: f32, b: f32, a: f32 }
 
 pub extern service D3 {
     fn create_device(adapter: u64, kind: u32, sw: u64, flags: u32, levels: u64, n: u32, sdk: u32, mut dev: u64, mut level: u32, mut ctx: u64) -> i32 = "D3D11CreateDevice"
-    fn create_factory(flags: u32, id: com.Guid, mut out: u64) -> i32 = "CreateDXGIFactory2"
     fn create_d2d(kind: u32, id: com.Guid, options: u64, mut out: u64) -> i32 = "D2D1CreateFactory"
     fn create_text(kind: u32, id: com.Guid, mut out: u64) -> i32 = "DWriteCreateFactory"
     fn create_comp(dxgi: u64, id: com.Guid, mut out: u64) -> i32 = "DCompositionCreateDevice"
@@ -110,8 +109,11 @@ pub fn open() -> Device needs { com.Windows, D3 } fails { com.Failed } {
     let threads = com.query(context, com.guid(0x9b7e4e00, 0x342c, 0x4106, [0xa1, 0x9f, 0x4f, 0x27, 0x04, 0xf6, 0x89, 0xf0]), "graphics threads")?
     let _ = com.Call.r1(com.method(threads, 5), threads, 1)
     let dxgi = com.query(d3d, com.guid(0x54ec77fa, 0x1377, 0x44e6, [0x8c, 0x32, 0x88, 0xfd, 0x5f, 0x44, 0xc8, 0x4c]), "graphics adapter")?
+    let adapter: u64 = 0
+    com.ok(com.Call.o0(com.method(dxgi, 7), dxgi, mut adapter), "graphics adapter")?
+    defer com.release(adapter)
     let factory: u64 = 0
-    com.ok(D3.create_factory(0, com.guid(0x50c83a1c, 0xe072, 0x4c48, [0x87, 0xb0, 0x36, 0x30, 0xfa, 0x36, 0xa6, 0xd0]), mut factory), "graphics factory")?
+    com.ok(com.Call.g0(com.method(adapter, 6), adapter, com.guid(0x50c83a1c, 0xe072, 0x4c48, [0x87, 0xb0, 0x36, 0x30, 0xfa, 0x36, 0xa6, 0xd0]), mut factory), "graphics factory")?
     let d2d: u64 = 0
     com.ok(D3.create_d2d(0, com.guid(0xbb12d362, 0xdaee, 0x4b9a, [0xaa, 0x1d, 0x14, 0xba, 0x40, 0x1c, 0xfa, 0x1f]), 0, mut d2d), "drawing factory")?
     let drawing: u64 = 0
@@ -157,9 +159,18 @@ pub fn copy_at(g: Device, to: u64, x: i32, y: i32, from: u64, r: geo.Rect) needs
 pub fn is_lost(g: Device) -> bool needs { com.Windows } { com.Call.r0(com.method(g.d3d, 39), g.d3d) < 0 }
 
 pub fn trim(g: Device) needs { com.Windows } {
+    com.Call.v0(com.method(g.threads, 3), g.threads)
+    defer com.Call.v0(com.method(g.threads, 4), g.threads)
+    let drawing: u64 = 0
+    com.Call.vo0(com.method(g.dc, 73), g.dc, mut drawing)
+    if drawing != 0 {
+        com.Call.v1(com.method(drawing, 8), drawing, 0)
+        com.release(drawing)
+    }
+    com.Call.v0(com.method(g.context, 110), g.context)
+    com.Call.v0(com.method(g.context, 111), g.context)
     let device = com.query(g.dxgi, com.guid(0x6007896c, 0x3244, 0x4afd, [0xbf, 0x18, 0xa6, 0xd3, 0xbe, 0xda, 0x50, 0x23]), "graphics memory") ?? return
     defer com.release(device)
-    com.Call.v0(com.method(g.context, 110), g.context)
     com.Call.v0(com.method(device, 17), device)
 }
 
@@ -305,10 +316,13 @@ pub fn surface(g: Device, area: geo.Rect, extra: u32) -> Surface needs { com.Win
     Surface { hwnd, swap, target, visual, area }
 }
 
-pub fn Surface.close(s: Surface) needs { com.Windows } {
+pub fn Surface.close(s: Surface, g: Device) needs { com.Windows } {
+    let _ = com.Call.r1(com.method(s.visual, 15), s.visual, 0)
+    let _ = com.Call.r1(com.method(s.target, 3), s.target, 0)
     com.release(s.visual)
     com.release(s.target)
     com.release(s.swap)
+    let _ = com.Call.r0(com.method(g.comp, 3), g.comp)
     let _ = win.Api.destroy_window(s.hwnd)
 }
 

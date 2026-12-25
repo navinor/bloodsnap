@@ -131,8 +131,8 @@ priv fn remove_quiet(path: str) -> bool needs { std.sys.Fs } {
 }
 
 priv fn close_surfaces(mut a: App) needs { Running } {
-    if a.overlay is .Some(s) { s.close() }
-    if a.border is .Some(s) { s.close() }
+    if a.overlay is .Some(s) { s.close(a.g) }
+    if a.border is .Some(s) { s.close(a.g) }
     a.overlay = .None
     a.border = .None
 }

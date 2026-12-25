@@ -35,6 +35,7 @@ priv fn register_class(class_name: str) needs { win.Api, win.Thunks, std.Unsafe 
         size: 80, style: 0, proc: win.Thunks.window_proc().raw(), class_extra: 0, window_extra: 0,
         instance: win.Api.module(0), icon, cursor: 0, background: 0, menu: 0, name: at, small_icon: icon,
     })
+    let _ = win.Api.global_free(at)
 }
 
 priv fn add_tray(hwnd: u64) -> win.TrayIcon needs { win.Api } {
@@ -163,6 +164,8 @@ priv fn rest(g: gpu.Device) needs { com.Windows } {
     let _ = win.Api.coarse_timer(1)
     if win.Api.wait_input(0, 0, 0, IDLE_AFTER, 0x4ff) == WAIT_TIMEOUT {
         gpu.trim(g)
+        com.Call.free_unused(0, 0)
+        let _ = std.mem.trim_heap()
         let _ = win.Api.trim_memory(-1, -1, -1)
         let _ = win.Api.wait_message()
     }

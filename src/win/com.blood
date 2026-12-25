@@ -24,11 +24,13 @@ pub extern service Call {
     @indirect fn v0(f: u64, me: u64)
     @indirect fn v1(f: u64, me: u64, a: u64)
     @indirect fn v2(f: u64, me: u64, a: u64, b: u64)
+    @indirect fn vo0(f: u64, me: u64, mut out: u64)
     fn ro_init(kind: u32) -> i32 = "RoInitialize"
     fn make_string(@ptr s: [u16], n: u32, mut out: u64) -> i32 = "WindowsCreateString"
     fn free_string(s: u64) -> i32 = "WindowsDeleteString"
     fn factory(name: u64, id: Guid, mut out: u64) -> i32 = "RoGetActivationFactory"
     fn create(class: Guid, outer: u64, ctx: u32, id: Guid, mut out: u64) -> i32 = "CoCreateInstance"
+    fn free_unused(delay: u32, reserved: u32) = "CoFreeUnusedLibrariesEx"
 }
 
 pub fn guid(a: u32, b: u16, c: u16, d: [u8; 8]) -> Guid { Guid { a, b, c, d } }
