@@ -1,101 +1,108 @@
-# Bloodsnap
+<p align="center">
+  <a href="https://github.com/navinor/bloodsnap/releases/latest"><img src="docs/assets/banner.png" alt="Bloodsnap: screenshots and screen recording for Windows 11, written entirely in Blood" width="100%"></a>
+</p>
 
-Bloodsnap is a fast, lightweight screenshot and screen recording tool for Windows 11, written solely in [Blood](https://github.com/anomalyco/blood).
+<p align="center">
+  <a href="https://github.com/navinor/bloodsnap/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/navinor/bloodsnap/ci.yml?branch=master&label=ci&labelColor=0b090c" alt="CI status"></a>
+  <a href="https://github.com/navinor/bloodsnap/releases/latest"><img src="https://img.shields.io/github/v/release/navinor/bloodsnap?color=e8233f&labelColor=0b090c" alt="Latest release"></a>
+  <a href="https://github.com/anomalyco/blood"><img src="https://img.shields.io/badge/blood-0.0.22-e8233f?labelColor=0b090c" alt="Blood 0.0.22"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-e8233f?labelColor=0b090c" alt="MIT license"></a>
+</p>
 
-## Features
+<p align="center">
+  <a href="#install">Install</a> · <a href="#use">Use</a> · <a href="#settings">Settings</a> · <a href="#how-it-works">How it works</a> · <a href="#build">Build</a>
+</p>
 
-- **Direct quick-copy screenshots (`PrtSc`):** Drag a region with no toolbar, copy the image to the clipboard, and close immediately.
-- **Full capture & editor (`Ctrl+PrtSc`):** Select a region, click a window, or capture a full screen. Crop, annotate, copy, or save.
-- **Screen recording with MP4 and GIF output:** Capture system audio and microphone, trim timelines, crop, draw annotations, and copy or save as MP4 or animated GIF.
-- **Temporary staging by default:** Neither screenshots nor recordings/GIFs are saved to your Pictures or Videos folders unless you explicitly choose Save.
-- **Instant and light:** The graphics device stays open, so the overlay is ready almost as soon as you press the key. After five idle seconds Bloodsnap hands its RAM back to Windows.
+Press **PrtSc**, drag, and the picture is on your clipboard. Press **Ctrl+PrtSc** to mark it up, or to record that part of the screen as an MP4 or GIF.
 
-## Quick Start
+<p align="center">
+  <img src="docs/assets/editor.png" alt="The Bloodsnap editor: a selected region of code with a red box, an arrow and a text note, the drawing tools on the left, and the Save and Copy buttons below" width="860">
+</p>
 
-1. Run `bloodsnap.exe`. Bloodsnap stays in the Windows notification area (check the hidden-icons flyout if Windows hides it).
-2. Press **PrtSc** for a direct quick-copy screenshot with no toolbar.
-3. Press **Ctrl+PrtSc** to open the full capture and editor overlay.
-4. Right-click the tray icon for **Take a screenshot**, **Start recording**, **Settings**, or **Quit** (double-clicking the tray icon opens the capture overlay).
+- **Records up to 120 fps**, including at 4K, with system audio and your microphone.
+- **Edits before you share.** Draw, highlight, blur and crop, on screenshots and on recordings. Trim a clip and export it as MP4 or GIF.
+- **Keeps your folders clean.** Nothing lands in Pictures or Videos until you press Save.
+- **Stays out of the way.** It is one small executable in the notification area, and it hands its memory back to Windows after five idle seconds.
 
-### Capture & Recording Workflow
+## Install
 
-- **Screenshot:** Drag a rectangle, click a window, or pick the full screen. By default the shot copies to the clipboard immediately and stays out of your folders unless you press Save (`Ctrl+S`), which writes a PNG to `Pictures\Screenshots`.
-- **Record:** Choose Record, then pick a region, window, or screen. A minimal 3-second countdown appears at the center of the recording area before capture begins. Press Stop or **Ctrl+PrtSc** to finish (press **Esc** during the countdown to cancel).
-- **Trim, Annotate & Output:** Drag the trim handles, crop the frame, or draw annotations on the recording.
-  - **Copy MP4** and **Copy GIF** render your trims, crop, and annotations into a temporary file under `%LOCALAPPDATA%\Bloodsnap\temp` and place it on the clipboard for pasting into apps without cluttering your Videos folder.
-  - **Save MP4** (`Ctrl+S`) and **Save GIF** write the final file to `Videos\Screen Recordings`.
-  - Temporary staged files are cleaned up automatically when starting new sessions and when Bloodsnap starts or quits.
+Download `Bloodsnap-Setup` from the [latest release](https://github.com/navinor/bloodsnap/releases/latest) and run it. It installs for your user only, so it needs no administrator rights. To update, quit Bloodsnap from its tray icon and run the newer setup.
 
-Drag the capture bar or the recording bar to move it out of the way.
+If you prefer no installer, take the `.zip` and run `bloodsnap.exe` from anywhere.
 
-### Keyboard Shortcuts
+> [!NOTE]
+> Releases are not code-signed yet, so Windows SmartScreen may warn you the first time. You can check your download against `SHA256SUMS.txt` in the same release.
+
+| Platform | Status |
+|---|---|
+| Windows 11, x64 | Available |
+| macOS | Planned |
+| Linux | Planned |
+
+## Use
+
+Bloodsnap lives in the notification area. If you can't see it, look in the hidden-icons flyout. Double-click the icon to capture, or right-click it for the menu.
 
 | Key | Action |
 |---|---|
-| `PrtSc` | Direct quick-copy screenshot (no toolbar) |
-| `Ctrl+PrtSc` | Open full capture and editor, or stop an active recording |
-| `Esc` | Cancel countdown or close |
-| `Tab`, `Enter` | Move between buttons, activate focused button |
-| `Ctrl+C` | Copy current screenshot or video |
-| `Ctrl+S` | Save screenshot (PNG) or save video (MP4) |
-| `Ctrl+Z` | Undo last annotation |
+| `PrtSc` | Copy a region, with no toolbar |
+| `Ctrl+PrtSc` | Open the full capture bar, or stop a recording |
+| `Esc` | Close, or cancel the countdown |
+| `Ctrl+C` | Copy the screenshot or video |
+| `Ctrl+S` | Save the screenshot as PNG, or the video as MP4 |
+| `Ctrl+Z` | Undo the last mark |
 | `Space` | Play or pause while trimming |
+| `Tab`, `Enter` | Move between buttons, press one |
+
+**Screenshots.** Drag a region, click a window, or pick the full screen. Saved files go to `Pictures\Screenshots`.
+
+**Recordings.** Choose Record, then pick a region, window or screen. Recording starts after a three-second countdown. When you stop, trim the clip, crop it or draw on it, then copy or save it as MP4 or GIF. Saved files go to `Videos\Screen Recordings`.
+
+Drag the capture bar or the recording bar to move it out of the way.
 
 ## Settings
 
-Open Settings from the gear button or the tray menu. Preferences persist in `%LOCALAPPDATA%\Bloodsnap\settings.ini`.
+<img src="docs/assets/settings.png" alt="The settings panel with video quality, frame rate and codec, GIF frame rate and size, and switches for HDR, audio and automatic copying" width="420" align="right">
 
-### Video
+Open them from the gear button or the tray menu.
 
-- **Quality:** `Compact`, `Balanced` (default), or `High`
-- **Frame rate:** `30 fps` or `60 fps` (default)
-- **Codec:** `H.264` (default) or `HEVC`
+- **Frame rate:** 60 fps by default, with 30 and 120 as options.
+- **Codec:** H.264 by default, because it plays everywhere. HEVC makes smaller files.
+- **GIF size:** 1280 pixels on the longest side by default, which keeps files small enough to share.
+- **HDR:** off by default. HDR screens are converted to normal colors unless you turn it on.
 
-### GIF
+Bloodsnap keeps your choices in `%LOCALAPPDATA%\Bloodsnap\settings.ini`.
 
-- **Frame rate:** `10 fps`, `15 fps` (default), `24 fps`, or `30 fps`
-- **Max size:** `720p` (default, 1280 px max dimension), `1080p` (1920 px), or `Original`. The 1280 px default keeps LZW-compressed GIF file sizes reasonable for sharing.
+<br clear="right">
 
-### Capture, Audio & Clipboard Toggles
+### Recording limits
 
-- **Capture HDR screens in HDR:** Preserves HDR content on HDR displays when enabled (off by default, tonemapping to SDR).
-- **Record system audio:** Records desktop audio by default (on by default).
-- **Start with microphone on:** Includes microphone input at recording start (off by default).
-- **Copy MP4 when recording stops:** Copies the finished MP4 to the clipboard automatically after stopping (off by default).
-- **Copy screenshots automatically:** Copies captured screenshots to the clipboard right away (on by default).
+- A recording has the same resolution as the area you pick. A 4K recording needs a 4K screen.
+- 120 fps works up to 3840 x 2160 pixels. Larger areas record at 60 fps.
+- 120 fps needs Windows 11 24H2 or newer and a hardware encoder that can keep up. Your screen's refresh rate limits how many new frames there are to record.
+- If your graphics card can't encode a size in the codec you chose, Bloodsnap uses the other one. On the RTX 5060 laptop we tested, 4K at 120 fps records as HEVC.
+- The smallest recording is 48 x 48 pixels, and a selection stays on one screen.
 
-## Architecture
+## How it works
 
-Bloodsnap is one background process, plus a second one while you record and trim. That second process exits when the clip closes, so Windows takes back all the media memory. It opens Direct3D once at startup and keeps it open, because creating the device takes about 160 ms and would otherwise delay every shot. A hotkey reads the next frame Windows presents through desktop duplication. HDR capture, rotated monitors and monitors attached to another graphics card use Windows Graphics Capture instead, which is slower.
+Bloodsnap opens Direct3D once at startup and keeps it open, because creating the device takes about 160 ms and would delay every shot. A hotkey then reads the next frame Windows presents through desktop duplication. HDR capture, rotated screens, screens on a second graphics card and recordings use Windows Graphics Capture.
 
-After five idle seconds the process trims its working set, so it occupies very little RAM. The memory stays reserved (commit), and Windows pages it back in on the next hotkey.
+Recording and trimming run in a second process that exits when the clip closes, so Windows takes back all the media memory.
 
-## Limits
+## Build
 
-- Recordings support regions down to `48 x 48` pixels (the selection bounding box enforces this minimum live). Regions above `146 x 66` use hardware-accelerated encoding; smaller regions fall back to the built-in software H.264 encoder.
-- A capture selection stays on a single monitor.
-- HEVC encoding requires Windows HEVC encoder support; if unavailable on the system, Bloodsnap falls back to H.264.
-
-## Build & Release
-
-Requires Blood `0.0.22`, Clang 16 or newer (with `llvm-rc`), and the Windows SDK. If Blood cannot locate Clang automatically, set the `BLOOD_CC` environment variable to the full path of `clang.exe`.
-
-### Build Locally
+You need [Blood](https://github.com/anomalyco/blood) `0.0.22`, Clang 16 or newer with `llvm-rc`, the MSVC build tools and the Windows SDK. If Blood can't find Clang, set `BLOOD_CC` to the full path of `clang.exe`.
 
 ```powershell
 blood check
-blood test
+blood test --skip-tag desktop
 powershell -ExecutionPolicy Bypass -File tools\build.ps1
 ```
 
-### Package a Release
+Tests tagged `desktop` need a real screen, graphics card and audio device. Plain `blood test` runs them too, and it replaces what is on your clipboard.
 
-```powershell
-powershell -ExecutionPolicy Bypass -File tools\release.ps1 -Version "1.0.0"
-```
-
-The release script runs `blood check` and `blood test`, builds `bloodsnap.exe` with embedded icon and version metadata (`assets\bloodsnap.rc`), verifies idle startup stability, packages `dist\Bloodsnap-v<Version>-win64.zip` (`bloodsnap.exe`, `README.md`, `LICENSE`), writes `dist\SHA256SUMS.txt`, and cleans up `.build`.
+To publish a release, push a tag such as `v1.0.0`. CI builds the installer and the zip, installs and removes the result once, and attaches both files to a new GitHub release.
 
 ## License
 
-Released under the [MIT License](LICENSE).
+[MIT](LICENSE). Bloodsnap is an independent project and is not affiliated with Blood.
