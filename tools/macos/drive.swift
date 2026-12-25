@@ -3,6 +3,8 @@
 import AppKit
 import AVFoundation
 import Carbon
+import CoreAudio
+import ScreenCaptureKit
 
 let args = Array(CommandLine.arguments.dropFirst())
 func number(_ i: Int) -> Double { Double(args[i])! }
@@ -35,6 +37,41 @@ func screens() -> [CGRect] {
     return ids.prefix(Int(n)).map(CGDisplayBounds)
 }
 
+// Tells pictures apart by a line of pixels through the middle of the test window.
+func line(_ row: UnsafeMutableRawPointer, _ from: Int, _ to: Int) -> Int {
+    var sum = 0
+    for x in from..<to { sum = sum &* 31 &+ Int(row.load(fromByteOffset: x * 4, as: UInt32.self)) }
+    return sum
+}
+
+// ScreenCaptureKit with the app's settings and nothing behind it, to see what this machine can deliver.
+final class Probe: NSObject, SCStreamOutput {
+    var stream: SCStream?
+    var frames = 0, different = 0, last = 0, first = 0.0, span = 0.0
+    func start(_ display: SCDisplay, _ pace: Int32) {
+        let look = SCStreamConfiguration()
+        look.width = display.width
+        look.height = display.height
+        look.queueDepth = 6
+        look.minimumFrameInterval = CMTime(value: 1, timescale: pace)
+        stream = SCStream(filter: SCContentFilter(display: display, excludingWindows: []), configuration: look, delegate: nil)
+        try! stream!.addStreamOutput(self, type: .screen, sampleHandlerQueue: DispatchQueue(label: "probe"))
+        stream!.startCapture { error in if let error { print(error); exit(1) } }
+    }
+    func stream(_ stream: SCStream, didOutputSampleBuffer sample: CMSampleBuffer, of type: SCStreamOutputType) {
+        guard let pixels = CMSampleBufferGetImageBuffer(sample) else { return }
+        CVPixelBufferLockBaseAddress(pixels, .readOnly)
+        let sum = line(CVPixelBufferGetBaseAddress(pixels)! + 270 * CVPixelBufferGetBytesPerRow(pixels), 100, 500)
+        CVPixelBufferUnlockBaseAddress(pixels, .readOnly)
+        let time = CMSampleBufferGetPresentationTimeStamp(sample).seconds
+        if frames == 0 { first = time }
+        span = time - first
+        frames += 1
+        if sum != last { different += 1 }
+        last = sum
+    }
+}
+
 final class Quarters: NSView {
     var step = 0
     override var isFlipped: Bool { true }
@@ -58,6 +95,7 @@ case "key":
     if args.contains("cmd") { flags.insert(.maskCommand) }
     if args.contains("shift") { flags.insert(.maskShift) }
     if args.contains("option") { flags.insert(.maskAlternate) }
+    if args.contains("control") { flags.insert(.maskControl) }
     key(Int(args[1])!, flags)
 case "move":
     mouse(.mouseMoved, number(1), number(2))
@@ -128,8 +166,7 @@ case "movie":
         CVPixelBufferLockBaseAddress(pixels, .readOnly)
         let base = CVPixelBufferGetBaseAddress(pixels)!, pitch = CVPixelBufferGetBytesPerRow(pixels)
         let w = CVPixelBufferGetWidth(pixels), h = CVPixelBufferGetHeight(pixels)
-        var sum = 0
-        for x in 0..<w { sum = sum &* 31 &+ Int(base.load(fromByteOffset: h / 2 * pitch + x * 4, as: UInt32.self)) }
+        let sum = line(base + h / 2 * pitch, 0, w)
         if frames == 0 || sum != last { different += 1 }
         last = sum
         if frames == 0 || frames == 30 {
@@ -147,7 +184,9 @@ case "movie":
     }
     if reader.status != .completed { exit(1) }
     let track = asset.tracks(withMediaType: .video)[0]
-    print("\(Int(track.naturalSize.width))x\(Int(track.naturalSize.height)) \(track.timeRange.duration.seconds) \(frames) \(different) \(peak)")
+    let code = CMFormatDescriptionGetMediaSubType(track.formatDescriptions[0] as! CMFormatDescription)
+    let codec = String(bytes: [24, 16, 8, 0].map { UInt8((code >> $0) & 255) }, encoding: .ascii)!
+    print("\(Int(track.naturalSize.width))x\(Int(track.naturalSize.height)) \(track.timeRange.duration.seconds) \(frames) \(different) \(peak) \(codec)")
 case "await":
     let start = Date()
     while Date().timeIntervalSince(start) < 15 {
@@ -160,11 +199,11 @@ case "await":
     }
     print("no overlay after 15 s")
     exit(1)
-case "allow":
+case "allow", "refuse":
     let questions = (CGWindowListCopyWindowInfo(.optionOnScreenOnly, 0) as! [[String: Any]]).filter { $0["kCGWindowOwnerName"] as? String == "UserNotificationCenter" }
     guard let front = questions.first else { exit(1) }
     let box = CGRect(dictionaryRepresentation: front["kCGWindowBounds"] as! CFDictionary)!
-    for type in [CGEventType.mouseMoved, .leftMouseDown, .leftMouseUp] { mouse(type, box.minX + box.width * 0.73, box.maxY - 29) }
+    for type in [CGEventType.mouseMoved, .leftMouseDown, .leftMouseUp] { mouse(type, box.minX + box.width * (args[0] == "allow" ? 0.73 : 0.27), box.maxY - 29) }
 case "wander":
     for i in 0..<Int(args[1])! {
         CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: CGPoint(x: 100 + i * 7 % 700, y: 100 + i * 3 % 500), mouseButton: .left)!.post(tap: .cghidEventTap)
@@ -179,11 +218,52 @@ case "memory":
     print(String(format: "%.1f", Double(use.ri_phys_footprint) / 1_048_576))
 case "now":
     print(Date().timeIntervalSince1970)
+// An input method is enabled first, then its mode is enabled and chosen.
 case "layout":
-    let look = [kTISPropertyInputSourceID as String: "com.apple.keylayout.\(args[1])"] as CFDictionary
-    let list = TISCreateInputSourceList(look, true).takeRetainedValue() as! [TISInputSource]
-    if list.isEmpty || TISEnableInputSource(list[0]) != noErr || TISSelectInputSource(list[0]) != noErr { exit(1) }
-    pause(500)
+    for name in args.dropFirst() {
+        let full = name.contains(".") ? name : "com.apple.keylayout.\(name)"
+        let list = TISCreateInputSourceList([kTISPropertyInputSourceID as String: full] as CFDictionary, true).takeRetainedValue() as! [TISInputSource]
+        if list.isEmpty || TISEnableInputSource(list[0]) != noErr { exit(1) }
+        if name == args.last && TISSelectInputSource(list[0]) != noErr { exit(1) }
+    }
+    pause(1000)
+    print(Unmanaged<CFString>.fromOpaque(TISGetInputSourceProperty(TISCopyCurrentKeyboardInputSource().takeRetainedValue(), kTISPropertyInputSourceID)!).takeUnretainedValue())
+case "sound":
+    var size: UInt32 = 0
+    var ask = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDevices, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+    let system = AudioObjectID(kAudioObjectSystemObject)
+    AudioObjectGetPropertyDataSize(system, &ask, 0, nil, &size)
+    var devices = [AudioObjectID](repeating: 0, count: Int(size) / 4)
+    AudioObjectGetPropertyData(system, &ask, 0, nil, &size, &devices)
+    var done = false
+    for device in devices {
+        var name: Unmanaged<CFString>?
+        size = 8
+        ask.mSelector = kAudioObjectPropertyName
+        AudioObjectGetPropertyData(device, &ask, 0, nil, &size, &name)
+        let title = name!.takeRetainedValue() as String
+        print("sound device: \(title)")
+        if title != args[1] { continue }
+        for purpose in [kAudioHardwarePropertyDefaultInputDevice, kAudioHardwarePropertyDefaultOutputDevice] {
+            ask.mSelector = purpose
+            var chosen = device
+            if AudioObjectSetPropertyData(system, &ask, 0, nil, 4, &chosen) != noErr { exit(1) }
+        }
+        done = true
+    }
+    if !done { exit(1) }
+case "differ":
+    let pair = [args[1], args[2]].map { NSBitmapImageRep(data: try! Data(contentsOf: URL(fileURLWithPath: $0)))! }
+    var found = 0
+    for y in Int(args[4])!..<Int(args[4])! + Int(args[6])! {
+        for x in Int(args[3])!..<Int(args[3])! + Int(args[5])! { if pair[0].colorAt(x: x, y: y)! != pair[1].colorAt(x: x, y: y)! { found += 1 } }
+    }
+    print(found)
+case "probe":
+    let probe = Probe()
+    SCShareableContent.getExcludingDesktopWindows(false, onScreenWindowsOnly: false) { content, _ in probe.start(content!.displays[0], Int32(args[2])!) }
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: number(1) + 1))
+    print("\(probe.frames) \(probe.different) \(probe.span)")
 case "windows":
     for w in CGWindowListCopyWindowInfo(.optionOnScreenOnly, 0) as! [[String: Any]] {
         print("\(w["kCGWindowOwnerName"] ?? "?") level \(w["kCGWindowLayer"]!) \(w["kCGWindowBounds"]!)".replacingOccurrences(of: "\n", with: " "))
@@ -197,6 +277,8 @@ case "scene":
     let view = Quarters()
     w.contentView = view
     w.orderFrontRegardless()
+    let awake = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .latencyCritical], reason: "steady pictures")
+    defer { ProcessInfo.processInfo.endActivity(awake) }
     if args.contains("moving") {
         Timer.scheduledTimer(withTimeInterval: 1.0 / 60, repeats: true) { _ in
             view.step += 1

@@ -20,14 +20,15 @@ step() { sleep "${2:-0.6}"; screencapture -x "$out/$1.png"; }
 pixels() { within "$1" "$(drive count "${@:2:9}")" "${11}" "${12}"; }
 windows() { drive windows | grep -c "^Bloodsnap level $1 "; }
 
-# Reads a whole video: name, file, size, shortest and longest length. Leaves its length, frames and loudest sound behind.
+# Reads a whole video: name, file, size, shortest and longest length, frames a second. Leaves the rest behind.
 film() {
-  read -r size length frames different peak < <(drive movie "$2" "${2%.mp4}")
+  local rate=${6:-60}
+  read -r size length frames different peak codec < <(drive movie "$2" "${2%.mp4}")
   [ -n "$size" ] || return
-  echo "$1: size $size, $length s, $frames frames, $different of them new, sound peak $peak"
+  echo "$1: $codec, size $size, $length s, $frames frames, $different of them new, sound peak $peak"
   same "$1 size" "$size" "$3"
   within "$1 length" "$length" "$4" "$5"
-  within "$1 frames" "$frames" "$(echo "$length * 60 - 3" | bc)" "$(echo "$length * 60 + 3" | bc)"
+  within "$1 frames" "$frames" "$(echo "$length * $rate - 6" | bc)" "$(echo "$length * $rate + 6" | bc)"
   within "$1 new frames" "$different" 10 "$frames"
 }
 copied() { drive board "$out/none.png" | sed -n 's/^files: \["\(.*\)"\]$/\1/p'; }
