@@ -1,0 +1,60 @@
+#!/bin/bash
+# HEVC at 120 frames a second, a cropped clip, a clip copied as GIF, and a microphone that hears a sound.
+# The buttons are where the app puts them on a 1024 x 768 screen.
+source "$(dirname "$0")/checks.sh"
+
+"$driver" scene 100 120 400 300 moving &
+record() {
+  start_app
+  pbcopy < /dev/null
+  drive key 19 cmd shift
+  drive await
+  drive click 475 34
+  drive drag 100 120 499 419
+  sleep 6
+  drive key 19 cmd shift
+  sleep 4
+}
+stop() { kill $pid; pkill -f record-session; wait $pid; }
+
+printf "codec=HEVC\nfps=120\n" > "$settings"
+record
+step 1-clip 0
+drive key 8 cmd
+sleep 3
+cp "$(copied)" "$out/fast.mp4" || fail "no video was copied"
+film "HEVC at 120" "$out/fast.mp4" 400x300 1 5 120
+same "codec" "$codec" hvc1
+stop
+
+rm -f "$settings" "$HOME/Movies/Screen Recordings"/*
+record
+drive click 281 425
+drive drag 362 258 562 408
+step 2-cropped
+drive click 843 538
+sleep 5
+cp "$HOME/Movies/Screen Recordings"/*.mp4 "$out/cropped.mp4" || fail "no cropped clip was saved"
+film "the cropped clip" "$out/cropped.mp4" 200x150 1 5
+pixels "red in the cropped clip" "$out/cropped-0.png" 2 2 80 50 255 0 0 40 3000 4000
+stop
+
+record
+drive click 664 538
+sleep 8
+cp "$(copied)" "$out/copied.gif" || fail "no GIF was copied"
+read -r size frames < <(drive gif "$out/copied.gif")
+same "copied GIF size" "$size" 400x300
+within "copied GIF frames" "$frames" 15 75
+stop
+
+printf "microphone=on\nsystem_sound=off\n" > "$settings"
+(while true; do afplay /System/Library/Sounds/Submarine.aiff; done) &
+record
+drive key 8 cmd
+sleep 3
+cp "$(copied)" "$out/microphone.mp4" || fail "no video was copied"
+film "the microphone" "$out/microphone.mp4" 400x300 1 5
+within "the sound from the microphone" "$peak" 3000 32768
+killall afplay
+finish

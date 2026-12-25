@@ -1,19 +1,20 @@
 #!/bin/bash
-# Copies a region and opens the editor, on a display with the scale in $4.
+# Copies a region and opens the editor, on a display with the scale in $4, with the test window at $5 $6.
 source "$(dirname "$0")/checks.sh"
-scale=${4:-1}
+scale=${4:-1} left=${5:-100} top=${6:-120}
 
-"$driver" scene 100 120 400 300 &
+"$driver" scene "$left" "$top" 400 300 &
 start_app
 step 1-started 0
+drive move $((left + 200)) $((top + 150))
 
 drive key 18 cmd shift
 drive await
-drive move 300 270
+drive move $((left + 201)) $((top + 151))
 step 2-overlay
-drive drag 250 200 349 319 hold
+drive drag $((left + 150)) $((top + 80)) $((left + 249)) $((top + 199)) hold
 step 3-dragging
-drive release 349 319
+drive release $((left + 249)) $((top + 199))
 sleep 1
 drive board "$out/quick-copy.png"
 w=$((100 * scale - scale + 1)) h=$((120 * scale - scale + 1)) x=$((50 * scale)) y=$((70 * scale))
@@ -26,7 +27,7 @@ same "overlays after a quick copy" "$(windows 1000)" 0
 drive key 19 cmd shift
 drive await
 step 4-full-bar 0
-drive click 200 200
+drive click $((left + 100)) $((top + 80))
 step 5-editor
 same "overlays with the editor open" "$(windows 1000)" 1
 drive key 53
