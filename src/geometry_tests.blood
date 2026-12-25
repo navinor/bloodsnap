@@ -50,14 +50,29 @@ test "the side panel goes left, then right, then inside" {
     assert place_side(60, 300, SCREEN, SCREEN, 12, none) == rc(12, 12, 60, 300)
 }
 
-test "the two panels never overlap" (seed: u64) {
+test "the colors open under a small shot, and beside the tools otherwise" {
+    let small = rc(500, 200, 300, 120)
+    let bar = place_bottom(240, 66, small, SCREEN, 12)
+    assert place_inks(68, 306, rc(426, 568, 56, 47), rc(420, 200, 68, 471), small, SCREEN, 12, bar) == rc(500, 568, 68, 306)
+    let tall = rc(500, 200, 600, 900)
+    bar = place_bottom(240, 66, tall, SCREEN, 12)
+    assert place_inks(68, 306, rc(426, 568, 56, 47), rc(420, 200, 68, 471), tall, SCREEN, 12, bar) == rc(340, 568, 68, 306)
+    let edge = rc(20, 200, 300, 120)
+    bar = place_bottom(240, 66, edge, SCREEN, 12)
+    assert place_inks(68, 306, rc(338, 568, 56, 47), rc(332, 200, 68, 471), edge, SCREEN, 12, bar) == rc(252, 568, 68, 306)
+}
+
+test "the panels never overlap" (seed: u64) {
     let r = seed * 2654435761
-    let shot = rc((r % 2500).to_i32(), (r / 7 % 1550).to_i32(), (r / 11 % 900 + 1).to_i32(), (r / 13 % 700 + 1).to_i32())
-    let bottom = place_bottom(420, 66, intersect(shot, SCREEN), SCREEN, 12)
-    let side = place_side(63, 315, intersect(shot, SCREEN), SCREEN, 12, bottom)
-    assert intersect(bottom, side).is_empty()
-    assert intersect(side, SCREEN) == side
-    assert intersect(bottom, SCREEN) == bottom
+    let shot = intersect(rc((r % 2500).to_i32(), (r / 7 % 1550).to_i32(), (r / 11 % 900 + 1).to_i32(), (r / 13 % 700 + 1).to_i32()), SCREEN)
+    let bottom = place_bottom(240, 66, shot, SCREEN, 12)
+    let side = place_side(68, 471, shot, SCREEN, 12, bottom)
+    let inks = place_inks(68, 306, rc(side.x + 6, side.y + 368, 56, 47), side, shot, SCREEN, 12, bottom)
+    let all: [Rect; 3] = [bottom, side, inks]
+    for i in 0..3 {
+        assert intersect(all[i], SCREEN) == all[i]
+        for j in 0..i { assert intersect(all[i], all[j]).is_empty() }
+    }
 }
 
 test "a grip can cross to the other side without inverting" {

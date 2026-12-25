@@ -15,7 +15,7 @@
 Press **Print Screen** (`PrtSc`), drag, and the picture is on your clipboard. Press **Ctrl+PrtSc** to mark it up, or to record that part of the screen as an MP4 or GIF.
 
 <p align="center">
-  <img src="docs/assets/editor.png" alt="The Bloodsnap editor: a selected region of code with a red box, an arrow and a text note, the drawing tools on the left, and the Save and Copy buttons below" width="860">
+  <img src="docs/assets/editor.png" alt="The Bloodsnap editor: a selected region of code with a red box, an arrow and a text note, the drawing tools, color and undo on the left, and the Save and Copy buttons below" width="860">
 </p>
 
 - **Records up to 120 fps**, including at 4K, with system audio and your microphone.
@@ -53,6 +53,8 @@ Bloodsnap lives in the notification area. If you can't see it, look in the hidde
 | `Space` | Play or pause while trimming |
 | `Tab`, `Enter` | Move between buttons, press one |
 
+You can change the first two in [Settings](#settings).
+
 **Screenshots.** Drag a region, click a window, or pick the full screen. Saved files go to `Pictures\Screenshots`.
 
 **Recordings.** Choose Record, then pick a region, window or screen. Recording starts after a three-second countdown. When you stop, trim the clip, crop it or draw on it, then copy or save it as MP4 or GIF. Saved files go to `Videos\Screen Recordings`.
@@ -61,13 +63,14 @@ Drag the capture bar or the recording bar to move it out of the way.
 
 ## Settings
 
-<img src="docs/assets/settings.png" alt="The settings panel with video quality, frame rate and codec, GIF frame rate and size, and switches for HDR, audio and automatic copying" width="420" align="right">
+<img src="docs/assets/settings.png" alt="The settings panel with video quality, frame rate and codec, GIF frame rate and size, switches for HDR, audio and automatic copying, and the two shortcuts" width="420" align="right">
 
-Open them from the gear button or the tray menu.
+Open them from the gear button or the tray menu. Highlights use your Windows accent color, which is red in these pictures.
 
 - **Frame rate:** 60 fps by default, with 30 and 120 as options.
 - **Codec:** H.264 by default, because it plays everywhere. HEVC makes smaller files.
 - **GIF size:** 1280 pixels on the longest side by default, which keeps files small enough to share.
+- **Shortcuts:** click one, then press the new keys. Letters, numbers and most other keys need `Ctrl` or `Alt`. Function keys and `PrtSc` work alone. Picking the other action's shortcut swaps the two.
 - **HDR:** off by default. HDR screens are converted to normal colors unless you turn it on.
 
 Bloodsnap keeps your choices in `%LOCALAPPDATA%\Bloodsnap\settings.ini`.

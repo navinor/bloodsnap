@@ -28,7 +28,7 @@ pub fn show_clip(mut a: App, move c: clip.Clip) needs { Running } fails { com.Fa
 }
 
 pub fn trim_buttons(a: App) -> Vec<ui.Action> {
-    [if a.playing { .Pause } else { .Play }, .Strip, .Time, .Line, .Color, .Undo, .Line, .CopyVideo, .CopyGif, .Gif, .Export, .Close]
+    [if a.playing { .Pause } else { .Play }, .Strip, .Time, .Line, .CopyVideo, .CopyGif, .Gif, .Export, .Close]
 }
 
 pub fn copy_video(mut a: App) needs { Running } {

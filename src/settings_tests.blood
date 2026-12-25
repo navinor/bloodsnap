@@ -31,6 +31,8 @@ test "all recording choices survive saving and reopening" {
             microphone: true,
             copy_video: true,
             copy_shot: false,
+            quick_key: Shortcut { mods: CTRL | ALT | SHIFT, key: 0x53 },
+            full_key: Shortcut { mods: 0, key: 0x78 },
         }
         assert load(path) == Values {}
         save(path, v)?
@@ -52,6 +54,25 @@ test "all valid fps, codec, gif_fps, gif_max_dim, and hdr options parse cleanly"
 
     let d = parse("fps=120\ngif_fps=30\n")
     assert d.fps == 120 && d.gif_fps == 30
+}
+
+test "a shortcut needs a key that is safe to take over everywhere" {
+    let v = parse("quick_key=S\nfull_key=Shift+Space\n")
+    assert v == Values {}
+    assert parse("quick_key=Ctrl+\nfull_key=Hyper+S\n") == Values {}
+    assert parse("quick_key=F12\nfull_key=Ctrl+F12\n") == Values {}
+    assert parse("quick_key=Alt+S\n").quick_key == Shortcut { mods: ALT, key: 0x53 }
+    assert parse("full_key=F9\n").full_key == Shortcut { mods: 0, key: 0x78 }
+}
+
+test "choosing the other action's shortcut swaps the two" {
+    let v = Values {}
+    let quick = with_shortcut(v, true, v.full_key)
+    assert quick.quick_key == v.full_key && quick.full_key == v.quick_key
+    let full = with_shortcut(v, false, v.quick_key)
+    assert full.quick_key == v.full_key && full.full_key == v.quick_key
+    let f9 = Shortcut { mods: 0, key: 0x78 }
+    assert with_shortcut(v, false, f9) == Values { full_key: f9 }
 }
 
 test "invalid values for every field fall back to defaults" {

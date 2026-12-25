@@ -41,6 +41,7 @@ pub enum Action {
     AutoCopy
     Gif
     CopyShot
+    Shortcut { quick: bool, keys: settings.Shortcut }
 }
 
 @derive(Copy)
@@ -51,7 +52,7 @@ pub struct Panel { rect: geo.Rect, buttons: Vec<Button>, column: bool }
 pub struct Look { active: Vec<Action>, off: Vec<Action>, hover: Option<Action>, focus: Option<Action>, ink: u32, time: str, scale: f32 }
 
 pub const INKS: [u32; 6] = [0xff5140, 0xffb900, 0x3fd07f, 0x4cc2ff, 0xffffff, 0x111111]
-const SURFACE: u32 = 0x202020
+pub const SURFACE: u32 = 0x1c1115
 const RED: u32 = 0xff6b5e
 const PAD: i32 = 4
 
@@ -115,6 +116,7 @@ pub fn label(a: Action) -> str {
         .AutoCopy => "Copy MP4 when recording stops"
         .Gif => "Save GIF"
         .CopyShot => "Copy screenshots automatically"
+        .Shortcut { keys, .. } => settings.shortcut_name(keys)
         _ => ""
     }
 }
@@ -154,11 +156,11 @@ pub fn row(actions: Vec<Action>, scale: f32) -> Panel {
 pub fn column(actions: Vec<Action>, scale: f32) -> Panel {
     let pad = px(PAD, scale)
     let gap = px(2, scale)
-    let w = px(34, scale)
-    let h = px(28, scale)
+    let w = px(37, scale)
     let y = pad
     let buttons: Vec<Button> = []
     for a in actions {
+        let h = px(if a == .Line { 9 } else { 31 }, scale)
         buttons.push(Button { action: a, rect: geo.Rect { x: pad, y, w, h } })
         y += h + gap
     }
@@ -236,7 +238,12 @@ priv fn button(g: gpu.Device, b: Button, column: bool, look: Look) needs { draw.
     let radius = 5.0 * s
     match b.action {
         .Line => {
-            draw.fill(g, geo.Rect { x: r.x + r.w / 2, y: r.y + r.h / 4, w: 1, h: r.h / 2 }, 0xffffff, 0.14)
+            let line = if column {
+                geo.Rect { x: r.x + r.w / 5, y: r.y + r.h / 2, w: r.w * 3 / 5, h: 1 }
+            } else {
+                geo.Rect { x: r.x + r.w / 2, y: r.y + r.h / 4, w: 1, h: r.h / 2 }
+            }
+            draw.fill(g, line, 0xffffff, 0.14)
             return
         }
         .Time => {
@@ -248,6 +255,10 @@ priv fn button(g: gpu.Device, b: Button, column: bool, look: Look) needs { draw.
             let bg = if active { g.accent } else { 0xffffff }
             draw.fill_round(g, r, radius, bg, if active { 1.0 } else if hover { 0.14 } else { 0.065 })
             draw.label(g, label(b.action), r, 13.0 * s, 600, if active { 0x101820 } else { 0xf2f2f2 })?
+        }
+        .Shortcut { .. } => {
+            draw.fill_round(g, r, radius, if active { g.accent } else { 0xffffff }, if active { 1.0 } else if hover { 0.14 } else { 0.065 })
+            draw.label(g, if active { "Press keys, like Ctrl+Shift+S" } else { label(b.action) }, r, 13.0 * s, 600, if active { 0x101820 } else { 0xf2f2f2 })?
         }
         .Hdr | .SystemSound | .Microphone | .CopyShot | .AutoCopy => {
             if hover { draw.fill_round(g, r, radius, 0xffffff, 0.06) }

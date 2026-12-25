@@ -67,11 +67,12 @@ pub struct App {
     record_request: Option<RecordRequest> = .None
     settings: settings.Values = settings.Values {}
     settings_path: str = ""
+    listening: Option<ui.Action> = .None
 }
 
 pub bundle Running = { record.Recording, clip.Clipping, output.Wic, std.sys.Fs, std.Unsafe }
 
-const TOOLS: [ui.Action; 7] = [.Pen, .Highlighter, .Arrow, .Box, .Text, .Blur, .Crop]
+const TOOLS: [ui.Action; 10] = [.Pen, .Highlighter, .Arrow, .Box, .Text, .Blur, .Crop, .Line, .Color, .Undo]
 
 pub fn open(mut a: App) needs { Running } fails { com.Failed } {
     let p = geo.Point { x: 0, y: 0 }
@@ -197,13 +198,11 @@ pub fn layout(mut a: App) {
             if a.mode == .Settings { a.panels.push(settings_panel(a)) }
         }
         .Edit => {
-            let bottom = ui.row([.Color, .Undo, .Line, .Save, .Copy], s)
+            let bottom = ui.row([.Save, .Copy], s)
             let b = geo.place_bottom(bottom.rect.w, bottom.rect.h, a.shot, a.area, gap)
-            let side = ui.column(TOOLS.to_vec(), s)
-            let c = geo.place_side(side.rect.w, side.rect.h, a.shot, a.area, gap, b)
             a.panels.push(bottom.at(b.x, b.y))
-            a.panels.push(side.at(c.x, c.y))
-            add_palette(mut a, b)
+            let shot = a.shot
+            add_tools(mut a, shot, b)
         }
         .Countdown => {
             let m = ui.px(8, s)
@@ -219,24 +218,24 @@ pub fn layout(mut a: App) {
             let view = a.fit.to_view(a.bounds)
             let bottom = ui.row(trim_buttons(a), s)
             let b = geo.Rect { x: (a.area.w - bottom.rect.w) / 2, y: view.bottom() + gap, ..bottom.rect }
-            let side = ui.column(TOOLS.to_vec(), s)
-            let c = geo.place_side(side.rect.w, side.rect.h, view, a.area, gap, b)
             a.panels.push(bottom.at(b.x, b.y))
-            a.panels.push(side.at(c.x, c.y))
-            add_palette(mut a, b)
+            add_tools(mut a, view, b)
         }
     }
     a.hover = ui.hit(a.panels, a.pointer)
     a.dirty = true
 }
 
-priv fn add_palette(mut a: App, bottom: geo.Rect) {
-    if !a.palette { return }
+priv fn add_tools(mut a: App, view: geo.Rect, bottom: geo.Rect) {
     let gap = ui.px(8, a.scale)
-    let inks = ui.row([.Ink(0), .Ink(1), .Ink(2), .Ink(3), .Ink(4), .Ink(5)], a.scale)
-    let above = bottom.y - gap - inks.rect.h
-    let y = if above > gap { above } else { bottom.bottom() + gap }
-    a.panels.push(inks.at(bottom.x, y))
+    let tools = ui.column(TOOLS.to_vec(), a.scale)
+    let at = geo.place_side(tools.rect.w, tools.rect.h, view, a.area, gap, bottom)
+    a.panels.push(tools.at(at.x, at.y))
+    if !a.palette { return }
+    let .Some(button) = ui.rect_of(a.panels, .Color) else { return }
+    let inks = ui.column([.Ink(0), .Ink(1), .Ink(2), .Ink(3), .Ink(4), .Ink(5)], a.scale)
+    let p = geo.place_inks(inks.rect.w, inks.rect.h, button, at, view, a.area, gap, bottom)
+    a.panels.push(inks.at(p.x, p.y))
 }
 
 priv fn target(a: App) -> Option<geo.Rect> {
@@ -321,6 +320,7 @@ priv fn cursor(a: App) -> u64 {
 
 pub fn pointer_down(mut a: App) needs { Running } {
     a.focus = .None
+    a.listening = .None
     a.dirty = true
     if has_movable_bar(a) && ui.covers(a.panels, a.pointer) { a.bar_from = .Some(a.pointer) }
     if a.hover == .Some(.Strip) {
@@ -414,6 +414,10 @@ priv fn begin_or_request_recording(mut a: App, source: capture.Source, wanted: g
 
 pub fn handle_input(mut a: App, m: win.Msg) needs { Running } fails { com.Failed, std.sys.IoError } {
     if a.mode == .Idle { return }
+    if a.listening.is_some() && m.id >= 0x100 && m.id <= 0x105 {
+        hear(mut a, m)
+        return
+    }
     let p = geo.Point { x: m.lparam.to_i16().to_i32(), y: (m.lparam >> 16).to_i16().to_i32() }
     match m.id {
         0x200 => pointer_move(mut a, p)
@@ -464,6 +468,7 @@ pub fn act(mut a: App, action: ui.Action) needs { Running } fails { com.Failed, 
             layout(mut a)
         }
         .Preset { .. } | .Fps { .. } | .Codec { .. } | .GifFps { .. } | .GifSize { .. } | .Hdr | .SystemSound | .Microphone | .AutoCopy | .CopyShot => change_setting(mut a, action)
+        .Shortcut { .. } => a.listening = .Some(action)
         .Full => if a.recording {
             let mon = a.monitor
             let area = a.area
