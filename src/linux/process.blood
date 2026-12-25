@@ -1,0 +1,120 @@
+namespace linux
+
+@derive(Copy)
+pub struct Process { pid: i32 = 0, to: i32 = -1, from: i32 = -1 }
+
+pub extern service Spawn {
+    fn actions_init(mut a: std.sys.SpawnActions) -> i32 = "posix_spawn_file_actions_init"
+    fn actions_destroy(mut a: std.sys.SpawnActions) -> i32 = "posix_spawn_file_actions_destroy"
+    fn actions_open(mut a: std.sys.SpawnActions, fd: i32, path: std.ffi.CStr, flags: i32, mode: u32) -> i32 = "posix_spawn_file_actions_addopen"
+    fn actions_dup(mut a: std.sys.SpawnActions, from: i32, to: i32) -> i32 = "posix_spawn_file_actions_adddup2"
+    fn spawn(mut pid: std.sys.SpawnPid, path: str, a: Option<std.sys.SpawnActions>, attrs: Option<std.sys.SpawnAttrs>, argv: Vec<str>, envp: Vec<str>) -> i32 = "posix_spawnp"
+    fn wait(pid: i32, mut status: std.sys.SpawnStatus, options: i32) -> i32 = "waitpid"
+    fn kill(pid: i32, signal: i32) -> i32 = "kill"
+    fn pipe(mut fds: std.sys.PipePair, flags: i32) -> i32 = "pipe2"
+    fn pipe_size(fd: i32, command: i32, size: i32) -> i32 = "fcntl"
+}
+
+pub bundle Processes = { C, Spawn, std.Unsafe }
+
+pub const CLOSE_ON_EXEC: i32 = 0x80000
+const WRITE_ONLY: i32 = 1
+const SET_PIPE_SIZE: i32 = 1031
+const PIPE_BYTES: i32 = 1_048_576
+const NO_HANG: i32 = 1
+const CHILD_FD: i32 = 3
+
+pub fn read_file(path: std.ffi.CStr) -> Vec<u8> needs { C } {
+    let out: Vec<u8> = []
+    let fd = C.open(path, CLOSE_ON_EXEC)
+    if fd < 0 { return out }
+    let part = Vec.filled<u8>(65536, 0)
+    while true {
+        let n = C.read(fd, mut part, part.len())
+        if n <= 0 { break }
+        for i in 0..n.to_u64() { out.push(part[i]) }
+    }
+    let _ = C.close(fd)
+    out
+}
+
+priv fn environment() -> Vec<str> needs { C } {
+    let out: Vec<str> = []
+    let now = std.bytes.Bytes.new()
+    for b in read_file(c"/proc/self/environ") {
+        if b != 0 {
+            now.push_byte(b)
+            continue
+        }
+        out.push(now.view_of().to_vec().to_text())
+        now.clear()
+    }
+    out
+}
+
+priv fn pipe(feed: bool) -> std.sys.PipePair needs { Processes } fails { os.Failed } {
+    let p = std.sys.PipePair { read: -1, write: -1 }
+    if Spawn.pipe(mut p, CLOSE_ON_EXEC) != 0 { fail os.Failed { what: "pipe", code: 0 } }
+    if feed { let _ = Spawn.pipe_size(p.write, SET_PIPE_SIZE, PIPE_BYTES) }
+    p
+}
+
+/// `alive` hands the child a pipe on descriptor 3 that closes when it ends, so `from` tells the parent.
+pub fn start_process(args: Vec<str>, feed: bool, listen: bool, alive: bool) -> Process needs { Processes } fails { os.Failed } {
+    let none = std.sys.PipePair { read: -1, write: -1 }
+    let input = if feed { pipe(true)? } else { none }
+    let output = if listen || alive { pipe(true)? } else { none }
+    let actions = std.sys.SpawnActions { words: [0; 12] }
+    let _ = Spawn.actions_init(mut actions)
+    if feed { let _ = Spawn.actions_dup(mut actions, input.read, 0) } else { let _ = Spawn.actions_open(mut actions, 0, c"/dev/null", 0, 0) }
+    if listen { let _ = Spawn.actions_dup(mut actions, output.write, 1) }
+    if alive { let _ = Spawn.actions_dup(mut actions, output.write, CHILD_FD) }
+    if !alive { let _ = Spawn.actions_open(mut actions, 2, c"/dev/null", WRITE_ONLY, 0) }
+    let pid = std.sys.SpawnPid { value: 0 }
+    let code = Spawn.spawn(mut pid, args[0], .Some(actions), .None, args, environment())
+    let _ = Spawn.actions_destroy(mut actions)
+    shut(input.read)
+    shut(output.write)
+    if code != 0 {
+        shut(input.write)
+        shut(output.read)
+        fail os.Failed { what: args[0].clone(), code }
+    }
+    Process { pid: pid.value, to: input.write, from: output.read }
+}
+
+pub fn shut(fd: i32) needs { C } { if fd >= 0 { let _ = C.close(fd) } }
+
+/// Waits for the process and tells whether it ended well.
+pub fn join_process(p: Process) -> bool needs { Processes } {
+    let status = std.sys.SpawnStatus { value: -1 }
+    Spawn.wait(p.pid, mut status, 0) == p.pid && status.value == 0
+}
+
+pub fn stop_process(p: Process) needs { Processes } {
+    if p.pid == 0 { return }
+    shut(p.to)
+    shut(p.from)
+    let _ = Spawn.kill(p.pid, 9)
+    let _ = join_process(p)
+}
+
+pub fn send_all(fd: i32, data: u64, n: u64) -> bool needs { C } {
+    let sent: u64 = 0
+    while sent < n {
+        let wrote = C.write_from(fd, data + sent, n - sent)
+        if wrote <= 0 { return false }
+        sent += wrote.to_u64()
+    }
+    true
+}
+
+pub fn with_text<R>(s: str, body: std.ffi.CStr -> R) -> R {
+    provide { std.mem.Arena } { body(std.ffi.CStr.from_str(s) ?? c"") }
+}
+
+pub fn heap_text(s: str) -> u64 needs { C } {
+    let at = C.allocate(s.len() + 1, 1)
+    let _ = C.copy_out(at, std.bytes.of_str(s), s.len())
+    at
+}

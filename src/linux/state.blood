@@ -1,0 +1,42 @@
+namespace linux
+
+const QUIET_MAX: u64 = 4
+
+@derive(Copy)
+pub struct State {
+    x: XDisplay = XDisplay {}
+    app: u64 = 0
+    is_session: bool = false
+    pen: u64 = 0
+    typing: u64 = 0
+    shown: [Pane; 4] = [Pane {}; 4]
+    quick: settings.Shortcut = settings.Shortcut { mods: 0, key: 0 }
+    full: settings.Shortcut = settings.Shortcut { mods: 0, key: 0 }
+    held: i32 = 0
+    held_at: i64 = 0
+    cursor: os.Cursor = .Arrow
+    bus: u64 = 0
+    stop: i32 = -1
+    live: Live = Live {}
+    offer: Offer = Offer {}
+    transfer: Transfer = Transfer {}
+}
+
+/// The one X11 connection and what belongs to it. The services in `os` take no handle for it.
+pub service Memory {
+    fn get() -> State
+    fn set(s: State)
+    fn push(e: os.Event)
+    fn pop() -> Option<os.Event>
+}
+
+pub layer Memory.Live: Memory {
+    let cell: std.sync.Mutex<State> = std.sync.Mutex.new(State {})
+    let events: std.sync.Mutex<Vec<os.Event>> = std.sync.Mutex.new<Vec<os.Event>>([])
+    fn get() -> State { cell.with { mut s => s } }
+    fn set(s: State) { cell.with { mut now => now = s } }
+    fn push(e: os.Event) { events.with { mut list => list.push(e) } }
+    fn pop() -> Option<os.Event> { events.with { mut list => if list.is_empty() { Option<os.Event>.None } else { (try list.remove(0)).ok() } } }
+}
+
+pub bundle Running = { Memory, Xlib, Cairo, Shm, Shape }

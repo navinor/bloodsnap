@@ -1,0 +1,261 @@
+namespace linux
+
+/// What a running capture remembers between frames.
+@derive(Copy)
+pub struct Live { source: u64 = 0, top: u64 = 0, area: geo.Rect = geo.Rect { x: 0, y: 0, w: 0, h: 0 }, shared: Shared = Shared {}, pixmap: u64 = 0, w: i32 = 0, h: i32 = 0, redirected: bool = false, gap: i64 = 0, last: i64 = 0 }
+
+@derive(Copy)
+@repr(C)
+pub struct PointerImage { x: i16, y: i16, w: u16, h: u16, hot_x: u16, hot_y: u16, serial: u64, pixels: u64 }
+
+pub extern service Composite {
+    fn redirect(d: u64, w: u64, how: i32) = "XCompositeRedirectSubwindows"
+    fn unredirect(d: u64, w: u64, how: i32) = "XCompositeUnredirectSubwindows"
+    fn name_pixmap(d: u64, w: u64) -> u64 = "XCompositeNameWindowPixmap"
+    fn pointer(d: u64) -> u64 = "XFixesGetCursorImage"
+}
+
+pub bundle Capturing = { Running, Composite }
+
+const ALL_PLANES: u64 = 0xffff_ffff_ffff_ffff
+const ALL_DESKTOPS: u64 = 0xffff_ffff
+const AUTOMATIC: i32 = 0
+const INPUT_OUTPUT: i32 = 1
+const DEEP: i32 = 30
+const RGB30: i32 = 4
+const NO_RECT: geo.Rect = geo.Rect { x: 0, y: 0, w: 0, h: 0 }
+
+priv fn format_of(depth: i32) -> i32 { if depth == DEEP { RGB30 } else if depth == 32 { ARGB } else { RGB } }
+
+/// Copies `r` of an X11 window or pixmap to `x, y` in the picture behind `pen`.
+priv fn grab(from: u64, visual: u64, depth: i32, r: geo.Rect, pen: u64, x: i32, y: i32) -> bool needs { Capturing } fails { os.Failed } {
+    if r.is_empty() { return true }
+    let d = Memory.get().x
+    let s = share(d, visual, depth, r.w, r.h)?
+    defer unshare(d, s)
+    grab_into(s, from, depth, r, pen, x, y)
+}
+
+priv fn grab_into(s: Shared, from: u64, depth: i32, r: geo.Rect, pen: u64, x: i32, y: i32) -> bool needs { Capturing } {
+    if Shm.get(Memory.get().x.raw, from, s.image, r.x, r.y, ALL_PLANES) == 0 { return false }
+    let picture = Cairo.image_over(s.pixels, format_of(depth), s.w, s.h, s.stride)
+    let to = Area { x: x.to_f64(), y: y.to_f64(), w: r.w.to_f64(), h: r.h.to_f64() }
+    draw_picture(pen, picture, to, Area { x: 0.0, y: 0.0, ..to }, false)
+    Cairo.drop_surface(picture)
+    true
+}
+
+pub fn still(area: geo.Rect) -> u64 needs { Capturing } fails { os.Failed } {
+    let d = Memory.get().x
+    let out = new_image(area.w, area.h, RGB)?
+    errdefer Cairo.drop_surface(out)
+    let pen = Cairo.create(out)
+    defer Cairo.destroy(pen)
+    if !grab(d.root, d.visual, d.depth, area, pen, 0, 0)? { fail os.Failed { what: "screen capture", code: 0 } }
+    out
+}
+
+pub fn frame_of(w: u64) -> geo.Rect needs { Running } {
+    let d = Memory.get().x
+    let r = window_bounds(d, w) ?? return NO_RECT
+    let shadow = words(d, w, c"_GTK_FRAME_EXTENTS")
+    if shadow.len() == 4 { return grow(r, shadow, -1) }
+    let border = words(d, w, c"_NET_FRAME_EXTENTS")
+    if border.len() == 4 { grow(r, border, 1) } else { r }
+}
+
+/// `sides` holds left, right, top and bottom, as window managers store them.
+pub fn grow(r: geo.Rect, sides: Vec<u64>, by: i32) -> geo.Rect {
+    let l = sides[0].to_i32() * by
+    let t = sides[2].to_i32() * by
+    geo.Rect { x: r.x - l, y: r.y - t, w: r.w + l + sides[1].to_i32() * by, h: r.h + t + sides[3].to_i32() * by }
+}
+
+pub fn is_hidden(w: u64) -> bool needs { Running } {
+    let d = Memory.get().x
+    words(d, w, c"_NET_WM_STATE").contains(atom(d, c"_NET_WM_STATE_HIDDEN"))
+}
+
+pub fn window_list(screen: geo.Rect) -> Vec<os.Window> needs { Running } {
+    let d = Memory.get().x
+    let here = words(d, d.root, c"_NET_CURRENT_DESKTOP")
+    let wallpaper = atom(d, c"_NET_WM_WINDOW_TYPE_DESKTOP")
+    let list = words(d, d.root, c"_NET_CLIENT_LIST_STACKING")
+    let out: Vec<os.Window> = []
+    for i in 0..list.len() {
+        let w = list[list.len() - 1 - i]
+        let on = words(d, w, c"_NET_WM_DESKTOP")
+        if on.len() == 1 && here.len() == 1 && on[0] != here[0] && on[0] != ALL_DESKTOPS { continue }
+        if is_hidden(w) || words(d, w, c"_NET_WM_WINDOW_TYPE").contains(wallpaper) { continue }
+        let r = geo.intersect(frame_of(w), screen)
+        if r.w > 8 && r.h > 8 { out.push(os.Window { handle: w, rect: r.offset(-screen.x, -screen.y) }) }
+    }
+    out
+}
+
+priv fn top_of(d: XDisplay, w: u64) -> u64 needs { Xlib } {
+    let at = w
+    while true {
+        let root: u64 = 0
+        let parent: u64 = 0
+        let children: u64 = 0
+        let n: u32 = 0
+        if X.tree(d.raw, at, mut root, mut parent, mut children, mut n) == 0 { return 0 }
+        if children != 0 { let _ = X.free(children) }
+        if parent == root || parent == 0 { return at }
+        at = parent
+    }
+    at
+}
+
+priv fn children_of_root(d: XDisplay) -> Vec<u64> needs { Xlib } {
+    let root: u64 = 0
+    let parent: u64 = 0
+    let children: u64 = 0
+    let n: u32 = 0
+    let out: Vec<u64> = []
+    if X.tree(d.raw, d.root, mut root, mut parent, mut children, mut n) == 0 || children == 0 { return out }
+    let at = std.ffi.Ptr.from_raw<u64>(children)
+    for i in 0..n.to_u64() { out.push(at.read_at(i)) }
+    let _ = X.free(children)
+    out
+}
+
+pub fn start_capture(source: os.Source) -> os.Session needs { Capturing } fails { os.Failed } {
+    let s = Memory.get()
+    let d = s.x
+    let area = match source {
+        .Monitor(i) => monitor_list(d).get_view(i) ?? fail os.Failed { what: "monitor", code: 0 }
+        .Window(w) => frame_of(w)
+    }
+    if area.is_empty() { fail os.Failed { what: "That window can't be recorded", code: 0 } }
+    let shared = share(d, d.visual, d.depth, area.w, area.h)?
+    let redirected = !is_composited(d)
+    if redirected { Composite.redirect(d.raw, d.root, AUTOMATIC) }
+    let w = if source is .Window(w) { w } else { 0 }
+    s.live = Live { source: w, top: if w == 0 { 0 } else { top_of(d, w) }, area, shared, redirected }
+    Memory.set(s)
+    os.Session { w: area.w, h: area.h }
+}
+
+pub fn stop_capture() needs { Capturing } {
+    let s = Memory.get()
+    unshare(s.x, s.live.shared)
+    if s.live.pixmap != 0 { let _ = Shape.free_pixmap(s.x.raw, s.live.pixmap) }
+    if s.live.redirected { Composite.unredirect(s.x.raw, s.x.root, AUTOMATIC) }
+    s.live = Live {}
+    Memory.set(s)
+}
+
+pub fn newest(area: geo.Rect) -> Option<u64> needs { Capturing } fails { os.Failed } {
+    let s = Memory.get()
+    let now = ticks()
+    if now - s.live.last < s.live.gap { return .None }
+    let out = new_image(area.w, area.h, RGB)?
+    errdefer Cairo.drop_surface(out)
+    let pen = Cairo.create(out)
+    defer Cairo.destroy(pen)
+    let seen = if s.live.source == 0 { screen_frame(s, area, pen)? } else { window_frame(s, area, pen)? }
+    if !seen {
+        Cairo.drop_surface(out)
+        return .None
+    }
+    let after = Memory.get()
+    after.live.last = now
+    Memory.set(after)
+    .Some(out)
+}
+
+priv fn screen_frame(s: State, area: geo.Rect, pen: u64) -> bool needs { Capturing } fails { os.Failed } {
+    let on_screen = area.offset(s.live.area.x, s.live.area.y)
+    let whole = geo.intersect(area, geo.Rect { x: 0, y: 0, ..s.live.area })
+    let r = whole.offset(s.live.area.x, s.live.area.y)
+    let is_all = whole == geo.Rect { x: 0, y: 0, ..s.live.area }
+    let done = if is_all {
+        grab_into(s.live.shared, s.x.root, s.x.depth, r, pen, whole.x - area.x, whole.y - area.y)
+    } else {
+        grab(s.x.root, s.x.visual, s.x.depth, r, pen, whole.x - area.x, whole.y - area.y)?
+    }
+    if !done { return false }
+    for p in s.shown { if p.window != 0 && p.quiet { remove_pane(s.x, p, on_screen, pen)? } }
+    draw_pointer(s.x, on_screen, pen)?
+    true
+}
+
+/// X11 can't keep a window out of a capture, so what lies under our own windows is drawn over them.
+priv fn remove_pane(d: XDisplay, p: Pane, on_screen: geo.Rect, pen: u64) needs { Capturing } fails { os.Failed } {
+    let r = window_bounds(d, p.window) ?? return
+    for part in painted_parts(p, r) {
+        let hole = geo.intersect(part, on_screen)
+        if hole.is_empty() { continue }
+        let to = Area { x: (hole.x - on_screen.x).to_f64(), y: (hole.y - on_screen.y).to_f64(), w: hole.w.to_f64(), h: hole.h.to_f64() }
+        fill(pen, to, 0, 1.0)
+        let paper = words(d, d.root, c"_XROOTPMAP_ID")
+        if paper.len() == 1 && paper[0] != 0 { let _ = grab(paper[0], d.visual, d.depth, hole, pen, hole.x - on_screen.x, hole.y - on_screen.y)? }
+        for w in children_of_root(d) {
+            if pane_of(w) is .Some(ours) { if ours.quiet { continue } }
+            let a = Attributes {}
+            if X.attributes(d.raw, w, mut a) == 0 || a.map_state != VIEWABLE || a.class != INPUT_OUTPUT { continue }
+            let under = geo.intersect(hole, geo.Rect { x: a.x, y: a.y, w: a.w, h: a.h })
+            if under.is_empty() { continue }
+            let pixmap = Composite.name_pixmap(d.raw, w)
+            let _ = grab(pixmap, a.visual, a.depth, under.offset(-a.x, -a.y), pen, under.x - on_screen.x, under.y - on_screen.y)?
+            let _ = Shape.free_pixmap(d.raw, pixmap)
+        }
+    }
+}
+
+/// The recording border is a hollow window, so only its four edges need the work.
+priv fn painted_parts(p: Pane, r: geo.Rect) -> Vec<geo.Rect> needs { std.Unsafe } {
+    if !p.click_through { return [r] }
+    let from = std.ffi.Ptr.from_raw<u8>(p.shared.pixels)
+    let is_clear = { x: i32, y: i32 => from.read_at((y * p.shared.stride + x * 4 + 3).to_u64()) == 0 }
+    let edge: i32 = 0
+    while edge < r.h / 2 && !is_clear(r.w / 4, edge) { edge += 1 }
+    if edge == 0 { while edge < r.w / 2 && !is_clear(edge, r.h / 4) { edge += 1 } }
+    if edge == 0 { while edge < r.h / 2 && !is_clear(r.w / 4, r.h - 1 - edge) { edge += 1 } }
+    [
+        geo.Rect { h: edge, ..r }, geo.Rect { y: r.bottom() - edge, h: edge, ..r },
+        geo.Rect { w: edge, ..r }, geo.Rect { x: r.right() - edge, w: edge, ..r },
+    ]
+}
+
+priv fn window_frame(s: State, area: geo.Rect, pen: u64) -> bool needs { Capturing } fails { os.Failed } {
+    let live = s.live
+    let a = Attributes {}
+    if X.attributes(s.x.raw, live.top, mut a) == 0 || a.map_state != VIEWABLE { return false }
+    if live.pixmap == 0 || a.w != live.w || a.h != live.h {
+        if live.pixmap != 0 { let _ = Shape.free_pixmap(s.x.raw, live.pixmap) }
+        live.pixmap = Composite.name_pixmap(s.x.raw, live.top)
+        live.w = a.w
+        live.h = a.h
+        Memory.set(State { live, ..s })
+    }
+    clear(pen, 0, 1.0)
+    let frame = frame_of(live.source)
+    let content = geo.intersect(area, geo.Rect { x: 0, y: 0, ..frame })
+    let inside = geo.intersect(content.offset(frame.x - a.x, frame.y - a.y), geo.Rect { x: 0, y: 0, w: a.w, h: a.h })
+    if !grab(live.pixmap, a.visual, a.depth, inside, pen, content.x - area.x, content.y - area.y)? { return false }
+    draw_pointer(s.x, area.offset(frame.x, frame.y), pen)?
+    true
+}
+
+priv fn draw_pointer(d: XDisplay, on_screen: geo.Rect, pen: u64) needs { Capturing } fails { os.Failed } {
+    let at = Composite.pointer(d.raw)
+    if at == 0 { return }
+    defer drop_pointer(at)
+    let p = std.ffi.Ptr.from_raw<PointerImage>(at).read()
+    if p.w == 0 || p.h == 0 { return }
+    let r = geo.Rect { x: p.x.to_i32() - p.hot_x.to_i32(), y: p.y.to_i32() - p.hot_y.to_i32(), w: p.w.to_i32(), h: p.h.to_i32() }
+    if geo.intersect(r, on_screen).is_empty() { return }
+    let picture = new_image(r.w, r.h, ARGB)?
+    let from = std.ffi.Ptr.from_raw<u64>(p.pixels)
+    let to = std.ffi.MutPtr.from_raw<u32>(Cairo.data(picture))
+    for i in 0..(r.w * r.h).to_u64() { to.write_at(i, (from.read_at(i) & 0xffff_ffff).to_u32()) }
+    Cairo.dirty(picture)
+    let whole = Area { x: 0.0, y: 0.0, w: r.w.to_f64(), h: r.h.to_f64() }
+    draw_picture(pen, picture, Area { x: (r.x - on_screen.x).to_f64(), y: (r.y - on_screen.y).to_f64(), ..whole }, whole, false)
+    Cairo.drop_surface(picture)
+}
+
+priv fn drop_pointer(at: u64) needs { X } { let _ = X.free(at) }

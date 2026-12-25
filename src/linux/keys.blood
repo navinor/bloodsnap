@@ -1,0 +1,59 @@
+namespace linux
+
+const SHIFT_MASK: u32 = 1
+const CONTROL_MASK: u32 = 4
+const ALT_MASK: u32 = 8
+
+/// Windows key number and X11 key symbol. Letters and digits are the same number in both.
+const KEYS: [(u32, u64); 21] = [
+    (0x08, 0xff08), (0x09, 0xff09), (0x0d, 0xff0d), (0x0d, 0xff8d), (0x13, 0xff13), (0x1b, 0xff1b), (0x20, 0x20),
+    (0x21, 0xff55), (0x22, 0xff56), (0x23, 0xff57), (0x24, 0xff50), (0x25, 0xff51), (0x26, 0xff52), (0x27, 0xff53), (0x28, 0xff54),
+    (0x2c, 0xff61), (0x2c, 0xff15), (0x2d, 0xff63), (0x2e, 0xffff), (0x91, 0xff14), (0x09, 0xfe20),
+]
+const FIRST_F: u64 = 0xffbe
+const FIRST_PAD: u64 = 0xffb0
+
+pub fn sym_of(key: u32) -> u64 {
+    if key >= 0x41 && key <= 0x5a { return key.to_u64() + 32 }
+    if key >= 0x30 && key <= 0x39 { return key.to_u64() }
+    if key >= 0x60 && key <= 0x69 { return FIRST_PAD + (key - 0x60).to_u64() }
+    if key >= 0x70 && key <= 0x87 { return FIRST_F + (key - 0x70).to_u64() }
+    for k in KEYS { if k.0 == key { return k.1 } }
+    0
+}
+
+pub fn key_of(sym: u64) -> u32 {
+    if sym >= 0x61 && sym <= 0x7a { return (sym - 32).to_u32() }
+    if sym >= 0x30 && sym <= 0x39 { return sym.to_u32() }
+    if sym >= FIRST_PAD && sym < FIRST_PAD + 10 { return 0x60 + (sym - FIRST_PAD).to_u32() }
+    if sym >= FIRST_F && sym < FIRST_F + 24 { return 0x70 + (sym - FIRST_F).to_u32() }
+    for k in KEYS { if k.1 == sym { return k.0 } }
+    0
+}
+
+pub fn mask_of(mods: u32) -> u32 {
+    let out: u32 = 0
+    if mods & settings.SHIFT != 0 { out |= SHIFT_MASK }
+    if mods & settings.CTRL != 0 { out |= CONTROL_MASK }
+    if mods & settings.ALT != 0 { out |= ALT_MASK }
+    out
+}
+
+pub fn mods_of(mask: u32) -> u32 {
+    let out: u32 = 0
+    if mask & SHIFT_MASK != 0 { out |= settings.SHIFT }
+    if mask & CONTROL_MASK != 0 { out |= settings.CTRL }
+    if mask & ALT_MASK != 0 { out |= settings.ALT }
+    out
+}
+
+/// Tries every layout group, so `Ctrl+C` works while a Cyrillic or Greek layout is active.
+pub fn key_at(d: XDisplay, code: i32) -> u32 needs { X } {
+    for level in 0u32..2 {
+        for group in 0u32..4 {
+            let key = key_of(X.key_sym(d.raw, code.to_u8(), group, level))
+            if key != 0 { return key }
+        }
+    }
+    0
+}
