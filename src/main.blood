@@ -38,10 +38,7 @@ priv fn handle(mut a: app.App, mut child: Option<worker.Child>, e: os.Event) -> 
         .Tray(command) => {
             collect_if_done(mut a, mut child)
             if child.is_some() { return true }
-            if command == .RestartAsAdmin {
-                app.close(mut a)
-                return !os.Desktop.restart_as_admin(mut a.tray, a.settings)?
-            }
+            if command == .RestartAsAdmin { return !os.Desktop.restart_as_admin(mut a.tray, a.settings)? }
             if a.mode == .Idle {
                 os.Clock.sleep(os.MENU_FADE)
                 start(mut a)?
@@ -56,7 +53,7 @@ priv fn handle(mut a: app.App, mut child: Option<worker.Child>, e: os.Event) -> 
 
 priv fn turn(mut a: app.App, mut child: Option<worker.Child>) -> bool needs { app.Running } fails { os.Failed, std.sys.IoError } {
     collect_if_done(mut a, mut child)
-    while os.Desktop.next_event() is .Some(e) {
+    while os.Desktop.next_event(a.mode == .Idle && child.is_none()) is .Some(e) {
         if !handle(mut a, mut child, e)? { return false }
     }
     if a.record_request.take() is .Some(req) {
