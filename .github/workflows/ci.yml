@@ -68,7 +68,7 @@ jobs:
         run: blood check
 
       - name: Test
-        run: blood test --skip-tag desktop
+        run: blood test
 
       - name: Package
         env:
