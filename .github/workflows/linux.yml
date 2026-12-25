@@ -25,7 +25,8 @@ jobs:
 
       - name: Read versions
         id: versions
-        run: echo "blood=$(sed -n 's/.*toolchain: "\(.*\)".*/\1/p' package.blood)" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "blood=$(sed -n 's/.*toolchain: "\(.*\)".*/\1/p' package.blood)" >> "$GITHUB_OUTPUT"
 
       - name: Cache Blood
         id: toolchain
