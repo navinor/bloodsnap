@@ -66,7 +66,7 @@ Open Settings from the gear button or the tray menu. Preferences persist in `%LO
 
 ## Architecture
 
-Bloodsnap is a single background process. It opens Direct3D once at startup and keeps it open, because creating the device takes about 160 ms and would otherwise delay every shot. A hotkey reads the next frame Windows presents through desktop duplication. HDR capture, rotated monitors and monitors attached to another graphics card use Windows Graphics Capture instead, which is slower. Media Foundation loads on the first recording.
+Bloodsnap is one background process, plus a second one while you record and trim. That second process exits when the clip closes, so Windows takes back all the media memory. It opens Direct3D once at startup and keeps it open, because creating the device takes about 160 ms and would otherwise delay every shot. A hotkey reads the next frame Windows presents through desktop duplication. HDR capture, rotated monitors and monitors attached to another graphics card use Windows Graphics Capture instead, which is slower.
 
 After five idle seconds the process trims its working set, so it occupies very little RAM. The memory stays reserved (commit), and Windows pages it back in on the next hotkey.
 
