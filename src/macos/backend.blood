@@ -1,15 +1,22 @@
 namespace macos
 
 pub extern service Time {
-    fn ticks(clock: u32) -> u64 = "clock_gettime_nsec_np"
+    fn raw(clock: u32) -> u64 = "clock_gettime_nsec_np"
     fn pause(us: u32) -> i32 = "usleep"
 }
 
-pub bundle Backend = { Runtime, Graphics, Collections, Kit, ImageFile, Time, os.Clock.MacOs, os.Gpu.MacOs, os.Draw.MacOs }
+pub bundle Backend = {
+    Runtime, Graphics, Collections, Kit, Time, Displays, Windows, Blocks, Errors, Sharing, Keyboard, Session, System, Processes, Pasting,
+    os.Clock.MacOs, os.Gpu.MacOs, os.Draw.MacOs, os.Overlay.MacOs, os.Screen.MacOs, os.Video.MacOs, os.Playback.MacOs,
+    os.Audio.MacOs, os.Desktop.MacOs, os.Clipboard.MacOs, os.Worker.MacOs,
+}
 
+// The clock that ScreenCaptureKit stamps its samples with.
 const UPTIME: u32 = 8
 
+pub fn ticks() -> i64 needs { Time } { (Time.raw(UPTIME) / 100).to_i64() }
+
 pub layer os.Clock.MacOs: os.Clock needs { Time } {
-    fn now() -> i64 { (Time.ticks(UPTIME) / 100).to_i64() }
+    fn now() -> i64 { ticks() }
     fn sleep(ms: u32) { let _ = Time.pause(ms * 1000) }
 }

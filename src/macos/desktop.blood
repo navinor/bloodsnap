@@ -1,0 +1,415 @@
+namespace macos
+
+@derive(Copy)
+pub struct Tray { item: u64 = 0, hotkeys: u64 = 0 }
+
+@derive(Copy)
+@repr(C)
+pub struct HotkeyId { owner: u32, id: u32 }
+
+@derive(Copy)
+@repr(C)
+pub struct EventKind { class: u32, kind: u32 }
+
+@derive(Copy)
+@repr(C)
+pub struct CalendarTime { second: i32 = 0, minute: i32 = 0, hour: i32 = 0, day: i32 = 0, month: i32 = 0, year: i32 = 0, weekday: i32 = 0, yearday: i32 = 0, summer: i32 = 0, offset: i64 = 0, zone: u64 = 0 }
+
+pub extern service Session {
+    @objc_class("NSApplication") fn app_class() -> Id
+    @objc_class("NSEvent") fn event_class() -> Id
+    @objc_class("NSDate") fn date_class() -> Id
+    @objc_class("NSObject") fn object_class() -> Id
+    @objc_class("NSStatusBar") fn bar_class() -> Id
+    @objc_class("NSMenu") fn menu_class() -> Id
+    @objc_class("NSMenuItem") fn menu_item_class() -> Id
+    @objc_class("NSCursor") fn cursor_class() -> Id
+    @objc_class("NSAlert") fn alert_class() -> Id
+    @objc_class("NSWorkspace") fn workspace_class() -> Id
+    @objc_class("NSURL") fn url_class() -> Id
+    @objc("sharedApplication") fn app(c: Id) -> Id
+    @objc("setActivationPolicy:") fn set_policy(o: Id, policy: i64) -> u8
+    @objc("finishLaunching") fn finish_launching(o: Id)
+    @objc("activateIgnoringOtherApps:") fn activate(o: Id, on: u8)
+    @objc("nextEventMatchingMask:untilDate:inMode:dequeue:") fn next(o: Id, mask: u64, until: u64, mode: u64, take: u8) -> u64
+    @objc("sendEvent:") fn send(o: Id, event: u64)
+    @objc("postEvent:atStart:") fn post(o: Id, event: u64, first: u8)
+    @objc("otherEventWithType:location:modifierFlags:timestamp:windowNumber:context:subtype:data1:data2:")
+    fn note(c: Id, kind: u64, move at: Point, flags: u64, time: f64, window: i64, context: u64, subtype: i16, a: i64, b: i64) -> u64
+    @objc("dateWithTimeIntervalSinceNow:") fn from_now(c: Id, seconds: f64) -> u64
+    @objc("distantFuture") fn never(c: Id) -> u64
+    @objc("type") fn kind(e: Id) -> u64
+    @objc("subtype") fn subtype(e: Id) -> i16
+    @objc("data1") fn data(e: Id) -> i64
+    @objc("window") fn window(o: Id) -> u64
+    @objc("locationInWindow") fn location(e: Id) -> Point
+    @objc("keyCode") fn key_code(e: Id) -> u16
+    @objc("modifierFlags") fn flags(e: Id) -> u64
+    @objc("characters") fn characters(e: Id) -> u64
+    @objc("length") fn length(s: Id) -> u64
+    @objc("characterAtIndex:") fn unit(s: Id, i: u64) -> u16
+    @objc("isKindOfClass:") fn is_kind(o: Id, class: u64) -> u8
+    @objc("frame") fn frame(o: Id) -> Rect
+    @objc("backingScaleFactor") fn scale(o: Id) -> f64
+    @objc("alloc") fn alloc(c: Id) -> Id
+    @objc("new") fn make(c: Id) -> Id
+    @objc("systemStatusBar") fn bar(c: Id) -> Id
+    @objc("statusItemWithLength:") fn add_item(o: Id, length: f64) -> u64
+    @objc("removeStatusItem:") fn remove_item(o: Id, item: u64)
+    @objc("button") fn button(o: Id) -> Id
+    @objc("setImage:") fn set_image(o: Id, image: u64)
+    @objc("setToolTip:") fn set_tip(o: Id, s: u64)
+    @objc("setMenu:") fn set_menu(o: Id, menu: u64)
+    @objc("setAutoenablesItems:") fn auto_enable(o: Id, on: u8)
+    @objc("addItem:") fn add(o: Id, item: u64)
+    @objc("separatorItem") fn separator(c: Id) -> u64
+    @objc("initWithTitle:action:keyEquivalent:") fn item(o: Id, title: u64, action: u64, key: u64) -> u64
+    @objc("setTarget:") fn set_target(o: Id, target: u64)
+    @objc("setTag:") fn set_tag(o: Id, tag: i64)
+    @objc("setEnabled:") fn enable(o: Id, on: u8)
+    @objc("tag") fn tag(o: Id) -> i64
+    @objc("arrowCursor") fn arrow(c: Id) -> Id
+    @objc("pointingHandCursor") fn hand(c: Id) -> Id
+    @objc("crosshairCursor") fn cross(c: Id) -> Id
+    @objc("IBeamCursor") fn beam(c: Id) -> Id
+    @objc("openHandCursor") fn open_hand(c: Id) -> Id
+    @objc("frameResizeCursorFromPosition:inDirections:") fn resize(c: Id, position: u64, directions: u64) -> Id
+    @objc("set") fn use_cursor(o: Id)
+    @objc("setMessageText:") fn set_title(o: Id, s: u64)
+    @objc("setInformativeText:") fn set_text(o: Id, s: u64)
+    @objc("addButtonWithTitle:") fn add_button(o: Id, s: u64) -> u64
+    @objc("setLevel:") fn set_level(o: Id, level: i64)
+    @objc("runModal") fn run(o: Id) -> i64
+    @objc("sharedWorkspace") fn workspace(c: Id) -> Id
+    @objc("URLWithString:") fn link(c: Id, s: u64) -> u64
+    @objc("fileURLWithPath:") fn file(c: Id, path: u64) -> u64
+    @objc("openURL:") fn open(o: Id, url: u64) -> u8
+    @objc("activateFileViewerSelectingURLs:") fn select(o: Id, urls: u64)
+    @objc("UTF8String") fn utf8(o: Id) -> Option<str>
+}
+
+pub extern service System {
+    @target(os: "macos")
+    @c_symbol("bloodsnap_menu_pick")
+    fn pick() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>
+    @target(os: "macos")
+    @c_symbol("bloodsnap_hotkey")
+    fn hotkey() -> std.ffi.CFn<fn(u64, u64, u64) -> i32>
+    fn target() -> u64 = "GetApplicationEventTarget"
+    fn install(target: u64, code: u64, n: u64, @ptr kinds: [EventKind], user: u64, mut out: u64) -> i32 = "InstallEventHandler"
+    fn parameter(event: u64, name: u32, kind: u32, actual: u64, size: u64, got: u64, mut out: HotkeyId) -> i32 = "GetEventParameter"
+    fn register(code: u32, mods: u32, move id: HotkeyId, target: u64, options: u32, mut out: u64) -> i32 = "RegisterEventHotKey"
+    fn unregister(hotkey: u64) -> i32 = "UnregisterEventHotKey"
+    fn folders(kind: u64, domain: u64, whole: u8) -> u64 = "NSSearchPathForDirectoriesInDomains"
+    fn create(path: std.ffi.CStr, mode: u16) -> i32 = "creat"
+    fn hold(file: i32, how: i32) -> i32 = "flock"
+    fn seconds(out: u64) -> i64 = "time"
+    fn local_time(mut seconds: i64, mut out: CalendarTime) -> u64 = "localtime_r"
+    fn may_capture() -> u8 = "CGPreflightScreenCaptureAccess"
+}
+
+pub bundle Desk = { Showing, Session, System, Keyboard, Sharing }
+
+const EVERY_EVENT: u64 = 0xffff_ffff_ffff_ffff
+const APP_EVENT: u64 = 15
+const NOTE_TYPED: i16 = 101
+const NOTE_SHORTCUT: i16 = 102
+const NOTE_MENU: i16 = 103
+const NOTE_QUIT: i16 = 104
+const OWNER: u32 = 0x424c4f44
+const QUICK: u32 = 0x8000_0000
+const KEYBOARD_EVENTS: u32 = 0x6b657962
+const HOTKEY_PRESSED: u32 = 5
+const DIRECT_OBJECT: u32 = 0x2d2d2d2d
+const HOTKEY_TYPE: u32 = 0x686b6964
+const HOTKEY_EXCLUSIVE: u32 = 1
+const PERMISSION_PAGE: str = "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"
+const FIRST_BUTTON: i64 = 1000
+
+priv fn shared_app() -> Id needs { Session } { Session.app(Session.app_class()) }
+
+// AppKit's own queue carries these from its callbacks to next_event, and wakes a waiting app.
+pub fn post_note(subtype: i16, data: i64, first: bool) needs { Session } {
+    let e = Session.note(Session.event_class(), APP_EVENT, Point { x: 0.0, y: 0.0 }, 0, 0.0, 0, 0, subtype, data, 0)
+    Session.post(shared_app(), e, if first { 1 } else { 0 })
+}
+
+@target(os = "macos")
+@c_fn("bloodsnap_menu_pick")
+pub fn menu_pick(me: u64, name: u64, sender: u64) {
+    provide { Session } { post_note(NOTE_MENU, Session.tag(id(sender)), false) }
+}
+
+@target(os = "macos")
+@c_fn("bloodsnap_hotkey")
+pub fn hotkey(next: u64, event: u64, user: u64) -> i32 {
+    provide { Session, System } {
+        let id = HotkeyId { owner: 0, id: 0 }
+        let code = System.parameter(event, DIRECT_OBJECT, HOTKEY_TYPE, 0, 8, 0, mut id)
+        if code == 0 { post_note(NOTE_SHORTCUT, id.id.to_i64(), false) }
+        code
+    }
+}
+
+priv fn take_place() -> Option<u64> needs { Desk } fails { os.Failed } {
+    let path = "${find_folder(.AppData)?}/.bloodsnap-running"
+    let file = provide { std.mem.Arena } {
+        System.create(std.ffi.CStr.from_str(path) ?? fail os.Failed { what: "app folder", code: 0 }, 0x180)
+    }
+    if file < 0 { fail os.Failed { what: "app folder", code: 0 } }
+    if System.hold(file, 6) != 0 { return .None }
+    .Some(file.to_u64())
+}
+
+pub fn find_folder(kind: os.Folder) -> str needs { Desk } fails { os.Failed } {
+    let pool = Runtime.pool_push()
+    defer Runtime.pool_pop(pool)
+    let list = id(System.folders(match kind { .AppData => 14, .Videos => 17, .Pictures => 19 }, 1, 1))
+    if Sharing.count(list) == 0 { fail os.Failed { what: "folder", code: 0 } }
+    let .Some(path) = Session.utf8(Sharing.at(list, 0)) else { fail os.Failed { what: "folder", code: 0 } }
+    path.clone()
+}
+
+priv fn add_choice(menu: Id, target: u64, title: str, tag: i64) needs { Desk } {
+    let item = Session.item(Session.alloc(Session.menu_item_class()), text(title), Windows.selector(c"pick:"), text(""))
+    Session.set_target(id(item), target)
+    Session.set_tag(id(item), tag)
+    Session.enable(id(item), if target != 0 { 1 } else { 0 })
+    Session.add(menu, item)
+    release(item)
+}
+
+priv fn add_tray() -> Tray needs { Desk } fails { os.Failed } {
+    let pool = Runtime.pool_push()
+    defer Runtime.pool_pop(pool)
+    let class = id(Windows.allocate_class(Session.object_class(), c"BloodsnapMenu", 0))
+    let _ = Windows.add_method(class, Windows.selector(c"pick:"), System.pick().raw(), c"v@:@")
+    Windows.register_class(class)
+    let target = Session.make(class).raw()
+    let menu = Session.make(Session.menu_class())
+    Session.auto_enable(menu, 0)
+    add_choice(menu, 0, "Bloodsnap v${version.NUMBER}", 0)
+    Session.add(menu, Session.separator(Session.menu_item_class()))
+    add_choice(menu, target, "Take a Screenshot", 1)
+    add_choice(menu, target, "Start Recording", 2)
+    add_choice(menu, target, "Settings", 3)
+    Session.add(menu, Session.separator(Session.menu_item_class()))
+    add_choice(menu, target, "Quit Bloodsnap", 4)
+    let item = Runtime.retain(Session.add_item(Session.bar(Session.bar_class()), -2.0))
+    let button = Session.button(id(item))
+    Session.set_image(button, Kit.symbol(Kit.image_class(), text("camera.viewfinder"), text("Bloodsnap")))
+    Session.set_tip(button, text("Bloodsnap v${version.NUMBER}"))
+    Session.set_menu(id(item), menu.raw())
+    let handler: u64 = 0
+    let code = System.install(System.target(), System.hotkey().raw(), 1, [EventKind { class: KEYBOARD_EVENTS, kind: HOTKEY_PRESSED }], 0, mut handler)
+    if code != 0 { fail os.Failed { what: "shortcuts", code } }
+    if System.may_capture() == 0 { let _ = Sharing.ask() }
+    Tray { item, hotkeys: Runtime.calloc(2, 8) }
+}
+
+priv fn bind(t: Tray, slot: u64, quick: bool, keys: settings.Shortcut) -> bool needs { Desk } {
+    let hold = std.ffi.MutPtr.from_raw<u64>(t.hotkeys)
+    let .Some(code) = mac_key(keys.key) else { return false }
+    let number = (if quick { QUICK } else { 0 }) | (keys.mods << 16) | keys.key
+    let made: u64 = 0
+    let ok = System.register(code.to_u32(), carbon_mods(keys.mods), HotkeyId { owner: OWNER, id: number }, System.target(), HOTKEY_EXCLUSIVE, mut made) == 0
+    hold.write_at(slot, if ok { made } else { 0 })
+    ok
+}
+
+priv fn unbind(t: Tray) needs { Desk } {
+    for slot in 0u64..2 {
+        let held = std.ffi.Ptr.from_raw<u64>(t.hotkeys).read_at(slot)
+        if held != 0 { let _ = System.unregister(held) }
+        std.ffi.MutPtr.from_raw<u64>(t.hotkeys).write_at(slot, 0)
+    }
+}
+
+pub fn take_event() -> Option<os.Event> needs { Desk } {
+    let pool = Runtime.pool_push()
+    defer Runtime.pool_pop(pool)
+    while true {
+        let e = Session.next(shared_app(), EVERY_EVENT, 0, constant(c"NSDefaultRunLoopMode"), 1)
+        if e == 0 { return .None }
+        if translate(id(e)) is .Some(event) { return .Some(event) }
+    }
+    .None
+}
+
+priv fn translate(e: Id) -> Option<os.Event> needs { Desk } {
+    let kind = Session.kind(e)
+    if kind == APP_EVENT && Session.subtype(e) >= NOTE_TYPED && Session.subtype(e) <= NOTE_QUIT { return note_event(e) }
+    let w = if kind >= 1 && kind <= 11 { Session.window(e) } else { 0 }
+    if w == 0 || Session.is_kind(id(w), Windows.find_class(c"BloodsnapPanel")) == 0 {
+        Session.send(shared_app(), e.raw())
+        return .None
+    }
+    match kind {
+        1 => .Some(.Down { at: spot(e, id(w)) })
+        2 => .Some(.Up { at: spot(e, id(w)) })
+        5 | 6 => .Some(.Move { at: spot(e, id(w)) })
+        10 => {
+            if Session.flags(e) & COMMAND_KEY == 0 { queue_text(id(Session.characters(e))) }
+            .Some(.Key { code: shared_key(Session.key_code(e)), mods: shared_mods(Session.flags(e)), down: true })
+        }
+        11 => .Some(.Key { code: shared_key(Session.key_code(e)), mods: shared_mods(Session.flags(e)), down: false })
+        _ => .None
+    }
+}
+
+priv fn spot(e: Id, w: Id) -> geo.Point needs { Session } {
+    let p = Session.location(e)
+    let s = Session.scale(w)
+    geo.Point { x: (p.x * s).floor().to_i32(), y: ((Session.frame(w).size.h - p.y) * s).floor().to_i32() }
+}
+
+// Arrow and function keys arrive as private characters from 0xf700 on.
+pub fn typed_units(units: Vec<u16>) -> Vec<u32> {
+    let out: Vec<u32> = []
+    let i: u64 = 0
+    while i < units.len() {
+        let u = units[i].to_u32()
+        if u >= 0xd800 && u < 0xdc00 && i + 1 < units.len() {
+            out.push(0x10000 + ((u - 0xd800) << 10) + (units[i + 1].to_u32() - 0xdc00))
+            i += 1
+        } else if u == 0x7f {
+            out.push(8)
+        } else if u < 0xf700 || u > 0xf8ff {
+            out.push(u)
+        }
+        i += 1
+    }
+    out
+}
+
+priv fn queue_text(s: Id) needs { Session } {
+    let units: Vec<u16> = []
+    for i in 0..Session.length(s) { units.push(Session.unit(s, i)) }
+    let list = typed_units(units)
+    for i in 0..list.len() { post_note(NOTE_TYPED, list[list.len() - 1 - i].to_i64(), true) }
+}
+
+priv fn note_event(e: Id) -> Option<os.Event> needs { Session } {
+    let data = Session.data(e)
+    match Session.subtype(e) {
+        NOTE_TYPED => .Some(.Typed { unit: data.to_u32() })
+        NOTE_SHORTCUT => {
+            let n = data.to_u32()
+            .Some(.Shortcut { quick: n & QUICK != 0, keys: settings.Shortcut { mods: (n >> 16) & 7, key: n & 0xffff } })
+        }
+        NOTE_QUIT => .Some(.Quit)
+        _ => match data {
+            1 => .Some(.Tray { command: .Capture })
+            2 => .Some(.Tray { command: .Record })
+            3 => .Some(.Tray { command: .Settings })
+            _ => .Some(.Quit)
+        }
+    }
+}
+
+pub fn has_event_within(ms: u32) -> bool needs { Desk } {
+    let pool = Runtime.pool_push()
+    defer Runtime.pool_pop(pool)
+    let until = if ms == os.FOREVER { Session.never(Session.date_class()) } else { Session.from_now(Session.date_class(), ms.to_f64() / 1000.0) }
+    Session.next(shared_app(), EVERY_EVENT, until, constant(c"NSDefaultRunLoopMode"), 0) != 0
+}
+
+priv fn show_alert(words: str) needs { Desk } {
+    let pool = Runtime.pool_push()
+    defer Runtime.pool_pop(pool)
+    let asks = words.starts_with(NEEDS_PERMISSION)
+    let box = Session.make(Session.alert_class())
+    Session.set_title(box, text("Bloodsnap"))
+    Session.set_text(box, text(if asks { NEEDS_PERMISSION } else { words }))
+    if asks {
+        let _ = Session.add_button(box, text("Open System Settings"))
+        let _ = Session.add_button(box, text("Not Now"))
+    }
+    Session.set_level(id(Session.window(box)), ABOVE_ALL + 1)
+    Session.activate(shared_app(), 1)
+    let picked = Session.run(box)
+    release(box.raw())
+    if asks && picked == FIRST_BUTTON {
+        let _ = Session.open(Session.workspace(Session.workspace_class()), Session.link(Session.url_class(), text(PERMISSION_PAGE)))
+    }
+}
+
+pub layer os.Desktop.MacOs: os.Desktop needs { Desk, Working } {
+    fn start(session: bool) -> Option<u64> fails { os.Failed } {
+        let pool = Runtime.pool_push()
+        defer Runtime.pool_pop(pool)
+        let place: Option<u64> = if session { .Some(0) } else { take_place()? }
+        if place.is_none() { return .None }
+        let _ = Session.set_policy(shared_app(), 1)
+        Session.finish_launching(shared_app())
+        place
+    }
+
+    fn next_event() -> Option<os.Event> { take_event() }
+
+    fn wait(ms: u32) { let _ = has_event_within(ms) }
+
+    fn rest(g: os.Device, child: Option<os.Child>) {
+        let .Some(c) = child else {
+            let _ = has_event_within(os.FOREVER)
+            return
+        }
+        while !has_event_within(100) { if c.macos.has_ended() { return } }
+    }
+
+    fn settle() { Windows.flush(Windows.transaction_class()) }
+
+    fn set_cursor(c: os.Cursor) {
+        let pool = Runtime.pool_push()
+        defer Runtime.pool_pop(pool)
+        let all = Session.cursor_class()
+        Session.use_cursor(match c {
+            .Arrow => Session.arrow(all)
+            .Hand => Session.hand(all)
+            .Cross => Session.cross(all)
+            .Text => Session.beam(all)
+            .Move => Session.open_hand(all)
+            .NwSe => Session.resize(all, 3, 3)
+            .NeSw => Session.resize(all, 9, 3)
+            .WestEast => Session.resize(all, 8, 3)
+            .NorthSouth => Session.resize(all, 1, 3)
+        })
+    }
+
+    fn open_tray(instance: u64) -> os.Tray fails { os.Failed } { os.Tray { macos: add_tray()? } }
+
+    fn close_tray(t: os.Tray) {
+        unbind(t.macos)
+        Session.remove_item(Session.bar(Session.bar_class()), t.macos.item)
+        release(t.macos.item)
+        Runtime.free(t.macos.hotkeys)
+    }
+
+    fn use_shortcuts(t: os.Tray, v: settings.Values) -> Option<settings.Shortcut> {
+        unbind(t.macos)
+        let quick = bind(t.macos, 0, true, v.quick_key)
+        let full = bind(t.macos, 1, false, v.full_key)
+        if !quick { .Some(v.quick_key) } else if !full { .Some(v.full_key) } else { .None }
+    }
+
+    fn alert(owner: Option<os.Surface>, words: str) { show_alert(words) }
+
+    fn reveal(path: str) {
+        let pool = Runtime.pool_push()
+        defer Runtime.pool_pop(pool)
+        let file = Session.file(Session.url_class(), text(path))
+        Session.select(Session.workspace(Session.workspace_class()), Collections.array_of(Collections.array_class(), file))
+    }
+
+    fn folder(kind: os.Folder) -> str fails { os.Failed } { find_folder(kind)? }
+
+    fn local_time() -> os.LocalTime {
+        let now = System.seconds(0)
+        let t = CalendarTime {}
+        let _ = System.local_time(mut now, mut t)
+        os.LocalTime {
+            year: t.year.to_i64() + 1900, month: t.month.to_i64() + 1, day: t.day.to_i64(),
+            hour: t.hour.to_i64(), minute: t.minute.to_i64(), second: t.second.to_i64(),
+        }
+    }
+}

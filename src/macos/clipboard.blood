@@ -1,29 +1,82 @@
 namespace macos
 
-pub extern service ImageFile {
+pub extern service Pasting {
     fn make_data(allocator: u64, limit: i64) -> u64 = "CFDataCreateMutable"
+    fn data_of(allocator: u64, @ptr bytes: [u8], n: i64) -> u64 = "CFDataCreate"
+    fn data_provider(data: u64) -> u64 = "CGDataProviderCreateWithCFData"
     fn bytes(data: u64) -> u64 = "CFDataGetBytePtr"
     fn length(data: u64) -> i64 = "CFDataGetLength"
     fn writer(data: u64, kind: u64, n: u64, options: u64) -> u64 = "CGImageDestinationCreateWithData"
     fn add(to: u64, image: u64, options: u64) = "CGImageDestinationAddImage"
     fn finish(to: u64) -> u8 = "CGImageDestinationFinalize"
+    @objc_class("NSPasteboard") fn board_class() -> Id
+    @objc("generalPasteboard") fn board(c: Id) -> Id
+    @objc("clearContents") fn clear(o: Id) -> i64
+    @objc("setData:forType:") fn put(o: Id, data: u64, kind: u64) -> u8
+    @objc("writeObjects:") fn write(o: Id, list: u64) -> u8
 }
 
-pub bundle Saving = { Painting, ImageFile }
+pub bundle Saving = { Painting, Session, Pasting }
 
-pub fn png(g: os.Device, texture: u64) -> Vec<u8> needs { Saving } fails { os.Failed } {
-    let _ = Graphics.lock(texture, READ_ONLY)
-    defer { let _ = Graphics.unlock(texture, READ_ONLY) }
-    let picture = borrow_image(g, texture)
+// The caller releases the data. Pixels are BGRA, and the alpha is ignored.
+priv fn png_data(pixels: Vec<u8>, w: i32, h: i32) -> u64 needs { Saving } fails { os.Failed } {
+    let space = Graphics.color_space(constant(c"kCGColorSpaceSRGB"))
+    defer release(space)
+    let raw = Pasting.data_of(0, pixels, pixels.len().to_i64())
+    defer release(raw)
+    let from = Pasting.data_provider(raw)
+    defer release(from)
+    let picture = Graphics.make_image(w.to_u64(), h.to_u64(), 8, 32, w.to_u64() * 4, space, SKIP_ALPHA, from, 0, 1, 0)
     defer release(picture)
-    let data = ImageFile.make_data(0, 0)
-    defer release(data)
-    let to = ImageFile.writer(data, text("public.png"), 1, 0)
+    let data = Pasting.make_data(0, 0)
+    errdefer release(data)
+    let to = Pasting.writer(data, text("public.png"), 1, 0)
     defer release(to)
-    ImageFile.add(to, picture, 0)
-    if ImageFile.finish(to) == 0 { fail os.Failed { what: "PNG", code: 0 } }
-    let n = ImageFile.length(data).to_u64()
-    let out = Vec.filled<u8>(n, 0)
-    let _ = Runtime.copy_out(mut out, ImageFile.bytes(data), n)
+    Pasting.add(to, picture, 0)
+    if Pasting.finish(to) == 0 { fail os.Failed { what: "PNG", code: 0 } }
+    data
+}
+
+priv fn add_alpha(pixels: Vec<u8>) -> Vec<u8> {
+    let n = pixels.len() / 3
+    let out = Vec.filled<u8>(n * 4, 255)
+    for i in 0..n {
+        out[i * 4] = pixels[i * 3]
+        out[i * 4 + 1] = pixels[i * 3 + 1]
+        out[i * 4 + 2] = pixels[i * 3 + 2]
+    }
     out
+}
+
+pub layer os.Clipboard.MacOs: os.Clipboard needs { Saving } {
+    fn encode_png(pixels: Vec<u8>, w: i32, h: i32, deep: bool) -> Vec<u8> fails { os.Failed } {
+        if deep { fail os.Failed { what: "HDR PNG", code: 0 } }
+        let pool = Runtime.pool_push()
+        defer Runtime.pool_pop(pool)
+        let data = png_data(add_alpha(pixels), w, h)?
+        defer release(data)
+        let n = Pasting.length(data).to_u64()
+        let out = Vec.filled<u8>(n, 0)
+        let _ = Runtime.copy_out(mut out, Pasting.bytes(data), n)
+        out
+    }
+
+    fn copy_image(owner: Option<os.Surface>, image: output.Image) fails { os.Failed } {
+        let pool = Runtime.pool_push()
+        defer Runtime.pool_pop(pool)
+        let data = png_data(image.pixels, image.w, image.h)?
+        defer release(data)
+        let board = Pasting.board(Pasting.board_class())
+        let _ = Pasting.clear(board)
+        if Pasting.put(board, data, text("public.png")) == 0 { fail os.Failed { what: "the clipboard", code: 0 } }
+    }
+
+    fn copy_file(owner: Option<os.Surface>, path: str) -> bool {
+        let pool = Runtime.pool_push()
+        defer Runtime.pool_pop(pool)
+        let board = Pasting.board(Pasting.board_class())
+        let _ = Pasting.clear(board)
+        let file = Session.file(Session.url_class(), text(path))
+        Pasting.write(board, Collections.array_of(Collections.array_class(), file)) != 0
+    }
 }

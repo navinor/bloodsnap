@@ -1,0 +1,127 @@
+namespace macos
+
+@derive(Copy)
+pub struct Child { pid: i32 = 0, signal: i32 = 0 }
+
+pub extern service Processes {
+    fn own_path(@ptr mut out: [u8], mut size: u32) -> i32 = "_NSGetExecutablePath"
+    fn environment() -> u64 = "_NSGetEnviron"
+    fn start(mut pid: i32, path: std.ffi.CStr, actions: u64, attributes: u64, args: u64, environment: u64) -> i32 = "posix_spawn"
+    fn ended(pid: i32, mut status: i32, how: i32) -> i32 = "waitpid"
+    fn end(pid: i32, signal: i32) -> i32 = "kill"
+    fn open_signal(name: std.ffi.CStr, mut out: i32) -> u32 = "notify_register_check"
+    fn set_signal(signal: i32, value: u64) -> u32 = "notify_set_state"
+    fn get_signal(signal: i32, mut value: u64) -> u32 = "notify_get_state"
+    fn close_signal(signal: i32) -> u32 = "notify_cancel"
+}
+
+pub bundle Working = { Processes, Desk }
+
+const NO_WAIT: i32 = 1
+const KILL: i32 = 9
+const STOP: u64 = 1
+const QUIT: u64 = 2
+const LOOK_AGAIN: u32 = 50
+
+pub fn own_path() -> str needs { Processes } fails { os.Failed } {
+    let out = Vec.filled<u8>(4096, 0)
+    let size: u32 = 4096
+    if Processes.own_path(mut out, mut size) != 0 { fail os.Failed { what: "executable path", code: 0 } }
+    let n: u64 = 0
+    while out[n] != 0 { n += 1 }
+    std.text.from_utf8(out.slice(0, n)) ?? fail os.Failed { what: "executable path", code: 0 }
+}
+
+priv fn open_signal(name: str) -> i32 needs { Processes } fails { os.Failed } {
+    let out: i32 = 0
+    let code = provide { std.mem.Arena } {
+        Processes.open_signal(std.ffi.CStr.from_str("bloodsnap.$name") ?? fail os.Failed { what: "recording stop signal", code: 0 }, mut out)
+    }
+    if code != 0 { fail os.Failed { what: "recording stop signal", code: code.to_i32() } }
+    out
+}
+
+priv fn start_copy(exe: str, spec_path: str) -> i32 needs { Working } fails { os.Failed } {
+    let bad = os.Failed { what: "recording worker", code: 0 }
+    let args = Runtime.calloc(4, 8)
+    defer Runtime.free(args)
+    provide { std.mem.Arena } {
+        let path = std.ffi.CStr.from_str(exe) ?? fail bad
+        let flag = std.ffi.CStr.from_str(worker.SESSION_FLAG) ?? fail bad
+        let spec = std.ffi.CStr.from_str(spec_path) ?? fail bad
+        let list = std.ffi.MutPtr.from_raw<u64>(args)
+        list.write_at(0, path.raw())
+        list.write_at(1, flag.raw())
+        list.write_at(2, spec.raw())
+        let pid: i32 = 0
+        let code = Processes.start(mut pid, path, 0, 0, args, std.ffi.Ptr.from_raw<u64>(Processes.environment()).read())
+        if code != 0 { fail os.Failed { what: "recording worker", code } }
+        pid
+    }
+}
+
+pub fn Child.has_ended(c: Child) -> bool needs { Processes } {
+    let status: i32 = 0
+    Processes.ended(c.pid, mut status, NO_WAIT) != 0
+}
+
+priv fn read_signal(signal: i32) -> u64 needs { Processes } {
+    let value: u64 = 0
+    let _ = Processes.get_signal(signal, mut value)
+    if value != 0 { let _ = Processes.set_signal(signal, 0) }
+    value
+}
+
+pub layer os.Worker.MacOs: os.Worker needs { Working } {
+    fn spawn(spec_path: str, stop: str) -> os.Child fails { os.Failed } {
+        let signal = open_signal(stop)?
+        let started = try start_copy(own_path()?, spec_path)
+        if started is .Err(e) {
+            let _ = Processes.close_signal(signal)
+            fail os.Failed { what: e.what.clone(), code: e.code }
+        }
+        os.Child { macos: Child { pid: started ?? 0, signal } }
+    }
+
+    fn is_done(c: os.Child) -> bool { c.macos.has_ended() }
+
+    fn stop(c: os.Child) { let _ = Processes.set_signal(c.macos.signal, STOP) }
+
+    fn quit(c: os.Child) { let _ = Processes.set_signal(c.macos.signal, QUIT) }
+
+    fn wait_exit(c: os.Child, ms: u32) -> bool {
+        let until = ticks() + ms.to_i64() * 10_000
+        while !c.macos.has_ended() {
+            if ticks() >= until { return false }
+            let _ = Time.pause(5000)
+        }
+        true
+    }
+
+    fn kill(c: os.Child) { let _ = Processes.end(c.macos.pid, KILL) }
+
+    fn close(c: os.Child) { let _ = Processes.close_signal(c.macos.signal) }
+
+    fn open_stop(name: str) -> u64 { (try open_signal(name)).ok().map({ n => n.to_u64() + 1 }) ?? 0 }
+
+    fn wait_stop(stop: u64, ms: u32) -> bool {
+        if stop == 0 {
+            let _ = has_event_within(ms)
+            return false
+        }
+        let signal = (stop - 1).to_i32()
+        let left = ms
+        while true {
+            let value = read_signal(signal)
+            if value == STOP { return true }
+            if value == QUIT { post_note(NOTE_QUIT, 0, false) }
+            if left == 0 { return false }
+            let nap = std.num.min(left, LOOK_AGAIN)
+            if has_event_within(nap) { return false }
+            if left != os.FOREVER { left -= nap }
+        }
+        false
+    }
+
+    fn close_stop(stop: u64) { if stop != 0 { let _ = Processes.close_signal((stop - 1).to_i32()) } }
+}

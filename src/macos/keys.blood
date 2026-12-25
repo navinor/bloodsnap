@@ -1,0 +1,70 @@
+namespace macos
+
+pub extern service Keyboard {
+    fn key_event(source: u64, code: u16, down: u8) -> u64 = "CGEventCreateKeyboardEvent"
+    fn key_text(event: u64, max: u64, mut n: u64, @ptr mut units: [u16]) = "CGEventKeyboardGetUnicodeString"
+    fn set_flags(event: u64, flags: u64) = "CGEventSetFlags"
+}
+
+const SHIFT_KEY: u64 = 0x2_0000
+const OPTION_KEY: u64 = 0x8_0000
+const COMMAND_KEY: u64 = 0x10_0000
+
+// Virtual key codes from HIToolbox/Events.h, next to the Windows codes that the shared code uses.
+const KEYS: [(u16, u32); 45] = [
+    (36, 0x0d), (76, 0x0d), (48, 0x09), (49, 0x20), (51, 0x08), (53, 0x1b),
+    (115, 0x24), (119, 0x23), (116, 0x21), (121, 0x22), (117, 0x2e),
+    (123, 0x25), (126, 0x26), (124, 0x27), (125, 0x28),
+    (122, 0x70), (120, 0x71), (99, 0x72), (118, 0x73), (96, 0x74), (97, 0x75), (98, 0x76), (100, 0x77), (101, 0x78), (109, 0x79),
+    (103, 0x7a), (111, 0x7b), (105, 0x7c), (107, 0x7d), (113, 0x7e), (106, 0x7f), (64, 0x80), (79, 0x81), (80, 0x82), (90, 0x83),
+    (82, 0x60), (83, 0x61), (84, 0x62), (85, 0x63), (86, 0x64), (87, 0x65), (88, 0x66), (89, 0x67), (91, 0x68), (92, 0x69),
+]
+
+pub fn shared_mods(flags: u64) -> u32 {
+    let mods: u32 = 0
+    if flags & COMMAND_KEY != 0 { mods |= settings.CTRL }
+    if flags & OPTION_KEY != 0 { mods |= settings.ALT }
+    if flags & SHIFT_KEY != 0 { mods |= settings.SHIFT }
+    mods
+}
+
+// Carbon's cmdKey, optionKey and shiftKey.
+pub fn carbon_mods(mods: u32) -> u32 {
+    let out: u32 = 0
+    if mods & settings.CTRL != 0 { out |= 0x100 }
+    if mods & settings.ALT != 0 { out |= 0x800 }
+    if mods & settings.SHIFT != 0 { out |= 0x200 }
+    out
+}
+
+priv fn letter(unit: u32) -> u32 {
+    if unit >= 0x61 && unit <= 0x7a { return unit - 0x20 }
+    if (unit >= 0x41 && unit <= 0x5a) || (unit >= 0x30 && unit <= 0x39) { return unit }
+    0
+}
+
+priv fn typed_by(code: u16) -> u32 needs { Base, Keyboard } {
+    let event = Keyboard.key_event(0, code, 1)
+    Keyboard.set_flags(event, 0)
+    let units: [u16; 4] = [0; 4]
+    let n: u64 = 0
+    Keyboard.key_text(event, 4, mut n, mut units)
+    release(event)
+    if n == 1 { units[0].to_u32() } else { 0 }
+}
+
+// Digits need Shift on some layouts, so they fall back to where a US keyboard has them.
+const DIGITS: [u16; 10] = [29, 18, 19, 20, 21, 23, 22, 26, 28, 25]
+
+pub fn shared_key(code: u16) -> u32 needs { Base, Keyboard } {
+    for k in KEYS { if k.0 == code { return k.1 } }
+    let key = letter(typed_by(code))
+    if key != 0 { return key }
+    for i in 0..DIGITS.len() { if DIGITS[i] == code { return 0x30 + i.to_u32() } }
+    0
+}
+
+pub fn mac_key(key: u32) -> Option<u16> needs { Base, Keyboard } {
+    for code in 0u16..128 { if shared_key(code) == key { return .Some(code) } }
+    .None
+}

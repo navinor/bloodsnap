@@ -1,0 +1,50 @@
+namespace macos
+
+@derive(Copy)
+pub struct Capture { stream: u64 = 0 }
+
+@derive(Copy)
+pub struct Writer { file: u64 = 0 }
+
+@derive(Copy)
+pub struct Reader { file: u64 = 0 }
+
+@derive(Copy)
+pub struct Player { player: u64 = 0 }
+
+@derive(Copy)
+pub struct Input { stream: u64 = 0 }
+
+priv fn later() -> os.Failed { os.Failed { what: "Recording is not ready on macOS yet", code: 0 } }
+
+pub layer os.Video.MacOs: os.Video needs { Base } {
+    fn create(g: os.Device, path: str, w: i32, h: i32, prefs: settings.Values) -> os.Writer fails { os.Failed } { fail later() }
+    fn write_frame(w: os.Writer, g: os.Device, texture: u64, n: i64) fails { os.Failed } { fail later() }
+    fn write_sound(w: os.Writer, samples: Vec<i16>, at: i64) fails { os.Failed } { fail later() }
+    fn finish(w: os.Writer) fails { os.Failed } { fail later() }
+    fn abandon(w: os.Writer) {}
+    fn open(g: os.Device, path: str) -> os.Reader fails { os.Failed } { fail later() }
+    fn seek(r: os.Reader, time: i64) fails { os.Failed } { fail later() }
+    fn next_frame(r: os.Reader) -> Option<video.Frame> fails { os.Failed } { fail later() }
+    fn next_sound(r: os.Reader) -> Option<video.Sound> fails { os.Failed } { fail later() }
+    fn show(r: os.Reader, f: video.Frame, g: os.Device, texture: u64) fails { os.Failed } { fail later() }
+    fn release_frame(f: video.Frame) {}
+    fn close(r: os.Reader) {}
+}
+
+pub layer os.Playback.MacOs: os.Playback needs { Base } {
+    fn open(g: os.Device, path: str, w: i32, h: i32, fps: i64) -> os.Player fails { os.Failed } { fail later() }
+    fn play(p: os.Player) {}
+    fn pause(p: os.Player) {}
+    fn seek(p: os.Player, frame: i64) {}
+    fn frame(p: os.Player) -> i64 { 0 }
+    fn is_ended(p: os.Player) -> bool { true }
+    fn update(p: os.Player) -> bool { false }
+    fn close(p: os.Player) {}
+}
+
+pub layer os.Audio.MacOs: os.Audio needs { Base } {
+    fn open(microphone: bool) -> os.Input fails { os.Failed } { fail later() }
+    fn drain(mut i: os.Input, mut m: mixer.Mixer, origin: i64, keep: bool) -> bool { false }
+    fn close(i: os.Input) {}
+}
