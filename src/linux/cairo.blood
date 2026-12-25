@@ -16,6 +16,8 @@ pub extern service Cairo {
     fn height(s: u64) -> i32 = "cairo_image_surface_get_height"
     fn surface_status(s: u64) -> i32 = "cairo_surface_status"
     fn keep_surface(s: u64) -> u64 = "cairo_surface_reference"
+    fn mark(s: u64, key: u64, v: u64, free: u64) -> i32 = "cairo_surface_set_user_data"
+    fn mark_of(s: u64, key: u64) -> u64 = "cairo_surface_get_user_data"
     fn flush(s: u64) = "cairo_surface_flush"
     fn dirty(s: u64) = "cairo_surface_mark_dirty"
     fn drop_surface(s: u64) = "cairo_surface_destroy"

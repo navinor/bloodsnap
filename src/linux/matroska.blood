@@ -1,0 +1,67 @@
+namespace linux
+
+/// Just enough Matroska to hand `ffmpeg` raw pictures with their times, so a repeated frame costs nothing.
+/// Element numbers: https://www.rfc-editor.org/rfc/rfc9559#name-matroska-element-ids-regist
+const TICKS_PER_SECOND: i64 = 10_000
+
+priv fn element(mut out: std.bytes.Bytes, id: u64, body: [u8]) {
+    let started = false
+    for i in 0u64..8 {
+        let b = (id >> (56 - i * 8) & 255).to_u8()
+        if b != 0 { started = true }
+        if started { out.push_byte(b) }
+    }
+    out.push_u64_be(LONG_SIZE | body.len())
+    out.push_bytes(body)
+}
+
+const LONG_SIZE: u64 = 0x0100_0000_0000_0000
+const UNKNOWN_SIZE: u64 = 0x01ff_ffff_ffff_ffff
+
+priv fn number(mut out: std.bytes.Bytes, id: u64, v: u64) {
+    let body = std.bytes.Bytes.new()
+    body.push_u64_be(v)
+    element(mut out, id, body.view_of())
+}
+
+pub fn stream_head(w: i32, h: i32, fps: i64) -> std.bytes.Bytes {
+    let kind = std.bytes.Bytes.new()
+    element(mut kind, 0x4282, std.bytes.of_str("matroska"))
+    let info = std.bytes.Bytes.new()
+    number(mut info, 0x2ad7b1, (1_000_000_000 / TICKS_PER_SECOND).to_u64())
+    let picture = std.bytes.Bytes.new()
+    number(mut picture, 0xb0, w.to_u64())
+    number(mut picture, 0xba, h.to_u64())
+    element(mut picture, 0x2eb524, std.bytes.of_str("BGRA"))
+    let track = std.bytes.Bytes.new()
+    number(mut track, 0xd7, 1)
+    number(mut track, 0x73c5, 1)
+    number(mut track, 0x83, 1)
+    number(mut track, 0x23e383, (1_000_000_000 / fps).to_u64())
+    element(mut track, 0x86, std.bytes.of_str("V_UNCOMPRESSED"))
+    element(mut track, 0xe0, picture.view_of())
+    let tracks = std.bytes.Bytes.new()
+    element(mut tracks, 0xae, track.view_of())
+    let out = std.bytes.Bytes.new()
+    element(mut out, 0x1a45dfa3, kind.view_of())
+    out.push_u32_be(0x18538067)
+    out.push_u64_be(UNKNOWN_SIZE)
+    element(mut out, 0x1549a966, info.view_of())
+    element(mut out, 0x1654ae6b, tracks.view_of())
+    out
+}
+
+/// What goes before the `size` bytes of frame number `n`.
+pub fn frame_head(n: i64, fps: i64, size: u64) -> std.bytes.Bytes {
+    let time = std.bytes.Bytes.new()
+    number(mut time, 0xe7, ((n * TICKS_PER_SECOND + fps / 2) / fps).to_u64())
+    let block = size + 4
+    let out = std.bytes.Bytes.new()
+    out.push_u32_be(0x1f43b675)
+    out.push_u64_be(LONG_SIZE | (time.len() + 9 + block))
+    out.push_bytes(time.view_of())
+    out.push_byte(0xa3)
+    out.push_u64_be(LONG_SIZE | block)
+    out.push_u32_be(0x8100_0080)
+    out
+}

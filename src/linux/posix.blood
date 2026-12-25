@@ -22,6 +22,7 @@ pub extern service C {
     fn copy(to: u64, from: u64, n: u64) -> u64 = "memcpy"
     fn allocate(n: u64, size: u64) -> u64 = "calloc"
     fn free(p: u64) = "free"
+    fn tune_memory(what: i32, n: i32) -> i32 = "mallopt"
     fn trim_memory(keep: u64) -> i32 = "malloc_trim"
     fn signal(which: i32, how: u64) -> u64 = "signal"
     fn make_fifo(path: u64, mode: u32) -> i32 = "mkfifo"

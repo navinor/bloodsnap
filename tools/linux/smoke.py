@@ -174,7 +174,8 @@ def editor():
     shot("03-window-pick")
     click(850, 500)
     got = clipboard_png("04-window")
-    check("a click copies the window under the pointer", size(got) == "302x147", size(got))
+    x, y, w, h = window_frame()
+    check("a click copies the window under the pointer", difference(crop(before, x, y, w, h), got) == 0, size(got))
     keys("Escape")
     keys("ctrl+Print")
     drag(300, 200, 899, 599)
@@ -298,6 +299,14 @@ def shake(seconds, x=700, y=450):
     sh("xdotool", "windowmove", window, x, y)
 
 
+def window_frame():
+    """The test window with its title bar, whose height depends on the system's fonts."""
+    window = text("xdotool", "search", "--name", "^xmessage$").split()[-1]
+    x, y, w, h = (int(re.search(rf"{key}:\s+(-?\d+)", text("xwininfo", "-id", window))[1]) for key in ("Absolute upper-left X", "Absolute upper-left Y", "Width", "Height"))
+    left, right, top, bottom = map(int, text("xprop", "-id", window, "_NET_FRAME_EXTENTS").split("=")[1].split(","))
+    return x - left, y - top, w + left + right, h + top + bottom
+
+
 def sound_on():
     return bool(text("pactl", "info"))
 
@@ -408,6 +417,7 @@ def full_screen():
 
 def window():
     before = shot("00-desktop")
+    x, y, w, h = window_frame()
     keys("ctrl+Print")
     click(605, 34)
     click(850, 520)
@@ -420,9 +430,9 @@ def window():
     wait_until(lambda: processes() == 1, 6)
     path = copied_file()
     streams, _ = probe(path)
-    check("it has the size of the window", (streams["video"]["width"], streams["video"]["height"]) == (302, 146), f"{streams['video']['width']}x{streams['video']['height']}")
+    check("it has the size of the window", (streams["video"]["width"], streams["video"]["height"]) == (w - w % 2, h - h % 2), f"{streams['video']['width']}x{streams['video']['height']}")
     seen = frame(path, 1.5, "21-window-frame")
-    score = float(re.search(r"\(([\d.e-]+)\)", sh("compare", "-metric", "RMSE", crop(before, 700, 450, 302, 146), seen, "null:").stderr.decode())[1])
+    score = float(re.search(r"\(([\d.e-]+)\)", sh("compare", "-metric", "RMSE", crop(before, x, y, w - w % 2, h - h % 2), seen, "null:").stderr.decode())[1])
     check("it follows the window while it moves", score < 0.12, f"difference {score:.3f}")
 
 

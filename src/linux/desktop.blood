@@ -2,6 +2,10 @@ namespace linux
 
 pub bundle Eventful = { Running, Bus, Processes }
 
+// A new 4K picture costs 8 ms of page faults unless its memory is reused. `rest` gives it back.
+const KEEP_BYTES: i32 = 1_073_741_824
+const TRIM_FROM: i32 = -1
+const MAP_FROM: i32 = -3
 const BROKEN_PIPE: i32 = 13
 const IGNORE: u64 = 1
 const LEFT: i32 = 1
@@ -109,6 +113,8 @@ pub fn rest(also: i32) needs { Eventful } {
 
 pub fn start_desktop(session: bool) -> Option<u64> needs { Eventful, XCallbacks, std.sys.Env } fails { os.Failed } {
     let _ = C.signal(BROKEN_PIPE, IGNORE)
+    let _ = C.tune_memory(MAP_FROM, KEEP_BYTES)
+    let _ = C.tune_memory(TRIM_FROM, KEEP_BYTES)
     if std.sys.Env.var("WAYLAND_DISPLAY").is_some() {
         if (try open_display()) is .Ok(d) { Memory.set(State { x: d }) }
         fail os.Failed { what: "Bloodsnap doesn't work on Wayland yet. Log out, choose an X11 (Xorg) session on the login screen, and start Bloodsnap again", code: 0 }

@@ -58,3 +58,11 @@ test "blurring keeps an even area even and spreads a dot without losing light" {
     let out = box_blur(dot, 15, 1, 4, 60)
     for i in 0u64..15 { assert out[i * 4] == if i >= 4 && i <= 10 { 30 } else { 0 } }
 }
+
+test "a frame's header gives its time and the exact size of what follows" {
+    let head = frame_head(90, 60, 1000).view_of().to_vec()
+    assert head.len() == 12 + 17 + 13
+    assert head[11].to_u64() + head[10].to_u64() * 256 == head.len() - 12 + 1000
+    let time = head[27].to_u64() * 256 + head[28].to_u64()
+    assert time == 15_000
+}
