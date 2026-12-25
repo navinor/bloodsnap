@@ -258,6 +258,10 @@ priv fn translate(e: Id) -> Option<os.Event> needs { Desk } {
     match kind {
         1 => {
             stop_marking(Windows.content(id(w)))
+            if Windows.is_quiet(id(w)) != 0 {
+                Windows.be_quiet(id(w), 0)
+                Session.take_keys(id(w))
+            }
             .Some(.Down { at: spot(e, id(w)) })
         }
         2 => .Some(.Up { at: spot(e, id(w)) })
