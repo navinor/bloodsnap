@@ -273,7 +273,7 @@ priv fn button(g: gpu.Device, b: Button, column: bool, look: Look) needs { draw.
         }
         .Copy | .Export | .Stop => {
             let fill = if b.action == .Stop { RED } else { g.accent }
-            let block = if b.action == .Stop { r.inset(px(4, s)) } else { r }
+            let block = if b.action == .Stop { r.inset(px(2, s)) } else { r }
             draw.fill_round(g, block, radius, fill, if hover { 0.88 } else { 1.0 })
             draw.label(g, label(b.action), r, 13.5 * s, 600, if b.action == .Stop { 0x2d0500 } else { 0x001a2b })?
         }
