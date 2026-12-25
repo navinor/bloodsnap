@@ -74,9 +74,11 @@ pub fn still(area: geo.Rect) -> u64 needs { Capturing } fails { os.Failed } {
     out
 }
 
-pub fn frame_of(w: u64) -> geo.Rect needs { Running } {
+pub fn frame_of(w: u64) -> geo.Rect needs { Running } { frame_within(w, Memory.get().x.root) }
+
+priv fn frame_within(w: u64, base: u64) -> geo.Rect needs { Running } {
     let d = Memory.get().x
-    let r = window_bounds(d, w) ?? return NO_RECT
+    let r = window_bounds(d, w, base) ?? return NO_RECT
     let shadow = words(d, w, c"_GTK_FRAME_EXTENTS")
     if shadow.len() == 4 { return grow(r, shadow, -1) }
     let border = words(d, w, c"_NET_FRAME_EXTENTS")
@@ -219,7 +221,7 @@ priv fn screen_frame(s: State, area: geo.Rect, pen: u64) -> bool needs { Capturi
 
 /// X11 can't keep a window out of a capture, so what lies under our own windows is drawn over them.
 priv fn remove_pane(d: XDisplay, p: Pane, on_screen: geo.Rect, pen: u64) needs { Capturing } fails { os.Failed } {
-    let r = window_bounds(d, p.window) ?? return
+    let r = window_bounds(d, p.window, d.root) ?? return
     for part in painted_parts(p, r) {
         let hole = geo.intersect(part, on_screen)
         if hole.is_empty() { continue }
@@ -263,11 +265,12 @@ priv fn window_frame(s: State, area: geo.Rect, pen: u64) -> bool needs { Capturi
         Memory.set(State { live, ..s })
     }
     clear(pen, 0, 1.0)
-    let frame = frame_of(live.source)
+    let frame = frame_within(live.source, live.top)
     let content = geo.intersect(area, geo.Rect { x: 0, y: 0, ..frame })
-    let inside = geo.intersect(content.offset(frame.x - a.x, frame.y - a.y), geo.Rect { x: 0, y: 0, w: a.w, h: a.h })
+    let inside = geo.intersect(content.offset(frame.x + a.border, frame.y + a.border), geo.Rect { x: 0, y: 0, w: a.w, h: a.h })
     if !grab_again(live.pixmap, a.visual, a.depth, inside, pen, content.x - area.x, content.y - area.y)? { return false }
-    draw_pointer(s.x, area.offset(frame.x, frame.y), pen)?
+    let on_screen = frame_of(live.source)
+    draw_pointer(s.x, area.offset(on_screen.x, on_screen.y), pen)?
     true
 }
 

@@ -284,6 +284,12 @@ def distinct_frames(path):
     return len({line.split(",")[-1] for line in text("ffmpeg", "-loglevel", "error", "-i", path, "-map", "0:v", "-f", "framemd5", "-").splitlines() if not line.startswith("#")})
 
 
+def likeness(path, picture):
+    """How much each frame looks like the picture, in dB. Higher is closer."""
+    lines = text("ffmpeg", "-loglevel", "error", "-i", path, "-i", picture, "-lavfi", "[0:v]format=rgb24[a];[1:v]format=rgb24[b];[a][b]psnr=stats_file=-", "-f", "null", "-")
+    return [float(n) for n in re.findall(r"psnr_avg:([\d.]+|inf)", lines)]
+
+
 def copied_file():
     found = re.match(r"file://(\S+)", clipboard("text/uri-list").decode())
     return Path(found[1].replace("%20", " ")) if found else None
@@ -440,9 +446,9 @@ def window():
     path = copied_file()
     streams, _ = probe(path)
     check("it has the size of the window", (streams["video"]["width"], streams["video"]["height"]) == (w - w % 2, h - h % 2), f"{streams['video']['width']}x{streams['video']['height']}")
-    seen = frame(path, 1.5, "21-window-frame")
-    score = float(re.search(r"\(([\d.e-]+)\)", sh("compare", "-metric", "RMSE", crop(before, x, y, w - w % 2, h - h % 2), seen, "null:").stderr.decode())[1])
-    check("it follows the window while it moves", score < 0.12, f"difference {score:.3f}")
+    frame(path, 1.5, "21-window-frame")
+    worst = min(likeness(path, crop(before, x, y, w - w % 2, h - h % 2)))
+    check("every frame shows the whole window while it moves", worst > 18, f"worst {worst:.1f} dB")
 
 
 def trim():

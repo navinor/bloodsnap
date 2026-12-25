@@ -198,9 +198,10 @@ pub fn drop_decoder(at: u64) needs { Processes } {
 }
 
 /// Starts half a frame early, so rounding never skips the wanted frame, and numbers the frames so `ffmpeg` never repeats one.
+/// Since 7.1 `setpts` forgets the rate and `ffmpeg` assumes 25, so `-r` states it: https://github.com/FFmpeg/FFmpeg/blob/n7.1/libavfilter/setpts.c#L157
 pub fn frames_from(path: str, n: i64, fps: i64) -> Process needs { Processes } fails { os.Failed } {
     let from = std.num.max(n.to_f64() - 0.5, 0.0) / fps.to_f64()
-    start_process(["ffmpeg", "-loglevel", "error", "-ss", "$from", "-i", path.clone(), "-map", "0:v:0", "-vf", "scale=in_color_matrix=bt709:in_range=tv,format=bgr0,setpts=N/$fps/TB", "-f", "rawvideo", "pipe:1"], false, true, false)?
+    start_process(["ffmpeg", "-loglevel", "error", "-ss", "$from", "-i", path.clone(), "-map", "0:v:0", "-vf", "scale=in_color_matrix=bt709:in_range=tv,format=bgr0,setpts=N/$fps/TB", "-r", "$fps", "-f", "rawvideo", "pipe:1"], false, true, false)?
 }
 
 pub fn sound_from(path: str, position: i64) -> Process needs { Processes } fails { os.Failed } {
