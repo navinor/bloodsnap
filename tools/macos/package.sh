@@ -1,6 +1,6 @@
 #!/bin/bash
 # Builds dist/Bloodsnap.app and the zip that people download.
-# Signs it with MACOS_CERTIFICATE, a base64 .p12, if there is one. See docs/macos-signing.md.
+# Signs it with MACOS_CERTIFICATE, a base64 .p12, if there is one.
 set -eu
 cd "$(dirname "$0")/../.."
 version=$(sed -n 's/.*NUMBER: str = "\([0-9.]*\)".*/\1/p' src/version.blood)
