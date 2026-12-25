@@ -20,6 +20,7 @@ pub struct State {
     live: Live = Live {}
     backdrop: Backdrop = Backdrop {}
     offer: Offer = Offer {}
+    chosen: Chosen = Chosen {}
     transfers: [Transfer; 8] = [Transfer {}; 8]
 }
 
