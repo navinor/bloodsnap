@@ -87,8 +87,8 @@ Works on the target of `Gpu.begin` or `Overlay.begin`. Sizes are in pixels befor
 | `ring(g, p, radius, w, c, a)` | A circle's outline, centered on the radius. |
 | `line(g, a, b, w, c, alpha)` | Round ends. |
 | `curve(g, points, w, c, a)` | One stroke with round ends and joins. Start at `points[0]`. For each next point, draw a quadratic curve to the midpoint, with the previous point as control. Finish with a line to the last point. Use `draw.center` for the pixel centers. Alpha must stay even where the stroke crosses itself. There can be a single point. |
-| `image(g, picture, to, from, smooth)` | Draws `from` in the picture over `to`. `smooth` is linear filtering, otherwise nearest pixel. At the same size, every pixel must stay exact. |
-| `blur(g, picture, r, sigma)` | A Gaussian blur of `r` in the picture, drawn on `r`. Repeat the edge pixels, so nothing from outside `r` leaks in and the edge stays hard. |
+| `image(g, picture, to, from, smooth)` | Draws `from` in the picture over `to`. `smooth` is linear filtering, otherwise nearest pixel. At the same size, every pixel must stay exact. `from` can reach past the picture, as with the magnifier at a screen edge. Draw nothing there, and don't stretch the rest. |
+| `blur(g, picture, r, sigma)` | A Gaussian blur of `r` in the picture, drawn on `r`. Repeat the edge pixels, so nothing from outside `r` leaks in and the edge stays hard. `r` is in picture pixels and can reach past the picture. Like all drawing, the result follows `place` and `clip`. |
 | `place(g, scale, x, y)` | Replaces the transform: scale first, then move by `x, y`. Shared code sets it back to `1, 0, 0` before `end`. |
 | `clip(g, r)`, `unclip(g)` | One level. `r` follows the current transform. |
 | `label(g, s, r, size, weight, c)` | One line, centered both ways in `r`. `size` is the font size in pixels, `weight` is 100 to 900. |
@@ -120,7 +120,7 @@ A borderless window that stays above everything, isn't in the taskbar, and has p
 | `monitor_at(p) -> Monitor` | The nearest monitor, with its full area. |
 | `still(g, monitor, hdr) -> Still` | One frame without the mouse pointer. `texture` is always SDR. `area` starts at `0, 0`. Set `hdr` only if the caller asked and the monitor is in HDR mode. The caller releases both. |
 | `windows(screen) -> Vec<windows.Window>` | Visible windows from front to back, without minimized, hidden and click-through ones. `rect` is relative to `screen`, cut to it, and leaves out shadows. |
-| `window_frame(handle) -> geo.Rect` | The window's current area in screen coordinates. |
+| `window_frame(handle) -> geo.Rect` | The window's current area in screen coordinates, without shadows, so it matches `windows`. |
 | `is_minimized(handle)`, `is_open(handle)` | |
 | `start(g, source, hdr) -> Session` | Starts a live capture with the mouse pointer. `w, h` is the source's size. |
 | `pace(s, fps)` | A hint for the fastest rate needed. |
@@ -141,7 +141,7 @@ MP4 files with one H.264 or HEVC stream and one AAC stream. Sound is 48 kHz, 16-
 | `finish(w)` | Completes the file and frees the writer. If it fails, the writer is still open and the caller calls `abandon`. |
 | `abandon(w)` | Frees the writer. The caller deletes the file. |
 | `open(g, path) -> Reader` | `length` is in 100 ns units, `fps` is rounded. |
-| `seek(r, time)` | The next frame is at or before `time`. |
+| `seek(r, time)` | The next frame and the next sound are at or before `time`. |
 | `next_frame(r) -> Option<video.Frame>` | In order, with `time` from the start of the video. `.None` at the end. The caller calls `release_frame`. |
 | `next_sound(r) -> Option<video.Sound>` | The next piece of sound. `time` is in 100 ns units. `.None` at the end or without sound. Reading sound must not lose frames, and the other way round. |
 | `show(r, f, g, texture)` | Writes the frame's pixels to a texture of the video's size. |
@@ -153,7 +153,7 @@ Plays a clip with sound in the trim window.
 
 | Operation | Contract |
 |---|---|
-| `open(g, path, w, h, fps) -> Player` | Starts paused. `texture` is created here and belongs to the player. |
+| `open(g, path, w, h, fps) -> Player` | Starts paused on frame 0. `texture` is a normal `Gpu` texture, created here, and belongs to the player. |
 | `play(p)`, `pause(p)` | |
 | `seek(p, frame)` | Exact, not the nearest keyframe. Also shows the frame while paused. |
 | `frame(p) -> i64` | The current frame number. |
@@ -205,7 +205,7 @@ If `open` fails, the recording goes on without that sound.
 
 | Operation | Contract |
 |---|---|
-| `encode_png(pixels, w, h, deep) -> Vec<u8>` | No padding between rows. Normally BGR with 8 bits each. With `deep`, RGB with 16 bits each, little-endian. |
+| `encode_png(pixels, w, h, deep) -> Vec<u8>` | No padding between rows. Normally BGR with 8 bits each. With `deep`, RGB with 16 bits each, little-endian. Only HDR uses `deep`, so fail if you leave HDR out. |
 | `copy_image(owner, image)` | An `output.Image`, with BGRA pixels. Ignore the alpha. Offer at least PNG. |
 | `copy_file(owner, path) -> bool` | Copies the file itself, so it can be pasted in a chat or a file manager. |
 
