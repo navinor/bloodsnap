@@ -2,7 +2,7 @@ name: Linux
 
 on:
   push:
-    branches: [master, linux-port]
+    branches: [master]
     paths-ignore: ['**.md', 'docs/**']
   pull_request:
     paths-ignore: ['**.md', 'docs/**']
