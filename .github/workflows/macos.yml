@@ -69,6 +69,9 @@ jobs:
 
       - name: Package the app and build the test tools
         if: ${{ !cancelled() }}
+        env:
+          MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
         run: |
           swiftc -O tools/macos/drive.swift -o drive & drive=$!
           clang -fobjc-arc -framework AppKit tools/macos/retina.m -o retina & retina=$!
@@ -123,7 +126,10 @@ jobs:
         if: ${{ !cancelled() }}
         run: bash tools/macos/try-permission.sh "$PWD/dist/Bloodsnap.app" "$PWD/out/permission" "$PWD/drive"
 
-      - name: Use a Retina display
+      - name: Keep the permission with a certificate
+        if: ${{ !cancelled() }}
+        run: bash tools/macos/try-certificate.sh "$PWD/dist/Bloodsnap.app" "$PWD/out/certificate" "$PWD/drive"
+
         if: ${{ !cancelled() }}
         run: |
           mkdir -p out

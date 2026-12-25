@@ -157,6 +157,8 @@ blood test --skip-tag gpu --skip-tag windows --skip-tag linux
 bash tools/macos/package.sh
 ```
 
+With a [certificate of your own](docs/macos-signing.md), people keep the screen permission across updates.
+
 To publish a release, set the version in `src/version.blood` and push the matching tag, such as `v1.0.1`. CI builds the installer and the zip, installs and removes the result once, and attaches both files to a new GitHub release.
 
 On Linux you need Blood, Clang 16 or newer, and these packages on Debian and Ubuntu:

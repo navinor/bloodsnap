@@ -1,5 +1,6 @@
 #!/bin/bash
 # Builds dist/Bloodsnap.app and the zip that people download.
+# Signs it with MACOS_CERTIFICATE, a base64 .p12, if there is one. See docs/macos-signing.md.
 set -eu
 cd "$(dirname "$0")/../.."
 version=$(sed -n 's/.*NUMBER: str = "\([0-9.]*\)".*/\1/p' src/version.blood)
@@ -37,7 +38,20 @@ cat > "$app/Contents/Info.plist" <<EOF
 </plist>
 EOF
 
-codesign --force --sign - "$app"
+identity=-
+if [ -n "${MACOS_CERTIFICATE:-}" ]; then
+  keychain=$PWD/.build/signing.keychain-db
+  security delete-keychain "$keychain" 2> /dev/null || true
+  security create-keychain -p "" "$keychain"
+  trap 'security delete-keychain "$keychain"; rm -f .build/signing.p12' EXIT
+  security unlock-keychain -p "" "$keychain"
+  echo "$MACOS_CERTIFICATE" | base64 -D > .build/signing.p12
+  security import .build/signing.p12 -k "$keychain" -P "$MACOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign > /dev/null
+  security set-key-partition-list -S apple-tool:,apple: -s -k "" "$keychain" > /dev/null
+  security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+  identity=$(security find-identity "$keychain" | sed -n 's/.*) \([0-9A-F]\{40\}\) .*/\1/p' | head -1)
+fi
+codesign --force --sign "$identity" "$app"
 codesign --verify --strict "$app"
 ditto -c -k --keepParent "$app" "dist/Bloodsnap-v$version-macos-arm64.zip"
 (cd dist && shasum -a 256 ./*.zip)
