@@ -13,7 +13,7 @@ try {
         'MFPlat.DLL', 'MFReadWrite.dll', 'api-ms-win-core-winrt-l1-1-0.dll',
         'api-ms-win-core-winrt-string-l1-1-0.dll', 'ole32.dll', 'OLEAUT32.dll', 'WINMM.dll'
     ) | ForEach-Object { "/DELAYLOAD:$_" }
-    $env:_LINK_ = ('/SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup .build\bloodshot.res delayimp.lib ' + ($delay -join ' '))
+    $env:_LINK_ = ('/SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup /FORCE:MULTIPLERES .build\bloodshot.res delayimp.lib ' + ($delay -join ' '))
     blood build bloodshot.main --release -o bloodshot.exe
     if ($LASTEXITCODE -ne 0) { throw 'Bloodshot build failed' }
 } finally {

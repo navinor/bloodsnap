@@ -2,5 +2,6 @@
 .spike/
 .build/
 .docs/
+dist/
 settings.ini
 *.exe
