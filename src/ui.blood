@@ -52,7 +52,7 @@ pub struct Panel { rect: geo.Rect, buttons: Vec<Button>, column: bool }
 pub struct Look { active: Vec<Action>, off: Vec<Action>, hover: Option<Action>, focus: Option<Action>, ink: u32, time: str, scale: f32 }
 
 pub const INKS: [u32; 6] = [0xff5140, 0xffb900, 0x3fd07f, 0x4cc2ff, 0xffffff, 0x111111]
-const SURFACE: u32 = 0x202020
+pub const SURFACE: u32 = 0x1c1115
 const RED: u32 = 0xff6b5e
 const PAD: i32 = 4
 

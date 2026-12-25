@@ -65,7 +65,7 @@ Drag the capture bar or the recording bar to move it out of the way.
 
 <img src="docs/assets/settings.png" alt="The settings panel with video quality, frame rate and codec, GIF frame rate and size, switches for HDR, audio and automatic copying, and the two shortcuts" width="420" align="right">
 
-Open them from the gear button or the tray menu.
+Open them from the gear button or the tray menu. Highlights use your Windows accent color, which is red in these pictures.
 
 - **Frame rate:** 60 fps by default, with 30 and 120 as options.
 - **Codec:** H.264 by default, because it plays everywhere. HEVC makes smaller files.

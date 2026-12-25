@@ -1,6 +1,7 @@
 namespace app
 
 const FADE: i64 = 1_100_000
+const DIM: u32 = 0x0a0406
 
 pub fn paint(mut a: App) needs { Running } fails { com.Failed } {
     let .Some(s) = a.overlay else { return }
@@ -17,15 +18,15 @@ pub fn scene(a: App, fade: f32) needs { Running } fails { com.Failed } {
         .Countdown | .Record => draw.clear(a.g, 0, 0.0)
         .Settings if a.picture == 0 => draw.clear(a.g, 0, 0.0)
         .Trim => {
-            draw.clear(a.g, 0x05080a, 0.72 * fade)
+            draw.clear(a.g, DIM, 0.72 * fade)
             draw.image(a.g, a.picture, draw.rectf(a.fit.to_view(a.bounds)), draw.rectf(a.bounds), a.fit.scale != 1.0)
-            if a.shot != a.bounds { draw.fill(a.g, a.fit.to_view(a.bounds), 0x05080a, 0.6) }
+            if a.shot != a.bounds { draw.fill(a.g, a.fit.to_view(a.bounds), DIM, 0.6) }
             paint_edit(a)?
         }
         _ => {
             let whole = draw.rectf(a.area)
             draw.image(a.g, a.picture, whole, whole, false)
-            draw.fill(a.g, a.area, 0x05080a, 0.6 * fade)
+            draw.fill(a.g, a.area, DIM, 0.6 * fade)
             if a.mode == .Pick { paint_pick(a)? } else if a.mode == .Edit { paint_edit(a)? }
         }
     }
@@ -96,7 +97,7 @@ priv fn size_label(a: App, r: geo.Rect) needs { Running } fails { com.Failed } {
     let y = if below + h + gap <= a.area.h { below } else { r.bottom() - h - gap }
     let x = std.num.clamp(r.x, gap, a.area.w - w - gap)
     let box = geo.Rect { x, y, w, h }
-    draw.fill_round(a.g, box, 6.0 * u, 0x202020, 1.0)
+    draw.fill_round(a.g, box, 6.0 * u, ui.SURFACE, 1.0)
     draw.outline(a.g, box, 6.0 * u, 1.0, 0xffffff, 0.16)
     draw.label(a.g, text, box, 13.0 * u, 600, 0xffffff)?
 }
@@ -111,12 +112,12 @@ priv fn magnifier(a: App, color: u32) needs { Running } {
     let y = if a.pointer.y + away + side < a.area.h { a.pointer.y + away } else { a.pointer.y - away - side }
     let box = geo.Rect { x, y, w: side, h: side }
     let from = geo.Rect { x: a.pointer.x - n / 2, y: a.pointer.y - n / 2, w: n, h: n }
-    draw.fill(a.g, box, 0x202020, 1.0)
+    draw.fill(a.g, box, ui.SURFACE, 1.0)
     draw.image(a.g, a.picture, draw.rectf(box), draw.rectf(from), false)
-    draw.outline(a.g, box, 0.0, 2.0 * u, 0x202020, 1.0)
+    draw.outline(a.g, box, 0.0, 2.0 * u, ui.SURFACE, 1.0)
     draw.outline(a.g, box.inset(-ui.px(2, u)), 0.0, 1.0, 0xffffff, 0.3)
     let mid = geo.Rect { x: x + cell * (n / 2), y: y + cell * (n / 2), w: cell, h: cell }
-    draw.outline(a.g, mid, 0.0, 2.0 * u, 0x202020, 1.0)
+    draw.outline(a.g, mid, 0.0, 2.0 * u, ui.SURFACE, 1.0)
     draw.outline(a.g, mid, 0.0, 1.0 * u, color, 1.0)
 }
 
@@ -141,7 +142,7 @@ priv fn paint_edit(a: App) needs { Running } fails { com.Failed } {
             let raw = geo.intersect(geo.from_drag(a.fit.to_source(from), spot(a)), r)
             if !raw.is_empty() {
                 let cut = big_enough(a, raw)
-                draw.fill(g, r, 0x05080a, 0.5)
+                draw.fill(g, r, DIM, 0.5)
                 draw.image(g, a.picture, draw.rectf(cut), draw.rectf(cut), smooth)
                 draw.outline(g, cut, 0.0, 2.0 * u, 0xffffff, 1.0)
             }
@@ -152,7 +153,7 @@ priv fn paint_edit(a: App) needs { Running } fails { com.Failed } {
     draw.outline(g, view, 0.0, (2.0 * a.scale).round(), g.accent, 1.0)
     if a.tool is .None | .Some(.Crop) {
         for grip in geo.grips(view) {
-            draw.dot(g, draw.center(grip.1), 6.0 * a.scale, 0x202020, 1.0)
+            draw.dot(g, draw.center(grip.1), 6.0 * a.scale, ui.SURFACE, 1.0)
             draw.dot(g, draw.center(grip.1), 4.0 * a.scale, g.accent, 1.0)
         }
     }
