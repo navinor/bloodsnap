@@ -157,10 +157,10 @@ pub fn column(actions: Vec<Action>, scale: f32) -> Panel {
     let pad = px(PAD, scale)
     let gap = px(2, scale)
     let w = px(37, scale)
-    let h = px(31, scale)
     let y = pad
     let buttons: Vec<Button> = []
     for a in actions {
+        let h = px(if a == .Line { 9 } else { 31 }, scale)
         buttons.push(Button { action: a, rect: geo.Rect { x: pad, y, w, h } })
         y += h + gap
     }
@@ -238,7 +238,12 @@ priv fn button(g: gpu.Device, b: Button, column: bool, look: Look) needs { draw.
     let radius = 5.0 * s
     match b.action {
         .Line => {
-            draw.fill(g, geo.Rect { x: r.x + r.w / 2, y: r.y + r.h / 4, w: 1, h: r.h / 2 }, 0xffffff, 0.14)
+            let line = if column {
+                geo.Rect { x: r.x + r.w / 5, y: r.y + r.h / 2, w: r.w * 3 / 5, h: 1 }
+            } else {
+                geo.Rect { x: r.x + r.w / 2, y: r.y + r.h / 4, w: 1, h: r.h / 2 }
+            }
+            draw.fill(g, line, 0xffffff, 0.14)
             return
         }
         .Time => {

@@ -84,16 +84,11 @@ pub fn place_side(w: i32, h: i32, shot: Rect, screen: Rect, gap: i32, taken: Rec
     Rect { y: std.num.min(taken.bottom() + gap, screen.bottom() - gap - h), ..r }
 }
 
-pub fn place_tools(w: i32, tools_h: i32, extra_h: i32, inks_h: i32, shot: Rect, screen: Rect, gap: i32, taken: Rect) -> (Rect, Rect, Rect) {
-    let tools = place_side(w, tools_h, shot, screen, gap, taken)
-    let step = if tools.x >= shot.right() { -(w + gap) } else { w + gap }
-    let beside = Rect { x: tools.x + step, y: tools.bottom() - extra_h, w, h: extra_h }
-    let open = Rect { x: beside.x + step, h: inks_h, ..beside }
-    let clear = std.num.max(shot.bottom(), taken.bottom()) + gap
-    if beside.y >= clear && intersect(open, screen) == open && intersect(beside, screen) == beside { return (tools, beside, open) }
-    let both = place_side(w, tools_h + gap + extra_h, shot, screen, gap, taken)
-    let extra = Rect { y: both.bottom() - extra_h, h: extra_h, ..both }
-    (Rect { h: tools_h, ..both }, extra, place_side(w, inks_h, extra, screen, gap, taken))
+pub fn place_inks(w: i32, h: i32, button: Rect, column: Rect, shot: Rect, screen: Rect, gap: i32, taken: Rect) -> Rect {
+    let x = if column.x >= shot.right() { column.x - gap - w } else { column.right() + gap }
+    let inward = Rect { x, y: button.y, w, h }
+    if button.y >= std.num.max(shot.bottom(), taken.bottom()) + gap && intersect(inward, screen) == inward { return inward }
+    place_side(w, h, Rect { y: button.y, h: button.h, ..column }, screen, gap, taken)
 }
 
 pub fn grips(r: Rect) -> [(Grip, Point); 8] {

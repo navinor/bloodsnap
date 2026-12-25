@@ -72,7 +72,7 @@ pub struct App {
 
 pub bundle Running = { record.Recording, clip.Clipping, output.Wic, std.sys.Fs, std.Unsafe }
 
-const TOOLS: [ui.Action; 7] = [.Pen, .Highlighter, .Arrow, .Box, .Text, .Blur, .Crop]
+const TOOLS: [ui.Action; 10] = [.Pen, .Highlighter, .Arrow, .Box, .Text, .Blur, .Crop, .Line, .Color, .Undo]
 
 pub fn open(mut a: App) needs { Running } fails { com.Failed } {
     let p = geo.Point { x: 0, y: 0 }
@@ -227,13 +227,15 @@ pub fn layout(mut a: App) {
 }
 
 priv fn add_tools(mut a: App, view: geo.Rect, bottom: geo.Rect) {
+    let gap = ui.px(8, a.scale)
     let tools = ui.column(TOOLS.to_vec(), a.scale)
-    let extra = ui.column([.Color, .Undo], a.scale)
+    let at = geo.place_side(tools.rect.w, tools.rect.h, view, a.area, gap, bottom)
+    a.panels.push(tools.at(at.x, at.y))
+    if !a.palette { return }
+    let .Some(button) = ui.rect_of(a.panels, .Color) else { return }
     let inks = ui.column([.Ink(0), .Ink(1), .Ink(2), .Ink(3), .Ink(4), .Ink(5)], a.scale)
-    let at = geo.place_tools(tools.rect.w, tools.rect.h, extra.rect.h, inks.rect.h, view, a.area, ui.px(8, a.scale), bottom)
-    a.panels.push(tools.at(at.0.x, at.0.y))
-    a.panels.push(extra.at(at.1.x, at.1.y))
-    if a.palette { a.panels.push(inks.at(at.2.x, at.2.y)) }
+    let p = geo.place_inks(inks.rect.w, inks.rect.h, button, at, view, a.area, gap, bottom)
+    a.panels.push(inks.at(p.x, p.y))
 }
 
 priv fn target(a: App) -> Option<geo.Rect> {
