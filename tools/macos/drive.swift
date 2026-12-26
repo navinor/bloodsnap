@@ -106,7 +106,7 @@ final class Probe: NSObject, SCStreamOutput {
 }
 
 final class Quarters: NSView {
-    var step = 0
+    var isMoving = false
     override var isFlipped: Bool { true }
     override func draw(_ r: NSRect) {
         let w = bounds.width / 2, h = bounds.height / 2
@@ -115,9 +115,10 @@ final class Quarters: NSView {
             colors[i].setFill()
             NSRect(x: CGFloat(i % 2) * w, y: CGFloat(i / 2) * h, width: w, height: h).fill()
         }
-        if step > 0 {
+        // The bar's place is the time: one point for 10 ms, and 400 points are 4 s.
+        if isMoving {
             NSColor.black.setFill()
-            NSRect(x: CGFloat(step * 4 % Int(bounds.width)), y: 0, width: 8, height: bounds.height).fill()
+            NSRect(x: CGFloat(Int(Date().timeIntervalSince1970 * 100) % 400), y: 0, width: 8, height: bounds.height).fill()
         }
     }
 }
@@ -194,6 +195,7 @@ case "movie":
     if let sounds { reader.add(sounds) }
     reader.startReading()
     var frames = 0, different = 0, last = 0, peak = 0, changed = 0.0, still = 0.0
+    var places: [(time: Double, x: Int)] = [], end = 0.0
     while let sample = pictures.copyNextSampleBuffer() {
         guard let pixels = CMSampleBufferGetImageBuffer(sample) else { continue }
         CVPixelBufferLockBaseAddress(pixels, .readOnly)
@@ -207,6 +209,10 @@ case "movie":
             changed = time
         }
         last = sum
+        // Where the moving bar is, in points, if the video shows the whole test window and nothing else. The codec blurs it where the colors meet.
+        let scale = max(1, (w + 2) / 400), row = base + h * 3 / 4 * pitch
+        if abs(w - 400 * scale) <= 2, let x = (0..<w).first(where: { x in (0..<3).allSatisfy { row.load(fromByteOffset: x * 4 + $0, as: UInt8.self) < 60 } }) { places.append((time, x / scale)) }
+        end = time
         if frames == 0 || frames == 30 {
             let image = CIContext().createCGImage(CIImage(cvPixelBuffer: pixels), from: CGRect(x: 0, y: 0, width: w, height: h))!
             try! NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: args[2] + "-\(frames).png"))
@@ -221,10 +227,15 @@ case "movie":
         peak = max(peak, values.map { abs(Int($0)) }.max() ?? 0)
     }
     if reader.status != .completed { exit(1) }
+    // Something can cover the bar in the first or the last picture, so its place there comes from the nearest one that shows it.
+    func place(_ seen: (time: Double, x: Int)?, _ time: Double) -> Int {
+        guard let seen else { return -1 }
+        return ((seen.x + Int(((time - seen.time) * 100).rounded())) % 400 + 400) % 400
+    }
     let track = asset.tracks(withMediaType: .video)[0]
     let code = CMFormatDescriptionGetMediaSubType(track.formatDescriptions[0] as! CMFormatDescription)
     let codec = String(bytes: [24, 16, 8, 0].map { UInt8((code >> $0) & 255) }, encoding: .ascii)!
-    print("\(Int(track.naturalSize.width))x\(Int(track.naturalSize.height)) \(track.timeRange.duration.seconds) \(frames) \(different) \(peak) \(codec) \(max(still, track.timeRange.duration.seconds - changed))")
+    print("\(Int(track.naturalSize.width))x\(Int(track.naturalSize.height)) \(track.timeRange.duration.seconds) \(frames) \(different) \(peak) \(codec) \(max(still, track.timeRange.duration.seconds - changed)) \(place(places.first, 0)) \(place(places.last, end))")
 case "await":
     let start = Date()
     while Date().timeIntervalSince(start) < 15 {
@@ -302,6 +313,16 @@ case "probe":
     SCShareableContent.getExcludingDesktopWindows(false, onScreenWindowsOnly: false) { content, _ in probe.start(content!.displays[0], Int32(args[2])!, args.count > 3 ? args[3] : nil) }
     RunLoop.main.run(until: Date(timeIntervalSinceNow: number(1) + 1))
     print("\(probe.frames) \(probe.different) \(probe.span)")
+// When the recorder's bar appears.
+case "bar":
+    for _ in 0..<3000 {
+        if appWindows().contains(where: { w in w.level == 1000 && !screens().contains(w.frame) }) {
+            print(Date().timeIntervalSince1970)
+            exit(0)
+        }
+        pause(5)
+    }
+    exit(1)
 case "windows":
     for w in CGWindowListCopyWindowInfo(.optionOnScreenOnly, 0) as! [[String: Any]] {
         print("\(w["kCGWindowOwnerName"] ?? "?") level \(w["kCGWindowLayer"]!) \(w["kCGWindowBounds"]!)".replacingOccurrences(of: "\n", with: " "))
@@ -319,7 +340,7 @@ case "scene":
     defer { ProcessInfo.processInfo.endActivity(awake) }
     if args.contains("moving") {
         Timer.scheduledTimer(withTimeInterval: 1.0 / 60, repeats: true) { _ in
-            view.step += 1
+            view.isMoving = true
             view.needsDisplay = true
         }
     }
