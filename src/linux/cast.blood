@@ -114,7 +114,7 @@ priv fn try_share(library: u64, area: geo.Rect, kept: str, token: str) -> Option
     let session = if result_of(answer) == 0 { text_in(answer, "session_handle") } else { "" }
     Dbus.drop_message(answer)
     if session.is_empty() { fail os.Failed { what: "GNOME didn't start the recording", code: 0 } }
-    if !take_sources(c, session, token)? && !take_sources(c, session, "")? { fail no_portal() }
+    if !take_sources(c, session, token)? && (token.is_empty() || !take_sources(c, session, "")?) { fail no_portal() }
     let started = ask_portal(c, CAST, c"Start") { mut i =>
         put_text(mut i, PATH, session)
         put_string(mut i, "")

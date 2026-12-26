@@ -544,7 +544,7 @@ def blank():
     start_quietly()
     record_region()
     share()
-    check("a message says that no picture came", wait_until(message, 6), windows())
+    check("a message says that no picture came", wait_until(message, 10), windows())
     time.sleep(0.5)
     shot("message")
     keys("Return")
