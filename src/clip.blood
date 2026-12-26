@@ -226,3 +226,71 @@ priv fn sound(mut j: Job, until: i64) needs { Clipping } fails { os.Failed } {
         }
     }
 }
+
+priv fn gif_delay(index: u64, fps: i64) -> u16 {
+    let k = index.to_i64()
+    let prev = (k * 100 + fps / 2) / fps
+    let next = ((k + 1) * 100 + fps / 2) / fps
+    std.num.max(next - prev, 1).to_u16()
+}
+
+pub fn make_gif(g: os.Device, path: str, range: Range, fps: i64, crop: geo.Rect, list: Vec<marks.Mark>, unit: f32, prefs: settings.Values) -> Vec<u8> needs { Clipping } fails { os.Failed } {
+    let size = gif.size_for(crop.w, crop.h, prefs.gif_max_dim)
+    let reader = os.Video.open(g, path)?
+    defer os.Video.close(reader)
+    let texture = os.Gpu.texture(g, reader.w, reader.h)?
+    defer os.Gpu.release(texture)
+    let picture = os.Gpu.picture(g, texture)?
+    defer os.Gpu.release(picture)
+    let rendered = os.Gpu.texture(g, size.w, size.h)?
+    defer os.Gpu.release(rendered)
+    let hist = gif.new_histogram()
+    let span = std.num.max(range.end - range.start, 1)
+    let samples = std.num.min(span, 8)
+    let last_sampled: i64 = -1
+    for s in 0..samples {
+        let at = range.start + span * s / samples
+        if last_sampled < 0 || at > last_sampled + fps * 2 {
+            os.Video.seek(reader, video.frame_time_at(at, fps))?
+        }
+        let picked: Option<video.Frame> = .None
+        while true {
+            let .Some(f) = os.Video.next_frame(reader)? else { break }
+            let n = (f.time * fps + 5_000_000) / 10_000_000
+            if n >= at {
+                picked = .Some(f)
+                last_sampled = n
+                break
+            }
+            os.Video.release_frame(f)
+        }
+        let .Some(f) = picked else { break }
+        defer os.Video.release_frame(f)
+        os.Video.show(reader, f, g, texture)?
+        output.paint_scaled(g, rendered, picture, crop, size.w, size.h, list, unit)?
+        gif.sample(mut hist, os.Gpu.read(g, rendered, size.w, size.h)?)
+    }
+    let palette = gif.build_palette(hist)
+    let target_fps = std.num.clamp(prefs.gif_fps, 1, fps)
+    let start_time = video.frame_time_at(range.start, fps)
+    let half_src = 5_000_000 / std.num.max(fps, 1)
+    os.Video.seek(reader, start_time)?
+    let writer = gif.start_with_palette(size.w, size.h, gif_delay(0, target_fps), palette)
+    let emitted: u64 = 0
+    let next_time = start_time
+    while true {
+        let .Some(f) = os.Video.next_frame(reader)? else { break }
+        defer os.Video.release_frame(f)
+        let n = (f.time * fps + 5_000_000) / 10_000_000
+        if n >= range.end { break }
+        if n >= range.start && f.time + half_src >= next_time {
+            os.Video.show(reader, f, g, texture)?
+            output.paint_scaled(g, rendered, picture, crop, size.w, size.h, list, unit)?
+            writer.frame_exact(os.Gpu.read(g, rendered, size.w, size.h)?, gif_delay(emitted, target_fps))
+            emitted += 1
+            next_time = start_time + emitted.to_i64() * 10_000_000 / target_fps
+        }
+    }
+    if emitted == 0 { fail os.Failed { what: "no frames in the selected range", code: 0 } }
+    writer.finish()
+}
