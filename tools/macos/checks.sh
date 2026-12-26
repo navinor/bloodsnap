@@ -1,6 +1,7 @@
 # Shared by the try-*.sh scripts, which get the app, a folder for their results and the test driver.
 # A failed check or a failed use of the driver fails the script, but the rest still runs, because runners are scarce.
 set -uo pipefail
+[ -n "${CI:-}" ] || { echo "This empties your recordings folder and the clipboard, and fills the disk. It only runs on a CI machine." >&2; exit 1; }
 app=$1 out=$2 driver=$3
 support="$HOME/Library/Application Support/Bloodsnap"
 settings="$support/settings.ini"
@@ -8,7 +9,6 @@ mkdir -p "$out" "$support"
 rm -f "$out/failed.txt" "$settings"
 # The app keeps a recording that is still on the clipboard, and the next script would find it.
 pbcopy < /dev/null
-rm -rf "$support/temp"/*
 # Only one copy of the app can run, so one that is left over would fail every later script.
 trap 'kill $(jobs -p) 2> /dev/null; pkill -f record-session' EXIT
 

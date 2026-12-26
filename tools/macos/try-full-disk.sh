@@ -2,9 +2,9 @@
 # Fills the disk during a recording. The app has to say so, and neither process may crash.
 source "$(dirname "$0")/checks.sh"
 image=$RUNNER_TEMP/small.dmg
-hdiutil create -size 12m -fs HFS+ -volname small "$image" > /dev/null
+hdiutil create -size 12m -fs HFS+ -volname small "$image" > /dev/null || exit 1
 mkdir -p "$support/temp"
-hdiutil attach "$image" -mountpoint "$support/temp" -nobrowse > /dev/null
+hdiutil attach "$image" -mountpoint "$support/temp" -nobrowse > /dev/null || exit 1
 
 "$driver" scene 100 120 400 300 moving &
 start_app
