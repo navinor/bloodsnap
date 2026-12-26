@@ -88,6 +88,7 @@ pub extern service X {
     fn sync(d: u64, discard: i32) -> i32 = "XSync"
     fn pending(d: u64) -> i32 = "XPending"
     fn next_event(d: u64, mut e: XEvent) -> i32 = "XNextEvent"
+    fn typed_event(d: u64, w: u64, kind: i32, mut e: XEvent) -> i32 = "XCheckTypedWindowEvent"
     fn filter_event(mut e: XEvent, w: u64) -> i32 = "XFilterEvent"
     fn send_event(d: u64, w: u64, propagate: i32, mask: i64, mut e: XEvent) -> i32 = "XSendEvent"
     fn atom(d: u64, name: std.ffi.CStr, only_existing: i32) -> u64 = "XInternAtom"
