@@ -58,7 +58,7 @@ pub fn share_screen(area: geo.Rect) -> Cast needs { Casting } fails { os.Failed 
     }
     if !has_bar(s) { alert("GNOME records every window, so this recording has no bar. To stop it:\n\n${std.sys.Env.var(STOP_WAY) ?? ""}\n\nOr click the orange button in GNOME's top bar.") }
     if try_share(library, area, kept, "")? is .Some(c) { return shown_again(c) }
-    alert("Choose the other screen, please. The recording needs ${name_of(area)}")
+    alert("That is a different screen. The recording needs ${name_of(area)}")
     if try_share(library, area, kept, "")? is .Some(c) { return shown_again(c) }
     fail os.Failed { what: "Nothing was recorded, because the recording needs ${name_of(area)}", code: 0 }
 }

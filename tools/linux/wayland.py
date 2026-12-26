@@ -166,8 +166,9 @@ def message():
 
 
 def said(pattern):
-    """Finds what a message says in the app's memory, because the text is only drawn."""
-    with open(f"/proc/{app.pid}/maps") as maps, open(f"/proc/{app.pid}/mem", "rb", 0) as memory:
+    """Finds what a message says in the app's memory, because the text is only drawn. The newest process shows it."""
+    pid = text("pgrep", "-n", "-x", "bloodsnap")
+    with open(f"/proc/{pid}/maps") as maps, open(f"/proc/{pid}/mem", "rb", 0) as memory:
         for line in maps:
             place, rights, _, _, _, *name = line.split()
             if not rights.startswith("rw") or name not in ([], ["[heap]"]):
@@ -372,15 +373,24 @@ def about(video):
 def full():
     """Every window of ours would be in the recording of a whole screen, so there is no bar."""
     allow("yes")
-    start_quietly()
+    start()
+    wait_until(lambda: message() or asks_for_shortcuts())
+    time.sleep(1.5)
+    has_key = asks_for_shortcuts()
+    if has_key:
+        click(843, 308)
+        time.sleep(1)
+    else:
+        keys("Return")
     move(1000, 700)
     time.sleep(0.5)
-    before = crop(shot("before"), 0, 40, 1280, 760, "full")
+    screen = shot("before")
     again("--record")
     wait_until(overlay)
     time.sleep(0.5)
     click(778, 34)
-    check("a message says how to stop it", wait_until(message) and said(rb"To stop it"), said(rb"To stop it:[^\0]*"))
+    way = rb"Press (Ctrl|Control)\+Print" if has_key else rb"Press your shortcut for a full capture or a quick copy, or run /usr/bin/bloodsnap --copy"
+    check("a message says how to stop it", wait_until(message) and said(rb"To stop it:\n\n" + way), said(rb"To stop it:[^\0]*"))
     time.sleep(0.5)
     shot("message")
     keys("Return")
@@ -395,6 +405,7 @@ def full():
     shot("trim")
     stream, length = about(videos()[0])
     check("with what was recorded", (stream["width"], stream["height"]) == (1280, 800) and 2 < length < 8, f"{stream} {length}")
+    before = crop(screen, 0, 40, 1280, 760, "full")
     for name, second in (("first", ["-ss", "0"]), ("last", ["-sseof", "-0.3"])):
         frame = HOME / f"{name}.png"
         sh("ffmpeg", "-loglevel", "error", "-y", *second, "-i", videos()[0], "-update", "1", "-frames:v", "1", "-vf", "crop=1280:760:0:40", frame)
@@ -483,24 +494,32 @@ def other_screen():
     time.sleep(0.5)
     shot("chosen")
     click(925, 189)
-    check("a message says which screen it needs", wait_until(message) and said(rb"screen 1 from the left, with 1280 x 800"), said(rb"Choose the other[^\0]*"))
+    check("a message says which screen it needs", wait_until(message) and said(rb"screen 1 from the left, with 1280 x 800"), said(rb"That is a different[^\0]*"))
     time.sleep(0.5)
     shot("message")
     keys("Return")
     check("and GNOME asks again", wait_until(asks_for_screen))
+    time.sleep(1.5)
+    click(484, 475)
+    time.sleep(0.5)
+    share()
+    check("the right one is recorded", bar() and not message(), f"{bar()} {windows()}")
+    again("--copy")
+    check("and opens in the trim window", trimming())
 
 
 def pace():
     """New pictures a second while something moves."""
     allow("yes")
     start_quietly()
-    shell("""(() => { const {St, Clutter} = imports.gi; const w = new St.Widget({style: 'background: #20c040', width: 80, height: 80, x: 220, y: 200}); global.moving = w; Main.uiGroup.add_child(w);
-        w.ease({translation_x: 480, duration: 700, mode: Clutter.AnimationMode.LINEAR, repeatCount: -1, autoReverse: true}); return 1; })()""")
+    player = subprocess.Popen(["env", "SDL_VIDEODRIVER=x11", "ffplay", "-loglevel", "error", "-an", "-noborder", "-left", "300", "-top", "130", "-f", "lavfi", "testsrc2=s=400x300:r=60"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    time.sleep(2)
     record_region()
     share()
     time.sleep(5)
     again("--copy")
     check("it stops", trimming())
+    player.kill()
     stream, length = about(videos()[0])
     pictures = {line.split(",")[-1] for line in text("ffmpeg", "-loglevel", "error", "-i", videos()[0], "-map", "0:v", "-f", "framemd5", "-").splitlines() if not line.startswith("#")}
     rate = len(pictures) / length
