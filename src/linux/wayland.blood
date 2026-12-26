@@ -13,12 +13,14 @@ const FROM_PAGER: i64 = 2
 const POINTER_TRIES: i32 = 20
 const FOCUS_US: u32 = 300_000
 const SESSION_MS: i64 = 3000
+const LOOKUP_MS: i32 = 3000
+const APP: str = "io.github.navinor.bloodsnap"
 const SHORTCUTS: std.ffi.CStr = c"org.freedesktop.portal.GlobalShortcuts"
 const QUICK: str = "quick-copy"
 const PRINT: settings.Shortcut = settings.Shortcut { mods: 0, key: settings.PRINT_SCREEN }
 
 pub fn portal_picture(area: geo.Rect) -> u64 needs { Running, Bus, std.sys.Fs } fails { os.Failed } {
-    let path = portal_file()?
+    let path = if has_answer() { portal_file()? } else { "" }
     if path.is_empty() { path = portal_file_with_focus()? }
     if path.is_empty() { fail os.Failed { what: "GNOME didn't allow the picture. Start Bloodsnap from the app menu, turn on Screenshots for it in Settings > Apps, and try again", code: 0 } }
     let at = heap_text(path)
@@ -38,7 +40,33 @@ pub fn portal_picture(area: geo.Rect) -> u64 needs { Running, Bus, std.sys.Fs } 
     out
 }
 
-/// GNOME only lets the app that has the focus ask for a permission, and only a normal window counts: https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/48.0/js/ui/accessDialog.js#L167
+/// Whether the person has answered GNOME's question before. Portals before 1.20 store it without a name.
+priv fn has_answer() -> bool needs { Bus } {
+    let c = open_bus()
+    if c == 0 { return false }
+    defer close_bus(c)
+    let m = Dbus.call(c"org.freedesktop.impl.portal.PermissionStore", c"/org/freedesktop/impl/portal/PermissionStore", c"org.freedesktop.impl.portal.PermissionStore", c"Lookup")
+    let i = Cursor {}
+    Dbus.writer(m, mut i)
+    put_string(mut i, "screenshot")
+    put_string(mut i, "screenshot")
+    let answer = Dbus.ask(c, m, LOOKUP_MS, 0)
+    Dbus.drop_message(m)
+    if answer == 0 { return false }
+    defer Dbus.drop_message(answer)
+    let _ = Dbus.reader(answer, mut i)
+    let list = Cursor {}
+    Dbus.enter(mut i, mut list)
+    while Dbus.arg_type(mut list) == ENTRY {
+        let pair = Cursor {}
+        Dbus.enter(mut list, mut pair)
+        if ["", APP].contains(text_arg(mut pair)) { return true }
+        let _ = Dbus.next(mut list)
+    }
+    false
+}
+
+/// GNOME only lets the app that has the focus ask for a permission, only a normal window counts, and GNOME 48 never answers if nothing has the focus: https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/48.0/js/ui/accessDialog.js#L167
 priv fn portal_file_with_focus() -> str needs { Running, Bus } fails { os.Failed } {
     let p = open_pane(geo.Rect { x: 0, y: 0, w: 1, h: 1 }, false)?
     defer close_pane(p)
@@ -74,7 +102,7 @@ priv fn open_portal() -> u64 needs { Bus } {
     let c = open_bus()
     if c == 0 { return 0 }
     let _ = ask_portal(c, c"org.freedesktop.host.portal.Registry", c"Register") { mut i =>
-        put_string(mut i, "io.github.navinor.bloodsnap")
+        put_string(mut i, APP)
         inside(mut i, ARRAY, "{sv}") { mut _ => {} }
     }
     c
