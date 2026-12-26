@@ -1,6 +1,7 @@
 """Drives the real app on GNOME on Wayland, with input through GNOME itself. wayland.sh starts the desktop. Usage: wayland.py OUTDIR PART"""
 import json
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -57,13 +58,13 @@ def monitors():
     return sorted(((m[0][0], next(mode for mode in m[1] if mode[6].get("is-current"))) for m in state), key=lambda m: m[1][1])
 
 
-def arrange(wanted_scale):
-    """Puts the monitors next to each other. GNOME's own order isn't always the same."""
+def arrange(wanted_scale, count=2):
+    """Puts the first `count` monitors next to each other. GNOME's own order isn't always the same."""
     config = dbus.Interface(service(DISPLAYS, "/org/gnome/Mutter/DisplayConfig"), DISPLAYS)
     serial = config.GetCurrentState()[0]
     empty = dbus.Dictionary({}, signature="sv")
     layout, left = [], 0
-    for name, mode in monitors():
+    for name, mode in monitors()[:count]:
         scale = min(mode[5], key=lambda s: abs(s - wanted_scale))
         layout.append((left, 0, scale, dbus.UInt32(0), left == 0, [(name, mode[0], empty)]))
         left += int(mode[1])
@@ -185,9 +186,9 @@ def again(*args):
     time.sleep(0.4)
 
 
-def start():
+def start(*args):
     global app
-    app = subprocess.Popen([EXE], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    app = subprocess.Popen([EXE, *args], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 def quit_app():
@@ -229,9 +230,8 @@ def native_window():
 def question():
     """The very first screenshot, before the person has allowed anything."""
     start_quietly()
-    click(700, 560)
     again("--screenshot")
-    check("GNOME asks for the permission", wait_until(lambda: shell("Main.modalCount") > 0))
+    check("GNOME asks for the permission", wait_until(is_asking))
     time.sleep(1)
     shot("asked")
     keys("Tab")
@@ -241,6 +241,67 @@ def question():
     check("Esc closes it", not windows())
     again("--screenshot")
     check("the next time it doesn't ask", wait_until(overlay))
+    keys("Escape")
+
+
+def is_asking():
+    return shell("Main.modalCount") > 0
+
+
+def denied():
+    """One Deny is one question."""
+    start_quietly()
+    again("--screenshot")
+    check("GNOME asks for the permission", wait_until(is_asking))
+    time.sleep(1)
+    keys("Return", 0)
+    wait_until(lambda: not is_asking(), 3)
+    asked_again = wait_until(lambda: is_asking() or message(), 8) and is_asking()
+    check("and doesn't ask again after Deny", not asked_again and message(), windows())
+    time.sleep(1)
+    check("nor later", not is_asking())
+
+
+def gone():
+    """The person unplugs the screen while GNOME asks."""
+    start_quietly()
+    move(800, 400, 1)
+    move(820, 420, 1)
+    again("--screenshot")
+    wait_until(is_asking)
+    time.sleep(1)
+    arrange(1.0, 1)
+    keys("Tab")
+    keys("Return")
+    wait_until(message)
+    time.sleep(0.5)
+    shot("message")
+    check("it says that the screen is gone", message() and processes() == 1, f"{windows()} {processes()} running")
+
+
+def cold():
+    """The launcher's menu or a custom shortcut starts Bloodsnap for the first time."""
+    allow("yes")
+    start("--screenshot")
+    opened = wait_until(overlay)
+    asked = wait_until(asks_for_shortcuts, 3)
+    shot("overlay")
+    check("the picture comes first", opened and not asked and overlay(), f"asked {asked} {windows()}")
+    keys("Escape")
+    check("the question about shortcuts comes after it", wait_until(asks_for_shortcuts))
+    time.sleep(1.5)
+    click(843, 308)
+    check("and Add closes it", wait_until(lambda: not asks_for_shortcuts()) and not windows(), windows())
+    quit_app()
+    start("--copy")
+    check("--copy opens the overlay", wait_until(overlay))
+    time.sleep(0.5)
+    drag(200, 200, 599, 499)
+    check("and a drag copies at once", not windows() and size(pasted("quick")) == "400x300")
+    time.sleep(2)
+    check("it doesn't ask again", not asks_for_shortcuts())
+    keys("ctrl+Print", 0)
+    check("the shortcuts work after such a start", wait_until(overlay))
     keys("Escape")
 
 
@@ -372,8 +433,11 @@ def custom():
     keys("Return")
     quit_app()
     schema = "org.gnome.settings-daemon.plugins.media-keys"
+    folder = HOME / "a folder"
+    folder.mkdir()
+    shutil.copy(EXE, folder)
     for name, binding in (("copy", "<Control><Shift>Print"), ("screenshot", "<Control>Print")):
-        for field, value in (("name", name), ("command", f"{EXE} --{name}"), ("binding", binding)):
+        for field, value in (("name", name), ("command", f"'{folder}/bloodsnap' --{name}"), ("binding", binding)):
             sh("gsettings", "set", f"{schema}.custom-keybinding:{CUSTOM_KEYS}{name}/", field, value)
     sh("gsettings", "set", schema, "custom-keybindings", f"['{CUSTOM_KEYS}copy/', '{CUSTOM_KEYS}screenshot/']")
     subprocess.Popen(["/usr/libexec/gsd-media-keys"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -424,7 +488,7 @@ def portal_refused():
 
 
 ALL = {
-    "question": question, "refused": refused, "screenshots": screenshots, "two": lambda: screenshots((1600, 900, 1280, 0)),
+    "question": question, "question_alone": question, "denied": denied, "denied_alone": denied, "gone": gone, "cold": cold, "refused": refused, "screenshots": screenshots, "two": lambda: screenshots((1600, 900, 1280, 0)),
     "double": lambda: scaled(2.0, True), "fraction": lambda: scaled(1.25, False), "custom": custom, "portal": portal, "portal_refused": portal_refused,
 }
 
@@ -432,7 +496,7 @@ ALL = {
 def main():
     arrange({"double": 2.0, "fraction": 1.25}.get(PART, 1.0))
     connect_input()
-    if PART not in ("double", "fraction"):
+    if PART not in ("double", "fraction") and not PART.endswith("alone"):
         native_window()
     try:
         ALL[PART]()

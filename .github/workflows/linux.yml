@@ -133,8 +133,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: gnome-46, image: 'ubuntu:24.04', parts: 'question refused screenshots two double custom' }
-          - { name: gnome-48, image: 'debian:13', parts: 'question refused screenshots two double fraction portal portal_refused' }
+          - { name: gnome-46, image: 'ubuntu:24.04', parts: 'question question_alone denied denied_alone gone refused screenshots two double custom' }
+          - { name: gnome-48, image: 'debian:13', parts: 'question question_alone denied denied_alone gone cold refused screenshots two double fraction portal portal_refused' }
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
