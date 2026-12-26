@@ -69,3 +69,12 @@ test "a frame's header gives its time and the exact size of what follows" {
     let time = head[27].to_u64() * 256 + head[28].to_u64()
     assert time == 15_000
 }
+
+test "a small window moves off the panels, and one that covers the screen stays" {
+    let free: Vec<u64> = [60, 30, 1220, 730, 0, 0, 1280, 800]
+    let bar = geo.Rect { x: 1005, y: 740, w: 276, h: 60 }
+    assert beside_panels(bar, free) == geo.Rect { x: 1004, y: 700, ..bar }
+    assert beside_panels(geo.Rect { x: 0, y: 0, ..bar }, free) == geo.Rect { x: 60, y: 30, ..bar }
+    let screen = geo.Rect { x: 0, y: 0, w: 1280, h: 800 }
+    assert beside_panels(screen, free) == screen && beside_panels(bar, []) == bar
+}
