@@ -28,6 +28,8 @@ pub struct Values {
 pub const ALT: u32 = 1
 pub const CTRL: u32 = 2
 pub const SHIFT: u32 = 4
+// The Mac's Control key. CTRL is Command there, and other systems have no such key.
+pub const CONTROL: u32 = 8
 pub const PRINT_SCREEN: u32 = 0x2c
 
 priv fn default_key(quick: bool) -> Shortcut {
@@ -66,6 +68,7 @@ priv fn key_name(key: u32) -> str {
 pub fn shortcut_name(s: Shortcut) -> str {
     let text = ""
     let mac = std.os.target() is .MacOs
+    if mac && s.mods & CONTROL != 0 { text.push("Control+") }
     if s.mods & CTRL != 0 { text.push(if mac { "Cmd+" } else { "Ctrl+" }) }
     if s.mods & ALT != 0 { text.push(if mac { "Option+" } else { "Alt+" }) }
     if s.mods & SHIFT != 0 { text.push("Shift+") }
@@ -75,12 +78,12 @@ pub fn shortcut_name(s: Shortcut) -> str {
 
 pub fn is_usable(s: Shortcut) -> bool {
     let stands_alone = s.key == PRINT_SCREEN || s.key == 0x13 || s.key == 0x91 || s.key >= 0x70
-    !key_name(s.key).is_empty() && (stands_alone || s.mods & (CTRL | ALT) != 0)
+    !key_name(s.key).is_empty() && (stands_alone || s.mods & (CTRL | ALT | CONTROL) != 0)
 }
 
 priv fn parse_shortcut(text: str) -> Option<Shortcut> {
     for key in 1u32..256 {
-        for mods in 0u32..8 {
+        for mods in 0u32..if std.os.target() is .MacOs { 16 } else { 8 } {
             let s = Shortcut { mods, key }
             if is_usable(s) && shortcut_name(s) == text { return .Some(s) }
         }
