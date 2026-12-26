@@ -18,7 +18,7 @@ for i in 1 2 3; do
     sleep 2
     drive click 419 450
     paused=$(echo "$(drive now) - $pause" | bc)
-    if [ "$microphone$i" = on3 ]; then sample "$(pgrep -f record-session)" 2 -file "$out/recorder.sample" > /dev/null; else sleep 2; fi
+    sleep 2
     end click 468 450
     sleep 3
     same "overlays 3 s after Stop, microphone $microphone" "$(windows 1000)" 1
