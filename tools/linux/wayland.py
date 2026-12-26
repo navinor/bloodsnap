@@ -311,11 +311,10 @@ def follows():
         move(820, 420, screen)
         time.sleep(0.5)
         again("--screenshot")
-        wait_until(windows)
-        time.sleep(0.3)
-        seen.append(windows() == [places[screen]])
+        wait_until(lambda: any(overlay(place) for place in places))
+        seen.append((screen, windows()))
         keys("Escape")
-    check("it opens on the screen with the pointer", all(seen), seen)
+    check("it opens on the screen with the pointer", all(found == [places[screen]] for screen, found in seen), seen)
 
 
 def cold():
