@@ -9,7 +9,7 @@ pub struct MediaTime { value: i64, scale: i32, flags: u32 = 1, epoch: i64 = 0 }
 pub struct SoundFormat { rate: f64, kind: u32, flags: u32, packet: u32, packet_frames: u32, frame: u32, channels: u32, bits: u32, reserved: u32 = 0 }
 
 @derive(Copy)
-pub struct Capture { stream: u64 = 0, sink: u64 = 0, look: u64 = 0, scale: i32 = 0 }
+pub struct Capture { stream: u64 = 0, sink: u64 = 0, look: u64 = 0, scale: i32 = 1, whole: geo.Rect = geo.Rect { x: 0, y: 0, w: 0, h: 0 } }
 
 @derive(Copy)
 pub struct Input { stream: u64 = 0, sink: u64 = 0, look: u64 = 0, next: i64 = 0, question: Option<Reply> = .None }
@@ -221,8 +221,8 @@ pub fn start_capture(source: os.Source) -> os.Session needs { Streaming } fails 
     Samples.skip_shadow(look, 1)
     Samples.set_depth(look, 6)
     let started = start_stream(filter, look, SCREEN)?
-    let cut = if source is .Monitor(_) { whole(scale) } else { 0 }
-    os.Session { macos: Capture { stream: started.0, sink: started.1, look: look.raw(), scale: cut }, w, h }
+    let all = if source is .Monitor(_) { geo.Rect { x: 0, y: 0, w, h } } else { geo.Rect { x: 0, y: 0, w: 0, h: 0 } }
+    os.Session { macos: Capture { stream: started.0, sink: started.1, look: look.raw(), scale: whole(scale), whole: all }, w, h }
 }
 
 priv fn window_filter(shared: u64, window: u32) -> u64 needs { Streaming } fails { os.Failed } {
@@ -239,11 +239,14 @@ pub fn Capture.pace(c: Capture, fps: i64) needs { Streaming } {
     Samples.update(id(c.stream), c.look, 0)
 }
 
-// Copying a region out of each picture has to wait for the graphics card, so macOS cuts the region out itself.
-// Only a region on whole points stays sharp.
+// macOS cuts regions out in points, and only from a display. Any other region is copied.
+pub fn can_cut(area: geo.Rect, whole: geo.Rect, scale: i32) -> bool {
+    geo.intersect(area, whole) == area && area.x % scale == 0 && area.y % scale == 0 && area.w % scale == 0 && area.h % scale == 0
+}
+
+// Copying a region out of each picture has to wait for the graphics card, so macOS cuts it out. A session keeps its region.
 priv fn Capture.cut_out(c: Capture, area: geo.Rect) needs { Streaming } {
     let look = id(c.look)
-    if c.scale == 0 || area.x % c.scale != 0 || area.y % c.scale != 0 || area.w % c.scale != 0 || area.h % c.scale != 0 { return }
     if Samples.width(look) == area.w.to_u64() && Samples.height(look) == area.h.to_u64() { return }
     let scale = c.scale.to_f64()
     let at = Point { x: area.x.to_f64() / scale, y: area.y.to_f64() / scale }
@@ -260,11 +263,12 @@ pub fn Capture.newest(c: Capture, area: geo.Rect) -> Option<u64> needs { Streami
     let pixels = Sharing.sample_image(list[0])
     defer release(list[0])
     let all = geo.Rect { x: 0, y: 0, w: Graphics.width(pixels).to_i32(), h: Graphics.height(pixels).to_i32() }
-    if area.w == all.w && area.h == all.h {
+    let cut = can_cut(area, c.whole, c.scale)
+    if area == all || cut && area.w == all.w && area.h == all.h {
         Samples.drop_tags(pixels)
         return .Some(Runtime.retain(pixels))
     }
-    c.cut_out(area)
+    if cut { c.cut_out(area) }
     let out = make_texture(area.w, area.h)?
     let seen = geo.intersect(area, all)
     if seen != area { blacken(out) }

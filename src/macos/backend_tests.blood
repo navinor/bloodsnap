@@ -392,3 +392,62 @@ test "a stream that never says it started or stopped keeps its memory, and an an
         }
     }
 }
+
+// CI shows the driver's test window 100 points right and 120 points down on each display, and a moving one below it.
+@tag("macos")
+@tag("displays")
+test "a region cut out by macOS has the same pixels as a copied one, and is black past the edge of the display" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { Backend } {
+            let g = os.Gpu.open()?
+            for d in displays() {
+                let s = d.scale.round().to_i32()
+                let r = geo.Rect { x: 90 * s, y: 110 * s, w: 420 * s, h: 400 * s }
+                let session = os.Screen.start(g, .Monitor(d.id.to_u64()), false)?
+                let until = ticks() + 10 * SECOND
+                let copied: Vec<u8> = []
+                while copied.is_empty() {
+                    assert ticks() < until
+                    if os.Screen.newest(session, g, r)? is .Some(p) {
+                        copied = os.Gpu.read(g, p, r.w, r.h)?
+                        os.Gpu.release(p)
+                    } else { let _ = Time.pause(5000) }
+                }
+                assert pixel(copied, r.w, 210 * s - 1, 160 * s - 1) == 0xffff0000 && pixel(copied, r.w, 210 * s, 160 * s) == 0xffffffff
+                let cut: Vec<u8> = []
+                while cut.is_empty() {
+                    assert ticks() < until
+                    for sample in take_samples(session.macos.sink) {
+                        let p = Sharing.sample_image(sample)
+                        if Graphics.width(p) == r.w.to_u64() { cut = os.Gpu.read(g, p, r.w, r.h)? }
+                        release(sample)
+                    }
+                    let _ = Time.pause(5000)
+                }
+                os.Screen.stop(session)
+                let wrong: i64 = 0
+                for i in 0..(r.w * 320 * s * 4).to_u64() { if cut[i] != copied[i] { wrong += 1 } }
+                assert wrong == 0
+
+                let edge = geo.Rect { x: d.area.w - 60 * s, y: d.area.h - 40 * s, w: 120 * s, h: 80 * s }
+                let past = os.Screen.start(g, .Monitor(d.id.to_u64()), false)?
+                let seen: i64 = 0
+                while seen < 5 {
+                    assert ticks() < until + 10 * SECOND
+                    if os.Screen.newest(past, g, edge)? is .Some(p) {
+                        let pixels = os.Gpu.read(g, p, edge.w, edge.h)?
+                        os.Gpu.release(p)
+                        for y in 0..edge.h {
+                            for x in 0..edge.w {
+                                if x >= 60 * s || y >= 40 * s { assert pixel(pixels, edge.w, x, y) == 0xff000000 }
+                            }
+                        }
+                        seen += 1
+                    } else { let _ = Time.pause(5000) }
+                }
+                os.Screen.stop(past)
+            }
+            os.Gpu.close(g)
+        }
+    }
+}

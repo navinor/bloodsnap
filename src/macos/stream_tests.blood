@@ -19,3 +19,13 @@ test "media times become 100 ns ticks without overflowing on a long uptime" {
     assert MediaTime { value: 90 * 24 * 3600 * 1_000_000_000, scale: 1_000_000_000 }.ticks() == 90 * 24 * 3600 * 10_000_000
     assert MediaTime { value: 1, scale: 60 }.ticks() == 166_666
 }
+
+test "macOS cuts out only regions inside the display and on whole points" {
+    let screen = geo.Rect { x: 0, y: 0, w: 2880, h: 1800 }
+    assert can_cut(geo.Rect { x: 200, y: 240, w: 798, h: 598 }, screen, 2) && can_cut(screen, screen, 2)
+    assert !can_cut(geo.Rect { x: 201, y: 240, w: 798, h: 598 }, screen, 2) && !can_cut(geo.Rect { x: 200, y: 240, w: 797, h: 598 }, screen, 2)
+    assert can_cut(geo.Rect { x: 201, y: 241, w: 799, h: 599 }, screen, 1)
+    assert !can_cut(geo.Rect { x: 2800, y: 240, w: 100, h: 100 }, screen, 2) && !can_cut(geo.Rect { x: -2, y: 0, w: 100, h: 100 }, screen, 2)
+    assert !can_cut(screen.offset(2, 0), screen, 2)
+    assert !can_cut(screen, geo.Rect { x: 0, y: 0, w: 0, h: 0 }, 2)
+}

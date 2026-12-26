@@ -152,7 +152,7 @@ Tests tagged `gpu` make real videos, so they need a graphics card. Plain `blood 
 On a Mac you need Blood and the Xcode command line tools. This builds `dist/Bloodsnap.app` and its zip:
 
 ```sh
-blood test --skip-tag gpu --skip-tag windows --skip-tag linux
+blood test --skip-tag gpu --skip-tag windows --skip-tag linux --skip-tag displays
 bash tools/macos/package.sh
 ```
 
