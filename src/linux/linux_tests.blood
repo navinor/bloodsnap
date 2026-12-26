@@ -106,3 +106,17 @@ test "a copied address becomes the exact file name again" {
         for text in ["file:///a%/b", "100% done", "%", "", "https://example.com/a.mp4"] { assert path_of(text).is_empty() }
     }
 }
+
+test "a shared screen is found in pixels and in scaled units, and another screen is not" {
+    let left = geo.Rect { x: 0, y: 0, w: 2560, h: 1600 }
+    let right = geo.Rect { x: 2560, y: 0, w: 3840, h: 2160 }
+    let all = [left, right]
+    assert is_same_screen(right, right, all)
+    assert is_same_screen(geo.Rect { x: 1280, y: 0, w: 1920, h: 1080 }, right, all)
+    assert !is_same_screen(geo.Rect { x: 1280, y: 0, w: 1920, h: 1080 }, left, all)
+    assert !is_same_screen(geo.Rect { x: 0, y: 0, w: 1280, h: 800 }, right, all)
+    let small = geo.Rect { x: 1280, y: 0, w: 1280, h: 720 }
+    let big = geo.Rect { x: 2560, y: 0, w: 2560, h: 1440 }
+    assert !is_same_screen(small, big, [small, big])
+    assert !is_same_screen(geo.Rect { x: 0, y: 0, w: 0, h: 0 }, left, all)
+}

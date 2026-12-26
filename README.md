@@ -49,7 +49,7 @@ Everything works in an X11 session. On Wayland, which is the default session on 
 - For recordings, GNOME asks once for each screen whether Bloodsnap may share it. Choose the screen you want to record. It keeps the answer if you leave "Remember this selection" on.
 - GNOME records every window, so a recording of the whole screen, or of a region without room next to it, has no recording bar. Bloodsnap tells you first how to stop it. If you drag the bar into the region, it is in the video.
 - You can't pick a window with a click. Drag over it instead.
-- Fractional scaling, such as 125%, doesn't work. Use 100% or 200%.
+- Fractional scaling, such as 125%, doesn't work. Use 100% or 200%, and the same on every screen.
 
 Bloodsnap says what to do when a picture or a recording can't work, and also on other Wayland desktops. For everything else, choose an X11 or Xorg session on the login screen if your desktop still has one.
 

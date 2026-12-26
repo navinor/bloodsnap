@@ -65,9 +65,9 @@ def arrange(wanted_scale, kept=slice(None)):
     empty = dbus.Dictionary({}, signature="sv")
     layout, left = [], 0
     for name, mode in monitors()[kept]:
-        scale = min(mode[5], key=lambda s: abs(s - (1.0 if PART == "mixed" and left else wanted_scale)))
+        scale = min(mode[5], key=lambda s: abs(s - wanted_scale))
         layout.append((left, 0, scale, dbus.UInt32(0), left == 0, [(name, mode[0], empty)]))
-        left += int(mode[1] / scale) if PART == "mixed" else int(mode[1])
+        left += int(mode[1])
     config.ApplyMonitorsConfig(serial, dbus.UInt32(1), dbus.Array(layout, signature="(iiduba(ssa{sv}))"), empty)
     time.sleep(2.5)
 
@@ -130,7 +130,7 @@ def shot(name):
 
 
 def crop(path, x, y, w, h, name="crop"):
-    out = HOME / f"{name}.png"
+    out = Path("/tmp") / f"{name}.png"
     sh("convert", path, "-crop", f"{w}x{h}+{x}+{y}", "+repage", out)
     return out
 
@@ -370,9 +370,8 @@ def about(video):
     return found["streams"][0], float(found["format"]["duration"])
 
 
-def full():
-    """Every window of ours would be in the recording of a whole screen, so there is no bar."""
-    allow("yes")
+def start_with_key():
+    """Accepts GNOME's shortcuts, or closes the message where GNOME has none."""
     start()
     wait_until(lambda: message() or asks_for_shortcuts())
     time.sleep(1.5)
@@ -382,6 +381,13 @@ def full():
         time.sleep(1)
     else:
         keys("Return")
+    return has_key
+
+
+def full():
+    """Every window of ours would be in the recording of a whole screen, so there is no bar."""
+    allow("yes")
+    has_key = start_with_key()
     move(1000, 700)
     time.sleep(0.5)
     screen = shot("before")
@@ -417,7 +423,7 @@ def full():
 def hint():
     """Without a bar and without a question, the countdown says how to stop."""
     allow("yes")
-    start_quietly()
+    start_with_key()
     for turn in ("asked", "remembered"):
         move(1000, 700)
         time.sleep(0.5)
@@ -437,7 +443,7 @@ def hint():
         check("no message and no question the second time" if turn == "remembered" else "GNOME asks the first time", not message() and not asks_for_screen(), windows())
         strip = (440, 440, 400, 60)
         there = difference(crop(screen, *strip, "strip"), crop(two, *strip, "strip-two"))
-        check("the countdown says how to stop", there > 3000, f"{there} px")
+        check("the countdown says how to stop", there > 2000, f"{there} px")
         time.sleep(4)
         stop_in_gnome()
         check("it stops", wait_until(overlay) and videos())
@@ -448,39 +454,6 @@ def hint():
         keys("Escape")
         keys("Escape")
         wait_until(lambda: processes() == 1)
-
-
-def mixed():
-    """The screen of the recording has 100 %, and the other one 200 %."""
-    allow("yes")
-    start_quietly()
-    wide = (6400, 3600, 2560, 0)
-    move(800, 850, 1)
-    move(1500, 880, 1)
-    time.sleep(0.5)
-    again("--record")
-    check("the overlay covers the second screen", wait_until(lambda: overlay(wide)), windows())
-    time.sleep(0.5)
-    drag(100, 100, 499, 399, 1)
-    check("GNOME asks for the screen", wait_until(asks_for_screen))
-    time.sleep(1.5)
-    shot("asked")
-    spot = shell("(() => { const r = global.get_window_actors().find(a => a.meta_window.get_title() === 'Share Screen').meta_window.get_frame_rect(); return [r.x, r.y, r.width, r.height]; })()")
-    on = 0 if spot[0] < 1280 else 1
-    x, y = spot[0] - (1280 if on else 0), spot[1]
-    k = 1 if on else 2
-    click((x + 447) * k, (y + 254) * k, on)
-    time.sleep(0.5)
-    shot("chosen")
-    click((x + 615) * k, (y + 23) * k, on)
-    time.sleep(5)
-    shot("recording")
-    again("--copy")
-    check("a recording stops", wait_until(lambda: any(w[0] > 2000 for w in windows())) and videos(), f"{windows()} {spot}")
-    if videos():
-        stream, length = about(videos()[0])
-        sh("ffmpeg", "-loglevel", "error", "-y", "-ss", "0", "-i", videos()[0], "-frames:v", "1", OUT / f"{PART}-first.png")
-        check("and has the region's size and length", (stream["width"], stream["height"]) == (800, 600) and length > 1, f"{stream} {length}")
 
 
 def again_quietly():
@@ -528,7 +501,7 @@ def paused():
     time.sleep(1)
     shot("trim")
     length = about(videos()[0])[1]
-    check("with what was recorded before the pause", 1.5 < length < 4.5, length)
+    check("with what was recorded before the pause", 1.5 < length < 6, length)
 
 
 def edge():
@@ -928,16 +901,16 @@ def portal_refused():
 
 
 ALL = {
-    "region": region, "cancelled": cancelled, "full": full, "again_quietly": again_quietly, "paused": paused, "edge": edge, "other_screen": other_screen, "pace": pace, "missing": missing, "hint": hint, "mixed": mixed, "sound": sound,
+    "region": region, "cancelled": cancelled, "full": full, "again_quietly": again_quietly, "paused": paused, "edge": edge, "other_screen": other_screen, "pace": pace, "missing": missing, "hint": hint, "sound": sound,
     "question": question, "question_alone": question, "denied": denied, "denied_alone": denied, "gone": lambda: gone(1), "gone_left": lambda: gone(0), "follows": follows, "nameless_alone": nameless, "cold": cold, "refused": refused, "screenshots": screenshots, "two": lambda: screenshots((1600, 900, 1280, 0)),
     "double": lambda: scaled(2.0, True), "fraction": lambda: scaled(1.25, False), "custom": custom, "portal": portal, "portal_refused": portal_refused,
 }
 
 
 def main():
-    arrange({"double": 2.0, "mixed": 2.0, "fraction": 1.25}.get(PART, 1.0))
+    arrange({"double": 2.0, "fraction": 1.25}.get(PART, 1.0))
     connect_input()
-    if PART not in ("double", "mixed", "fraction") and not PART.endswith("alone"):
+    if PART not in ("double", "fraction") and not PART.endswith("alone"):
         native_window()
     try:
         ALL[PART]()

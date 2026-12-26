@@ -11,7 +11,6 @@ if [ "$(id -u)" = 0 ]; then
 fi
 case $part in
     two | gone | gone_left | follows | other_screen) monitors=(1280x800 1600x900) ;;
-    mixed) monitors=(2560x1600 3200x1800) ;;
     double | fraction) monitors=(2560x1600) ;;
     *) monitors=(1280x800) ;;
 esac
