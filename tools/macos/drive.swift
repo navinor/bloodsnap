@@ -106,8 +106,7 @@ final class Probe: NSObject, SCStreamOutput {
 }
 
 final class Quarters: NSView {
-    var step = 0
-    var clock = false
+    var step = 0, hasClock = false
     override var isFlipped: Bool { true }
     override func draw(_ r: NSRect) {
         let w = bounds.width / 2, h = bounds.height / 2
@@ -120,15 +119,13 @@ final class Quarters: NSView {
             NSColor.black.setFill()
             NSRect(x: CGFloat(step * 4 % Int(bounds.width)), y: 0, width: 8, height: bounds.height).fill()
         }
-        // Temporary: 24 blocks hold the milliseconds at which this was drawn, the lowest bit first.
-        if clock {
+        // 24 blocks along the top hold the milliseconds at which this was drawn, the lowest bit first.
+        if hasClock {
             let now = Int(Date().timeIntervalSince1970 * 1000)
             for bit in 0..<24 {
                 (now >> bit & 1 == 1 ? NSColor.white : NSColor.black).setFill()
                 NSRect(x: bit * 16, y: 0, width: 16, height: 24).fill()
             }
-            print(now)
-            fflush(stdout)
         }
     }
 }
@@ -313,26 +310,36 @@ case "probe":
     SCShareableContent.getExcludingDesktopWindows(false, onScreenWindowsOnly: false) { content, _ in probe.start(content!.displays[0], Int32(args[2])!, args.count > 3 ? args[3] : nil) }
     RunLoop.main.run(until: Date(timeIntervalSinceNow: number(1) + 1))
     print("\(probe.frames) \(probe.different) \(probe.span)")
-// Temporary: says when the recorder's bar appears, and then when the main display is another one.
-case "moments":
-    let start = Date()
-    // A program without an event loop can keep an old list of displays, but the menu bars' windows are always current.
-    func menuBars() -> [CGFloat] {
-        (CGWindowListCopyWindowInfo(.optionOnScreenOnly, 0) as! [[String: Any]])
-            .filter { $0["kCGWindowLayer"] as! Int == 24 }
-            .map { CGRect(dictionaryRepresentation: $0["kCGWindowBounds"] as! CFDictionary)!.width }
-    }
-    print("bars \(menuBars())")
-    func when(_ test: () -> Bool) {
-        while !test() {
-            if Date().timeIntervalSince(start) > 25 { exit(1) }
-            pause(4)
+// When the recorder's bar appears.
+case "bar":
+    for _ in 0..<3000 {
+        if appWindows().contains(where: { w in w.level == 1000 && !screens().contains(w.frame) }) {
+            print(Date().timeIntervalSince1970)
+            exit(0)
         }
-        print(Date().timeIntervalSince1970)
-        fflush(stdout)
+        pause(5)
     }
-    when { appWindows().contains { w in w.level == 1000 && !screens().contains(w.frame) } }
-    when { !menuBars().contains(1440) }
+    exit(1)
+// When the test window drew the first and the last picture of a video: file, pixels in a point.
+case "shown":
+    let asset = AVURLAsset(url: URL(fileURLWithPath: args[1]))
+    let reader = try! AVAssetReader(asset: asset)
+    let pictures = AVAssetReaderTrackOutput(track: asset.tracks(withMediaType: .video)[0], outputSettings: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA])
+    reader.add(pictures)
+    reader.startReading()
+    let now = Int(Date().timeIntervalSince1970 * 1000), scale = Int(args[2])!
+    var moments: [Double] = []
+    while let sample = pictures.copyNextSampleBuffer() {
+        guard let pixels = CMSampleBufferGetImageBuffer(sample) else { continue }
+        CVPixelBufferLockBaseAddress(pixels, .readOnly)
+        let row = CVPixelBufferGetBaseAddress(pixels)! + 12 * scale * CVPixelBufferGetBytesPerRow(pixels)
+        var clock = 0
+        for bit in 0..<24 where row.load(fromByteOffset: (bit * 16 + 8) * scale * 4, as: UInt8.self) > 128 { clock |= 1 << bit }
+        CVPixelBufferUnlockBaseAddress(pixels, .readOnly)
+        moments.append(Double(now - (now - clock) & 0xffffff) / 1000)
+    }
+    if moments.isEmpty { exit(1) }
+    print(String(format: "%.3f %.3f", moments.first!, moments.last!))
 case "windows":
     for w in CGWindowListCopyWindowInfo(.optionOnScreenOnly, 0) as! [[String: Any]] {
         print("\(w["kCGWindowOwnerName"] ?? "?") level \(w["kCGWindowLayer"]!) \(w["kCGWindowBounds"]!)".replacingOccurrences(of: "\n", with: " "))
@@ -344,7 +351,7 @@ case "scene":
     let w = NSWindow(contentRect: NSRect(x: number(1), y: top - number(2) - number(4), width: number(3), height: number(4)), styleMask: [.borderless], backing: .buffered, defer: false)
     w.colorSpace = .sRGB
     let view = Quarters()
-    view.clock = args.contains("clock")
+    view.hasClock = args.contains("clock")
     w.contentView = view
     w.orderFrontRegardless()
     let awake = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .latencyCritical], reason: "steady pictures")

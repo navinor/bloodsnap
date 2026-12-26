@@ -29,7 +29,6 @@ pub fn start_recording(mut a: App, source: os.Source, wanted: geo.Rect) needs { 
     layout(mut a)
     paint(mut a)?
     for w in [border, s] { os.Overlay.show_quietly(w) }
-    a.countdown_start = os.Clock.now()
     let path = output.temp_path("Recording", "mp4")?
     let direct = try record.start(a.g, source, r, path, a.settings)
     a.recorder = .Some(match move direct {
@@ -39,6 +38,7 @@ pub fn start_recording(mut a: App, source: os.Source, wanted: geo.Rect) needs { 
             record.start(a.g, .Monitor(a.monitor), geo.at_least(r, video.MIN_W, video.MIN_H, a.area), path, a.settings)?
         }
     })
+    a.countdown_start = os.Clock.now()
 }
 
 priv fn paint_border(a: App, count: i64) needs { Running } fails { os.Failed } {
