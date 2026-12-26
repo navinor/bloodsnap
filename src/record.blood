@@ -96,8 +96,8 @@ pub fn Recorder.step(mut r: Recorder, g: os.Device) needs { Recording } fails { 
     }
     if r.latest == 0 { return }
     if r.frames == 0 && r.clock.origin == 0 { r.clock.origin = os.Clock.now() }
-    // The clock stops by itself while Linux sleeps, so there a gap is only a slow encoder.
-    if !(std.os.target() is .Linux) { r.clock.skip_sleep(os.Clock.now()) }
+    // On Linux and macOS the clock stops by itself during sleep, so there a gap is only a slow encoder.
+    if std.os.target() is .Windows { r.clock.skip_sleep(os.Clock.now()) }
     let live = r.clock.paused.is_none()
     if r.system is .Some(i) {
         let input = i
@@ -124,7 +124,7 @@ pub fn Recorder.step(mut r: Recorder, g: os.Device) needs { Recording } fails { 
     }
     let due = frames_due_at(r.clock.elapsed(os.Clock.now()), r.fps)
     while r.frames < due {
-        if !os.Video.is_behind(r.writer, r.frames) { os.Video.write_frame(r.writer, g, r.latest, r.frames)? }
+        if !os.Video.leaves_out(r.writer, r.latest, r.frames) { os.Video.write_frame(r.writer, g, r.latest, r.frames)? }
         r.frames += 1
     }
     sound(mut r, r.frames * video.RATE / r.fps - SOUND_DELAY)?
@@ -203,7 +203,7 @@ pub fn Recorder.toggle_microphone(mut r: Recorder) needs { Recording } fails { o
 }
 
 pub fn Recorder.is_gone(r: Recorder) -> bool needs { os.Screen } {
-    r.source is .Window(h) && !os.Screen.is_open(h)
+    os.Screen.has_ended(r.session) || r.source is .Window(h) && !os.Screen.is_open(h)
 }
 
 priv fn stop_inputs(r: Recorder) needs { Recording } {

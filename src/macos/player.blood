@@ -1,0 +1,73 @@
+namespace macos
+
+@derive(Copy)
+pub struct Player { player: u64 = 0, item: u64 = 0, pictures: u64 = 0, fps: i64 = 60, length: f64 = 0.0 }
+
+pub extern service Playing {
+    @objc_class("AVPlayer") fn player_class() -> Id
+    @objc_class("AVPlayerItem") fn item_class() -> Id
+    @objc_class("AVPlayerItemVideoOutput") fn output_class() -> Id
+    @objc("playerItemWithURL:") fn item(c: Id, url: u64) -> u64
+    @objc("playerWithPlayerItem:") fn player(c: Id, item: u64) -> u64
+    @objc("initWithPixelBufferAttributes:") fn init(o: Id, attributes: u64) -> u64
+    @objc("addOutput:") fn add_output(o: Id, output: u64)
+    @objc("setActionAtItemEnd:") fn at_end(o: Id, action: i64)
+    @objc("play") fn play(o: Id)
+    @objc("pause") fn pause(o: Id)
+    @objc("currentTime") fn now(o: Id) -> MediaTime
+    @objc("seekToTime:toleranceBefore:toleranceAfter:") fn seek(o: Id, move to: MediaTime, move before: MediaTime, move after: MediaTime)
+    @objc("hasNewPixelBufferForItemTime:") fn has_new(o: Id, move at: MediaTime) -> u8
+    @objc("copyPixelBufferForItemTime:itemTimeForDisplay:") fn take(o: Id, move at: MediaTime, shown: u64) -> u64
+}
+
+pub bundle Watching = { Filming, Playing }
+
+const STAY_AT_END: i64 = 1
+
+priv fn seconds(t: MediaTime) -> f64 { t.value.to_f64() / std.num.max(t.scale, 1).to_f64() }
+
+pub layer os.Playback.MacOs: os.Playback needs { Watching } {
+    fn open(g: os.Device, path: str, w: i32, h: i32, fps: i64) -> os.Player fails { os.Failed } {
+        let pool = Runtime.pool_push()
+        defer Runtime.pool_pop(pool)
+        let texture = make_texture(w, h)?
+        let url = Session.file(Session.url_class(), text(path))
+        let length = seconds(Movies.length(id(Movies.open_asset(Movies.asset_class(), url, 0))))
+        let item = Runtime.retain(Playing.item(Playing.item_class(), url))
+        let pictures = Playing.init(Sharing.alloc(Playing.output_class()), bgra_choices())
+        Playing.add_output(id(item), pictures)
+        let player = Runtime.retain(Playing.player(Playing.player_class(), item))
+        Playing.at_end(id(player), STAY_AT_END)
+        os.Player { macos: Player { player, item, pictures, fps, length }, texture, w, h }
+    }
+
+    fn play(p: os.Player) { Playing.play(id(p.macos.player)) }
+
+    fn pause(p: os.Player) { Playing.pause(id(p.macos.player)) }
+
+    fn seek(p: os.Player, frame: i64) {
+        let none = MediaTime { value: 0, scale: 1 }
+        Playing.seek(id(p.macos.player), MediaTime { value: frame * 2 + 1, scale: (p.macos.fps * 2).to_i32() }, none, none)
+    }
+
+    fn frame(p: os.Player) -> i64 { (seconds(Playing.now(id(p.macos.player))) * p.macos.fps.to_f64() + 0.01).to_i64() }
+
+    fn is_ended(p: os.Player) -> bool { seconds(Playing.now(id(p.macos.player))) >= p.macos.length - 0.5 / p.macos.fps.to_f64() }
+
+    fn update(p: os.Player) -> bool {
+        let pool = Runtime.pool_push()
+        defer Runtime.pool_pop(pool)
+        let now = Playing.now(id(p.macos.player))
+        if Playing.has_new(id(p.macos.pictures), now) == 0 { return false }
+        let pixels = Playing.take(id(p.macos.pictures), now, 0)
+        if pixels == 0 { return false }
+        copy_pixels(p.texture, 0, 0, pixels, geo.Rect { x: 0, y: 0, w: p.w, h: p.h })
+        release(pixels)
+        true
+    }
+
+    fn close(p: os.Player) {
+        Playing.pause(id(p.macos.player))
+        for part in [p.macos.player, p.macos.pictures, p.macos.item, p.texture] { release(part) }
+    }
+}
