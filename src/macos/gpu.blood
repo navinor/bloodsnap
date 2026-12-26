@@ -99,7 +99,7 @@ pub fn make_texture(w: i32, h: i32) -> u64 needs { Painting } fails { os.Failed 
 }
 
 pub fn copy_pixels(to: u64, x: i32, y: i32, from: u64, r: geo.Rect) needs { Painting } {
-    let _ = Graphics.lock(from, 0)
+    let _ = Graphics.lock(from, READ_ONLY)
     let _ = Graphics.lock(to, 0)
     let source = Graphics.base(from) + r.x.to_u64() * 4
     let dest = Graphics.base(to) + x.to_u64() * 4
@@ -107,7 +107,7 @@ pub fn copy_pixels(to: u64, x: i32, y: i32, from: u64, r: geo.Rect) needs { Pain
         let _ = Runtime.copy(dest + (y.to_u64() + row) * Graphics.pitch(to), source + (r.y.to_u64() + row) * Graphics.pitch(from), r.w.to_u64() * 4)
     }
     let _ = Graphics.unlock(to, 0)
-    let _ = Graphics.unlock(from, 0)
+    let _ = Graphics.unlock(from, READ_ONLY)
 }
 
 pub fn blacken(texture: u64) needs { Painting } {
