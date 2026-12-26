@@ -88,7 +88,7 @@ priv fn region_of(value: str) -> geo.Rect fails { Wrong } {
 }
 
 priv fn ends_like(path: str, kind: str) -> bool {
-    let name = std.path.file_name(path) ?? return false
+    let name = std.path.file_name_in(std.path.host_flavor(), path) ?? return false
     let n = name.len()
     if n <= kind.len() + 1 || name.byte(n - kind.len() - 1) != '.' { return false }
     for i in 0..kind.len() { if name.byte(n - kind.len() + i) | 0x20 != kind.byte(i) | 0x20 { return false } }
@@ -215,10 +215,11 @@ priv fn find(t: Target) -> Place needs { os.Screen } fails { os.Failed } {
 }
 
 priv fn full_path(out: str) -> str needs { std.sys.Fs } fails { os.Failed } {
-    let parent = std.path.parent(out) ?? "."
+    let here = std.path.host_flavor()
+    let parent = std.path.parent_in(here, out) ?? "."
     let dir = std.path.resolve(if parent.is_empty() { "." } else { parent }) ?? ""
     if !(std.sys.Fs.exists(dir) ?? false) { fail refuse("There is no folder $parent") }
-    os.join(dir, std.path.file_name(out) ?? fail refuse("$out is not a file name"))
+    os.join(dir, std.path.file_name_in(here, out) ?? fail refuse("$out is not a file name"))
 }
 
 priv fn window_picture(g: os.Device, source: os.Source) -> output.Image needs { app.Running } fails { os.Failed } {
@@ -301,7 +302,7 @@ priv fn make_film(r: Request) needs { app.Running, std.sys.Stdio } fails { os.Fa
     if filmed.is_err() { f.abandon() }
     os.pass(filmed)?
     let done = f.finish(g)?
-    let seconds = done.frames.to_f64() / done.fps.to_f64()
+    let seconds = (done.frames * 100 / done.fps).to_f64() / 100.0
     if done.frames < r.seconds * done.fps { std.sys.Stdio.eprintln("bsnap: The recording ended after $seconds seconds, because its window or screen is gone") }
     let size = gif.Size { w: done.w, h: done.h }
     let gif_part = part_of(path, "gif")

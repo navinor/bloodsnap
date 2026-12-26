@@ -64,3 +64,11 @@ test "a region belongs to the one screen it lies in, and is refused if it reache
 test "a window title can't break the list into more lines or columns" {
     assert one_line("a\nb\tc\r\nd") == "a b c  d"
 }
+
+test "a file in a folder that isn't there is refused before anything is captured" {
+    provide { std.sys.Host } {
+        assert (try full_path("a.png")).is_ok()
+        assert (try full_path(os.join("none", "a.png"))).is_err()
+        assert (try full_path(os.join(os.join("none", "more"), "a.png"))).is_err()
+    }
+}

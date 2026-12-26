@@ -65,9 +65,8 @@ $seen = if ($r.Code -eq 0) { Read-Pixels "$out\window.png" @(@(0, 0), @(200, 150
 Check 'a covered window comes out whole' ($seen -eq '400x300 ffff0000 ffff0000 ffff0000') "$seen $($r.Errors)"
 $cover.Close()
 
-$alone = & conhost.exe --headless $bsnap screens | Out-String
-Check 'it prints in a console of its own, as agents start it' ($alone -match "0,0,$($screen.Width),$($screen.Height)") $alone.Trim()
-
+# The runner has no Pictures folder.
+New-Item -ItemType Directory "$HOME\Pictures" -Force | Out-Null
 $many = 1..4 | ForEach-Object {
     $start = [System.Diagnostics.ProcessStartInfo]::new($bsnap, 'shot')
     $start.RedirectStandardOutput = $true

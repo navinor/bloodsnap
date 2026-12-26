@@ -149,15 +149,20 @@ def viewable():
     return False
 
 
-def processes():
+def copies():
     """Live copies of the app that belong to this test."""
-    count = 0
+    found = []
     for proc in Path("/proc").glob("[0-9]*"):
         try:
-            count += (proc / "exe").resolve() == EXE and str(HOME).encode() in (proc / "environ").read_bytes()
+            if (proc / "exe").resolve() == EXE and str(HOME).encode() in (proc / "environ").read_bytes():
+                found.append(int(proc.name))
         except OSError:
             pass
-    return count
+    return found
+
+
+def processes():
+    return len(copies())
 
 
 def again(*args):
@@ -756,11 +761,27 @@ def command_line():
     said, errors = p.communicate(timeout=60)
     made = json.loads(said)
     check("a window that closes ends the recording with its real length", p.returncode == 0 and 1 < made["seconds"] < 5 and abs(probe(made["path"])[1] - made["seconds"]) < 0.2 and b"ended after" in errors, f"{said.decode()} {errors.decode()}")
+    for made in OUT.iterdir():
+        made.chmod(0o644)
     left = [p.name for d in (OUT, folder, HOME / "Videos/Screen Recordings") for p in d.iterdir() if "part" in p.name]
     check("no part of a file and no process is left", left == [] and text("pgrep", "-x", "bsnap") == "", str(left))
 
+    for proc in copies():
+        os.kill(proc, 9)
+    launch()
+    begin((300, 200, 899, 599))
+    wait_until(recording, 15)
+    time.sleep(1)
+    temp = APP_DIR / "temp"
+    parts = [p.name for p in temp.iterdir()]
+    for proc in copies():
+        os.kill(proc, 9)
+    time.sleep(1.5)
+    launch()
+    check("the next start clears what a crashed recording left", len(parts) > 0 and list(temp.iterdir()) == [], str(parts))
+
     sh("xrandr", "--setmonitor", "left", "640/170x800/210+0+0", "none")
-    sh("xrandr", "--setmonitor", "*right", "640/170x800/210+640+0", "none")
+    sh("xrandr", "--setmonitor", "*right", "640/170x800/210+640+0", "screen")
     check("the main screen comes first", bsnap("screens")[1] == "1\t640,0,640,800\n2\t0,0,640,800\n", bsnap("screens")[1] + text("xrandr", "--listmonitors"))
     now = shot("00-two-screens")
     bsnap("shot", "--screen", "2", "-o", out)
