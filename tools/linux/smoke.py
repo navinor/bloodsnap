@@ -305,6 +305,15 @@ def preferences():
     check("it records at 30 fps", probe(path)[0]["video"]["r_frame_rate"] == "30/1")
     score = unlike(crop(before, 320, 270, 60, 60), crop_again(frame(path, 0, "12-first-frame"), 20, 20, 60, 60))
     check("the countdown is not in the first frame", score < 0.06, f"difference {score:.3f}")
+    again("--quit")
+    rude("shortcut")
+    launch()
+    shot("12-shortcut-moved")
+    keys("Return")
+    check("a shortcut that the desktop uses moves to a free key", "quick_key=Ctrl+Shift+PrtSc" in file.read_text())
+    keys("ctrl+shift+Print")
+    check("and the free key works", viewable())
+    keys("Escape")
 
 
 def small_window():

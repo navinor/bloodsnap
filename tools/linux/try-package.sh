@@ -12,7 +12,7 @@ if command -v apt-get >/dev/null; then
     apt-get install -y -qq --no-install-recommends /tmp/bloodsnap.deb >/dev/null
     exe=/usr/bin/bloodsnap
 else
-    dnf install -y -q libX11 libX11-xcb libxcb libXext libXrandr libXfixes libXcomposite cairo pango glib2 dbus-libs pulseaudio-libs ffmpeg-free >/dev/null
+    dnf install -y -q libX11 libX11-xcb libxcb libXext libXrandr libXfixes libXcomposite libXi cairo pango glib2 dbus-libs pulseaudio-libs ffmpeg-free >/dev/null
     tar -xzf "$dist"/*.tar.gz -C /opt
     exe=$(echo /opt/bloodsnap-*/bloodsnap)
 fi

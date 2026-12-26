@@ -1,5 +1,5 @@
-"""An app that behaves badly until it is killed. Usage: rude.py keyboard|pointer|paste
-It holds the keyboard or the pointer for itself, or asks for the copied picture and never reads it."""
+"""An app that behaves badly until it is killed. Usage: rude.py keyboard|pointer|paste|shortcut
+It holds the keyboard, the pointer or Print Screen for itself, or asks for the copied picture and never reads it."""
 import ctypes
 import sys
 import time
@@ -14,6 +14,12 @@ if sys.argv[1] == "keyboard":
     failed = x.XGrabKeyboard(d, root, 0, 1, 1, ctypes.c_ulong(0))
 elif sys.argv[1] == "pointer":
     failed = x.XGrabPointer(d, root, 0, 0, 1, 1, ctypes.c_ulong(0), ctypes.c_ulong(0), ctypes.c_ulong(0))
+elif sys.argv[1] == "shortcut":
+    # GNOME and Cinnamon grab their shortcuts this way.
+    xi = ctypes.CDLL("libXi.so.6")
+    xi.XIQueryVersion(d, ctypes.byref(ctypes.c_int(2)), ctypes.byref(ctypes.c_int(2)))
+    mask = (ctypes.c_uint64 * 2)(1 | 1 << 32, ctypes.cast(ctypes.c_char_p(b"\x04"), ctypes.c_void_p).value)
+    failed = xi.XIGrabKeycode(d, 1, x.XKeysymToKeycode(d, ctypes.c_ulong(0xFF61)), root, 1, 1, 0, mask, 1, (ctypes.c_int * 2)(0, 0))
 else:
     window = ctypes.c_ulong(x.XCreateSimpleWindow(d, root, 0, 0, 1, 1, 0, ctypes.c_ulong(0), ctypes.c_ulong(0)))
     selection, kind, into = (ctypes.c_ulong(x.XInternAtom(d, name, 0)) for name in (b"CLIPBOARD", b"image/png", b"RUDE"))

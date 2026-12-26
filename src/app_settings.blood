@@ -118,6 +118,30 @@ priv fn hear(mut a: App, keys: settings.Shortcut, down: bool) needs { Running } 
     set_shortcut(mut a, keys)
 }
 
+/// Registers the shortcuts at the start. On Linux, one that the desktop uses moves to a free key.
+pub fn start_shortcuts(mut a: App, desktop: str) needs { Running } {
+    let v = a.settings
+    let moved = ""
+    while os.Desktop.use_shortcuts(a.tray, v) is .Some(taken) {
+        let quick = taken == v.quick_key
+        let spare = if std.os.target() is .Linux { settings.spare_key(taken, quick) } else { Option<settings.Shortcut>.None }
+        let .Some(keys) = spare else {
+            let click = if std.os.target() is .MacOs { "Click the Bloodsnap icon in the menu bar" } else { "Right-click the Bloodsnap icon" }
+            complain(a, "${settings.shortcut_name(taken)} is already used by another app. $click and open Settings to pick another shortcut.")
+            return
+        }
+        v = settings.with_shortcut(v, quick, keys)
+    }
+    if v == a.settings { return }
+    for quick in [true, false] {
+        let old = if quick { a.settings.quick_key } else { a.settings.full_key }
+        let now = if quick { v.quick_key } else { v.full_key }
+        if old != now { moved.push("Your desktop uses ${settings.shortcut_name(old)}, so ${if quick { "quick copy" } else { "full capture" }} is now ${settings.shortcut_name(now)}.\n") }
+    }
+    let place = if desktop.contains("GNOME") { "Settings > Keyboard > View and Customize Shortcuts > Screenshots" } else { "your desktop's keyboard settings" }
+    if store(mut a, v) { complain(a, "${moved}To use the old key, turn it off in $place, then pick it in Bloodsnap's settings.") }
+}
+
 pub fn set_shortcut(mut a: App, keys: settings.Shortcut) needs { Running } {
     let .Some(.Shortcut { quick, .. }) = a.listening else { return }
     if !settings.is_usable(keys) { return }
