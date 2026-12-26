@@ -164,9 +164,9 @@ pub fn stop_recording(mut a: App) needs { Running } fails { os.Failed, std.sys.I
     let .Some(held) = a.recorder.take() else { return }
     let r = held
     close_surfaces(mut a)
-    if r.latest == 0 {
+    if r.frames == 0 {
         r.abandon()
-        std.sys.Fs.remove(r.path)?
+        let _ = remove_quiet(r.path)
         close(mut a)
         return
     }

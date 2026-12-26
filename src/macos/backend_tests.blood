@@ -577,3 +577,29 @@ test "a region cut out by macOS has the same pixels as a copied one, and is blac
         }
     }
 }
+
+@tag("macos")
+@tag("displays")
+test "a recording that ends with a picture but before its first frame closes without an error or a file" {
+    provide { std.sys.Host, std.Unsafe } {
+        let dir = std.r#test.TempDir.with_prefix("bloodsnap")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        provide { Backend } {
+            let g = os.Gpu.open()?
+            let path = "${dir.path()}/clip.mp4"
+            let d = displays()[0]
+            let r = record.start(g, .Monitor(d.id.to_u64()), geo.Rect { x: 200, y: 240, w: 400, h: 300 }, path, settings.Values {})?
+            let until = ticks() + 10 * SECOND
+            while r.latest == 0 {
+                assert ticks() < until
+                r.warmup(g)?
+                let _ = Time.pause(5000)
+            }
+            assert r.frames == 0
+            let a = app.App { g, recorder: .Some(r), mode: .Record }
+            app.stop_recording(mut a)?
+            assert a.mode == .Idle && a.recorder.is_none() && a.clip.is_none() && !std.sys.Fs.exists(path)?
+            os.Gpu.close(g)
+        }
+    }
+}
