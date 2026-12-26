@@ -85,10 +85,7 @@ pub layer os.Screen.Windows: os.Screen needs { capture.Capturing } {
     }
     fn monitor_at(p: geo.Point) -> os.Monitor {
         let handle = Api.monitor_at((p.y.to_u32().to_u64() << 32) | p.x.to_u32().to_u64(), 2)
-        let none = Bounds { l: 0, t: 0, r: 0, b: 0 }
-        let info = MonitorInfo { size: 40, monitor: none, work: none, flags: 0 }
-        let _ = Api.monitor_info(handle, mut info)
-        let m = info.monitor
+        let m = if monitor_info(handle) is .Some(info) { info.monitor } else { Bounds { l: 0, t: 0, r: 0, b: 0 } }
         os.Monitor { handle, area: geo.Rect { x: m.l, y: m.t, w: m.r - m.l, h: m.b - m.t } }
     }
     fn still(g: os.Device, monitor: u64, hdr: bool) -> os.Still fails { os.Failed } { capture.best(g.win, monitor, hdr)? }
@@ -102,6 +99,7 @@ pub layer os.Screen.Windows: os.Screen needs { capture.Capturing } {
     }
     fn pace(s: os.Session, fps: i64) { s.win.pace(fps) }
     fn newest(s: os.Session, g: os.Device, area: geo.Rect) -> Option<u64> fails { os.Failed } { s.win.newest(g.win, area)? }
+    fn has_ended(s: os.Session) -> bool { s.win.has_ended() }
     fn stop(s: os.Session) { s.win.close() }
 }
 
@@ -190,6 +188,7 @@ pub layer os.Clipboard.Windows: os.Clipboard needs { output.Saving } {
     fn encode_png(pixels: Vec<u8>, w: i32, h: i32, deep: bool) -> Vec<u8> fails { os.Failed } { output.encode_png(pixels, w, h, deep)? }
     fn copy_image(owner: Option<os.Surface>, image: output.Image) fails { os.Failed } { output.to_clipboard(hwnd_of(owner), image)? }
     fn copy_file(owner: Option<os.Surface>, path: str) -> bool { output.file_to_clipboard(hwnd_of(owner), path) }
+    fn copied_file() -> str { output.copied_file() }
 }
 
 pub layer os.Worker.Windows: os.Worker needs { Api } {
