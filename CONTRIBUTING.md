@@ -192,6 +192,7 @@ A borderless window that stays above everything, isn't in the taskbar, and has p
 | `newest(s, g, area) -> Option<u64>` | Never waits. The newest frame since the last call as a new texture of `area`'s size, or `.None`, also after the capture has ended. `area` is relative to the source. Fill parts outside the source with opaque black. The caller releases it. |
 | `has_ended(s) -> bool` | True once the system has ended the capture, for example because the monitor is gone. The recording then ends as if the person had pressed Stop. The default body returns false. |
 | `films_overlays() -> bool` | True if `show_quietly` can't keep our windows out of a recording. The recording then has no border inside its region, and no bar unless there is room outside. The default body returns false. |
+| `stop_hint() -> str` | One line under the countdown of a recording without a bar: how to stop it. The default body returns an empty text. |
 | `stop(s)` | |
 
 Handles from `Monitor` and `Window` must work in another process too, because the recorder is a second process.

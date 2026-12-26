@@ -36,7 +36,7 @@ const NEW_FILE: i32 = 0x8_0241
 /// A `spa_pod` that asks for raw video as BGRx: https://docs.pipewire.org/page_spa_pod.html
 const WANTED_FORMAT: [u32; 22] = [80, 15, 0x4_0003, 3, 1, 0, 4, 3, 2, 0, 2, 0, 4, 3, 1, 0, 0x2_0001, 0, 4, 3, 8, 0]
 
-pub bundle Casting = { Eventful, Pipe, std.sys.Env, std.sys.Fs }
+pub bundle Casting = { Eventful, Pipe, std.sys.Env, std.sys.Fs, std.sys.Process }
 
 priv fn part(c: Cast, name: std.ffi.CStr) -> u64 needs { C } { C.symbol(c.library, name) }
 
@@ -56,11 +56,22 @@ pub fn share_screen(area: geo.Rect) -> Cast needs { Casting } fails { os.Failed 
             .Err(e) => if e.what.is_empty() { fail os.Failed { what: "", code: 0 } }
         }
     }
-    if !has_bar(s) { alert("GNOME records every window, so this recording has no bar. To stop it:\n\n${std.sys.Env.var(STOP_WAY) ?? ""}\n\nOr click the orange button in GNOME's top bar.") }
+    if !has_bar(s) { alert("GNOME records every window, so this recording has no bar. To stop it:\n\n${stop_way()}\n\nOr click the orange button in GNOME's top bar.") }
     if try_share(library, area, kept, "")? is .Some(c) { return shown_again(c) }
     alert("That is a different screen. The recording needs ${name_of(area)}")
     if try_share(library, area, kept, "")? is .Some(c) { return shown_again(c) }
     fail os.Failed { what: "Nothing was recorded, because the recording needs ${name_of(area)}", code: 0 }
+}
+
+priv fn stop_way() -> str needs { std.sys.Env, std.sys.Process } {
+    let key = std.sys.Env.var(STOP_KEY) ?? ""
+    if !key.is_empty() { return key }
+    "Press your shortcut for a full capture or a quick copy, or run ${std.sys.Process.self_path() ?? "bloodsnap"} --copy"
+}
+
+pub fn stop_hint() -> str needs { std.sys.Env } {
+    let key = std.sys.Env.var(STOP_KEY) ?? ""
+    if key.is_empty() { "Click the orange button in GNOME's top bar to stop" } else { "$key to stop" }
 }
 
 priv fn has_bar(s: State) -> bool {
@@ -127,13 +138,19 @@ priv fn try_share(library: u64, area: geo.Rect, kept: str, token: str) -> Option
     Dbus.drop_message(streams)
     if code == CANCELLED { fail os.Failed { what: "", code: 0 } }
     if source.node == 0 { fail os.Failed { what: "GNOME didn't allow the recording", code: 0 } }
-    if source.area != area {
+    if source.area != area && in_pixels(source.area, display_scale(Memory.get().x)) != area {
         close_bus(c)
         return .None
     }
     let out = open_stream(library, c, source.node, open_remote(c, session)?)?
     keep_token(kept, next)
     .Some(out)
+}
+
+/// Newer versions of GNOME give the place of a screen in scaled units, and XWayland's are pixels.
+pub fn in_pixels(r: geo.Rect, scale: f32) -> geo.Rect {
+    let k = scale.round().to_i32()
+    geo.Rect { x: r.x * k, y: r.y * k, w: r.w * k, h: r.h * k }
 }
 
 priv fn open_stream(library: u64, c: u64, node: u32, fd: i32) -> Cast needs { Casting } fails { os.Failed } {
@@ -261,11 +278,15 @@ priv fn frame_in(buffer: u64) -> Option<CastFrame> needs { std.Unsafe } {
 pub fn newest_shared(live: Live, area: geo.Rect) -> Option<u64> needs { Casting } fails { os.Failed } {
     let f = take_frame(live.cast) ?? return .None
     defer give_back(live.cast, f)
-    if f.w != live.area.w || f.h != live.area.h { return .None }
     let out = new_image(area.w, area.h, RGB)?
+    let pen = Cairo.create(out)
     let whole = Cairo.image_over(f.pixels, RGB, f.w, f.h, f.stride)
-    copy_part(out, 0, 0, whole, area)
+    // XWayland has one scale for all screens, so the picture of a screen with a smaller one has fewer pixels.
+    let k = f.w.to_f64() / live.area.w.to_f64()
+    let from = Area { x: area.x.to_f64() * k, y: area.y.to_f64() * k, w: area.w.to_f64() * k, h: area.h.to_f64() * k }
+    draw_picture(pen, whole, Area { x: 0.0, y: 0.0, w: area.w.to_f64(), h: area.h.to_f64() }, from, false)
     Cairo.drop_surface(whole)
+    Cairo.destroy(pen)
     .Some(out)
 }
 

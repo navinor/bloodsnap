@@ -308,12 +308,8 @@ priv fn remember_key(from: Cursor) needs { Memory, Bus } {
     }
 }
 
-/// How to stop a recording that has no bar.
-pub fn stop_way() -> str needs { Memory, std.Unsafe } {
-    let s = Memory.get()
-    if s.stop_key != 0 { return text_at(s.stop_key).replace("<", "").replace(">", "+") }
-    "Press your shortcut for a full capture or a quick copy, or run ${text_at(s.own_path)} --copy"
-}
+/// The key that stops a recording, such as "Press Control+Print", if the desktop told us.
+pub fn stop_key() -> str needs { Memory, std.Unsafe } { text_at(Memory.get().stop_key).replace("<", "").replace(">", "+") }
 
 pub fn shortcut_help() -> str needs { Memory, std.Unsafe } {
     let s = Memory.get()

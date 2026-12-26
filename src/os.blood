@@ -147,6 +147,8 @@ pub service Screen {
     fn stop(s: Session)
     /// Whether our own windows show up in recordings.
     fn films_overlays() -> bool { false }
+    /// How to stop a recording that has no bar, for the countdown.
+    fn stop_hint() -> str { "" }
 }
 
 pub service Video {

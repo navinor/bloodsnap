@@ -120,6 +120,7 @@ pub layer os.Screen.Linux: os.Screen needs { Capturing, Bus, std.sys.Fs } {
     fn stop(s: os.Session) { stop_capture() }
     fn has_ended(s: os.Session) -> bool { is_cast_over(Memory.get().live.cast) }
     fn films_overlays() -> bool { Memory.get().wayland }
+    fn stop_hint() -> str { stop_hint() }
 }
 
 pub layer os.Desktop.Linux: os.Desktop needs { Eventful, Running, XCallbacks, std.sys.Env, std.sys.Fs, std.sys.Process } {
