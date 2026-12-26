@@ -104,18 +104,42 @@ pub fn to_clipboard(hwnd: u64, image: Image) needs { Saving } fails { os.Failed 
     let _ = win.Api.close_clipboard()
 }
 
+pub fn file_list(path: str) -> u64 needs { win.Api, std.Unsafe } {
+    let wide = win.wide(path)
+    let bytes = wide.len() * 2
+    let mem = win.Api.global_alloc(2, 20 + bytes + 2)
+    let at = win.Api.global_lock(mem)
+    std.ffi.MutPtr.from_raw<DropFiles>(at).write(DropFiles {})
+    for i in 0..wide.len() { std.ffi.MutPtr.from_raw<u16>(at + 20).write_at(i, wide[i]) }
+    std.ffi.MutPtr.from_raw<u16>(at + 20).write_at(wide.len(), 0)
+    let nul: [u8; 2] = [0; 2]
+    win.Api.copy_out(at + 20 + bytes, nul, 2)
+    let _ = win.Api.global_unlock(mem)
+    mem
+}
+
+pub fn first_file(list: u64) -> str needs { win.Api } {
+    let path = Vec.filled<u16>(32768, 0)
+    let n = win.Api.dropped_file(list, 0, mut path, 32768)
+    std.sys.utf16_to_utf8(path.slice(0, n.to_u64())) ?? ""
+}
+
+pub fn copied_file() -> str needs { win.Api } {
+    let tries: u64 = 0
+    while win.Api.open_clipboard(0) == 0 {
+        tries += 1
+        if tries > 40 { return "" }
+        win.Api.sleep(5)
+    }
+    let list = win.Api.get_clipboard(15)
+    let path = if list == 0 { "" } else { first_file(list) }
+    let _ = win.Api.close_clipboard()
+    path
+}
+
 pub fn file_to_clipboard(hwnd: u64, path: str) -> bool needs { win.Api, com.Call, std.Unsafe } {
     try {
-        let wide = win.wide(path)
-        let bytes = wide.len() * 2
-        let mem = win.Api.global_alloc(2, 20 + bytes + 2)
-        let at = win.Api.global_lock(mem)
-        std.ffi.MutPtr.from_raw<DropFiles>(at).write(DropFiles {})
-        for i in 0..wide.len() { std.ffi.MutPtr.from_raw<u16>(at + 20).write_at(i, wide[i]) }
-        std.ffi.MutPtr.from_raw<u16>(at + 20).write_at(wide.len(), 0)
-        let nul: [u8; 2] = [0; 2]
-        win.Api.copy_out(at + 20 + bytes, nul, 2)
-        let _ = win.Api.global_unlock(mem)
+        let mem = file_list(path)
         let tries: u64 = 0
         while win.Api.open_clipboard(hwnd) == 0 {
             tries += 1

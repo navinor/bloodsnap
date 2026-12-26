@@ -190,6 +190,7 @@ pub layer os.Clipboard.Windows: os.Clipboard needs { output.Saving } {
     fn encode_png(pixels: Vec<u8>, w: i32, h: i32, deep: bool) -> Vec<u8> fails { os.Failed } { output.encode_png(pixels, w, h, deep)? }
     fn copy_image(owner: Option<os.Surface>, image: output.Image) fails { os.Failed } { output.to_clipboard(hwnd_of(owner), image)? }
     fn copy_file(owner: Option<os.Surface>, path: str) -> bool { output.file_to_clipboard(hwnd_of(owner), path) }
+    fn copied_file() -> str { output.copied_file() }
 }
 
 pub layer os.Worker.Windows: os.Worker needs { Api } {
