@@ -96,10 +96,41 @@ jobs:
     if: github.ref_type == 'tag'
     uses: ./.github/workflows/linux.yml
 
+  # The tests on virtual Macs are slow and uneven, so they run in macos.yml and a release doesn't wait for them.
   macos:
     if: github.ref_type == 'tag'
-    uses: ./.github/workflows/macos.yml
-    secrets: inherit
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Blood
+        run: |
+          version=$(sed -n 's/.*toolchain: "\([0-9.]*\)".*/\1/p' package.blood)
+          curl -fsSL "https://raw.githubusercontent.com/anomalyco/blood/v$version/tools/install/install.sh" -o "$RUNNER_TEMP/install.sh"
+          sh "$RUNNER_TEMP/install.sh" --version "$version"
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+          echo "BLOOD_DB=$HOME/blood-store" >> "$GITHUB_ENV"
+
+      - name: Package
+        env:
+          MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+        run: bash tools/macos/package.sh
+
+      # With another signature, everyone would have to give the screen permission again.
+      - name: Check the signature
+        run: |
+          codesign --verify --deep --strict dist/Bloodsnap.app
+          codesign -d -r- dist/Bloodsnap.app | grep -i 'certificate leaf = H"827F92F47C7F9874A0652273A1FE054FA528BAFF"'
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bloodsnap-macos
+          path: dist/*.zip
+          retention-days: 7
 
   release:
     if: github.ref_type == 'tag'
@@ -120,7 +151,7 @@ jobs:
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: bloodsnap-macos-15
+          name: bloodsnap-macos
           path: dist
 
       - name: Write checksums
