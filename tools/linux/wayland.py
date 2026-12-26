@@ -437,7 +437,7 @@ def custom():
     folder.mkdir()
     shutil.copy(EXE, folder)
     for name, binding in (("copy", "<Control><Shift>Print"), ("screenshot", "<Control>Print")):
-        for field, value in (("name", name), ("command", f"'{folder}/bloodsnap' --{name}"), ("binding", binding)):
+        for field, value in (("name", name), ("command", f"\"'{folder}/bloodsnap' --{name}\""), ("binding", binding)):
             sh("gsettings", "set", f"{schema}.custom-keybinding:{CUSTOM_KEYS}{name}/", field, value)
     sh("gsettings", "set", schema, "custom-keybindings", f"['{CUSTOM_KEYS}copy/', '{CUSTOM_KEYS}screenshot/']")
     subprocess.Popen(["/usr/libexec/gsd-media-keys"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

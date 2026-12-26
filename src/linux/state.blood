@@ -19,6 +19,7 @@ pub struct State {
     cursor: os.Cursor = .Arrow
     bus: u64 = 0
     portal: u64 = 0
+    unasked: u64 = 0
     own_path: u64 = 0
     live: Live = Live {}
     backdrop: Backdrop = Backdrop {}
