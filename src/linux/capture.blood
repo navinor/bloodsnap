@@ -6,7 +6,7 @@ pub struct Backdrop { picture: u64 = 0, area: geo.Rect = geo.Rect { x: 0, y: 0, 
 
 /// What a running capture remembers between frames.
 @derive(Copy)
-pub struct Live { source: u64 = 0, top: u64 = 0, area: geo.Rect = geo.Rect { x: 0, y: 0, w: 0, h: 0 }, shared: Shared = Shared {}, redirected: bool = false, gap: i64 = 0, last: i64 = 0, cast: Cast = Cast {} }
+pub struct Live { source: u64 = 0, top: u64 = 0, area: geo.Rect = geo.Rect { x: 0, y: 0, w: 0, h: 0 }, shared: Shared = Shared {}, redirected: bool = false, gap: i64 = 0, last: i64 = 0, cast: Cast = Cast {}, waiting_since: i64 = 0 }
 
 @derive(Copy)
 @repr(C)
@@ -24,6 +24,7 @@ pub bundle Capturing = { Casting, Composite }
 const ALL_PLANES: u64 = 0xffff_ffff_ffff_ffff
 const ALL_DESKTOPS: u64 = 0xffff_ffff
 const AUTOMATIC: i32 = 0
+const FIRST_PICTURE: i64 = 50_000_000
 const INPUT_OUTPUT: i32 = 1
 const DEEP: i32 = 30
 const RGB30: i32 = 5
@@ -178,7 +179,7 @@ pub fn start_capture(source: os.Source) -> os.Session needs { Capturing } fails 
     if s.wayland {
         let cast = share_screen(area)?
         let now = Memory.get()
-        now.live = Live { area, cast }
+        now.live = Live { area, cast, waiting_since: ticks() }
         Memory.set(now)
         return os.Session { w: area.w, h: area.h }
     }
@@ -212,8 +213,13 @@ pub fn newest(area: geo.Rect) -> Option<u64> needs { Capturing } fails { os.Fail
     let now = ticks()
     if now - s.live.last < s.live.gap { return .None }
     if s.wayland {
-        let out = newest_shared(s.live, area)? ?? return .None
+        let out = newest_shared(s.live, area)? ?? {
+            let since = s.live.waiting_since
+            if since != 0 && (now - since > FIRST_PICTURE || is_stream_dead(s.live.cast)) { fail os.Failed { what: "GNOME shared the screen, but no picture of it came. Nothing was recorded", code: 0 } }
+            return .None
+        }
         s.live.last = now
+        s.live.waiting_since = 0
         Memory.set(s)
         return .Some(out)
     }

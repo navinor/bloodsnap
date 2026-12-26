@@ -120,3 +120,41 @@ test "a shared screen is found in pixels and in scaled units, and another screen
     assert !is_same_screen(small, big, [small, big])
     assert !is_same_screen(geo.Rect { x: 0, y: 0, w: 0, h: 0 }, left, all)
 }
+
+priv fn made_buffer(offset: u32, size: u32, stride: i32, flags: i32, room: u32, n: u32) -> u64 needs { C, std.Unsafe } {
+    let at = C.allocate(1, 128)
+    std.ffi.MutPtr.from_raw<u64>(at).write(at + 8)
+    std.ffi.MutPtr.from_raw<u32>(at + 12).write(n)
+    std.ffi.MutPtr.from_raw<u64>(at + 24).write(at + 32)
+    std.ffi.MutPtr.from_raw<u32>(at + 52).write(room)
+    std.ffi.MutPtr.from_raw<u64>(at + 56).write(1000)
+    std.ffi.MutPtr.from_raw<u64>(at + 64).write(at + 72)
+    std.ffi.MutPtr.from_raw<u32>(at + 72).write(offset)
+    std.ffi.MutPtr.from_raw<u32>(at + 76).write(size)
+    std.ffi.MutPtr.from_raw<i32>(at + 80).write(stride)
+    std.ffi.MutPtr.from_raw<i32>(at + 84).write(flags)
+    at
+}
+
+@tag("linux")
+test "a frame is read at its rows, also when a graphics card pads them, and never past its memory" {
+    provide { C, std.Unsafe } {
+        let full: u32 = 5632 * 768
+        let padded = rows_in(made_buffer(0, full, 5632, 0, full, 1), 1366, 768)
+        assert padded is .Some(_)
+        if padded is .Some(r) {
+            assert r.stride == 5632
+            assert r.pixels == 1000
+        }
+        let moved = rows_in(made_buffer(64, full, 5632, 0, full + 64, 1), 1366, 768)
+        assert moved is .Some(_)
+        if moved is .Some(r) { assert r.pixels == 1064 }
+        assert rows_in(made_buffer(64, full, 5632, 0, full, 1), 1366, 768).is_none()
+        assert rows_in(made_buffer(0, full, 5632, 0, full - 1, 1), 1366, 768).is_none()
+        assert rows_in(made_buffer(0, 0, 5632, 0, full, 1), 1366, 768).is_none()
+        assert rows_in(made_buffer(0, full, 5632, 1, full, 1), 1366, 768).is_none()
+        assert rows_in(made_buffer(0, full, 5632, 2, full, 1), 1366, 768).is_none()
+        assert rows_in(made_buffer(0, full, 5632, 0, full, 0), 1366, 768).is_none()
+        for stride in [0i32, -5632, 5460, 5630] { assert rows_in(made_buffer(0, full, stride, 0, full, 1), 1366, 768).is_none() }
+    }
+}

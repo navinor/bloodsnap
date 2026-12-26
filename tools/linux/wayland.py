@@ -1,5 +1,6 @@
 """Drives the real app on GNOME on Wayland, with input through GNOME itself. wayland.sh starts the desktop. Usage: wayland.py OUTDIR PART"""
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -384,6 +385,15 @@ def start_with_key():
     return has_key
 
 
+def cpu(pid, seconds):
+    """How much of one processor core a process takes, in percent."""
+    def used():
+        return sum(map(int, Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[11:13]))
+    before = used()
+    time.sleep(seconds)
+    return (used() - before) / os.sysconf("SC_CLK_TCK") / seconds * 100
+
+
 def full():
     """Every window of ours would be in the recording of a whole screen, so there is no bar."""
     allow("yes")
@@ -404,7 +414,8 @@ def full():
     share()
     check("it has no bar", not bar(), bar())
     shot("recording")
-    time.sleep(3)
+    busy = cpu(text("pgrep", "-n", "-x", "bloodsnap"), 4)
+    check("the recorder rests between the frames", busy < 60, f"{busy:.0f} % of a core")
     stop_in_gnome()
     check("GNOME's Stop opens the trim window", trimming(), f"{windows()} {videos()}")
     time.sleep(1)
@@ -473,8 +484,8 @@ def again_quietly():
         asked = record_region()
         check("the next recording asks nothing", not asked and bar(), bar())
         time.sleep(3.5)
-        again("--copy")
-        check("and works", trimming())
+        again(("--copy", "--screenshot")[i])
+        check(f"and {('--copy', '--screenshot')[i]} stops it", trimming())
         keys("Escape")
         keys("Escape")
         wait_until(lambda: processes() == 1)
@@ -502,6 +513,42 @@ def paused():
     shot("trim")
     length = about(videos()[0])[1]
     check("with what was recorded before the pause", 1.5 < length < 6, length)
+
+
+def cut():
+    """PipeWire goes away during a recording."""
+    allow("yes")
+    start_quietly()
+    record_region()
+    share()
+    time.sleep(2)
+    sh("pkill", "-9", "-x", "pipewire")
+    check("the trim window opens", trimming(), f"{windows()} {videos()}")
+    time.sleep(1)
+    shot("trim")
+    length = about(videos()[0])[1]
+    check("with what was recorded", 1.5 < length < 6, length)
+
+
+def blank():
+    """The stream never gives a picture."""
+    global EXE
+    allow("yes")
+    copy = HOME / "bloodsnap"
+    code = Path(EXE).read_bytes()
+    asks, never = b"pw_stream_dequeue_buffer", b"sched_yield"
+    copy.write_bytes(code.replace(asks, never.ljust(len(asks), b"\0")))
+    check("this Bloodsnap gets no frames", code.count(asks) == 1)
+    copy.chmod(0o755)
+    EXE = str(copy)
+    start_quietly()
+    record_region()
+    share()
+    check("a message says that no picture came", wait_until(message, 6), windows())
+    time.sleep(0.5)
+    shot("message")
+    keys("Return")
+    check("and nothing is left", wait_until(lambda: processes() == 1) and not windows() and not videos(), f"{windows()} {videos()}")
 
 
 def edge():
@@ -548,6 +595,16 @@ def other_screen():
     check("the right one is recorded", bar() and not message(), f"{bar()} {windows()}")
     again("--copy")
     check("and opens in the trim window", trimming())
+    keys("Escape")
+    keys("Escape")
+    wait_until(lambda: processes() == 1)
+    next((HOME / ".local/share/Bloodsnap").glob("screen *")).write_text("6b1f4f0e-5a0f-4b5e-9c0e-0123456789ab")
+    check("with an old permission GNOME asks", record_region())
+    time.sleep(1.5)
+    click(757, 420)
+    time.sleep(0.5)
+    click(925, 189)
+    check("and the message about the wrong screen comes too", wait_until(message) and said(rb"screen 1 from the left, with 1280 x 800"), windows())
 
 
 def pace():
@@ -652,8 +709,6 @@ def region():
     before = crop(screen, 200, 80, 600, 400, "before")
     first, last = likeness(video, ["-ss", "0"], before, "first"), likeness(video, ["-sseof", "-0.3"], before, "last")
     check("the first and the last frame show the region", first < 0.01 and last < 0.01, f"{first:.4f} {last:.4f}")
-    moved = likeness(video, ["-ss", str(length - 2)], before, "moved")
-    print("DIAG pointer", moved, flush=True)
     keys("Escape")
     keys("Escape")
     check("one Bloodsnap is left", wait_until(lambda: processes() == 1), processes())
@@ -901,7 +956,7 @@ def portal_refused():
 
 
 ALL = {
-    "region": region, "cancelled": cancelled, "full": full, "again_quietly": again_quietly, "paused": paused, "edge": edge, "other_screen": other_screen, "pace": pace, "missing": missing, "hint": hint, "sound": sound,
+    "region": region, "cancelled": cancelled, "full": full, "again_quietly": again_quietly, "paused": paused, "edge": edge, "other_screen": other_screen, "pace": pace, "missing": missing, "cut": cut, "blank": blank, "hint": hint, "sound": sound,
     "question": question, "question_alone": question, "denied": denied, "denied_alone": denied, "gone": lambda: gone(1), "gone_left": lambda: gone(0), "follows": follows, "nameless_alone": nameless, "cold": cold, "refused": refused, "screenshots": screenshots, "two": lambda: screenshots((1600, 900, 1280, 0)),
     "double": lambda: scaled(2.0, True), "fraction": lambda: scaled(1.25, False), "custom": custom, "portal": portal, "portal_refused": portal_refused,
 }

@@ -282,6 +282,8 @@ pub fn read_portal(c: u64) needs { Eventful } {
     s.portal = 0
     C.free(s.unasked)
     s.unasked = 0
+    C.free(s.stop_key)
+    s.stop_key = 0
     Memory.set(s)
     close_bus(c)
     if refused { alert(shortcut_help()) }
