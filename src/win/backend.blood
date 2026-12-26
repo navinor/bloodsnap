@@ -85,11 +85,7 @@ pub layer os.Screen.Windows: os.Screen needs { capture.Capturing } {
     }
     fn monitor_at(p: geo.Point) -> os.Monitor {
         let handle = Api.monitor_at((p.y.to_u32().to_u64() << 32) | p.x.to_u32().to_u64(), 2)
-        let none = Bounds { l: 0, t: 0, r: 0, b: 0 }
-        let info = MonitorInfo { size: 40, monitor: none, work: none, flags: 0 }
-        let _ = Api.monitor_info(handle, mut info)
-        let m = info.monitor
-        os.Monitor { handle, area: geo.Rect { x: m.l, y: m.t, w: m.r - m.l, h: m.b - m.t } }
+        os.Monitor { handle, area: monitor_area(handle) ?? geo.Rect { x: 0, y: 0, w: 0, h: 0 } }
     }
     fn still(g: os.Device, monitor: u64, hdr: bool) -> os.Still fails { os.Failed } { capture.best(g.win, monitor, hdr)? }
     fn windows(screen: geo.Rect) -> Vec<windows.Window> { windows.list(screen) }
@@ -102,6 +98,7 @@ pub layer os.Screen.Windows: os.Screen needs { capture.Capturing } {
     }
     fn pace(s: os.Session, fps: i64) { s.win.pace(fps) }
     fn newest(s: os.Session, g: os.Device, area: geo.Rect) -> Option<u64> fails { os.Failed } { s.win.newest(g.win, area)? }
+    fn has_ended(s: os.Session) -> bool { s.win.has_ended() }
     fn stop(s: os.Session) { s.win.close() }
 }
 

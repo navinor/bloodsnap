@@ -41,6 +41,14 @@ pub fn read_wide(p: u64) -> str needs { std.Unsafe } {
     std.sys.utf16_to_utf8(units) ?? ""
 }
 
+pub fn monitor_area(handle: u64) -> Option<geo.Rect> needs { Api } {
+    let none = Bounds { l: 0, t: 0, r: 0, b: 0 }
+    let info = MonitorInfo { size: 40, monitor: none, work: none, flags: 0 }
+    if Api.monitor_info(handle, mut info) == 0 { return .None }
+    let m = info.monitor
+    .Some(geo.Rect { x: m.l, y: m.t, w: m.r - m.l, h: m.b - m.t })
+}
+
 pub fn now() -> i64 needs { Api } {
     let n: i64 = 0
     let f: i64 = 0
