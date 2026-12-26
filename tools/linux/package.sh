@@ -37,7 +37,7 @@ Depends: libc6 (>= 2.34), libx11-6, libx11-xcb1, libxcb1, libxext6, libxrandr2, 
 Description: Screenshots and screen recording for X11
  Press Print Screen, drag, and the picture is on your clipboard.
  Press Ctrl+Print Screen to mark it up or to record the screen.
- The bsnap command does it for scripts and AI agents.
+ The bsnap command does it from a terminal, for people and agents.
 EOF
 dpkg-deb --root-owner-group --build "$deb" "dist/bloodsnap_${version}_amd64.deb"
 

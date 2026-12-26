@@ -26,7 +26,8 @@ pub struct Film { path: str, width: i32, height: i32, seconds: f64 }
 
 const LONGEST: i64 = 600
 const PATIENCE: i64 = 100_000_000
-const HELP: str = r#"bsnap takes screenshots and records the screen without asking anyone. It is the command line of Bloodsnap.
+const HELP: str = r#"bsnap takes screenshots and records the screen from a terminal or a script.
+It is the command line of Bloodsnap, for people and agents.
 
   bsnap screens                      list the screens
   bsnap windows                      list the open windows, front to back on each screen
