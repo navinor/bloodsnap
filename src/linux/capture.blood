@@ -19,7 +19,7 @@ pub extern service Composite {
     fn pointer(d: u64) -> u64 = "XFixesGetCursorImage"
 }
 
-pub bundle Capturing = { Eventful, Composite, Pipe }
+pub bundle Capturing = { Casting, Composite }
 
 const ALL_PLANES: u64 = 0xffff_ffff_ffff_ffff
 const ALL_DESKTOPS: u64 = 0xffff_ffff

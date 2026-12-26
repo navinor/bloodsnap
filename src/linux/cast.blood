@@ -30,11 +30,13 @@ const CONNECT_AND_MAP: u32 = 5
 const CORRUPTED: i32 = 1
 const POINTER_IN_PICTURE: i64 = 2
 const CANCELLED: u64 = 1
+const UNTIL_REVOKED: i64 = 2
+const NEW_FILE: i32 = 0x8_0241
 
 /// A `spa_pod` that asks for raw video as BGRx: https://docs.pipewire.org/page_spa_pod.html
 const WANTED_FORMAT: [u32; 22] = [80, 15, 0x4_0003, 3, 1, 0, 4, 3, 2, 0, 2, 0, 4, 3, 1, 0, 0x2_0001, 0, 4, 3, 8, 0]
 
-pub bundle Casting = { Eventful, Pipe }
+pub bundle Casting = { Eventful, Pipe, std.sys.Env, std.sys.Fs }
 
 priv fn part(c: Cast, name: std.ffi.CStr) -> u64 needs { C } { C.symbol(c.library, name) }
 
@@ -45,10 +47,36 @@ pub fn share_screen(area: geo.Rect) -> Cast needs { Casting } fails { os.Failed 
     let s = Memory.get()
     for p in s.shown { if p.window != 0 { let _ = X.unmap(s.x.raw, p.window) } }
     let _ = X.sync(s.x.raw, 0)
-    if try_share(library, area)? is .Some(c) { return shown_again(c) }
+    let kept = "${user_folder(.AppData)?}/Bloodsnap/screen ${area.x} ${area.y} ${area.w} ${area.h}"
+    let token = std.sys.Fs.read_text(kept) ?? ""
+    if !token.is_empty() {
+        let _ = try std.sys.Fs.remove(kept)
+        match try try_share(library, area, kept, token) {
+            .Ok(found) => if found is .Some(c) { return shown_again(c) }
+            .Err(e) => if e.what.is_empty() { fail os.Failed { what: "", code: 0 } }
+        }
+    }
+    if !has_bar(s) { alert("GNOME records every window, so this recording has no bar. To stop it:\n\n${std.sys.Env.var(STOP_WAY) ?? ""}\n\nOr click the orange button in GNOME's top bar.") }
+    if try_share(library, area, kept, "")? is .Some(c) { return shown_again(c) }
     alert("Choose the other screen, please. The recording needs ${name_of(area)}")
-    if try_share(library, area)? is .Some(c) { return shown_again(c) }
+    if try_share(library, area, kept, "")? is .Some(c) { return shown_again(c) }
     fail os.Failed { what: "Nothing was recorded, because the recording needs ${name_of(area)}", code: 0 }
+}
+
+priv fn has_bar(s: State) -> bool {
+    for p in s.shown { if p.window != 0 && !p.click_through { return true } }
+    false
+}
+
+/// GNOME gives a new token for each recording. With it, the next one starts without a question.
+priv fn keep_token(path: str, token: str) needs { C } {
+    if token.is_empty() { return }
+    let at = heap_text(path)
+    let fd = C.create(at, NEW_FILE, PRIVATE)
+    C.free(at)
+    if fd < 0 { return }
+    let _ = C.write(fd, std.bytes.of_str(token), token.len())
+    shut(fd)
 }
 
 priv fn shown_again(c: Cast) -> Cast needs { Running } {
@@ -68,7 +96,7 @@ priv fn name_of(area: geo.Rect) -> str needs { Memory, Xlib } {
 }
 
 /// Nothing if the person chose another screen.
-priv fn try_share(library: u64, area: geo.Rect) -> Option<Cast> needs { Casting } fails { os.Failed } {
+priv fn try_share(library: u64, area: geo.Rect, kept: str, token: str) -> Option<Cast> needs { Casting } fails { os.Failed } {
     let c = open_portal()
     if c == 0 { fail os.Failed { what: "D-Bus session", code: 0 } }
     errdefer close_bus(c)
@@ -80,7 +108,11 @@ priv fn try_share(library: u64, area: geo.Rect) -> Option<Cast> needs { Casting 
     Dbus.drop_message(answer)
     let chosen = ask_portal(c, CAST, c"SelectSources") { mut i =>
         put_text(mut i, PATH, session)
-        inside(mut i, ARRAY, "{sv}") { mut list => put_named_number(mut list, "cursor_mode", POINTER_IN_PICTURE) }
+        inside(mut i, ARRAY, "{sv}") { mut list =>
+            put_named_number(mut list, "cursor_mode", POINTER_IN_PICTURE)
+            put_named_number(mut list, "persist_mode", UNTIL_REVOKED)
+            if !token.is_empty() { put_named(mut list, "restore_token", token) }
+        }
     }
     Dbus.drop_message(cast_answer(c, chosen, SESSION_MS)?)
     let started = ask_portal(c, CAST, c"Start") { mut i =>
@@ -91,6 +123,7 @@ priv fn try_share(library: u64, area: geo.Rect) -> Option<Cast> needs { Casting 
     let streams = cast_answer(c, started, START_MS)?
     let source = first_source(streams)
     let code = result_of(streams)
+    let next = text_in(streams, "restore_token")
     Dbus.drop_message(streams)
     if code == CANCELLED { fail os.Failed { what: "", code: 0 } }
     if source.node == 0 { fail os.Failed { what: "GNOME didn't allow the recording", code: 0 } }
@@ -98,7 +131,9 @@ priv fn try_share(library: u64, area: geo.Rect) -> Option<Cast> needs { Casting 
         close_bus(c)
         return .None
     }
-    .Some(open_stream(library, c, source.node, open_remote(c, session)?)?)
+    let out = open_stream(library, c, source.node, open_remote(c, session)?)?
+    keep_token(kept, next)
+    .Some(out)
 }
 
 priv fn open_stream(library: u64, c: u64, node: u32, fd: i32) -> Cast needs { Casting } fails { os.Failed } {

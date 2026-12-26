@@ -28,7 +28,13 @@ pub fn start_recording(mut a: App, source: os.Source, wanted: geo.Rect) needs { 
     a.overlay = .Some(s)
     layout(mut a)
     paint(mut a)?
-    for w in [border, s] { os.Overlay.show_quietly(w) }
+    os.Overlay.show_quietly(border)
+    if os.Screen.films_overlays() && !geo.intersect(s.area, r.offset(a.screen.x, a.screen.y)).is_empty() {
+        os.Overlay.close(s)
+        a.overlay = .None
+    } else {
+        os.Overlay.show_quietly(s)
+    }
     let path = output.temp_path("Recording", "mp4")?
     let direct = try record.start(a.g, source, r, path, a.settings)
     a.recorder = .Some(match move direct {
@@ -53,7 +59,8 @@ priv fn paint_border(a: App, count: i64) needs { Running } fails { os.Failed } {
 
 priv fn draw_border(a: App, around: geo.Rect, edge: i32, count: i64) needs { Running } fails { os.Failed } {
     os.Draw.clear(a.g, 0, 0.0)
-    let inner = geo.intersect(a.shot, a.area.inset(edge)).offset(-around.x, -around.y)
+    let visible = if os.Screen.films_overlays() { a.shot } else { geo.intersect(a.shot, a.area.inset(edge)) }
+    let inner = visible.offset(-around.x, -around.y)
     os.Draw.outline(a.g, inner, 0.0, edge.to_f32(), 0xff6b5e, 1.0)
     if count > 0 {
         let rec = a.shot.offset(-around.x, -around.y)

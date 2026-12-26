@@ -44,7 +44,7 @@ pub fn read_all(fd: i32) -> Vec<u8> needs { C } {
     out
 }
 
-priv fn environment() -> Vec<str> needs { C } {
+pub fn environment() -> Vec<str> needs { C } {
     let out: Vec<str> = []
     let now = std.bytes.Bytes.new()
     for b in read_file(c"/proc/self/environ") {
@@ -66,7 +66,9 @@ priv fn pipe(feed: bool) -> std.sys.PipePair needs { Processes } fails { os.Fail
 }
 
 /// `alive` hands the child a pipe on descriptor 3 that closes when it ends, so `from` tells the parent.
-pub fn start_process(args: Vec<str>, feed: bool, listen: bool, alive: bool) -> Process needs { Processes } fails { os.Failed } {
+pub fn start_process(args: Vec<str>, feed: bool, listen: bool, alive: bool) -> Process needs { Processes } fails { os.Failed } { start_process_in(environment(), args, feed, listen, alive)? }
+
+pub fn start_process_in(around: Vec<str>, args: Vec<str>, feed: bool, listen: bool, alive: bool) -> Process needs { Processes } fails { os.Failed } {
     let none = std.sys.PipePair { read: -1, write: -1 }
     let input = if feed { pipe(true)? } else { none }
     let output = if listen || alive { pipe(true)? } else { none }
@@ -78,7 +80,7 @@ pub fn start_process(args: Vec<str>, feed: bool, listen: bool, alive: bool) -> P
     if !alive { let _ = Spawn.actions_open(mut actions, 2, c"/dev/null", WRITE_ONLY, 0) }
     let pid = std.sys.SpawnPid { value: 0 }
     let argv = heap_list(args)
-    let envp = heap_list(environment())
+    let envp = heap_list(around)
     let code = Spawn.spawn(mut pid, std.ffi.Ptr.from_raw<u64>(argv).read(), actions, 0, argv, envp)
     free_list(argv)
     free_list(envp)

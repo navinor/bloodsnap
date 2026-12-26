@@ -30,6 +30,7 @@ pub extern service C {
     fn make_fifo(path: u64, mode: u32) -> i32 = "mkfifo"
     fn open(path: std.ffi.CStr, flags: i32) -> i32 = "open"
     fn open_at(path: u64, flags: i32) -> i32 = "open"
+    fn create(path: u64, flags: i32, mode: u32) -> i32 = "open"
     fn read(fd: i32, @ptr mut out: [u8], n: u64) -> i64 = "read"
     fn read_to(fd: i32, to: u64, n: u64) -> i64 = "read"
     fn write(fd: i32, @ptr data: [u8], n: u64) -> i64 = "write"

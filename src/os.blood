@@ -145,6 +145,8 @@ pub service Screen {
     /// Whether the system ended the capture, so no new picture will come.
     fn has_ended(s: Session) -> bool { false }
     fn stop(s: Session)
+    /// Whether our own windows show up in recordings.
+    fn films_overlays() -> bool { false }
 }
 
 pub service Video {

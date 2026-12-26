@@ -16,6 +16,7 @@ const LOOKUP_MS: i32 = 3000
 const APP: str = "io.github.navinor.bloodsnap"
 const SHORTCUTS: std.ffi.CStr = c"org.freedesktop.portal.GlobalShortcuts"
 const QUICK: str = "quick-copy"
+const FULL: str = "full-capture"
 const PRINT: settings.Shortcut = settings.Shortcut { mods: 0, key: settings.PRINT_SCREEN }
 
 pub fn portal_picture(area: geo.Rect) -> u64 needs { Running, Bus, std.sys.Fs } fails { os.Failed } {
@@ -188,6 +189,11 @@ priv fn text_in(answer: u64, wanted: str) -> str needs { Bus } {
     text_arg(mut value)
 }
 
+priv fn named_text(from: Cursor, wanted: str) -> str needs { Bus } {
+    let value = named_value(from, wanted) ?? return ""
+    text_arg(mut value)
+}
+
 /// Prepares our two shortcuts for `offer_shortcuts`.
 pub fn bind_shortcuts(v: settings.Values) needs { Eventful, std.sys.Env } {
     let c = open_portal()
@@ -220,7 +226,7 @@ pub fn offer_shortcuts() needs { Eventful } {
         put_text(mut i, PATH, text_at(s.unasked))
         inside(mut i, ARRAY, "(sa{sv})") { mut list =>
             put_shortcut(mut list, QUICK, "Quick copy", s.quick)
-            put_shortcut(mut list, "full-capture", "Full capture", s.full)
+            put_shortcut(mut list, FULL, "Full capture", s.full)
         }
         put_string(mut i, "")
         inside(mut i, ARRAY, "{sv}") { mut _ => {} }
@@ -262,6 +268,11 @@ pub fn read_portal(c: u64) needs { Eventful } {
             Memory.push(.Shortcut { quick: text_arg(mut i) == QUICK, keys: settings.Shortcut { mods: 0, key: 0 } })
         }
         // The number is random in GNOME 48, but only an accepted request has the list: https://gitlab.gnome.org/GNOME/xdg-desktop-portal-gnome/-/blob/48.0/src/globalshortcuts.c#L498
+        if is_signal(m, "Response") { if value_in(m, "shortcuts") is .Some(list) { remember_key(list) } }
+        if is_signal(m, "ShortcutsChanged") {
+            let _ = Dbus.next(mut i)
+            remember_key(i)
+        }
         refused = Dbus.kind(m) == ERROR || (is_signal(m, "Response") && value_in(m, "shortcuts").is_none())
         ended = ended || is_signal(m, "Closed")
         Dbus.drop_message(m)
@@ -274,6 +285,34 @@ pub fn read_portal(c: u64) needs { Eventful } {
     Memory.set(s)
     close_bus(c)
     if refused { alert(shortcut_help()) }
+}
+
+/// The desktop's own words for the key of a full capture, such as "Press <Control>Print".
+priv fn remember_key(from: Cursor) needs { Memory, Bus } {
+    let i = from
+    if Dbus.arg_type(mut i) != ARRAY { return }
+    let list = Cursor {}
+    Dbus.enter(mut i, mut list)
+    while Dbus.arg_type(mut list) == STRUCT {
+        let one = Cursor {}
+        Dbus.enter(mut list, mut one)
+        if text_arg(mut one) == FULL {
+            let _ = Dbus.next(mut one)
+            let s = Memory.get()
+            C.free(s.stop_key)
+            let words = named_text(one, "trigger_description")
+            s.stop_key = if words.is_empty() { 0 } else { heap_text(words) }
+            Memory.set(s)
+        }
+        let _ = Dbus.next(mut list)
+    }
+}
+
+/// How to stop a recording that has no bar.
+pub fn stop_way() -> str needs { Memory, std.Unsafe } {
+    let s = Memory.get()
+    if s.stop_key != 0 { return text_at(s.stop_key).replace("<", "").replace(">", "+") }
+    "Press your shortcut for a full capture or a quick copy, or run ${text_at(s.own_path)} --copy"
 }
 
 pub fn shortcut_help() -> str needs { Memory, std.Unsafe } {

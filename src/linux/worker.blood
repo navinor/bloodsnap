@@ -5,6 +5,7 @@ namespace linux
 pub struct Recorder { process: Process = Process {}, line: i32 = -1, path: u64 = 0 }
 
 const STOP: u8 = 's'
+const STOP_WAY: str = "BLOODSNAP_STOP_WAY"
 const QUIT: u8 = 'q'
 const OPEN_LINE: i32 = 0x80802
 const PRIVATE: u32 = 384
@@ -22,7 +23,9 @@ pub fn spawn_recorder(spec_path: str, stop: str) -> Recorder needs { Memory, Pro
     if C.make_fifo(path, PRIVATE) != 0 { fail os.Failed { what: "recorder signal", code: 0 } }
     let line = C.open_at(path, OPEN_LINE)
     let me = std.sys.Process.self_path() ?? fail os.Failed { what: "executable path", code: 0 }
-    let process = start_process([me, worker.SESSION_FLAG, spec_path.clone()], false, false, true)?
+    let around = environment()
+    around.push("$STOP_WAY=${stop_way()}")
+    let process = start_process_in(around, [me, worker.SESSION_FLAG, spec_path.clone()], false, false, true)?
     Recorder { process, line, path }
 }
 
