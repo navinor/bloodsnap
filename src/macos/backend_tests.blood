@@ -210,36 +210,53 @@ test "a written video reads back with every frame in order, its colors, its soun
 }
 
 @tag("macos")
-test "a video with frames left out keeps its length and its frame rate" {
+test "a video with frames left out keeps its frame rate, its length, every frame and its trims" {
     provide { std.sys.Host, std.Unsafe } {
         let dir = std.r#test.TempDir.with_prefix("bloodsnap")?
         defer std.r#test.TempDir.close_quiet(move dir)
         provide { Backend } {
             let g = os.Gpu.open()?
-            let path = "${dir.path()}/clip.mp4"
-            let w = os.Video.create(g, path, 320, 240, settings.Values {})?
-            for n in [0i64, 1, 2, 60, 61, 119] {
-                let picture = painted(g, 320, 240, SHADES[(n % 3).to_u64()])?
-                os.Video.write_frame(w, g, picture, n)?
-                os.Gpu.release(picture)
-            }
-            os.Video.finish(w)?
-            let r = os.Video.open(g, path)?
-            assert r.fps == 60
-            assert (r.length - 20_000_000).abs() < 400_000
             let shown = os.Gpu.texture(g, 320, 240)?
-            let n: i64 = 0
-            while os.Video.next_frame(r)? is .Some(f) {
-                let from = if n < 2 { n } else if n < 60 { 2 } else if n == 60 { 60 } else if n < 119 { 61 } else { 119 }
-                assert (f.time * 60 + 5_000_000) / 10_000_000 == n
-                os.Video.show(r, f, g, shown)?
-                assert near(pixel(os.Gpu.read(g, shown, 320, 240)?, 320, 160, 120), SHADES[(from % 3).to_u64()])
-                os.Video.release_frame(f)
-                n += 1
+            let path = "${dir.path()}/clip.mp4"
+            let cut = "${dir.path()}/cut.mp4"
+            let shot = geo.Rect { x: 0, y: 0, w: 320, h: 240 }
+            for codec in [settings.Codec.H264, settings.Codec.Hevc] {
+                for fps in [30i64, 60, 120] {
+                    let gaps: Vec<Vec<i64>> = [[0, 2, 4, 6, 8, 10], [0, fps + 1], [0, 1, 2, fps, fps + 1, 2 * fps - 1]]
+                    for written in gaps {
+                        for file in [path.clone(), cut.clone()] { let _ = try std.sys.Fs.remove(file) }
+                        let w = os.Video.create(g, path, 320, 240, settings.Values { fps, codec })?
+                        for i in 0..written.len() {
+                            let picture = painted(g, 320, 240, SHADES[i % 3])?
+                            os.Video.write_frame(w, g, picture, written[i])?
+                            os.Gpu.release(picture)
+                        }
+                        os.Video.finish(w)?
+                        let count = written[written.len() - 1] + 1
+                        let start = written[written.len() - 1] - 1
+                        let j = clip.begin_export_configured(g, path, cut, clip.Range { start, end: count, count }, shot, settings.Values { codec })?
+                        while !j.step(g, shot, [], 1.0)? {}
+                        for (file, first) in [(path.clone(), 0i64), (cut.clone(), start)] {
+                            let r = os.Video.open(g, file)?
+                            assert r.fps == fps
+                            assert (r.length - (count - first) * SECOND / fps).abs() < SECOND / 100
+                            let n = first
+                            while os.Video.next_frame(r)? is .Some(f) {
+                                let from: u64 = 0
+                                for i in 0..written.len() { if written[i] <= n { from = i } }
+                                assert (f.time * fps + SECOND / 2) / SECOND == n - first
+                                os.Video.show(r, f, g, shown)?
+                                assert near(pixel(os.Gpu.read(g, shown, 320, 240)?, 320, 160, 120), SHADES[from % 3])
+                                os.Video.release_frame(f)
+                                n += 1
+                            }
+                            assert n == count
+                            os.Video.close(r)
+                        }
+                    }
+                }
             }
-            assert n == 120
             os.Gpu.release(shown)
-            os.Video.close(r)
             os.Gpu.close(g)
         }
     }

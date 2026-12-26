@@ -33,6 +33,7 @@ pub extern service Movies {
     @objc("initWithURL:fileType:error:") fn new_file(o: Id, url: u64, kind: u64, mut error: u64) -> u64
     @objc("assetWriterInputWithMediaType:outputSettings:") fn input(c: Id, kind: u64, settings: u64) -> Id
     @objc("setExpectsMediaDataInRealTime:") fn set_live(o: Id, on: u8)
+    @objc("setMediaTimeScale:") fn set_time_scale(o: Id, n: i32)
     @objc("assetWriterInputPixelBufferAdaptorWithAssetWriterInput:sourcePixelBufferAttributes:") fn adaptor(c: Id, input: u64, attributes: u64) -> u64
     @objc("canAddInput:") fn can_add(o: Id, input: u64) -> u8
     @objc("addInput:") fn add_input(o: Id, input: u64)
@@ -51,7 +52,7 @@ pub extern service Movies {
     @objc("duration") fn length(o: Id) -> MediaTime
     @objc("tracksWithMediaType:") fn tracks(o: Id, kind: u64) -> Id
     @objc("naturalSize") fn natural_size(o: Id) -> Size
-    @objc("minFrameDuration") fn shortest_frame(o: Id) -> MediaTime
+    @objc("naturalTimeScale") fn time_scale(o: Id) -> i32
     @objc("makeSampleCursorWithPresentationTimeStamp:") fn cursor(o: Id, move at: MediaTime) -> u64
     @objc("presentationTimeStamp") fn cursor_time(o: Id) -> MediaTime
     @objc("initWithAsset:error:") fn new_reader(o: Id, asset: u64, mut error: u64) -> u64
@@ -140,6 +141,8 @@ priv fn create_with(path: str, w: i32, h: i32, fps: i64, codec: settings.Codec, 
         if Movies.can_add(id(file), input.raw()) == 0 { fail os.Failed { what: "video encoder", code: 0 } }
         Movies.add_input(id(file), input.raw())
     }
+    // The time scale tells the frame rate to the reader, because a recording can leave out any frame.
+    Movies.set_time_scale(picture, fps.to_i32())
     let frames = Movies.adaptor(Movies.adaptor_class(), picture.raw(), bgra_choices())
     if Movies.start_writing(id(file)) == 0 { fail os.Failed { what: "video encoder", code: error_code(id(file)) } }
     Movies.start_at(id(file), MediaTime { value: 0, scale: fps.to_i32() })
@@ -181,8 +184,8 @@ priv fn Writer.end(w: Writer) needs { Filming } fails { os.Failed } {
     defer Runtime.pool_pop(pool)
     if Movies.status(id(w.file)) != WRITING { fail os.Failed { what: "finishing the video", code: error_code(id(w.file)) } }
     let done = w.so_far()
-    // A video ends with its last picture, and its shortest frame tells the frame rate, so the last two are never left out.
-    if done.last != 0 { for n in std.num.max(done.written, done.count - 2)..done.count { w.add(done.last, n)? } }
+    // A video ends with its last picture, so frames left out at the end would shorten it.
+    if done.last != 0 && done.written < done.count { w.add(done.last, done.count - 1)? }
     Movies.end_at(id(w.file), MediaTime { value: done.count, scale: w.fps.to_i32() })
     Movies.mark_finished(id(w.picture))
     Movies.mark_finished(id(w.sound))
@@ -321,8 +324,7 @@ pub layer os.Video.MacOs: os.Video needs { Filming } {
             fail os.Failed { what: "opening the video", code: 0 }
         }
         let size = Movies.natural_size(Sharing.at(list, 0))
-        let shortest = Movies.shortest_frame(Sharing.at(list, 0))
-        let fps = std.num.max((shortest.scale.to_f64() / std.num.max(shortest.value, 1).to_f64()).round().to_i64(), 1)
+        let fps = std.num.max(Movies.time_scale(Sharing.at(list, 0)).to_i64(), 1)
         let r = Reader { asset, tracks: Runtime.calloc(1, 56), fps }
         let started = try r.start_at(0)
         if started is .Err(e) {
