@@ -283,20 +283,29 @@ def nameless():
     question()
 
 
+def where(moment):
+    size = re.findall(r"(?:Width|Height): \\d+", text("xwininfo", "-root"))
+    print("DIAG", moment, text("xdotool", "getmouselocation").strip(), size, shell("global.get_pointer()"), shell("Main.layoutManager.monitors.map(m => [m.x, m.y, m.width, m.height])"), windows(), is_asking(), flush=True)
+
+
 def gone(screen):
     """The person unplugs the screen while GNOME asks. Without the left one, the other one takes its place."""
     start_quietly()
     move(800, 400, screen)
     move(820, 420, screen)
+    where("before")
     again("--screenshot")
     wait_until(is_asking)
     time.sleep(1)
+    where("asking")
     arrange(1.0, slice(1 - screen, 2 - screen))
+    where("arranged")
     keys("Tab")
     keys("Return")
     wait_until(message)
     time.sleep(0.5)
     shot("message")
+    where("message")
     check("it says that the screen is gone", message() and said(rb"That screen is gone") and processes() == 1, f"{windows()} {said(rb'GNOME [ -~]{20,}')} {processes()} running")
 
 
