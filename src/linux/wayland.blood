@@ -60,7 +60,8 @@ priv fn has_answer() -> bool needs { Bus } {
     while Dbus.arg_type(mut list) == ENTRY {
         let pair = Cursor {}
         Dbus.enter(mut list, mut pair)
-        if ["", APP].contains(text_arg(mut pair)) { return true }
+        let name = text_arg(mut pair)
+        if name.is_empty() || name == APP { return true }
         let _ = Dbus.next(mut list)
     }
     false
