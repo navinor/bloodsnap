@@ -29,7 +29,7 @@ const PATIENCE: i64 = 100_000_000
 const HELP: str = r#"bsnap takes screenshots and records the screen without asking anyone. It is the command line of Bloodsnap.
 
   bsnap screens                      list the screens
-  bsnap windows                      list the open windows, front to back
+  bsnap windows                      list the open windows, front to back on each screen
   bsnap shot [TARGET] [-o FILE.png]  take a picture
   bsnap record --seconds N [TARGET] [-o FILE.mp4 | -o FILE.gif]
                                      record for N seconds, 1 to 600, without sound
@@ -53,8 +53,9 @@ Output
   "seconds" is the real length of a recording. It is shorter than N if the window closed early.
 
 Good to know
-  Positions and sizes are pixels. 0,0 is the top left corner of the main screen, and screens left of
-  it or above it have negative positions. "screens" and "windows" print what --region takes.
+  Positions and sizes are pixels. On Windows and macOS, 0,0 is the top left corner of the main screen,
+  and screens left of it or above it have negative positions. On Linux, 0,0 is the top left corner of
+  all screens together. "screens" and "windows" print what --region takes.
   A region must lie on one screen. A recording is at least 48 x 48 pixels and loses the last
   row or column of an odd size. It has 60 frames a second. A GIF has 15, is at most 1280 pixels
   wide or high, and takes extra time after the recording.
@@ -128,6 +129,7 @@ pub fn parse(args: Vec<str>) -> Request fails { Wrong } {
         let value = args[i].clone()
         i += 1
         if flag == "-o" {
+            if value.is_empty() { fail Wrong { why: "-o needs a file name, not an empty text" } }
             r.out = value
         } else if flag == "--seconds" {
             r.seconds = std.num.parse_i64(value) ?? 0
@@ -220,8 +222,9 @@ priv fn full_path(out: str) -> str needs { std.sys.Fs } fails { os.Failed } {
     let here = std.path.host_flavor()
     let parent = std.path.parent_in(here, out) ?? "."
     let dir = std.path.resolve(if parent.is_empty() { "." } else { parent }) ?? ""
-    if !(std.sys.Fs.exists(dir) ?? false) { fail refuse("There is no folder $parent") }
-    os.join(dir, std.path.file_name_in(here, out) ?? fail refuse("$out is not a file name"))
+    let found = std.sys.Fs.stat(dir) ?? fail refuse("There is no folder $parent")
+    if found.kind != .Dir { fail refuse("$parent is not a folder") }
+    std.path.join_in(here, dir, std.path.file_name_in(here, out) ?? fail refuse("$out is not a file name"))
 }
 
 priv fn window_picture(g: os.Device, source: os.Source) -> output.Image needs { app.Running } fails { os.Failed } {
@@ -278,13 +281,20 @@ priv fn publish(part: str, r: Request, wanted: str) -> str needs { os.Desktop, s
         }
         if !std.sys.Fs.exists(path)? { fail refuse("Could not write $path") }
     }
+    errdefer if r.out.is_empty() { remove_quiet(path) }
     std.sys.Fs.rename(part, path)?
     path
 }
 
-priv fn film(mut f: record.Recorder, g: os.Device, seconds: i64) needs { app.Running } fails { os.Failed } {
+priv fn is_stopped(w: std.sys.SignalWatcher) -> bool needs { std.sys.Signals } { (try std.sys.Signals.try_recv(w)) is .Ok(got) && got.is_some() }
+
+priv fn go_on(w: std.sys.SignalWatcher) needs { std.sys.Signals } fails { os.Failed } { if is_stopped(w) { fail refuse("stopped") } }
+
+priv fn film(mut f: record.Recorder, g: os.Device, seconds: i64, w: std.sys.SignalWatcher) needs { app.Running, std.sys.Signals } fails { os.Failed } {
     let started = os.Clock.now()
-    while f.frames < seconds * f.fps && !f.is_gone() {
+    f.most = seconds * f.fps
+    while f.frames < f.most && !f.is_gone() {
+        go_on(w)?
         while os.Desktop.next_event(false).is_some() {}
         f.step(g)?
         if f.frames == 0 && os.Clock.now() - started > PATIENCE { break }
@@ -293,14 +303,16 @@ priv fn film(mut f: record.Recorder, g: os.Device, seconds: i64) needs { app.Run
     if f.frames == 0 { fail refuse("There was no picture to record") }
 }
 
-priv fn make_film(r: Request) needs { app.Running, std.sys.Stdio } fails { os.Failed, std.sys.IoError } {
+priv fn make_film(r: Request) needs { app.Running, std.sys.Signals, std.sys.Stdio } fails { os.Failed, std.sys.IoError } {
     let place = find(r.target)?
     let path = if r.out.is_empty() { output.new_path(true)? } else { full_path(r.out)? }
     let part = part_of(path, "mp4")
+    let w = std.sys.Signals.open([.Int, .Term, .Hup])?
+    defer { std.sys.Signals.close(move w) ?? () }
     defer remove_quiet(part)
     let g = os.Gpu.open()?
     let f = record.start(g, place.source, place.area, part, settings.Values { system_sound: false })?
-    let filmed = try film(mut f, g, r.seconds)
+    let filmed = try film(mut f, g, r.seconds, w)
     if filmed.is_err() { f.abandon() }
     os.pass(filmed)?
     let done = f.finish(g)?
@@ -308,19 +320,20 @@ priv fn make_film(r: Request) needs { app.Running, std.sys.Stdio } fails { os.Fa
     if done.frames < r.seconds * done.fps { std.sys.Stdio.eprintln("bsnap: The recording ended after $seconds seconds, because its window or screen is gone") }
     let size = gif.Size { w: done.w, h: done.h }
     let gif_part = part_of(path, "gif")
-    defer remove_quiet(gif_part)
     let is_gif = ends_like(path, "gif")
+    defer if is_gif { remove_quiet(gif_part) }
     if is_gif {
         let prefs = settings.Values {}
         let whole = geo.Rect { x: 0, y: 0, w: done.w, h: done.h }
-        std.sys.Fs.write(gif_part, clip.make_gif(g, part, clip.Range { start: 0, end: done.frames, count: done.frames }, done.fps, whole, [], 1.0, prefs)?)?
+        std.sys.Fs.write(gif_part, clip.make_gif(g, part, clip.Range { start: 0, end: done.frames, count: done.frames }, done.fps, whole, [], 1.0, prefs) { is_stopped(w) }?)?
         size = gif.size_for(done.w, done.h, prefs.gif_max_dim)
     }
+    go_on(w)?
     let made = publish(if is_gif { gif_part } else { part }, r, path)?
     print(if r.json { std.json.encode(Film { path: made.clone(), width: size.w, height: size.h, seconds }) } else { made })?
 }
 
-priv fn act(r: Request) needs { app.Running, std.sys.Env, std.sys.Stdio } fails { os.Failed, std.sys.IoError } {
+priv fn act(r: Request) needs { app.Running, std.sys.Env, std.sys.Signals, std.sys.Stdio } fails { os.Failed, std.sys.IoError } {
     let _ = os.Desktop.start(true)?
     let on_wayland = std.os.target() is .Linux && std.sys.Env.var("WAYLAND_DISPLAY").is_some()
     if on_wayland && (r.action is .Windows | .Record || r.target is .Window(_)) {
@@ -334,7 +347,7 @@ priv fn act(r: Request) needs { app.Running, std.sys.Env, std.sys.Stdio } fails 
     }
 }
 
-priv fn launch(r: Request) -> u8 needs { app.Running, std.sys.Env, std.sys.Stdio } {
+priv fn launch(r: Request) -> u8 needs { app.Running, std.sys.Env, std.sys.Signals, std.sys.Stdio } {
     let why = try {
         act(r)?
         return 0

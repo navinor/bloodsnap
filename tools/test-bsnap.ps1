@@ -59,6 +59,10 @@ Check 'a region replaces the file and has its exact place' ($seen -like '402x302
 $json = $r.Said | ConvertFrom-Json
 Check '--json gives its path and size' ("$($json.path) $($json.width) $($json.height)" -eq "$out\screen.png 402 302") $r.Said.Trim()
 
+$r = Invoke-Bsnap 'shot -o C:\bsnap-root.png'
+Check 'a file at the root has a plain path' ($r.Said -eq "C:\bsnap-root.png`n") "$($r.Said.Trim()) $($r.Errors)"
+Remove-Item C:\bsnap-root.png -ErrorAction SilentlyContinue
+
 $cover = New-Scene 'Cover' 'Blue' 180 130 440 340
 $r = Invoke-Bsnap "shot --window $window -o window.png"
 $seen = if ($r.Code -eq 0) { Read-Pixels "$out\window.png" @(@(0, 0), @(200, 150), @(399, 299)) }
@@ -85,6 +89,8 @@ $refusals = @(
     @(1, 'shot --window 4294967295 -o a.png', 'no window'),
     @(1, 'shot --region -9000,0,10,10 -o a.png', 'one screen'),
     @(1, 'shot -o none\a.png', 'no folder'),
+    @(1, 'shot -o screen.png\a.png', 'not a folder'),
+    @(2, 'shot -o ""', '-o'),
     @(2, 'shot -o a.jpg', '.png'),
     @(2, 'record', '--seconds')
 )

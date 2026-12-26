@@ -172,8 +172,11 @@ pub fn is_hdr_screen(source: os.Source) -> bool needs { Capturing } {
 pub fn monitors() -> Vec<os.Monitor> needs { Capturing } {
     let main: Vec<os.Monitor> = []
     let others: Vec<os.Monitor> = []
+    let seen: Vec<u64> = []
     for d in outputs() {
-        if d.basic.attached == 0 { continue }
+        // Mirrored displays are several outputs of one monitor.
+        if d.basic.attached == 0 || seen.contains(d.basic.monitor) { continue }
+        seen.push(d.basic.monitor)
         let r = d.basic.area
         let m = os.Monitor { handle: d.basic.monitor, area: geo.Rect { x: r.l, y: r.t, w: r.r - r.l, h: r.b - r.t } }
         if r.l == 0 && r.t == 0 { main.push(m) } else { others.push(m) }

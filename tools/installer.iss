@@ -37,31 +37,73 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 Filename: "{app}\bloodsnap.exe"; Description: "Start Bloodsnap"; Flags: nowait postinstall skipifsilent
 
 [Code]
-function FindApp(Path: String): Integer;
-begin
-  Result := Pos(';' + Lowercase(ExpandConstant('{app}')) + ';', ';' + Lowercase(Path) + ';');
-end;
-
-procedure CurStepChanged(CurStep: TSetupStep);
 var
-  Path: String;
+  // The exact text that setup added to PATH, with its semicolon.
+  PathEntry: String;
+
+function ReadPath(var Path: String): Boolean;
 begin
-  if (CurStep <> ssPostInstall) or not WizardIsTaskSelected('path') then exit;
-  RegQueryStringValue(HKCU, 'Environment', 'Path', Path);
-  if FindApp(Path) > 0 then exit;
-  if Path <> '' then Path := Path + ';';
-  RegWriteStringValue(HKCU, 'Environment', 'Path', Path + ExpandConstant('{app}'));
+  Path := '';
+  Result := RegQueryStringValue(HKCU, 'Environment', 'Path', Path) or not RegValueExists(HKCU, 'Environment', 'Path');
 end;
 
-procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+function FindFolder(Path, Folder: String): Integer;
+begin
+  Result := Pos(';' + Lowercase(Folder) + ';', ';' + Lowercase(Path) + ';');
+end;
+
+function EntryFolder: String;
+begin
+  Result := PathEntry;
+  if Copy(Result, 1, 1) = ';' then Delete(Result, 1, 1);
+end;
+
+procedure RemoveEntry;
 var
   Path: String;
   At: Integer;
+  Done: Boolean;
 begin
-  if (CurUninstallStep <> usUninstall) or not RegQueryStringValue(HKCU, 'Environment', 'Path', Path) then exit;
-  At := FindApp(Path);
-  if At = 0 then exit;
-  if At > 1 then At := At - 1;
-  Delete(Path, At, Length(ExpandConstant('{app}')) + 1);
-  RegWriteStringValue(HKCU, 'Environment', 'Path', Path);
+  if (PathEntry = '') or not ReadPath(Path) then exit;
+  At := FindFolder(Path, EntryFolder);
+  Done := True;
+  if At > 0 then begin
+    if (At > 1) and (Copy(PathEntry, 1, 1) = ';') then At := At - 1;
+    Delete(Path, At, Length(EntryFolder) + 1);
+    if Path = '' then
+      Done := RegDeleteValue(HKCU, 'Environment', 'Path')
+    else
+      Done := RegWriteStringValue(HKCU, 'Environment', 'Path', Path);
+  end;
+  if Done then PathEntry := '';
+end;
+
+procedure AddEntry;
+var
+  Path, Entry: String;
+begin
+  Entry := ExpandConstant('{app}');
+  if not ReadPath(Path) or (FindFolder(Path, Entry) > 0) then exit;
+  if (Path <> '') and (Copy(Path, Length(Path), 1) <> ';') then Entry := ';' + Entry;
+  if RegWriteStringValue(HKCU, 'Environment', 'Path', Path + Entry) then PathEntry := Entry;
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  // Setup deletes what the last one stored before it calls RegisterPreviousData.
+  if CurStep = ssInstall then PathEntry := GetPreviousData('PathEntry', '');
+end;
+
+procedure RegisterPreviousData(PreviousDataKey: Integer);
+begin
+  if CompareText(EntryFolder, ExpandConstant('{app}')) <> 0 then RemoveEntry;
+  if WizardIsTaskSelected('path') then AddEntry;
+  SetPreviousData(PreviousDataKey, 'PathEntry', PathEntry);
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+begin
+  if CurUninstallStep <> usUninstall then exit;
+  PathEntry := GetPreviousData('PathEntry', '');
+  RemoveEntry;
 end;

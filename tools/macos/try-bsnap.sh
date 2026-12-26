@@ -37,13 +37,25 @@ refused 1 "no screen 9" shot --screen 9 -o "$made/a.png"
 refused 1 "no window" shot --window 999999 -o "$made/a.png"
 refused 1 "one screen" shot --region 1000,0,100,10 -o "$made/a.png"
 refused 1 "no folder" shot -o "$made/none/a.png"
+refused 1 "not a folder" shot -o "$made/screen.png/a.png"
+refused 2 "-o" shot -o ""
 refused 2 "--seconds" record
 
 "$driver" scene 520 120 400 300 moving & moving=$!
 sleep 1
 run record --seconds 3 --region 520,120,400,300 -o "$made/film.mp4" --json
 echo "$said $errors"
-film "the recording" "$made/film.mp4" 400x300 2.9 3.4
+film "the recording" "$made/film.mp4" 400x300 2.95 3.05
+for how in INT TERM HUP; do
+  "$bsnap" record --seconds 20 -o "$made/stopped.mp4" > "$out/stopped.txt" 2>&1 & recording=$!
+  sleep 3
+  ls "$made" | grep -q "stopped.mp4.*part" || fail "no recording to stop with $how"
+  kill -$how $recording
+  wait $recording
+  same "the code after $how" $? 1
+  grep -q "^bsnap: stopped" "$out/stopped.txt" || fail "$how: $(cat "$out/stopped.txt")"
+  same "files left after $how" "$(ls "$made" | grep -c stopped)" 0
+done
 run record --seconds 2 --region 520,120,400,300 -o "$made/film.gif"
 same "the path of the GIF" "$said" "$made/film.gif"
 drive gif "$made/film.gif" "$made/gif"

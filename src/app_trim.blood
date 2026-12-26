@@ -67,7 +67,7 @@ pub fn export_gif(mut a: App, temp_only: bool) needs { Running } {
         } else {
             output.new_gif_path()?
         }
-        let made = clip.make_gif(a.g, c.path, c.range, c.fps, geo.even(a.shot), a.marks, unit(a), a.settings)?
+        let made = clip.make_gif(a.g, c.path, c.range, c.fps, geo.even(a.shot), a.marks, unit(a), a.settings) { false }?
         std.sys.Fs.write(out, made)?
         if temp_only {
             if os.Clipboard.copy_file(a.overlay, out) {

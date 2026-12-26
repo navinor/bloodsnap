@@ -3,6 +3,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -720,6 +721,8 @@ def command_line():
         (["shot", "--region", "1200,0,81,10", "-o", out], 1, "one screen"),
         (["shot", "-o", folder / "none/a.png"], 1, "no folder"),
         (["shot", "-o", "/proc/a.png"], 1, "Could not write"),
+        (["shot", "-o", out / "a.png"], 1, "not a folder"),
+        (["shot", "-o", ""], 2, "-o"),
         (["record", "--seconds", "1", "--screen", "2", "-o", folder / "a.mp4"], 1, "no screen 2"),
         (["shot", "-o", folder / "a.jpg"], 2, ".png"),
         (["record"], 2, "--seconds"),
@@ -744,10 +747,44 @@ def command_line():
     said, errors = p.communicate(timeout=60)
     streams, length = probe(film)
     v = streams["video"]
-    check("record makes a film of the asked length", p.returncode == 0 and errors == b"" and 2.9 < length < 3.4, f"{length:.2f} s {said.decode()}")
+    check("record makes a film of the asked length", p.returncode == 0 and errors == b"" and abs(length - 3) < 0.02, f"{length:.2f} s {said.decode()}")
     check("--json gives its size and length", json.loads(said) == {"path": str(film), "width": v["width"], "height": v["height"], "seconds": json.loads(said)["seconds"]} and (v["width"], v["height"]) == (600, 400) and abs(json.loads(said)["seconds"] - length) < 0.1)
     if sound_on():
         check("it is silent while the speakers play", volume(film) < -80, f"{volume(film)} dB")
+    late = folder / "late.mp4"
+    p = subprocess.Popen([EXE.with_name("bsnap"), "record", "--seconds", "2", "-o", late, "--json"], stdout=subprocess.PIPE)
+    wait_until(lambda: list(folder.glob("late.mp4.*.frames.mp4")))
+    time.sleep(1.4)
+    p.send_signal(signal.SIGSTOP)
+    time.sleep(2)
+    p.send_signal(signal.SIGCONT)
+    said = p.communicate(timeout=60)[0]
+    check("a computer that hangs near the end doesn't make it longer", json.loads(said)["seconds"] == 2 and abs(probe(late)[1] - 2) < 0.02, f"{probe(late)[1]:.2f} s {said.decode()}")
+    late.unlink()
+
+    encoders = text("pgrep", "-x", "ffmpeg")
+    for name, how, ready in (("stopped.mp4", signal.SIGINT, "*.frames.mp4"), ("stopped.gif", signal.SIGTERM, "*.part.mp4"), ("hung-up.mp4", signal.SIGHUP, "*.frames.mp4")):
+        p = subprocess.Popen([EXE.with_name("bsnap"), "record", "--seconds", "5", "-o", folder / name], stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
+        # The recording is whole when `ready` is there for the GIF, so that signal comes while the GIF is made.
+        seen = wait_until(lambda: list(folder.glob(name + ready)), 20)
+        time.sleep(0.2 if name.endswith("gif") else 1)
+        began = time.time()
+        os.killpg(p.pid, how)
+        said, errors = p.communicate(timeout=30)
+        took = time.time() - began
+        left = [f.name for f in folder.iterdir() if f.name != "screen.png"]
+        check(f"{how.name} ends {name} and leaves nothing", seen and p.returncode == 1 and said == b"" and errors == b"bsnap: stopped\n" and left == [] and took < 3, f"{p.returncode} {errors.decode().strip()} {left} {took:.1f} s")
+    check("no encoder goes on", text("pgrep", "-x", "ffmpeg") == encoders)
+
+    script = f'echo mine > "{folder}/own.mp4.$$.part.mp4.frames.mp4"; exec "{EXE.with_name("bsnap")}" record --seconds 1 -o "{folder}/own.mp4"'
+    p = sh("sh", "-c", script)
+    mine = list(folder.glob("own.mp4.*"))
+    check("a file with the name of an encoder's part stays as it is", p.returncode == 0 and len(mine) == 1 and mine[0].read_text() == "mine\n", str(mine))
+    p = sh(EXE.with_name("bsnap"), "shot", "-o", "/bsnap-root.png")
+    check("a file at the root has a plain path", p.stdout == b"/bsnap-root.png\n", p.stdout.decode() + p.stderr.decode())
+    for path in (Path("/bsnap-root.png"), *mine, folder / "own.mp4"):
+        path.unlink(missing_ok=True)
+
     animation = OUT / "29-recording.gif"
     p = subprocess.Popen([EXE.with_name("bsnap"), "record", "--seconds", "2", "--region", "300,200,600,400", "-o", animation], stdout=subprocess.PIPE)
     shake(2.5)
