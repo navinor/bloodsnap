@@ -65,7 +65,7 @@ jobs:
         run: blood check
 
       - name: Test
-        run: blood test --skip-tag gpu --skip-tag windows --skip-tag linux --skip-tag displays
+        run: blood test --skip-tag gpu --skip-tag windows --skip-tag linux --skip-tag displays --show-output
 
       - name: Package the app and build the test tools
         if: ${{ !cancelled() }}

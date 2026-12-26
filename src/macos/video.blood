@@ -12,11 +12,11 @@ pub struct Writer { file: u64 = 0, picture: u64 = 0, frames: u64 = 0, sound: u64
 struct Done { count: i64 = 0, written: i64 = 0, last: u64 = 0 }
 
 @derive(Copy)
-pub struct Reader { asset: u64 = 0, tracks: u64 = 0 }
+pub struct Reader { asset: u64 = 0, tracks: u64 = 0, fps: i64 = 60 }
 
 @derive(Copy)
 @repr(C)
-struct Tracks { pictures: u64 = 0, picture_out: u64 = 0, sounds: u64 = 0, sound_out: u64 = 0 }
+struct Tracks { pictures: u64 = 0, picture_out: u64 = 0, sounds: u64 = 0, sound_out: u64 = 0, shown: u64 = 0, ahead: u64 = 0, n: i64 = 0 }
 
 pub extern service Movies {
     fn make_sound_format(allocator: u64, f: SoundFormat, layout_size: u64, layout: u64, cookie_size: u64, cookie: u64, more: u64, mut out: u64) -> i32 = "CMAudioFormatDescriptionCreate"
@@ -52,6 +52,8 @@ pub extern service Movies {
     @objc("tracksWithMediaType:") fn tracks(o: Id, kind: u64) -> Id
     @objc("naturalSize") fn natural_size(o: Id) -> Size
     @objc("minFrameDuration") fn shortest_frame(o: Id) -> MediaTime
+    @objc("makeSampleCursorWithPresentationTimeStamp:") fn cursor(o: Id, move at: MediaTime) -> u64
+    @objc("presentationTimeStamp") fn cursor_time(o: Id) -> MediaTime
     @objc("initWithAsset:error:") fn new_reader(o: Id, asset: u64, mut error: u64) -> u64
     @objc("initWithTrack:outputSettings:") fn new_output(o: Id, track: u64, settings: u64) -> u64
     @objc("setAlwaysCopiesSampleData:") fn set_copies(o: Id, on: u8)
@@ -179,8 +181,8 @@ priv fn Writer.end(w: Writer) needs { Filming } fails { os.Failed } {
     defer Runtime.pool_pop(pool)
     if Movies.status(id(w.file)) != WRITING { fail os.Failed { what: "finishing the video", code: error_code(id(w.file)) } }
     let done = w.so_far()
-    // A video ends with its last picture, so frames left out at the end would shorten it.
-    if done.last != 0 && done.written < done.count { w.add(done.last, done.count - 1)? }
+    // A video ends with its last picture, and its shortest frame tells the frame rate, so the last two are never left out.
+    if done.last != 0 { for n in std.num.max(done.written, done.count - 2)..done.count { w.add(done.last, n)? } }
     Movies.end_at(id(w.file), MediaTime { value: done.count, scale: w.fps.to_i32() })
     Movies.mark_finished(id(w.picture))
     Movies.mark_finished(id(w.sound))
@@ -207,23 +209,31 @@ priv fn open_reader(asset: u64, kind: u64, look: u64, from: i64) -> (u64, u64) n
 }
 
 priv fn Reader.now(r: Reader) -> Tracks needs { Base } { std.ffi.Ptr.from_raw<Tracks>(r.tracks).read() }
+priv fn Reader.keep(r: Reader, t: Tracks) needs { Base } { std.ffi.MutPtr.from_raw<Tracks>(r.tracks).write(t) }
+priv fn Reader.frame_of(r: Reader, sample: u64) -> i64 needs { Filming } { (Samples.when(sample).ticks() * r.fps + SECOND / 2) / SECOND }
 
 priv fn close_tracks(t: Tracks) needs { Filming } {
     for reader in [t.pictures, t.sounds] { if reader != 0 { Movies.stop_reading(id(reader)) } }
-    for part in [t.picture_out, t.pictures, t.sound_out, t.sounds] { release(part) }
+    for part in [t.picture_out, t.pictures, t.sound_out, t.sounds, t.shown, t.ahead] { release(part) }
 }
 
 priv fn Reader.start_at(r: Reader, time: i64) needs { Filming } fails { os.Failed } {
     let pool = Runtime.pool_push()
     defer Runtime.pool_pop(pool)
     close_tracks(r.now())
-    let hold = std.ffi.MutPtr.from_raw<Tracks>(r.tracks)
-    hold.write(Tracks {})
-    let pictures = open_reader(r.asset, constant(c"AVMediaTypeVideo"), bgra_choices(), time)?
-    if pictures.0 == 0 { fail os.Failed { what: "the file has no video", code: 0 } }
-    hold.write(Tracks { pictures: pictures.0, picture_out: pictures.1 })
-    let sounds = open_reader(r.asset, constant(c"AVMediaTypeAudio"), sound_choices(false, .Balanced), time)?
-    hold.write(Tracks { pictures: pictures.0, picture_out: pictures.1, sounds: sounds.0, sound_out: sounds.1 })
+    r.keep(Tracks {})
+    let n = (time * r.fps + r.fps - 1) / SECOND
+    let early = 2 * SECOND / r.fps
+    let list = Movies.tracks(id(r.asset), constant(c"AVMediaTypeVideo"))
+    if Sharing.count(list) == 0 { fail os.Failed { what: "the file has no video", code: 0 } }
+    // The picture to show can be older than the time, because recordings leave out repeated ones.
+    let found = Movies.cursor(Sharing.at(list, 0), MediaTime { value: n, scale: r.fps.to_i32() })
+    let from = if found == 0 { 0 } else { Movies.cursor_time(id(found)).ticks() }
+    let pictures = open_reader(r.asset, constant(c"AVMediaTypeVideo"), bgra_choices(), std.num.max(from - early, 0))?
+    let t = Tracks { pictures: pictures.0, picture_out: pictures.1, n }
+    r.keep(t)
+    let sounds = open_reader(r.asset, constant(c"AVMediaTypeAudio"), sound_choices(false, .Balanced), std.num.max(time - early, 0))?
+    r.keep(Tracks { sounds: sounds.0, sound_out: sounds.1, ..t })
 }
 
 priv fn next_sample(reader: u64, out: u64) -> u64 needs { Filming } fails { os.Failed } {
@@ -233,6 +243,15 @@ priv fn next_sample(reader: u64, out: u64) -> u64 needs { Filming } fails { os.F
     let sample = Movies.next(id(out))
     if sample == 0 && Movies.status(id(reader)) == BROKEN { fail os.Failed { what: "decoding", code: error_code(id(reader)) } }
     sample
+}
+
+priv fn next_picture(t: Tracks) -> u64 needs { Filming } fails { os.Failed } {
+    while true {
+        let sample = next_sample(t.pictures, t.picture_out)?
+        if sample == 0 || Sharing.sample_image(sample) != 0 { return sample }
+        release(sample)
+    }
+    0
 }
 
 pub layer os.Video.MacOs: os.Video needs { Filming } {
@@ -252,12 +271,15 @@ pub layer os.Video.MacOs: os.Video needs { Filming } {
         release(before)
     }
 
-    // The encoder can be slower than the screen. A recording then leaves out frames, because waiting would freeze its bar.
-    fn is_behind(w: os.Writer, n: i64) -> bool {
+    // Waiting for a slow encoder would freeze the bar, and a repeated picture would take the place of a new one.
+    // One repeat a second keeps the pictures close to the sound, because the file holds both in turns.
+    fn leaves_out(w: os.Writer, texture: u64, n: i64) -> bool {
         let pool = Runtime.pool_push()
         defer Runtime.pool_pop(pool)
-        if Movies.is_ready(id(w.macos.picture)) != 0 || Movies.status(id(w.macos.file)) == BROKEN { return false }
-        w.macos.keep(Done { count: n + 1, ..w.macos.so_far() })
+        let done = w.macos.so_far()
+        let is_due = texture != done.last || n - done.written >= w.macos.fps
+        if Movies.status(id(w.macos.file)) == BROKEN || is_due && Movies.is_ready(id(w.macos.picture)) != 0 { return false }
+        w.macos.keep(Done { count: n + 1, ..done })
         true
     }
 
@@ -301,7 +323,7 @@ pub layer os.Video.MacOs: os.Video needs { Filming } {
         let size = Movies.natural_size(Sharing.at(list, 0))
         let shortest = Movies.shortest_frame(Sharing.at(list, 0))
         let fps = std.num.max((shortest.scale.to_f64() / std.num.max(shortest.value, 1).to_f64()).round().to_i64(), 1)
-        let r = Reader { asset, tracks: Runtime.calloc(1, 32) }
+        let r = Reader { asset, tracks: Runtime.calloc(1, 56), fps }
         let started = try r.start_at(0)
         if started is .Err(e) {
             close_tracks(r.now())
@@ -312,18 +334,23 @@ pub layer os.Video.MacOs: os.Video needs { Filming } {
         os.Reader { macos: r, w: whole(size.w), h: whole(size.h), length: Movies.length(id(asset)).ticks(), fps }
     }
 
-    // A reader can't move, so this opens a new one, two frames early to be sure to begin at or before the time.
-    fn seek(r: os.Reader, time: i64) fails { os.Failed } { r.macos.start_at(std.num.max(time - 2 * SECOND / r.fps, 0))? }
+    // A reader can't move, so this opens a new one.
+    fn seek(r: os.Reader, time: i64) fails { os.Failed } { r.macos.start_at(time)? }
 
     fn next_frame(r: os.Reader) -> Option<video.Frame> fails { os.Failed } {
+        let t = r.macos.now()
         while true {
-            let t = r.macos.now()
-            let sample = next_sample(t.pictures, t.picture_out)?
-            if sample == 0 { return .None }
-            if Sharing.sample_image(sample) != 0 { return .Some(video.Frame { sample, time: Samples.when(sample).ticks() }) }
-            release(sample)
+            if t.ahead == 0 { t.ahead = next_picture(t)? }
+            if t.ahead == 0 || t.shown != 0 && r.macos.frame_of(t.ahead) > t.n { break }
+            release(t.shown)
+            t.shown = t.ahead
+            t.ahead = 0
+            r.macos.keep(t)
         }
-        .None
+        r.macos.keep(t)
+        if t.shown == 0 || t.ahead == 0 && r.macos.frame_of(t.shown) < t.n { return .None }
+        r.macos.keep(Tracks { n: t.n + 1, ..t })
+        .Some(video.Frame { sample: Runtime.retain(t.shown), time: video.frame_time_at(t.n, r.fps) })
     }
 
     fn next_sound(r: os.Reader) -> Option<video.Sound> fails { os.Failed } {

@@ -3,6 +3,7 @@ namespace macos
 pub extern service Counting {
     fn owners(o: u64) -> i64 = "CFGetRetainCount"
     fn size(p: u64) -> u64 = "malloc_size"
+    fn empty_sample(allocator: u64, data: u64, format: u64, n: i64, times: i64, time: u64, sizes: i64, size: u64, mut out: u64) -> i32 = "CMSampleBufferCreateReady"
 }
 
 priv fn pixel(pixels: Vec<u8>, w: i32, x: i32, y: i32) -> u32 {
@@ -226,6 +227,18 @@ test "a video with frames left out keeps its length and its frame rate" {
             let r = os.Video.open(g, path)?
             assert r.fps == 60
             assert (r.length - 20_000_000).abs() < 400_000
+            let shown = os.Gpu.texture(g, 320, 240)?
+            let n: i64 = 0
+            while os.Video.next_frame(r)? is .Some(f) {
+                let from = if n < 2 { n } else if n < 60 { 2 } else if n == 60 { 60 } else if n < 119 { 61 } else { 119 }
+                assert (f.time * 60 + 5_000_000) / 10_000_000 == n
+                os.Video.show(r, f, g, shown)?
+                assert near(pixel(os.Gpu.read(g, shown, 320, 240)?, 320, 160, 120), SHADES[(from % 3).to_u64()])
+                os.Video.release_frame(f)
+                n += 1
+            }
+            assert n == 120
+            os.Gpu.release(shown)
             os.Video.close(r)
             os.Gpu.close(g)
         }
@@ -241,17 +254,71 @@ test "a recording never waits for a slow encoder, and keeps its length" {
             let g = os.Gpu.open()?
             let path = "${dir.path()}/clip.mp4"
             let w = os.Video.create(g, path, 1920, 1080, settings.Values {})?
-            let picture = painted(g, 1920, 1080, 0x3060c0)?
+            let pictures = [painted(g, 1920, 1080, 0x3060c0)?, painted(g, 1920, 1080, 0xc06030)?]
             let left_out: i64 = 0
             for n in 0i64..600 {
-                if os.Video.is_behind(w, n) { left_out += 1 } else { os.Video.write_frame(w, g, picture, n)? }
+                let picture = pictures[(n % 2).to_u64()]
+                if os.Video.leaves_out(w, picture, n) { left_out += 1 } else { os.Video.write_frame(w, g, picture, n)? }
             }
             os.Video.finish(w)?
             assert left_out > 0
             let r = os.Video.open(g, path)?
             assert (r.length - 100_000_000).abs() < 400_000
             os.Video.close(r)
-            os.Gpu.release(picture)
+            for picture in pictures { os.Gpu.release(picture) }
+            os.Gpu.close(g)
+        }
+    }
+}
+
+@tag("macos")
+test "a screen that stays still leaves out repeats, never holds up the sound, and trims to the right picture" {
+    provide { std.sys.Host, std.Unsafe } {
+        let dir = std.r#test.TempDir.with_prefix("bloodsnap")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        provide { Backend } {
+            let g = os.Gpu.open()?
+            let path = "${dir.path()}/clip.mp4"
+            let w = os.Video.create(g, path, 1920, 1080, settings.Values {})?
+            let pictures: Vec<u64> = []
+            for shade in SHADES { pictures.push(painted(g, 1920, 1080, shade)?) }
+            let left_out: i64 = 0
+            let longest: i64 = 0
+            let start = ticks()
+            for n in 0i64..480 {
+                while ticks() < start + n * SECOND / 60 { let _ = Time.pause(1000) }
+                let picture = pictures[if n < 60 { (n % 2).to_u64() } else { 2 }]
+                if os.Video.leaves_out(w, picture, n) { left_out += 1 } else { os.Video.write_frame(w, g, picture, n)? }
+                let before = ticks()
+                os.Video.write_sound(w, Vec.filled<i16>(1600, 500), n * 800)?
+                longest = std.num.max(longest, ticks() - before)
+            }
+            std.sys.Stdio.eprintln("the sound waited at most ${longest / 10_000} ms, and $left_out of 480 frames were left out")
+            assert left_out > 400
+            assert longest < SECOND / 4
+            os.Video.finish(w)?
+            let cut = "${dir.path()}/cut.mp4"
+            let shot = geo.Rect { x: 0, y: 0, w: 1920, h: 1080 }
+            let j = clip.begin_export_configured(g, path, cut, clip.Range { start: 330, end: 390, count: 480 }, shot, settings.Values {})?
+            while !j.step(g, shot, [], 1.0)? {}
+            let shown = os.Gpu.texture(g, 1920, 1080)?
+            for (file, frames) in [(path, 480i64), (cut, 60)] {
+                let r = os.Video.open(g, file)?
+                assert r.fps == 60 && (r.length - frames * SECOND / 60).abs() < 400_000
+                let n: i64 = 0
+                while os.Video.next_frame(r)? is .Some(f) {
+                    if n == frames - 30 {
+                        os.Video.show(r, f, g, shown)?
+                        assert near(pixel(os.Gpu.read(g, shown, 1920, 1080)?, 1920, 960, 540), SHADES[2])
+                    }
+                    os.Video.release_frame(f)
+                    n += 1
+                }
+                assert n == frames
+                os.Video.close(r)
+            }
+            for picture in pictures { os.Gpu.release(picture) }
+            os.Gpu.release(shown)
             os.Gpu.close(g)
         }
     }
@@ -375,6 +442,7 @@ test "a stream that never says it started or stopped keeps its memory, and an an
             Windows.register_class(class)
             let stream = Runtime.retain(Samples.make_object(class, 64))
             let sink = Runtime.retain(new_sink())
+            sample_arrived(sink, 0, stream, stream, MICROPHONE)
             stop_stream(stream, sink, Runtime.retain(stream))
             assert Counting.owners(stream) == 3 && Counting.owners(sink) == 2
             assert (try begin_stream(stream, sink, stream)) is .Err(_)
@@ -385,6 +453,15 @@ test "a stream that never says it started or stopped keeps its memory, and an an
                 sample_arrived(sink, 0, stream, stream, MICROPHONE)
                 assert std.ffi.Ptr.from_raw<u64>(Samples.extra(stream)).read_at(ENDED) == want && take_samples(sink).is_empty()
             }
+            let idle: u64 = 0
+            assert Counting.empty_sample(0, 0, 0, 0, 0, 0, 0, 0, mut idle) == 0
+            stops.write_at(ENDED, 0)
+            abandon(sink)
+            sample_arrived(sink, 0, stream, idle, SCREEN)
+            assert std.ffi.Ptr.from_raw<u64>(Samples.extra(stream)).read_at(ENDED) == 1 && Counting.owners(idle) == 1
+            sample_arrived(sink, 0, stream, idle, MICROPHONE)
+            assert take_samples(sink).is_empty() && Counting.owners(idle) == 1
+            release(idle)
             let r = new_reply()
             let _ = Blocks.signal(std.ffi.Ptr.from_raw<u64>(r.block).read_at(4))
             let _ = r.result("answer", 1)?
