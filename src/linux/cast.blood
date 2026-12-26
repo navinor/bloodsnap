@@ -153,8 +153,8 @@ pub fn give_back(c: Cast, f: CastFrame) needs { Casting } {
 priv fn frame_in(buffer: u64) -> Option<CastFrame> needs { std.Unsafe } {
     let inner = std.ffi.Ptr.from_raw<u64>(buffer).read()
     let data = std.ffi.Ptr.from_raw<u64>(inner + 16).read()
-    let pixels = std.ffi.Ptr.from_raw<u64>(data + 32).read()
-    let chunk = std.ffi.Ptr.from_raw<i32>(std.ffi.Ptr.from_raw<u64>(data + 40).read())
+    let pixels = std.ffi.Ptr.from_raw<u64>(data + 24).read()
+    let chunk = std.ffi.Ptr.from_raw<i32>(std.ffi.Ptr.from_raw<u64>(data + 32).read())
     let size = chunk.read_at(1)
     let stride = chunk.read_at(2)
     if pixels == 0 || size == 0 || stride == 0 || chunk.read_at(3) & CORRUPTED != 0 { return .None }
