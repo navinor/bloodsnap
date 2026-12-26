@@ -237,6 +237,58 @@ case "await":
     }
     print("no overlay after 15 s")
     exit(1)
+// Starts the app, presses the shortcut once, and says when what happened: the app, then seconds after the start, or + and seconds after its icon.
+// After a miss it first sends an unrelated event. An overlay that opens then belongs to a shortcut that was stuck in the app.
+case "restart":
+    let app = Process()
+    app.executableURL = URL(fileURLWithPath: args[1])
+    app.standardError = FileHandle.nullDevice
+    // On macOS 26 the icon's window belongs to another process.
+    func icons() -> Int { (CGWindowListCopyWindowInfo(.optionOnScreenOnly, 0) as! [[String: Any]]).filter { $0["kCGWindowLayer"] as! Int == 25 }.count }
+    let before = icons()
+    let start = Date()
+    try! app.run()
+    func now() -> Double { Date().timeIntervalSince(start) }
+    func hasIcon() -> Bool { icons() > before }
+    func hasOverlay() -> Bool { appWindows().contains { w in w.level == 1000 && screens().contains(w.frame) } }
+    func comes(_ seconds: Double, _ test: () -> Bool) -> Bool {
+        let end = now() + seconds
+        while now() < end {
+            if test() { return true }
+            pause(5)
+        }
+        return false
+    }
+    var icon = -1.0
+    if args[2].hasPrefix("+") {
+        if comes(5, hasIcon) { icon = now() }
+        usleep(UInt32(Double(args[2].dropFirst())! * 1_000_000))
+    } else {
+        while now() < number(2) {
+            if icon < 0 && hasIcon() { icon = now() }
+            pause(5)
+        }
+    }
+    let pressed = now()
+    key(19, [.maskCommand, .maskShift])
+    var how = "first"
+    if !comes(4, hasOverlay) {
+        how = "stuck"
+        CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: CGPoint(x: 700, y: 600), mouseButton: .left)!.postToPid(app.processIdentifier)
+        if !comes(2, hasOverlay) {
+            how = "second"
+            key(19, [.maskCommand, .maskShift])
+            if !comes(4, hasOverlay) { how = "never" }
+        }
+    }
+    let shown = now()
+    if icon < 0 && hasIcon() { icon = 99 }
+    print(String(format: "icon %.3f pressed %.3f overlay %.3f ", icon, pressed, shown) + how)
+    pause(200)
+    key(53, [])
+    pause(200)
+    kill(app.processIdentifier, SIGKILL)
+    app.waitUntilExit()
 case "allow", "refuse":
     let questions = (CGWindowListCopyWindowInfo(.optionOnScreenOnly, 0) as! [[String: Any]]).filter { $0["kCGWindowOwnerName"] as? String == "UserNotificationCenter" }
     guard let front = questions.first else { exit(1) }
