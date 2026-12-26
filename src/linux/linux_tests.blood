@@ -110,7 +110,7 @@ test "a copied address becomes the exact file name again" {
 test "a shared screen is found in pixels and in scaled units, and another screen is not" {
     let left = geo.Rect { x: 0, y: 0, w: 2560, h: 1600 }
     let right = geo.Rect { x: 2560, y: 0, w: 3840, h: 2160 }
-    let all = [left, right]
+    let all: Vec<geo.Rect> = [left, right]
     assert is_same_screen(right, right, all)
     assert is_same_screen(geo.Rect { x: 1280, y: 0, w: 1920, h: 1080 }, right, all)
     assert !is_same_screen(geo.Rect { x: 1280, y: 0, w: 1920, h: 1080 }, left, all)
