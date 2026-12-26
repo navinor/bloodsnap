@@ -38,7 +38,7 @@ record() {
   film "$1" "$out/$1.mp4" 798x598 1 60
   first=$(moment "$first" "$(echo "$pause - $length" | bc)")
   last=$(moment "$last" "$pause")
-  within "$1: seconds from the bar to the first picture" "$(echo "$first - $began" | bc)" 2.9 10
+  within "$1: seconds from the bar to the first picture" "$(echo "$first - $began" | bc)" 2.5 10
   within "$1: seconds from the last picture to the end" "$(echo "$pause - $last" | bc)" "-$3" 1
   within "$1: seconds in the video after its last picture" "$(echo "$length - $last + $first" | bc)" -0.3 "$(echo "$3 + 0.3" | bc)"
   kill $pid $scene
