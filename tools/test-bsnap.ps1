@@ -66,7 +66,10 @@ Check 'a covered window comes out whole' ($seen -eq '400x300 ffff0000 ffff0000 f
 $cover.Close()
 
 # The runner has no Pictures folder.
-$null = [Environment]::GetFolderPath('MyPictures', 'Create')
+$pictures = [Environment]::GetFolderPath('MyPictures', 'Create')
+"pictures: '$pictures' $(Test-Path $pictures)"
+(Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders') | Format-List | Out-String
+Get-ChildItem $HOME | ForEach-Object Name
 $many = 1..4 | ForEach-Object {
     $start = [System.Diagnostics.ProcessStartInfo]::new($bsnap, 'shot')
     $start.RedirectStandardOutput = $true
