@@ -2,8 +2,6 @@
 # Temporary: the countdown with a capture that needs 5 s to start, before and after the fix, and what a normal start costs.
 cd "$(dirname "$0")/../.."
 replace() { python3 -c 'import sys; p, a, b = sys.argv[1:]; s = open(p).read(); assert s.count(a) == 1, a; open(p, "w").write(s.replace(a, b))' "$@" || exit 1; }
-line='    a.countdown_start = os.Clock.now()
-'
 if [ "$1" = build ]; then
   set -eu
   replace src/macos/stream.blood '    let shared = content(false)?
@@ -13,10 +11,7 @@ if [ "$1" = build ]; then
   bash tools/macos/package.sh
   mkdir -p slow
   mv dist/Bloodsnap.app slow/after.app
-  replace src/app_record.blood "$line" ''
-  replace src/app_record.blood '    let path = output.temp_path("Recording", "mp4")?
-' "$line"'    let path = output.temp_path("Recording", "mp4")?
-'
+  replace src/app_record.blood 'std.num.max(shown, os.Clock.now() - SECOND)' 'shown'
   git diff src
   bash tools/macos/package.sh
   mv dist/Bloodsnap.app slow/before.app
