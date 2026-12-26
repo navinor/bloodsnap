@@ -10,6 +10,7 @@ pub struct Matrix { xx: f64 = 1.0, yx: f64 = 0.0, xy: f64 = 0.0, yy: f64 = 1.0, 
 pub extern service Cairo {
     fn image(format: i32, w: i32, h: i32) -> u64 = "cairo_image_surface_create"
     fn image_over(data: u64, format: i32, w: i32, h: i32, stride: i32) -> u64 = "cairo_image_surface_create_for_data"
+    fn read_png(path: u64) -> u64 = "cairo_image_surface_create_from_png"
     fn data(s: u64) -> u64 = "cairo_image_surface_get_data"
     fn stride(s: u64) -> i32 = "cairo_image_surface_get_stride"
     fn width(s: u64) -> i32 = "cairo_image_surface_get_width"

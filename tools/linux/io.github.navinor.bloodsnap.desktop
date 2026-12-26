@@ -4,6 +4,7 @@ Name=Bloodsnap
 Comment=Take screenshots and record the screen
 Exec=bloodsnap
 Icon=bloodsnap
+StartupWMClass=bloodsnap
 Categories=Utility;Graphics;
 Keywords=screenshot;snip;record;gif;
 Actions=screenshot;record;settings;quit;

@@ -60,6 +60,8 @@ Good to know
   wide or high, and takes extra time after the recording.
   Minimized windows can't be captured and aren't listed.
   Nothing on the screen shows that bsnap captures it.
+  On macOS and on GNOME with Wayland, the system asks the person for permission the first time.
+  On Wayland, only GNOME works, and only screens, shot --screen and shot --region.
 
 Exit codes
   0  done
@@ -318,8 +320,12 @@ priv fn make_film(r: Request) needs { app.Running, std.sys.Stdio } fails { os.Fa
     print(if r.json { std.json.encode(Film { path: made.clone(), width: size.w, height: size.h, seconds }) } else { made })?
 }
 
-priv fn act(r: Request) needs { app.Running, std.sys.Stdio } fails { os.Failed, std.sys.IoError } {
+priv fn act(r: Request) needs { app.Running, std.sys.Env, std.sys.Stdio } fails { os.Failed, std.sys.IoError } {
     let _ = os.Desktop.start(true)?
+    let on_wayland = std.os.target() is .Linux && std.sys.Env.var("WAYLAND_DISPLAY").is_some()
+    if on_wayland && (r.action is .Windows | .Record || r.target is .Window(_)) {
+        fail refuse("On Wayland, bsnap can only take a picture of a screen or a region. For windows and recordings, log out and choose an X11 (Xorg) session on the login screen")
+    }
     match r.action {
         .Screens => list_screens(r.json)?
         .Windows => list_windows(r.json)?
@@ -328,7 +334,7 @@ priv fn act(r: Request) needs { app.Running, std.sys.Stdio } fails { os.Failed, 
     }
 }
 
-priv fn launch(r: Request) -> u8 needs { app.Running, std.sys.Stdio } {
+priv fn launch(r: Request) -> u8 needs { app.Running, std.sys.Env, std.sys.Stdio } {
     let why = try {
         act(r)?
         return 0
