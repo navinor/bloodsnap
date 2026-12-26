@@ -132,8 +132,12 @@ def clipboard_png(name):
     return path
 
 
+def put_clipboard(content, kind="UTF8_STRING"):
+    subprocess.run(["xclip", "-selection", "clipboard", "-t", kind, "-i"], input=content, timeout=5, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
 def clear_clipboard():
-    subprocess.run(["xclip", "-selection", "clipboard", "-i"], input=b"nothing", timeout=5, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    put_clipboard(b"nothing")
 
 
 def viewable():
@@ -526,6 +530,11 @@ def record():
     again("--quit")
     wait_until(lambda: processes() == 1, 5)
     check("quitting in the trim window keeps the video that was copied by itself", path is not None and copied_file() == path and path.exists(), str(path))
+    put_clipboard(b"file:///100% done", "text/uri-list")
+    launch()
+    keys("ctrl+Print")
+    check("it starts whatever another app has copied", viewable())
+    keys("Escape")
 
 
 def full_screen():

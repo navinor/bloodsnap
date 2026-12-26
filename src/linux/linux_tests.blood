@@ -92,5 +92,9 @@ test "a window that covers one of several monitors stays, whatever panel is on w
 
 test "a copied address becomes the exact file name again" {
     let name = "/home/me/Schöne Bilder/100% #2.png"
-    assert path_of(file_uri(name)) == name && path_of("file:///a%2fb%2Fc.mp4") == "/a/b/c.mp4"
+    provide { C, std.Unsafe } {
+        assert path_of(file_uri(name)) == name
+        for text in ["file:///a%/b", "100% done", "%", "", "https://example.com/a.mp4"] { assert path_of(text).is_empty() }
+    }
 }
+        assert path_of("file:///home/Sch%c3%b6n(1)@x.mp4") == "/home/Schön(1)@x.mp4"

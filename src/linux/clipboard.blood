@@ -69,23 +69,15 @@ pub fn file_uri(path: str) -> str {
     out
 }
 
-pub fn path_of(uri: str) -> str {
-    let from = std.bytes.of_str(std.text.replace(uri, "file://", ""))
-    let out = std.bytes.Bytes.new()
-    let i: u64 = 0
-    while i < from.len() {
-        if from[i] == '%' && i + 2 < from.len() {
-            out.push_byte(from_hex(from[i + 1]) << 4 | from_hex(from[i + 2]))
-            i += 3
-        } else {
-            out.push_byte(from[i])
-            i += 1
-        }
-    }
-    out.into_str_lossy()
+/// Empty if `uri` isn't the address of a file on this computer.
+pub fn path_of(uri: str) -> str needs { C, std.Unsafe } {
+    let at = heap_text(uri)
+    let path = C.file_of(at, 0, 0)
+    C.free(at)
+    let out = text_at(path)
+    C.free_text(path)
+    out
 }
-
-priv fn from_hex(b: u8) -> u8 { if b <= '9' { b - '0' } else { (b | 32) - 'a' + 10 } }
 
 priv fn hex(n: u8) -> str { std.text.from_scalar(if n < 10 { 48 + n.to_u32() } else { 55 + n.to_u32() }) }
 
