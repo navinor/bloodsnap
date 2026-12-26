@@ -19,7 +19,7 @@ jobs:
         os: [macos-26]
         copy: [1, 2, 3]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -72,5 +72,12 @@ jobs:
           sleep 3
           ./drive sound "BlackHole 2ch"
 
-      - name: Restart after a crash
-        run: bash tools/macos/try-restart.sh "$PWD/dist/Bloodsnap.app/Contents/MacOS/bloodsnap" "$PWD/out/restart" "$PWD/drive"
+      - name: Run the script that failed again and again
+        run: bash tools/macos/repeat-sources.sh "$PWD/dist/Bloodsnap.app/Contents/MacOS/bloodsnap" "$PWD/out" "$PWD/drive"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: miss-${{ matrix.copy }}
+          path: out/miss
+          if-no-files-found: ignore
