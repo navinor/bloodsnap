@@ -4,31 +4,51 @@ source "$(dirname "$0")/checks.sh"
 
 "$driver" scene 100 120 400 300 moving &
 
-crash() {
-  start_app
+# Everything as in try-sources.sh: the microphone, a clip that the app copied before it is killed, and the other recorder still at work.
+begin_recording() {
   drive key 19 cmd shift
   drive await
   drive click 475 34
   drive drag 100 120 499 419
-  sleep 4.5
+  sleep "$1"
+}
+crash() {
+  echo "microphone=$1" > "$settings"
+  pbcopy < /dev/null
+  start_app
+  if [ "$2" = clip ]; then
+    begin_recording 5
+    drive key 19 cmd shift
+    sleep 3
+    drive key 8 cmd
+    sleep 1.5
+  fi
+  begin_recording 4.5
   kill -9 $pid
   wait $pid 2> /dev/null
   sleep 1
 }
-restart() { echo "$1, press $2: $(drive restart "$app" "$2")" | tee -a "$out/restarts.txt"; sleep 1; }
+restart() {
+  rm -f "$out/miss.sample"
+  echo "$1: $(drive restart "$app" 2 "$out/miss.sample")" | tee -a "$out/restarts.txt"
+  [ -e "$out/miss.sample" ] && grep -A45 "com.apple.main-thread" "$out/miss.sample" | cut -c1-150
+  sleep 0.6
+}
+again() { pkill -f record-session; sleep 1; }
 
-for i in 1 2 3 4 5 6; do
-  crash
-  restart crash 2
-  pkill -f record-session
-  sleep 1
+for i in 1 2 3 4 5 6 7 8; do
+  crash on clip
+  restart "crash, microphone, clip"
+  again
 done
-crash
-for i in $(seq 12); do restart recorder-left 2; done
-for i in 1 2 3; do for after in 0 0.01 0.03 0.06 0.1 0.2 0.4; do restart recorder-left "+$after"; done; done
-pkill -f record-session
-sleep 1
-for i in $(seq 8); do restart no-recorder 2; done
-for after in 0 0.01 0.03 0.06 0.1 0.2 0.4; do restart no-recorder "+$after"; done
+crash on clip
+for i in $(seq 25); do restart "restart, microphone, clip"; done
+again
+crash off clip
+for i in $(seq 15); do restart "restart, clip"; done
+again
+crash on none
+for i in $(seq 15); do restart "restart, microphone"; done
+again
 echo "how the shortcut worked:"
-sed -E 's/, press ([+]?)[^:]*:.* / \1 /' "$out/restarts.txt" | sort | uniq -c
+sed -E 's/:.* / = /' "$out/restarts.txt" | sort | uniq -c

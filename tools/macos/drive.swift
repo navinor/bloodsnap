@@ -274,6 +274,14 @@ case "restart":
     var how = "first"
     if !comes(4, hasOverlay) {
         how = "stuck"
+        if args.count > 3 {
+            let look = Process()
+            look.executableURL = URL(fileURLWithPath: "/usr/bin/sample")
+            look.arguments = [String(app.processIdentifier), "1", "-file", args[3]]
+            look.standardOutput = FileHandle.nullDevice
+            try! look.run()
+            look.waitUntilExit()
+        }
         CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: CGPoint(x: 700, y: 600), mouseButton: .left)!.postToPid(app.processIdentifier)
         if !comes(2, hasOverlay) {
             how = "second"

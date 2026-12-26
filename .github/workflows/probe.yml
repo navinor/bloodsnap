@@ -16,9 +16,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, macos-26]
-        copy: [1, 2]
-        exclude: [{ os: macos-15, copy: 2 }]
+        os: [macos-26]
+        copy: [1, 2, 3]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
@@ -65,6 +64,13 @@ jobs:
           swiftc -O tools/macos/drive.swift -o drive & drive=$!
           bash tools/macos/package.sh
           wait $drive
+
+      - name: Add a microphone
+        run: |
+          brew install --quiet blackhole-2ch
+          sudo killall coreaudiod
+          sleep 3
+          ./drive sound "BlackHole 2ch"
 
       - name: Restart after a crash
         run: bash tools/macos/try-restart.sh "$PWD/dist/Bloodsnap.app/Contents/MacOS/bloodsnap" "$PWD/out/restart" "$PWD/drive"
