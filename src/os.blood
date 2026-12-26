@@ -3,6 +3,9 @@ namespace os
 @derive(Show)
 pub struct Failed { what: str, code: i32 }
 
+/// Our own messages have no system error code.
+pub fn reason(what: str, code: i32) -> str { if code == 0 { what.clone() } else { "$what ($code)" } }
+
 pub fn pass(r: Result<(), Failed>) fails { Failed } {
     if r is .Err(e) { fail Failed { what: e.what.clone(), code: e.code } }
 }

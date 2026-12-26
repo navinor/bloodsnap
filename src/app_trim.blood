@@ -255,7 +255,7 @@ priv fn export(mut a: App, temp_only: bool) needs { Running } {
         } catch {
             os.Failed { what, code } => {
                 a.clip = .Some(c)
-                complain(a, "Could not save the video: $what ($code)")
+                complain(a, "Could not save the video: ${os.reason(what, code)}")
                 return
             }
             std.sys.IoError { path, .. } => {
@@ -290,7 +290,7 @@ priv fn export(mut a: App, temp_only: bool) needs { Running } {
             a.export_temp = false
             a.clip = .Some(c)
             layout(mut a)
-            complain(a, "Could not export the video: $what ($code)")
+            complain(a, "Could not export the video: ${os.reason(what, code)}")
             return
         }
         std.sys.IoError { path, .. } => {
@@ -306,7 +306,7 @@ priv fn export(mut a: App, temp_only: bool) needs { Running } {
     if started is .Ok(j) { c.job = .Some(j) } else { a.export_temp = false }
     a.clip = .Some(c)
     layout(mut a)
-    if started is .Err(e) { complain(a, "Could not export the video: ${e.what} (${e.code})") }
+    if started is .Err(e) { complain(a, "Could not export the video: ${os.reason(e.what, e.code)}") }
 }
 
 priv fn paint_strip(a: App) needs { Running } {

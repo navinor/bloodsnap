@@ -537,7 +537,7 @@ pub fn copy(mut a: App) -> bool needs { Running } {
         true
     } catch {
         os.Failed { what, code } => {
-            complain(a, "Could not copy: $what ($code)")
+            complain(a, "Could not copy: ${os.reason(what, code)}")
             false
         }
     }
@@ -560,7 +560,7 @@ priv fn save(a: App) -> bool needs { Running } {
         true
     } catch {
         os.Failed { what, code } => {
-            complain(a, "Could not save: $what ($code)")
+            complain(a, "Could not save: ${os.reason(what, code)}")
             false
         }
         std.sys.IoError { path, .. } => {

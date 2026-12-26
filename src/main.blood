@@ -100,7 +100,7 @@ priv fn run() needs { app.Running, std.sys.Env } fails { os.Failed } {
         try { running = turn(mut a, mut child)? } catch {
             os.Failed { what, code } => {
                 app.close(mut a)
-                app.complain(a, "$what ($code)")
+                app.complain(a, os.reason(what, code))
             }
             std.sys.IoError { path, .. } => {
                 app.close(mut a)
@@ -124,7 +124,7 @@ priv fn run() needs { app.Running, std.sys.Env } fails { os.Failed } {
 priv fn launch() -> u8 needs { app.Running, std.sys.Env } {
     try { run()?; 0 } catch {
         os.Failed { what, code } => {
-            os.Desktop.alert(.None, "$what ($code)")
+            os.Desktop.alert(.None, os.reason(what, code))
             1
         }
     }
