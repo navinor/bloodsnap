@@ -5,7 +5,11 @@ namespace macos
 pub struct TimeSpan { start: MediaTime, length: MediaTime }
 
 @derive(Copy)
-pub struct Writer { file: u64 = 0, picture: u64 = 0, frames: u64 = 0, sound: u64 = 0, format: u64 = 0, count: u64 = 0, fps: i64 = 60 }
+pub struct Writer { file: u64 = 0, picture: u64 = 0, frames: u64 = 0, sound: u64 = 0, format: u64 = 0, done: u64 = 0, fps: i64 = 60 }
+
+@derive(Copy)
+@repr(C)
+struct Done { count: i64 = 0, written: i64 = 0, last: u64 = 0 }
 
 @derive(Copy)
 pub struct Reader { asset: u64 = 0, tracks: u64 = 0 }
@@ -143,7 +147,7 @@ priv fn create_with(path: str, w: i32, h: i32, fps: i64, codec: settings.Codec, 
     if code != 0 { fail os.Failed { what: "sound encoder", code } }
     Writer {
         file, picture: Runtime.retain(picture.raw()), frames: Runtime.retain(frames), sound: Runtime.retain(sound.raw()),
-        format, count: Runtime.calloc(1, 8), fps,
+        format, done: Runtime.calloc(1, 24), fps,
     }
 }
 
@@ -155,17 +159,29 @@ priv fn Writer.wait_for(w: Writer, input: u64, what: str) needs { Filming } fail
     }
 }
 
+priv fn Writer.add(w: Writer, texture: u64, n: i64) needs { Filming } fails { os.Failed } {
+    w.wait_for(w.picture, "writing the video")?
+    if Movies.add_picture(id(w.frames), texture, MediaTime { value: n, scale: w.fps.to_i32() }) == 0 {
+        fail os.Failed { what: "writing the video", code: error_code(id(w.file)) }
+    }
+}
+
+priv fn Writer.so_far(w: Writer) -> Done needs { Filming } { std.ffi.Ptr.from_raw<Done>(w.done).read() }
+priv fn Writer.keep(w: Writer, done: Done) needs { Filming } { std.ffi.MutPtr.from_raw<Done>(w.done).write(done) }
+
 priv fn Writer.free(w: Writer) needs { Filming } {
-    for part in [w.frames, w.picture, w.sound, w.format, w.file] { release(part) }
-    Runtime.free(w.count)
+    for part in [w.so_far().last, w.frames, w.picture, w.sound, w.format, w.file] { release(part) }
+    Runtime.free(w.done)
 }
 
 priv fn Writer.end(w: Writer) needs { Filming } fails { os.Failed } {
     let pool = Runtime.pool_push()
     defer Runtime.pool_pop(pool)
     if Movies.status(id(w.file)) != WRITING { fail os.Failed { what: "finishing the video", code: error_code(id(w.file)) } }
-    let n = std.ffi.Ptr.from_raw<i64>(w.count).read()
-    Movies.end_at(id(w.file), MediaTime { value: n, scale: w.fps.to_i32() })
+    let done = w.so_far()
+    // A video ends with its last picture, so frames left out at the end would shorten it.
+    if done.last != 0 && done.written < done.count { w.add(done.last, done.count - 1)? }
+    Movies.end_at(id(w.file), MediaTime { value: done.count, scale: w.fps.to_i32() })
     Movies.mark_finished(id(w.picture))
     Movies.mark_finished(id(w.sound))
     let r = new_signal()
@@ -230,17 +246,18 @@ pub layer os.Video.MacOs: os.Video needs { Filming } {
     fn write_frame(w: os.Writer, g: os.Device, texture: u64, n: i64) fails { os.Failed } {
         let pool = Runtime.pool_push()
         defer Runtime.pool_pop(pool)
-        w.macos.wait_for(w.macos.picture, "writing the video")?
-        if Movies.add_picture(id(w.macos.frames), texture, MediaTime { value: n, scale: w.macos.fps.to_i32() }) == 0 {
-            fail os.Failed { what: "writing the video", code: error_code(id(w.macos.file)) }
-        }
-        std.ffi.MutPtr.from_raw<i64>(w.macos.count).write(n + 1)
+        w.macos.add(texture, n)?
+        let before = w.macos.so_far().last
+        w.macos.keep(Done { count: n + 1, written: n + 1, last: Runtime.retain(texture) })
+        release(before)
     }
 
     // The encoder can be slower than the screen. A recording then leaves out frames, because waiting would freeze its bar.
     fn is_behind(w: os.Writer, n: i64) -> bool {
+        let pool = Runtime.pool_push()
+        defer Runtime.pool_pop(pool)
         if Movies.is_ready(id(w.macos.picture)) != 0 || Movies.status(id(w.macos.file)) == BROKEN { return false }
-        std.ffi.MutPtr.from_raw<i64>(w.macos.count).write(n + 1)
+        w.macos.keep(Done { count: n + 1, ..w.macos.so_far() })
         true
     }
 
