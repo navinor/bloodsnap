@@ -37,3 +37,39 @@ test "the instant capture matches the slower one wherever the screen holds still
         }
     }
 }
+
+// Temporary: tools/try-unplug.ps1 removes the second monitor while this runs.
+@tag("unplug")
+test "a capture ends when its monitor is unplugged" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { win.Api, com.Call, gpu.D3, Rt } {
+            let _ = com.Call.ro_init(1)
+            let g = gpu.open()?
+            let main = win.Api.monitor_at(0, 2)
+            let area = win.monitor_area(main) ?? geo.Rect { x: 0, y: 0, w: 0, h: 0 }
+            let second: u64 = 0
+            for x in [area.right() + 20, area.x - 20] {
+                let found = win.Api.monitor_at(x.to_u32().to_u64(), 0)
+                if found != 0 { second = found }
+            }
+            std.sys.Stdio.eprintln("main $main second $second")
+            assert second != 0
+            let a = open(g, .Monitor { handle: main }, true)?
+            let b = open(g, .Monitor { handle: second }, true)?
+            assert !a.has_ended() && !b.has_ended()
+            std.sys.Fs.write("captures-run.txt", [1])?
+            let started = win.now()
+            while !b.has_ended() && win.now() - started < 600_000_000 { win.Api.sleep(20) }
+            std.sys.Stdio.eprintln("after ${(win.now() - started) / 10_000} ms: main ended ${a.has_ended()}, unplugged ended ${b.has_ended()}")
+            assert b.has_ended()
+            assert !a.has_ended()
+            let last = try b.newest(g, geo.Rect { x: 0, y: 0, w: b.w, h: b.h })
+            std.sys.Stdio.eprintln("a last look at the unplugged one fails: ${last.is_err()}")
+            b.close()
+            win.Api.sleep(8000)
+            std.sys.Stdio.eprintln("after plugging in again: main ended ${a.has_ended()}")
+            assert !a.has_ended()
+            a.close()
+        }
+    }
+}
