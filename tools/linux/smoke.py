@@ -284,7 +284,7 @@ def preferences():
     click(592, 200)
     check("a click changes the frame rate", file.exists() and "fps=30" in file.read_text(), "")
     shot("11-settings-30fps")
-    quick_key = (640, 598)
+    quick_key = (640, 614)
     click(*quick_key)
     keys("ctrl+shift+s")
     check("a new shortcut is saved", "quick_key=Ctrl+Shift+S" in file.read_text(), file.read_text().split("quick_key=")[-1].split("\n")[0])
@@ -681,8 +681,34 @@ def bsnap(*args):
     return p.returncode, p.stdout.decode(), p.stderr.decode()
 
 
+def permission():
+    """The switch in the settings, next to the running app."""
+    file, made, switch = APP_DIR / "settings.ini", RUN / "refused", (640, 539)
+    for args in (["windows"], ["shot", "-o", f"{made}.png"], ["record", "--seconds", "1", "-o", f"{made}.mp4"]):
+        code, said, errors = bsnap(*args)
+        check(f"bsnap {args[0]} is refused until the user allows it", code == 1 and said == "" and errors.startswith("bsnap: Bloodsnap's user hasn't allowed captures. Ask them to right-click"), errors)
+    check("and nothing was written", not list(RUN.glob("refused*")))
+    keys("ctrl+Print")
+    click(700, 34)
+    click(*switch)
+    shot("27-agents-allowed")
+    keys("Escape")
+    keys("Escape")
+    check("a click on the switch allows it at once", bsnap("windows")[0] == 0, file.read_text())
+    file.write_text("agent_capture=off\n")
+    keys("ctrl+Print")
+    click(700, 34)
+    click(592, 200)
+    check("the app doesn't undo a no that someone wrote into the file", "fps=30" in file.read_text() and "agent_capture=off" in file.read_text(), file.read_text())
+    click(*switch)
+    keys("Escape")
+    keys("Escape")
+    move(10, H - 10)
+
+
 def command_line():
     """bsnap, next to the running app."""
+    permission()
     folder = RUN / "made"
     folder.mkdir()
     before = shot("00-desktop")

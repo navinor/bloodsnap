@@ -44,6 +44,13 @@ $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
 
 $r = Invoke-Bsnap 'screens'
 Check 'screens lists the main screen first' ($r.Code -eq 0 -and $r.Said.StartsWith("1`t0,0,$($screen.Width),$($screen.Height)`n")) $r.Said.Trim()
+foreach ($line in 'windows', 'shot -o screen.png', 'record --seconds 1 -o film.mp4') {
+    $r = Invoke-Bsnap $line
+    Check "bsnap $line is refused until the user allows it" ($r.Code -eq 1 -and $r.Said -eq '' -and $r.Errors.StartsWith("bsnap: Bloodsnap's user hasn't allowed captures.")) "$($r.Code) $($r.Errors.Trim())"
+}
+Check 'and nothing was written' (-not (Get-ChildItem $out))
+$settings = New-Item -ItemType Directory "$env:LOCALAPPDATA\Bloodsnap" -Force
+Set-Content "$settings\settings.ini" 'agent_capture=on'
 $r = Invoke-Bsnap 'windows --json'
 $mine = @(($r.Said | ConvertFrom-Json) | Where-Object title -EQ $title)
 Check 'windows lists the test window and its place' ($mine.Count -eq 1 -and "$($mine[0].window) $($mine[0].x) $($mine[0].y) $($mine[0].width) $($mine[0].height)" -eq "$($scene.Handle) 200 150 400 300") $r.Said.Trim()

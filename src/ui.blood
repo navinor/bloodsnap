@@ -41,6 +41,7 @@ pub enum Action {
     AutoCopy
     Gif
     CopyShot
+    AgentCapture
     Shortcut { quick: bool, keys: settings.Shortcut }
 }
 
@@ -63,7 +64,7 @@ pub fn icon(a: Action) -> u32 {
     match a {
         .Shot => 0xe722
         .Record => 0xe714
-        .Full => 0xe7f4
+        .Full | .AgentCapture => 0xe7f4
         .Close => 0xe711
         .Pen => 0xe70f
         .Highlighter => 0xe7e6
@@ -117,6 +118,7 @@ pub fn label(a: Action) -> str {
         .AutoCopy => "Copy MP4 when recording stops"
         .Gif => "Save GIF"
         .CopyShot => "Copy screenshots automatically"
+        .AgentCapture => "Let AI agents capture the screen"
         .Shortcut { keys, .. } => if keys.key == 0 { "Set in your desktop's settings" } else { settings.shortcut_name(keys) }
         _ => ""
     }
@@ -261,7 +263,7 @@ priv fn button(g: os.Device, b: Button, column: bool, look: Look) needs { os.Dra
             os.Draw.fill_round(g, r, radius, if active { g.accent } else { 0xffffff }, if active { 1.0 } else if hover { 0.14 } else { 0.065 })
             os.Draw.label(g, if active { "Press keys, like ${settings.shortcut_name(EXAMPLE)}" } else { label(b.action) }, r, 13.0 * s, 600, if active { 0x101820 } else { 0xf2f2f2 })?
         }
-        .Hdr | .SystemSound | .Microphone | .CopyShot | .AutoCopy => {
+        .Hdr | .SystemSound | .Microphone | .CopyShot | .AutoCopy | .AgentCapture => {
             if hover { os.Draw.fill_round(g, r, radius, 0xffffff, 0.06) }
             os.Draw.icon(g, icon(b.action), geo.Rect { w: px(38, s), ..r }, 16.0 * s, 0xdedede)?
             let text = geo.Rect { x: r.x + px(42, s), w: r.w - px(110, s), ..r }

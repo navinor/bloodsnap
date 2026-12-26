@@ -26,7 +26,7 @@ pub struct Film { path: str, width: i32, height: i32, seconds: f64 }
 
 const LONGEST: i64 = 600
 const PATIENCE: i64 = 100_000_000
-const HELP: str = r#"bsnap takes screenshots and records the screen without asking anyone. It is the command line of Bloodsnap.
+const HELP: str = r#"bsnap takes screenshots and records the screen without anyone clicking. It is the command line of Bloodsnap.
 
   bsnap screens                      list the screens
   bsnap windows                      list the open windows, front to back on each screen
@@ -53,6 +53,8 @@ Output
   "seconds" is the real length of a recording. It is shorter than N if the window closed early.
 
 Good to know
+  The person at this computer has to allow captures once: "Let AI agents capture the screen"
+  in Bloodsnap's settings. Until then, windows, shot and record end with exit code 1.
   Positions and sizes are pixels. On Windows and macOS, 0,0 is the top left corner of the main screen,
   and screens left of it or above it have negative positions. On Linux, 0,0 is the top left corner of
   all screens together. "screens" and "windows" print what --region takes.
@@ -334,6 +336,10 @@ priv fn make_film(r: Request) needs { app.Running, std.sys.Signals, std.sys.Stdi
 }
 
 priv fn act(r: Request) needs { app.Running, std.sys.Env, std.sys.Signals, std.sys.Stdio } fails { os.Failed, std.sys.IoError } {
+    if r.action != .Screens && !settings.load(output.app_dir("settings.ini")?).agent_capture {
+        let click = if std.os.target() is .MacOs { "click the Bloodsnap icon in the menu bar" } else { "right-click the Bloodsnap icon" }
+        fail refuse("Bloodsnap's user hasn't allowed captures. Ask them to $click, open Settings and turn on \"${ui.label(.AgentCapture)}\"")
+    }
     let _ = os.Desktop.start(true)?
     let on_wayland = std.os.target() is .Linux && std.sys.Env.var("WAYLAND_DISPLAY").is_some()
     if on_wayland && (r.action is .Windows | .Record || r.target is .Window(_)) {

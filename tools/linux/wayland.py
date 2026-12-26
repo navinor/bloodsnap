@@ -452,9 +452,9 @@ def explains_in_settings(name):
     again("--settings")
     wait_until(overlay)
     time.sleep(0.6)
-    lit = int(text("convert", crop(shot(f"{name}-settings"), 550, 588, 300, 20), "-threshold", "60%", "-format", "%[fx:int(mean*w*h)]", "info:"))
+    lit = int(text("convert", crop(shot(f"{name}-settings"), 550, 604, 300, 20), "-threshold", "60%", "-format", "%[fx:int(mean*w*h)]", "info:"))
     check("the settings say that the desktop keeps the shortcuts", lit > 450, f"{lit} lit pixels")
-    click(700, 598)
+    click(700, 614)
     check("a click says how to change them", message_in_front(shot(f"{name}-help")), windows())
     keys("Return")
     while windows():
@@ -536,6 +536,11 @@ def command_line():
     """bsnap, without the app. GNOME asks the person before the first picture."""
     out = HOME / "made.png"
     check("screens lists both, the main one first", bsnap("screens") == (0, "1\t0,0,1280,800\n2\t1280,0,1600,900\n", ""), bsnap("screens"))
+    code, said, errors = bsnap("shot", "-o", out)
+    check("without the switch it refuses and GNOME asks nothing", code == 1 and said == "" and "hasn't allowed captures" in errors and not is_asking(), errors)
+    settings = HOME / ".local/share/Bloodsnap/settings.ini"
+    settings.parent.mkdir(parents=True, exist_ok=True)
+    settings.write_text("agent_capture=on\n")
     first = subprocess.Popen(["/usr/bin/bsnap", "shot", "-o", out], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     check("GNOME asks for the permission", wait_until(is_asking))
     time.sleep(1)
