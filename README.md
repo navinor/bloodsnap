@@ -42,11 +42,13 @@ If you prefer no installer, take the `.zip` and run `bloodsnap.exe` from anywher
 
 ### Linux
 
-Everything works in an X11 session. On Wayland, which is the default session on current Ubuntu and Fedora, Bloodsnap works with GNOME, and only for screenshots so far:
+Everything works in an X11 session. On Wayland, which is the default session on current Ubuntu and Fedora, Bloodsnap works with GNOME:
 
 - GNOME asks once whether Bloodsnap may take pictures of the screen.
 - GNOME 48 or newer asks once for the two shortcuts. Older versions can't, so Bloodsnap tells you which two commands to add as custom shortcuts in the keyboard settings.
-- Recording doesn't work yet, and you can't pick a window with a click. Drag over it instead.
+- For recordings, GNOME asks once for each screen whether Bloodsnap may share it. Choose the screen you want to record. It keeps the answer if you leave "Remember this selection" on.
+- GNOME records every window, so a recording of the whole screen, or of a region without room next to it, has no recording bar. Bloodsnap tells you first how to stop it. If you drag the bar into the region, it is in the video.
+- You can't pick a window with a click. Drag over it instead.
 - Fractional scaling, such as 125%, doesn't work. Use 100% or 200%.
 
 Bloodsnap says what to do when a picture or a recording can't work, and also on other Wayland desktops. For everything else, choose an X11 or Xorg session on the login screen if your desktop still has one.
@@ -55,7 +57,7 @@ There is no Linux release yet. Every CI run has a `.deb` and a `.tar.gz` in its 
 
 - The `.deb` is for Ubuntu 22.04 or newer and Debian 12 or newer: `sudo apt install ./bloodsnap_*_amd64.deb`.
 - The `.tar.gz` is for other systems with glibc 2.34 or newer, such as Fedora. It needs libX11, libX11-xcb, libxcb, libXext, libXrandr, libXfixes, libXcomposite, libXi, cairo, pango with pangocairo, GLib, D-Bus and libpulse, which most desktops have.
-- Recording needs the `ffmpeg` program. The `.deb` installs it for you. It encodes on an NVIDIA card, or on an AMD or Intel one through VAAPI (not tested on a real card yet), and on the processor if that doesn't work. HEVC needs one of those cards or an `ffmpeg` with libx265; without them, recordings are H.264.
+- Recording needs the `ffmpeg` program, and PipeWire on Wayland. The `.deb` installs `ffmpeg` for you, and GNOME has PipeWire. It encodes on an NVIDIA card, or on an AMD or Intel one through VAAPI (not tested on a real card yet), and on the processor if that doesn't work. HEVC needs one of those cards or an `ffmpeg` with libx265; without them, recordings are H.264.
 
 Most Linux desktops use Print Screen themselves. In an X11 session, Bloodsnap then takes the next free key, such as `Ctrl+Shift+PrtSc`, and tells you which. To use Print Screen, turn it off in your desktop first (in GNOME: Settings > Keyboard > View and Customize Shortcuts > Screenshots), then pick it in Bloodsnap's settings.
 

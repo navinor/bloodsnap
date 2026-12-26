@@ -191,6 +191,7 @@ A borderless window that stays above everything, isn't in the taskbar, and has p
 | `pace(s, fps)` | A hint for the fastest rate needed. |
 | `newest(s, g, area) -> Option<u64>` | Never waits. The newest frame since the last call as a new texture of `area`'s size, or `.None`, also after the capture has ended. `area` is relative to the source. Fill parts outside the source with opaque black. The caller releases it. |
 | `has_ended(s) -> bool` | True once the system has ended the capture, for example because the monitor is gone. The recording then ends as if the person had pressed Stop. The default body returns false. |
+| `films_overlays() -> bool` | True if `show_quietly` can't keep our windows out of a recording. The recording then has no border inside its region, and no bar unless there is room outside. The default body returns false. |
 | `stop(s)` | |
 
 Handles from `Monitor` and `Window` must work in another process too, because the recorder is a second process.
@@ -251,6 +252,7 @@ If `open` fails, the recording goes on without that sound.
 | `open_tray(instance) -> Tray` | The icon, its tooltip, and its menu: Take a screenshot, Start recording, Settings, Quit. The menu sends `Event.Tray`, and Quit sends `Event.Quit`. |
 | `close_tray(t)` | |
 | `use_shortcuts(t, v) -> Option<settings.Shortcut>` | Replaces both global shortcuts with `v.quick_key` and `v.full_key`. Returns one that couldn't be registered, and `v.quick_key` if both couldn't. |
+| `shortcut_help() -> str` | For a desktop that keeps the global shortcuts itself: how the person changes them there. The settings then show this instead of asking for a key. The default body returns an empty text, which means Bloodsnap sets its own shortcuts. |
 | `restart_as_admin(mut t, v) -> bool` | Windows only. The default body returns false. True means the app must quit. |
 | `text_at(s, cursor)` | Called on every repaint of the editor: where the text cursor is while someone types in the text tool, or `.None`. For input methods, which show their choices next to it. The default body does nothing. |
 | `alert(owner, text)` | A message box. Waits until it's closed. |
