@@ -88,11 +88,12 @@ Drag the capture bar or the recording bar to move it out of the way.
 
 ```console
 $ bsnap windows
-6291479	700,450,302,145	xmessage
-$ bsnap shot --window 6291479 -o window.png
-/home/me/window.png
-$ bsnap record --seconds 3 --region 300,200,600,400 -o demo.mp4 --json
-{"path":"/home/me/demo.mp4","width":600,"height":400,"seconds":3.0}
+6291468	20,60,888,542	Terminal
+4194327	980,120,262,385	Calculator
+$ bsnap shot --window 4194327 -o calculator.png
+/home/runner/demo/calculator.png
+$ bsnap record --seconds 4 --window 4194327 -o calculator.gif --json
+{"path":"/home/runner/demo/calculator.gif","width":262,"height":384,"seconds":4.0}
 ```
 
 Tell your agent to run `bsnap --help`. It has everything else: how to pick a screen, GIFs, the output format and the exit codes.
