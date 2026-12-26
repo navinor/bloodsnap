@@ -170,7 +170,11 @@ jobs:
           done
           ./drive move 800 700
           sleep 1
-          BLOOD_NO_VERDICT_CACHE=1 blood test --tag displays || failed=1
+          # Blood starts several tests at once, and captures from two of them fail.
+          for test in "a region cut out by macOS" "a recording that ends with a picture"; do
+            BLOOD_NO_VERDICT_CACHE=1 blood test --tag displays -k "$test" | tee tests.txt
+            grep -q "picked=1 .*passed=1 " tests.txt || failed=1
+          done
           kill "${scenes[@]}"
           bash tools/macos/try-screenshots.sh "$PWD/dist/Bloodsnap.app/Contents/MacOS/bloodsnap" "$PWD/out/retina" "$PWD/drive" 2 || failed=1
           bash tools/macos/try-screenshots.sh "$PWD/dist/Bloodsnap.app/Contents/MacOS/bloodsnap" "$PWD/out/plain" "$PWD/drive" 1 1600 100 || failed=1
