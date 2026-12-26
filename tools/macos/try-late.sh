@@ -14,6 +14,7 @@ record() {
   drive key 19 cmd shift
   drive await
   drive click 690 34
+  "$driver" bar > "$out/bar.txt" &
   begin drag 100 120 499 419
   sleep 7
   if [ "$2" != 0 ]; then
@@ -24,7 +25,6 @@ record() {
   # The driver starts slowly while macOS takes a display away, so it reads the clock before that.
   ended=$(drive now)
   "${@:4}" || fail "$* did not work"
-  echo "LATE: $(echo "$(drive now) - $ended" | bc) s after the end"
   [ "$2" = 0 ] || paused=$(echo "$ended - $pause" | bc)
   # The clip editor is as wide as the display. A stop that macOS never answers would take five seconds.
   until drive windows | grep -q "^Bloodsnap level 1000 .*Width = 1[0-9][0-9][0-9];" || [ "$(echo "$(drive now) > $ended + 12" | bc)" = 1 ]; do sleep 0.1; done
@@ -40,6 +40,8 @@ record() {
   time=$(echo "$ended - $began - 3 - $paused" | bc)
   echo "$1: $time s between start and end"
   film "$1" "$out/$1.mp4" 798x598 "$(echo "$time - 1" | bc)" "$(echo "$time + $3" | bc)"
+  bar=$(cat "$out/bar.txt")
+  echo "PAIR load $LOAD: bar $(echo "$bar - $began" | bc) s after the drag, video $length, short from the drag $(echo "$time - $length" | bc), short from the bar $(echo "$ended - $bar - 3 - $length" | bc)"
   kill $pid $scene
   wait $pid $scene
 }

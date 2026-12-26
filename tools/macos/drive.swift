@@ -302,6 +302,17 @@ case "probe":
     SCShareableContent.getExcludingDesktopWindows(false, onScreenWindowsOnly: false) { content, _ in probe.start(content!.displays[0], Int32(args[2])!, args.count > 3 ? args[3] : nil) }
     RunLoop.main.run(until: Date(timeIntervalSinceNow: number(1) + 1))
     print("\(probe.frames) \(probe.different) \(probe.span)")
+// Temporary: says when the recorder's bar appears.
+case "bar":
+    let start = Date()
+    while Date().timeIntervalSince(start) < 12 {
+        if appWindows().contains(where: { w in w.level == 1000 && !screens().contains(w.frame) }) {
+            print(Date().timeIntervalSince1970)
+            exit(0)
+        }
+        pause(5)
+    }
+    exit(1)
 case "windows":
     for w in CGWindowListCopyWindowInfo(.optionOnScreenOnly, 0) as! [[String: Any]] {
         print("\(w["kCGWindowOwnerName"] ?? "?") level \(w["kCGWindowLayer"]!) \(w["kCGWindowBounds"]!)".replacingOccurrences(of: "\n", with: " "))
