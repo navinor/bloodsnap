@@ -135,6 +135,7 @@ pub fn main() -> u8 {
         match std.os.target() {
             .Windows => provide { win.Backend } { launch() }
             .Linux => provide { linux.Backend } { launch() }
+            .MacOs => provide { macos.Backend } { launch() }
             _ => {
                 std.sys.Stdio.eprintln("Bloodsnap does not run on this system yet")
                 1

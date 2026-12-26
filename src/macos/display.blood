@@ -1,0 +1,105 @@
+namespace macos
+
+pub extern service Displays {
+    fn list(max: u32, @ptr mut ids: [u32], mut n: u32) -> i32 = "CGGetActiveDisplayList"
+    fn main() -> u32 = "CGMainDisplayID"
+    fn bounds(display: u32) -> Rect = "CGDisplayBounds"
+    fn mode(display: u32) -> u64 = "CGDisplayCopyDisplayMode"
+    fn mode_pixels(mode: u64) -> u64 = "CGDisplayModeGetPixelWidth"
+    fn mode_width(mode: u64) -> u64 = "CGDisplayModeGetWidth"
+    fn mode_rate(mode: u64) -> f64 = "CGDisplayModeGetRefreshRate"
+    fn event(source: u64) -> u64 = "CGEventCreate"
+    fn location(event: u64) -> Point = "CGEventGetLocation"
+}
+
+pub bundle Placing = { Base, Displays }
+
+@derive(Copy, Show)
+pub struct Display { id: u32, x: f64, y: f64, w: f64, h: f64, scale: f64, area: geo.Rect, rate: f64 }
+
+// Stands in for a display when there is none. No screen has the id 0, so capturing it fails.
+const NOWHERE: Display = Display { id: 0, x: 0.0, y: 0.0, w: 0.0, h: 0.0, scale: 1.0, area: geo.Rect { x: 0, y: 0, w: 0, h: 0 }, rate: 60.0 }
+
+priv fn whole(n: f64) -> i32 { n.round().to_i32() }
+
+// Points are shared by all displays, pixels are not: spacing them by the largest scale keeps displays from overlapping.
+pub fn arrange(list: Vec<Display>) -> Vec<Display> {
+    let most = 1.0
+    for d in list { most = std.num.max(most, d.scale) }
+    let out: Vec<Display> = []
+    for d in list {
+        let area = geo.Rect { x: whole(d.x * most), y: whole(d.y * most), w: whole(d.w * d.scale), h: whole(d.h * d.scale) }
+        out.push(Display { area, ..d })
+    }
+    out
+}
+
+pub fn displays() -> Vec<Display> needs { Placing } {
+    let ids: [u32; 16] = [0; 16]
+    let n: u32 = 0
+    let _ = Displays.list(16, mut ids, mut n)
+    let found: Vec<Display> = []
+    for i in 0..n.to_u64() {
+        let b = Displays.bounds(ids[i])
+        let mode = Displays.mode(ids[i])
+        let scale = if mode == 0 { 1.0 } else { Displays.mode_pixels(mode).to_f64() / std.num.max(Displays.mode_width(mode), 1).to_f64() }
+        let rate = if mode == 0 { 0.0 } else { Displays.mode_rate(mode) }
+        release(mode)
+        let none = geo.Rect { x: 0, y: 0, w: 0, h: 0 }
+        found.push(Display { id: ids[i], x: b.at.x, y: b.at.y, w: b.size.w, h: b.size.h, scale, area: none, rate: if rate > 0.0 { rate } else { 60.0 } })
+    }
+    arrange(found)
+}
+
+priv fn away(p: f64, from: f64, to: f64) -> f64 { std.num.max(std.num.max(from - p, p - to), 0.0) }
+
+pub fn display_at_point(list: Vec<Display>, p: Point) -> Display {
+    let best = NOWHERE
+    let least = std.f64.INFINITY
+    for d in list {
+        let far = away(p.x, d.x, d.x + d.w - 1.0) + away(p.y, d.y, d.y + d.h - 1.0)
+        if far < least {
+            least = far
+            best = d
+        }
+    }
+    best
+}
+
+pub fn display_at(list: Vec<Display>, p: geo.Point) -> Display {
+    let best = NOWHERE
+    let least = std.f64.INFINITY
+    for d in list {
+        let far = away(p.x.to_f64(), d.area.x.to_f64(), (d.area.right() - 1).to_f64()) + away(p.y.to_f64(), d.area.y.to_f64(), (d.area.bottom() - 1).to_f64())
+        if far < least {
+            least = far
+            best = d
+        }
+    }
+    best
+}
+
+pub fn Display.to_pixels(d: Display, r: Rect) -> geo.Rect {
+    let x = whole((r.at.x - d.x) * d.scale)
+    let y = whole((r.at.y - d.y) * d.scale)
+    geo.Rect {
+        x: d.area.x + x, y: d.area.y + y,
+        w: whole((r.at.x + r.size.w - d.x) * d.scale) - x,
+        h: whole((r.at.y + r.size.h - d.y) * d.scale) - y,
+    }
+}
+
+pub fn Display.to_points(d: Display, r: geo.Rect) -> Rect {
+    Rect {
+        at: Point { x: d.x + (r.x - d.area.x).to_f64() / d.scale, y: d.y + (r.y - d.area.y).to_f64() / d.scale },
+        size: Size { w: r.w.to_f64() / d.scale, h: r.h.to_f64() / d.scale },
+    }
+}
+
+pub fn pointer() -> geo.Point needs { Placing } {
+    let event = Displays.event(0)
+    let p = Displays.location(event)
+    release(event)
+    let d = display_at_point(displays(), p)
+    geo.Point { x: d.area.x + ((p.x - d.x) * d.scale).floor().to_i32(), y: d.area.y + ((p.y - d.y) * d.scale).floor().to_i32() }
+}

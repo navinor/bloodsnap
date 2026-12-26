@@ -1,0 +1,214 @@
+namespace macos
+
+@derive(Copy)
+@repr(C)
+pub struct Span { at: u64, n: u64 }
+
+pub extern service Typing {
+    @target(os: "macos")
+    @c_symbol("bloodsnap_insert_text")
+    fn insert() -> std.ffi.CFn<fn(u64, u64, u64, u64, u64) -> ()>
+    @target(os: "macos")
+    @c_symbol("bloodsnap_mark_text")
+    fn mark() -> std.ffi.CFn<fn(u64, u64, u64, u64, u64, u64, u64) -> ()>
+    @target(os: "macos")
+    @c_symbol("bloodsnap_unmark_text")
+    fn unmark() -> std.ffi.CFn<fn(u64, u64) -> ()>
+    @target(os: "macos")
+    @c_symbol("bloodsnap_is_marked")
+    fn is_marked() -> std.ffi.CFn<fn(u64, u64) -> u8>
+    @target(os: "macos")
+    @c_symbol("bloodsnap_marked_span")
+    fn marked() -> std.ffi.CFn<fn(u64, u64) -> Span>
+    @target(os: "macos")
+    @c_symbol("bloodsnap_selected_span")
+    fn selected() -> std.ffi.CFn<fn(u64, u64) -> Span>
+    @target(os: "macos")
+    @c_symbol("bloodsnap_no_text")
+    fn nothing() -> std.ffi.CFn<fn(u64, u64) -> u64>
+    @target(os: "macos")
+    @c_symbol("bloodsnap_text_place")
+    fn place() -> std.ffi.CFn<fn(u64, u64, u64, u64, u64) -> Rect>
+    @target(os: "macos")
+    @c_symbol("bloodsnap_text_command")
+    fn command() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>
+    @target(os: "macos")
+    @c_symbol("bloodsnap_text_level")
+    fn level() -> std.ffi.CFn<fn(u64, u64) -> i64>
+    @target(os: "macos")
+    @c_symbol("bloodsnap_yes")
+    fn yes() -> std.ffi.CFn<fn(u64, u64) -> u8>
+    fn protocol(name: std.ffi.CStr) -> u64 = "objc_getProtocol"
+    fn adopt(class: Id, protocol: u64) -> u8 = "class_addProtocol"
+    @objc_class("NSView") fn view_class() -> Id
+    @objc("initWithFrame:") fn init(o: Id, move r: Rect) -> u64
+    @objc("setContentView:") fn set_view(window: Id, view: u64)
+    @objc("makeFirstResponder:") fn set_first(window: Id, view: u64) -> u8
+    @objc("interpretKeyEvents:") fn interpret(o: Id, events: u64)
+    @objc("inputContext") fn context(o: Id) -> u64
+    @objc("discardMarkedText") fn discard(o: Id)
+    @objc("respondsToSelector:") fn has(o: Id, name: u64) -> u8
+    @objc("string") fn plain(o: Id) -> u64
+}
+
+pub bundle Texting = { Base, Session, Samples, Windows, Typing }
+
+// The view's own memory: whether text is being typed, how many of its last characters are marked, whether a key is being
+// handled, how many characters wait, where the text cursor is on the screen, and the waiting characters.
+const TYPING: u64 = 0
+const MARKED: u64 = 1
+const BUSY: u64 = 2
+const TYPED: u64 = 3
+const CURSOR: u64 = 4
+const LETTERS_AT: u64 = 8
+const LETTER_ROOM: u64 = 512
+const NOWHERE_IN_TEXT: u64 = 0x7fff_ffff_ffff_ffff
+const BACKSPACE: u64 = 8
+
+priv fn held(view: u64, i: u64) -> u64 needs { Texting } { std.ffi.Ptr.from_raw<u64>(Samples.extra(view)).read_at(i) }
+
+priv fn hold(view: u64, i: u64, v: u64) needs { Texting } { std.ffi.MutPtr.from_raw<u64>(Samples.extra(view)).write_at(i, v) }
+
+priv fn add_unit(view: u64, unit: u64) needs { Texting } {
+    let n = held(view, TYPED)
+    if n == LETTER_ROOM { return }
+    hold(view, LETTERS_AT + n, unit)
+    hold(view, TYPED, n + 1)
+}
+
+// Marked text is still being composed. The shared code only knows typed text, so this types it and takes it back.
+priv fn replace_marked(view: u64, s: u64, marked: bool) needs { Texting } {
+    for _ in 0..held(view, MARKED) { add_unit(view, BACKSPACE) }
+    let words = if Typing.has(id(s), Windows.selector(c"string")) != 0 { Typing.plain(id(s)) } else { s }
+    let units = typed_units(text_units(id(words)))
+    for u in units { add_unit(view, u.to_u64()) }
+    hold(view, MARKED, if marked { units.len() } else { 0 })
+    if held(view, BUSY) == 0 { send_units(view, false) }
+}
+
+priv fn send_units(view: u64, first: bool) needs { Texting } {
+    let n = held(view, TYPED)
+    for i in 0..n { post_note(NOTE_TYPED, held(view, LETTERS_AT + if first { n - 1 - i } else { i }).to_i64(), first) }
+    hold(view, TYPED, 0)
+}
+
+@target(os = "macos")
+@c_fn("bloodsnap_insert_text")
+pub fn insert_text(me: u64, name: u64, s: u64, at: u64, n: u64) { provide { std.Unsafe, Runtime, Session, Samples, Windows, Typing } { replace_marked(me, s, false) } }
+
+@target(os = "macos")
+@c_fn("bloodsnap_mark_text")
+pub fn mark_text(me: u64, name: u64, s: u64, selected: u64, length: u64, at: u64, n: u64) {
+    provide { std.Unsafe, Runtime, Session, Samples, Windows, Typing } { replace_marked(me, s, true) }
+}
+
+@target(os = "macos")
+@c_fn("bloodsnap_unmark_text")
+pub fn unmark_text(me: u64, name: u64) { provide { std.Unsafe, Runtime, Session, Samples, Windows, Typing } { hold(me, MARKED, 0) } }
+
+@target(os = "macos")
+@c_fn("bloodsnap_is_marked")
+pub fn is_marked(me: u64, name: u64) -> u8 {
+    provide { std.Unsafe, Runtime, Session, Samples, Windows, Typing } { if held(me, MARKED) != 0 { 1 } else { 0 } }
+}
+
+@target(os = "macos")
+@c_fn("bloodsnap_marked_span")
+pub fn marked_span(me: u64, name: u64) -> Span {
+    provide { std.Unsafe, Runtime, Session, Samples, Windows, Typing } {
+        let n = held(me, MARKED)
+        Span { at: if n == 0 { NOWHERE_IN_TEXT } else { 0 }, n }
+    }
+}
+
+@target(os = "macos")
+@c_fn("bloodsnap_selected_span")
+pub fn selected_span(me: u64, name: u64) -> Span {
+    provide { std.Unsafe, Runtime, Session, Samples, Windows, Typing } { Span { at: held(me, MARKED), n: 0 } }
+}
+
+@target(os = "macos")
+@c_fn("bloodsnap_no_text")
+pub fn no_text(me: u64, name: u64) -> u64 { 0 }
+
+@target(os = "macos")
+@c_fn("bloodsnap_text_place")
+pub fn text_place(me: u64, name: u64, at: u64, n: u64, actual: u64) -> Rect {
+    provide { std.Unsafe, Samples } { std.ffi.Ptr.from_raw<Rect>(Samples.extra(me) + CURSOR * 8).read() }
+}
+
+@target(os = "macos")
+@c_fn("bloodsnap_text_command")
+pub fn text_command(me: u64, name: u64, command: u64) {
+    provide { std.Unsafe, Runtime, Session, Samples, Windows, Typing } {
+        if command == Windows.selector(c"deleteBackward:") { add_unit(me, BACKSPACE) }
+    }
+}
+
+// Input methods put their list of choices on this level, so it has to be above the overlay.
+@target(os = "macos")
+@c_fn("bloodsnap_text_level")
+pub fn text_level(me: u64, name: u64) -> i64 { ABOVE_ALL + 1 }
+
+@target(os = "macos")
+@c_fn("bloodsnap_yes")
+pub fn answer_yes(me: u64, name: u64) -> u8 { 1 }
+
+priv fn view_class() -> Id needs { Texting } {
+    let known = Windows.find_class(c"BloodsnapView")
+    if known != 0 { return id(known) }
+    let class = id(Windows.allocate_class(Typing.view_class(), c"BloodsnapView", 0))
+    let _ = Windows.add_method(class, Windows.selector(c"acceptsFirstResponder"), Typing.yes().raw(), c"B@:")
+    let _ = Windows.add_method(class, Windows.selector(c"insertText:replacementRange:"), Typing.insert().raw(), c"v@:@{_NSRange=QQ}")
+    let _ = Windows.add_method(class, Windows.selector(c"setMarkedText:selectedRange:replacementRange:"), Typing.mark().raw(), c"v@:@{_NSRange=QQ}{_NSRange=QQ}")
+    let _ = Windows.add_method(class, Windows.selector(c"unmarkText"), Typing.unmark().raw(), c"v@:")
+    let _ = Windows.add_method(class, Windows.selector(c"hasMarkedText"), Typing.is_marked().raw(), c"B@:")
+    let _ = Windows.add_method(class, Windows.selector(c"markedRange"), Typing.marked().raw(), c"{_NSRange=QQ}@:")
+    let _ = Windows.add_method(class, Windows.selector(c"selectedRange"), Typing.selected().raw(), c"{_NSRange=QQ}@:")
+    let _ = Windows.add_method(class, Windows.selector(c"validAttributesForMarkedText"), Typing.nothing().raw(), c"@@:")
+    let _ = Windows.add_method(class, Windows.selector(c"attributedSubstringForProposedRange:actualRange:"), Typing.nothing().raw(), c"@@:{_NSRange=QQ}^{_NSRange=QQ}")
+    let _ = Windows.add_method(class, Windows.selector(c"characterIndexForPoint:"), Typing.nothing().raw(), c"Q@:{CGPoint=dd}")
+    let _ = Windows.add_method(class, Windows.selector(c"firstRectForCharacterRange:actualRange:"), Typing.place().raw(), c"{CGRect={CGPoint=dd}{CGSize=dd}}@:{_NSRange=QQ}^{_NSRange=QQ}")
+    let _ = Windows.add_method(class, Windows.selector(c"doCommandBySelector:"), Typing.command().raw(), c"v@::")
+    let _ = Windows.add_method(class, Windows.selector(c"windowLevel"), Typing.level().raw(), c"q@:")
+    let _ = Typing.adopt(class, Typing.protocol(c"NSTextInputClient"))
+    Windows.register_class(class)
+    class
+}
+
+// The window keeps the view.
+pub fn add_text_view(window: Id, r: Rect) -> Id needs { Texting } {
+    let view = Typing.init(id(Samples.make_object(view_class(), (LETTERS_AT + LETTER_ROOM) * 8)), r)
+    Typing.set_view(window, view)
+    let _ = Typing.set_first(window, view)
+    release(view)
+    id(view)
+}
+
+pub fn is_typing(view: Id) -> bool needs { Texting } { held(view.raw(), TYPING) != 0 }
+
+// True if the key belonged to an accent or an input method, so it means nothing else.
+pub fn type_key(view: Id, event: Id) -> bool needs { Texting, Collections } {
+    let v = view.raw()
+    let before = held(v, MARKED)
+    hold(v, BUSY, 1)
+    Typing.interpret(view, Collections.array_of(Collections.array_class(), event.raw()))
+    hold(v, BUSY, 0)
+    send_units(v, true)
+    before != 0 || held(v, MARKED) != 0
+}
+
+pub fn stop_marking(view: Id) needs { Texting } {
+    if held(view.raw(), MARKED) == 0 { return }
+    hold(view.raw(), MARKED, 0)
+    Typing.discard(id(Typing.context(view)))
+}
+
+pub fn set_text_cursor(view: Id, at: Option<Rect>) needs { Texting } {
+    if at is .Some(r) {
+        std.ffi.MutPtr.from_raw<Rect>(Samples.extra(view.raw()) + CURSOR * 8).write(r)
+    } else {
+        stop_marking(view)
+    }
+    hold(view.raw(), TYPING, if at.is_some() { 1 } else { 0 })
+}

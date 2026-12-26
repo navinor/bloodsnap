@@ -1,0 +1,381 @@
+namespace macos
+
+@derive(Copy)
+@repr(C)
+pub struct TimeSpan { start: MediaTime, length: MediaTime }
+
+@derive(Copy)
+pub struct Writer { file: u64 = 0, picture: u64 = 0, frames: u64 = 0, sound: u64 = 0, format: u64 = 0, done: u64 = 0, fps: i64 = 60 }
+
+@derive(Copy)
+@repr(C)
+struct Done { count: i64 = 0, written: i64 = 0, last: u64 = 0 }
+
+@derive(Copy)
+pub struct Reader { asset: u64 = 0, tracks: u64 = 0, fps: i64 = 60 }
+
+@derive(Copy)
+@repr(C)
+struct Tracks { pictures: u64 = 0, picture_out: u64 = 0, sounds: u64 = 0, sound_out: u64 = 0, shown: u64 = 0, ahead: u64 = 0, n: i64 = 0 }
+
+pub extern service Movies {
+    fn make_sound_format(allocator: u64, f: SoundFormat, layout_size: u64, layout: u64, cookie_size: u64, cookie: u64, more: u64, mut out: u64) -> i32 = "CMAudioFormatDescriptionCreate"
+    fn make_block(allocator: u64, memory: u64, n: u64, block_allocator: u64, source: u64, from: u64, length: u64, flags: u32, mut out: u64) -> i32 = "CMBlockBufferCreateWithMemoryBlock"
+    fn fill_block(@ptr from: [i16], block: u64, at: u64, n: u64) -> i32 = "CMBlockBufferReplaceDataBytes"
+    fn copy_sound(block: u64, from: u64, n: u64, @ptr mut to: [i16]) -> i32 = "CMBlockBufferCopyDataBytes"
+    fn make_sound(allocator: u64, block: u64, format: u64, n: i64, move at: MediaTime, packets: u64, mut out: u64) -> i32 = "CMAudioSampleBufferCreateReadyWithPacketDescriptions"
+    @objc_class("AVAssetWriter") fn writer_class() -> Id
+    @objc_class("AVAssetWriterInput") fn writer_input_class() -> Id
+    @objc_class("AVAssetWriterInputPixelBufferAdaptor") fn adaptor_class() -> Id
+    @objc_class("AVURLAsset") fn asset_class() -> Id
+    @objc_class("AVAssetReader") fn reader_class() -> Id
+    @objc_class("AVAssetReaderTrackOutput") fn reader_output_class() -> Id
+    @objc("initWithURL:fileType:error:") fn new_file(o: Id, url: u64, kind: u64, mut error: u64) -> u64
+    @objc("assetWriterInputWithMediaType:outputSettings:") fn input(c: Id, kind: u64, settings: u64) -> Id
+    @objc("setExpectsMediaDataInRealTime:") fn set_live(o: Id, on: u8)
+    @objc("setMediaTimeScale:") fn set_time_scale(o: Id, n: i32)
+    @objc("assetWriterInputPixelBufferAdaptorWithAssetWriterInput:sourcePixelBufferAttributes:") fn adaptor(c: Id, input: u64, attributes: u64) -> u64
+    @objc("canAddInput:") fn can_add(o: Id, input: u64) -> u8
+    @objc("addInput:") fn add_input(o: Id, input: u64)
+    @objc("startWriting") fn start_writing(o: Id) -> u8
+    @objc("startSessionAtSourceTime:") fn start_at(o: Id, move t: MediaTime)
+    @objc("endSessionAtSourceTime:") fn end_at(o: Id, move t: MediaTime)
+    @objc("isReadyForMoreMediaData") fn is_ready(o: Id) -> u8
+    @objc("appendPixelBuffer:withPresentationTime:") fn add_picture(o: Id, pixels: u64, move t: MediaTime) -> u8
+    @objc("appendSampleBuffer:") fn add_sample(o: Id, sample: u64) -> u8
+    @objc("markAsFinished") fn mark_finished(o: Id)
+    @objc("finishWritingWithCompletionHandler:") fn finish(o: Id, done: u64)
+    @objc("cancelWriting") fn cancel(o: Id)
+    @objc("status") fn status(o: Id) -> i64
+    @objc("error") fn error(o: Id) -> u64
+    @objc("URLAssetWithURL:options:") fn open_asset(c: Id, url: u64, options: u64) -> u64
+    @objc("duration") fn length(o: Id) -> MediaTime
+    @objc("tracksWithMediaType:") fn tracks(o: Id, kind: u64) -> Id
+    @objc("naturalSize") fn natural_size(o: Id) -> Size
+    @objc("naturalTimeScale") fn time_scale(o: Id) -> i32
+    @objc("makeSampleCursorWithPresentationTimeStamp:") fn cursor(o: Id, move at: MediaTime) -> u64
+    @objc("presentationTimeStamp") fn cursor_time(o: Id) -> MediaTime
+    @objc("initWithAsset:error:") fn new_reader(o: Id, asset: u64, mut error: u64) -> u64
+    @objc("initWithTrack:outputSettings:") fn new_output(o: Id, track: u64, settings: u64) -> u64
+    @objc("setAlwaysCopiesSampleData:") fn set_copies(o: Id, on: u8)
+    @objc("addOutput:") fn add_output(o: Id, output: u64)
+    @objc("setTimeRange:") fn set_span(o: Id, move span: TimeSpan)
+    @objc("startReading") fn start_reading(o: Id) -> u8
+    @objc("cancelReading") fn stop_reading(o: Id)
+    @objc("copyNextSampleBuffer") fn next(o: Id) -> u64
+}
+
+pub bundle Filming = { Streaming, Session, Movies }
+
+const WRITING: i64 = 1
+const WRITTEN: i64 = 2
+const BROKEN: i64 = 3
+const LINEAR: u32 = 0x6c70636d
+const AAC: u32 = 0x61616320
+const PACKED_INTEGERS: u32 = 0xc
+const FOREVER_AFTER: MediaTime = MediaTime { value: 0, scale: 0, flags: 5 }
+const TICKS_A_SECOND: i32 = 10_000_000
+
+priv fn number(n: i64) -> u64 needs { Painting } { Collections.number(Collections.number_class(), n) }
+
+priv fn choices() -> Id needs { Painting } { Collections.dictionary(Collections.dictionary_class()) }
+
+priv fn error_code(o: Id) -> i32 needs { Filming } {
+    let e = Movies.error(o)
+    if e == 0 { 0 } else { Errors.code(id(e)).to_i32() }
+}
+
+priv fn picture_choices(w: i32, h: i32, fps: i64, codec: settings.Codec, quality: settings.Quality) -> u64 needs { Filming } {
+    let coding = choices()
+    Collections.put(coding, number(video.rate_for(quality, w, h, fps).to_i64()), constant(c"AVVideoAverageBitRateKey"))
+    Collections.put(coding, number(fps * 2), constant(c"AVVideoMaxKeyFrameIntervalKey"))
+    Collections.put(coding, number(fps), constant(c"AVVideoExpectedSourceFrameRateKey"))
+    Collections.put(coding, Collections.switch(Collections.number_class(), 0), constant(c"AVVideoAllowFrameReorderingKey"))
+    if codec == .H264 { Collections.put(coding, constant(c"AVVideoProfileLevelH264HighAutoLevel"), constant(c"AVVideoProfileLevelKey")) }
+    let colors = choices()
+    Collections.put(colors, constant(c"AVVideoColorPrimaries_ITU_R_709_2"), constant(c"AVVideoColorPrimariesKey"))
+    Collections.put(colors, constant(c"AVVideoTransferFunction_ITU_R_709_2"), constant(c"AVVideoTransferFunctionKey"))
+    Collections.put(colors, constant(c"AVVideoYCbCrMatrix_ITU_R_709_2"), constant(c"AVVideoYCbCrMatrixKey"))
+    let all = choices()
+    Collections.put(all, text(if codec == .H264 { "avc1" } else { "hvc1" }), constant(c"AVVideoCodecKey"))
+    Collections.put(all, number(w.to_i64()), constant(c"AVVideoWidthKey"))
+    Collections.put(all, number(h.to_i64()), constant(c"AVVideoHeightKey"))
+    Collections.put(all, coding.raw(), constant(c"AVVideoCompressionPropertiesKey"))
+    Collections.put(all, colors.raw(), constant(c"AVVideoColorPropertiesKey"))
+    all.raw()
+}
+
+priv fn sound_choices(coded: bool, quality: settings.Quality) -> u64 needs { Filming } {
+    let all = choices()
+    Collections.put(all, number(if coded { AAC } else { LINEAR }.to_i64()), constant(c"AVFormatIDKey"))
+    Collections.put(all, number(video.RATE), constant(c"AVSampleRateKey"))
+    Collections.put(all, number(2), constant(c"AVNumberOfChannelsKey"))
+    if coded {
+        Collections.put(all, number(if quality == .Compact { 96_000 } else { 128_000 }), constant(c"AVEncoderBitRateKey"))
+    } else {
+        Collections.put(all, number(16), constant(c"AVLinearPCMBitDepthKey"))
+        for key in [constant(c"AVLinearPCMIsFloatKey"), constant(c"AVLinearPCMIsBigEndianKey"), constant(c"AVLinearPCMIsNonInterleaved")] {
+            Collections.put(all, Collections.switch(Collections.number_class(), 0), key)
+        }
+    }
+    all.raw()
+}
+
+priv fn bgra_choices() -> u64 needs { Filming } {
+    let all = choices()
+    Collections.put(all, number(BGRA.to_i64()), constant(c"kCVPixelBufferPixelFormatTypeKey"))
+    all.raw()
+}
+
+priv fn create_with(path: str, w: i32, h: i32, fps: i64, codec: settings.Codec, quality: settings.Quality) -> Writer needs { Filming } fails { os.Failed } {
+    let pool = Runtime.pool_push()
+    defer Runtime.pool_pop(pool)
+    let error: u64 = 0
+    let file = Movies.new_file(Sharing.alloc(Movies.writer_class()), Session.file(Session.url_class(), text(path)), constant(c"AVFileTypeMPEG4"), mut error)
+    if file == 0 { fail os.Failed { what: "video file", code: if error != 0 { Errors.code(id(error)).to_i32() } else { 0 } } }
+    errdefer release(file)
+    let picture = Movies.input(Movies.writer_input_class(), constant(c"AVMediaTypeVideo"), picture_choices(w, h, fps, codec, quality))
+    let sound = Movies.input(Movies.writer_input_class(), constant(c"AVMediaTypeAudio"), sound_choices(true, quality))
+    for input in [picture, sound] {
+        Movies.set_live(input, 1)
+        if Movies.can_add(id(file), input.raw()) == 0 { fail os.Failed { what: "video encoder", code: 0 } }
+        Movies.add_input(id(file), input.raw())
+    }
+    // The time scale tells the frame rate to the reader, because a recording can leave out any frame.
+    Movies.set_time_scale(picture, fps.to_i32())
+    let frames = Movies.adaptor(Movies.adaptor_class(), picture.raw(), bgra_choices())
+    if Movies.start_writing(id(file)) == 0 { fail os.Failed { what: "video encoder", code: error_code(id(file)) } }
+    Movies.start_at(id(file), MediaTime { value: 0, scale: fps.to_i32() })
+    let format: u64 = 0
+    let shape = SoundFormat { rate: video.RATE.to_f64(), kind: LINEAR, flags: PACKED_INTEGERS, packet: 4, packet_frames: 1, frame: 4, channels: 2, bits: 16 }
+    let code = Movies.make_sound_format(0, shape, 0, 0, 0, 0, 0, mut format)
+    if code != 0 { fail os.Failed { what: "sound encoder", code } }
+    Writer {
+        file, picture: Runtime.retain(picture.raw()), frames: Runtime.retain(frames), sound: Runtime.retain(sound.raw()),
+        format, done: Runtime.calloc(1, 24), fps,
+    }
+}
+
+priv fn Writer.wait_for(w: Writer, input: u64, what: str) needs { Filming } fails { os.Failed } {
+    let until = ticks() + 10 * SECOND
+    while Movies.is_ready(id(input)) == 0 {
+        if Movies.status(id(w.file)) == BROKEN || ticks() > until { fail os.Failed { what: what.clone(), code: error_code(id(w.file)) } }
+        let _ = Time.pause(500)
+    }
+}
+
+priv fn Writer.add(w: Writer, texture: u64, n: i64) needs { Filming } fails { os.Failed } {
+    w.wait_for(w.picture, "writing the video")?
+    if Movies.add_picture(id(w.frames), texture, MediaTime { value: n, scale: w.fps.to_i32() }) == 0 {
+        fail os.Failed { what: "writing the video", code: error_code(id(w.file)) }
+    }
+}
+
+priv fn Writer.so_far(w: Writer) -> Done needs { Filming } { std.ffi.Ptr.from_raw<Done>(w.done).read() }
+priv fn Writer.keep(w: Writer, done: Done) needs { Filming } { std.ffi.MutPtr.from_raw<Done>(w.done).write(done) }
+
+priv fn Writer.free(w: Writer) needs { Filming } {
+    for part in [w.so_far().last, w.frames, w.picture, w.sound, w.format, w.file] { release(part) }
+    Runtime.free(w.done)
+}
+
+priv fn Writer.end(w: Writer) needs { Filming } fails { os.Failed } {
+    let pool = Runtime.pool_push()
+    defer Runtime.pool_pop(pool)
+    if Movies.status(id(w.file)) != WRITING { fail os.Failed { what: "finishing the video", code: error_code(id(w.file)) } }
+    let done = w.so_far()
+    // A video ends with its last picture, so frames left out at the end would shorten it.
+    if done.last != 0 && done.written < done.count { w.add(done.last, done.count - 1)? }
+    Movies.end_at(id(w.file), MediaTime { value: done.count, scale: w.fps.to_i32() })
+    Movies.mark_finished(id(w.picture))
+    Movies.mark_finished(id(w.sound))
+    let r = new_signal()
+    Movies.finish(id(w.file), r.block)
+    let _ = r.result("finishing the video", 60)?
+    if Movies.status(id(w.file)) != WRITTEN { fail os.Failed { what: "finishing the video", code: error_code(id(w.file)) } }
+}
+
+priv fn open_reader(asset: u64, kind: u64, look: u64, from: i64) -> (u64, u64) needs { Filming } fails { os.Failed } {
+    let tracks = Movies.tracks(id(asset), kind)
+    if Sharing.count(tracks) == 0 { return (0, 0) }
+    let error: u64 = 0
+    let reader = Movies.new_reader(Sharing.alloc(Movies.reader_class()), asset, mut error)
+    if reader == 0 { fail os.Failed { what: "opening the video", code: if error != 0 { Errors.code(id(error)).to_i32() } else { 0 } } }
+    errdefer release(reader)
+    let out = Movies.new_output(Sharing.alloc(Movies.reader_output_class()), Sharing.at(tracks, 0).raw(), look)
+    errdefer release(out)
+    Movies.set_copies(id(out), 0)
+    Movies.add_output(id(reader), out)
+    Movies.set_span(id(reader), TimeSpan { start: MediaTime { value: from, scale: TICKS_A_SECOND }, length: FOREVER_AFTER })
+    if Movies.start_reading(id(reader)) == 0 { fail os.Failed { what: "video decoder", code: error_code(id(reader)) } }
+    (reader, out)
+}
+
+priv fn Reader.now(r: Reader) -> Tracks needs { Base } { std.ffi.Ptr.from_raw<Tracks>(r.tracks).read() }
+priv fn Reader.keep(r: Reader, t: Tracks) needs { Base } { std.ffi.MutPtr.from_raw<Tracks>(r.tracks).write(t) }
+priv fn Reader.frame_of(r: Reader, sample: u64) -> i64 needs { Filming } { (Samples.when(sample).ticks() * r.fps + SECOND / 2) / SECOND }
+
+priv fn close_tracks(t: Tracks) needs { Filming } {
+    for reader in [t.pictures, t.sounds] { if reader != 0 { Movies.stop_reading(id(reader)) } }
+    for part in [t.picture_out, t.pictures, t.sound_out, t.sounds, t.shown, t.ahead] { release(part) }
+}
+
+priv fn Reader.start_at(r: Reader, time: i64) needs { Filming } fails { os.Failed } {
+    let pool = Runtime.pool_push()
+    defer Runtime.pool_pop(pool)
+    close_tracks(r.now())
+    r.keep(Tracks {})
+    let n = (time * r.fps + r.fps - 1) / SECOND
+    let early = 2 * SECOND / r.fps
+    let list = Movies.tracks(id(r.asset), constant(c"AVMediaTypeVideo"))
+    if Sharing.count(list) == 0 { fail os.Failed { what: "the file has no video", code: 0 } }
+    // The picture to show can be older than the time, because recordings leave out repeated ones.
+    let found = Movies.cursor(Sharing.at(list, 0), MediaTime { value: n, scale: r.fps.to_i32() })
+    let from = if found == 0 { 0 } else { Movies.cursor_time(id(found)).ticks() }
+    let pictures = open_reader(r.asset, constant(c"AVMediaTypeVideo"), bgra_choices(), std.num.max(from - early, 0))?
+    let t = Tracks { pictures: pictures.0, picture_out: pictures.1, n }
+    r.keep(t)
+    let sounds = open_reader(r.asset, constant(c"AVMediaTypeAudio"), sound_choices(false, .Balanced), std.num.max(time - early, 0))?
+    r.keep(Tracks { sounds: sounds.0, sound_out: sounds.1, ..t })
+}
+
+priv fn next_sample(reader: u64, out: u64) -> u64 needs { Filming } fails { os.Failed } {
+    if reader == 0 { return 0 }
+    let pool = Runtime.pool_push()
+    defer Runtime.pool_pop(pool)
+    let sample = Movies.next(id(out))
+    if sample == 0 && Movies.status(id(reader)) == BROKEN { fail os.Failed { what: "decoding", code: error_code(id(reader)) } }
+    sample
+}
+
+priv fn next_picture(t: Tracks) -> u64 needs { Filming } fails { os.Failed } {
+    while true {
+        let sample = next_sample(t.pictures, t.picture_out)?
+        if sample == 0 || Sharing.sample_image(sample) != 0 { return sample }
+        release(sample)
+    }
+    0
+}
+
+pub layer os.Video.MacOs: os.Video needs { Filming } {
+    fn create(g: os.Device, path: str, w: i32, h: i32, prefs: settings.Values) -> os.Writer fails { os.Failed } {
+        let first = try create_with(path, w, h, prefs.fps, prefs.codec, prefs.quality)
+        if first is .Ok(made) { return os.Writer { macos: made, fps: prefs.fps } }
+        let other: settings.Codec = if prefs.codec == .Hevc { .H264 } else { .Hevc }
+        os.Writer { macos: create_with(path, w, h, prefs.fps, other, prefs.quality)?, fps: prefs.fps }
+    }
+
+    fn write_frame(w: os.Writer, g: os.Device, texture: u64, n: i64) fails { os.Failed } {
+        let pool = Runtime.pool_push()
+        defer Runtime.pool_pop(pool)
+        w.macos.add(texture, n)?
+        let before = w.macos.so_far().last
+        w.macos.keep(Done { count: n + 1, written: n + 1, last: Runtime.retain(texture) })
+        release(before)
+    }
+
+    // Waiting for a slow encoder would freeze the bar, and a repeated picture would take the place of a new one.
+    // One repeat a second keeps the pictures close to the sound, because the file holds both in turns.
+    fn leaves_out(w: os.Writer, texture: u64, n: i64) -> bool {
+        let pool = Runtime.pool_push()
+        defer Runtime.pool_pop(pool)
+        let done = w.macos.so_far()
+        let is_due = texture != done.last || n - done.written >= w.macos.fps
+        if Movies.status(id(w.macos.file)) == BROKEN || is_due && Movies.is_ready(id(w.macos.picture)) != 0 { return false }
+        w.macos.keep(Done { count: n + 1, ..done })
+        true
+    }
+
+    fn write_sound(w: os.Writer, samples: Vec<i16>, at: i64) fails { os.Failed } {
+        if samples.is_empty() { return }
+        let pool = Runtime.pool_push()
+        defer Runtime.pool_pop(pool)
+        w.macos.wait_for(w.macos.sound, "writing the sound")?
+        let bytes = samples.len() * 2
+        let block: u64 = 0
+        let code = Movies.make_block(0, 0, bytes, 0, 0, 0, bytes, 1, mut block)
+        if code != 0 { fail os.Failed { what: "sound", code } }
+        defer release(block)
+        let _ = Movies.fill_block(samples, block, 0, bytes)
+        let sample: u64 = 0
+        let made = Movies.make_sound(0, block, w.macos.format, (samples.len() / 2).to_i64(), MediaTime { value: at, scale: video.RATE.to_i32() }, 0, mut sample)
+        if made != 0 { fail os.Failed { what: "sound", code: made } }
+        defer release(sample)
+        if Movies.add_sample(id(w.macos.sound), sample) == 0 { fail os.Failed { what: "writing the sound", code: error_code(id(w.macos.file)) } }
+    }
+
+    fn finish(w: os.Writer) fails { os.Failed } {
+        w.macos.end()?
+        w.macos.free()
+    }
+
+    fn abandon(w: os.Writer) {
+        if Movies.status(id(w.macos.file)) == WRITING { Movies.cancel(id(w.macos.file)) }
+        w.macos.free()
+    }
+
+    fn open(g: os.Device, path: str) -> os.Reader fails { os.Failed } {
+        let pool = Runtime.pool_push()
+        defer Runtime.pool_pop(pool)
+        let asset = Runtime.retain(Movies.open_asset(Movies.asset_class(), Session.file(Session.url_class(), text(path)), 0))
+        let list = Movies.tracks(id(asset), constant(c"AVMediaTypeVideo"))
+        if Sharing.count(list) == 0 {
+            release(asset)
+            fail os.Failed { what: "opening the video", code: 0 }
+        }
+        let size = Movies.natural_size(Sharing.at(list, 0))
+        let fps = std.num.max(Movies.time_scale(Sharing.at(list, 0)).to_i64(), 1)
+        let r = Reader { asset, tracks: Runtime.calloc(1, 56), fps }
+        let started = try r.start_at(0)
+        if started is .Err(e) {
+            close_tracks(r.now())
+            Runtime.free(r.tracks)
+            release(asset)
+            fail os.Failed { what: e.what.clone(), code: e.code }
+        }
+        os.Reader { macos: r, w: whole(size.w), h: whole(size.h), length: Movies.length(id(asset)).ticks(), fps }
+    }
+
+    // A reader can't move, so this opens a new one.
+    fn seek(r: os.Reader, time: i64) fails { os.Failed } { r.macos.start_at(time)? }
+
+    fn next_frame(r: os.Reader) -> Option<video.Frame> fails { os.Failed } {
+        let t = r.macos.now()
+        while true {
+            if t.ahead == 0 { t.ahead = next_picture(t)? }
+            if t.ahead == 0 || t.shown != 0 && r.macos.frame_of(t.ahead) > t.n { break }
+            release(t.shown)
+            t.shown = t.ahead
+            t.ahead = 0
+            r.macos.keep(t)
+        }
+        r.macos.keep(t)
+        if t.shown == 0 || t.ahead == 0 && r.macos.frame_of(t.shown) < t.n { return .None }
+        r.macos.keep(Tracks { n: t.n + 1, ..t })
+        .Some(video.Frame { sample: Runtime.retain(t.shown), time: video.frame_time_at(t.n, r.fps) })
+    }
+
+    fn next_sound(r: os.Reader) -> Option<video.Sound> fails { os.Failed } {
+        let t = r.macos.now()
+        let sample = next_sample(t.sounds, t.sound_out)?
+        if sample == 0 { return .None }
+        defer release(sample)
+        let block = Samples.data(sample)
+        let bytes = if block == 0 { 0 } else { Samples.data_length(block) }
+        let samples = Vec.filled<i16>(bytes / 2, 0)
+        if bytes != 0 { let _ = Movies.copy_sound(block, 0, bytes, mut samples) }
+        .Some(video.Sound { samples, time: Samples.when(sample).ticks() })
+    }
+
+    fn show(r: os.Reader, f: video.Frame, g: os.Device, texture: u64) fails { os.Failed } {
+        copy_pixels(texture, 0, 0, Sharing.sample_image(f.sample), geo.Rect { x: 0, y: 0, w: r.w, h: r.h })
+    }
+
+    fn release_frame(f: video.Frame) { release(f.sample) }
+
+    fn close(r: os.Reader) {
+        close_tracks(r.macos.now())
+        Runtime.free(r.macos.tracks)
+        release(r.macos.asset)
+    }
+}

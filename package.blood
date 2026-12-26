@@ -8,6 +8,9 @@ Package {
         linux: Link {
             libs: ["X11", "X11-xcb", "xcb", "Xext", "Xrandr", "Xfixes", "Xcomposite", "Xi", "cairo", "pangocairo-1.0", "pango-1.0", "gobject-2.0", "glib-2.0", "dbus-1", "pulse"]
         }
+        macos: Link {
+            frameworks: ["AVFoundation", "AppKit", "Carbon", "CoreImage", "CoreMedia", "CoreText", "CoreVideo", "IOSurface", "QuartzCore", "ScreenCaptureKit"]
+        }
         windows: Link {
             libs: ["d3d11", "dxgi", "d2d1", "dwrite", "dcomp", "dwmapi", "mfplat", "mfreadwrite", "runtimeobject", "user32", "gdi32", "ole32", "oleaut32", "shell32", "advapi32", "winmm"]
         }

@@ -1,0 +1,100 @@
+namespace macos
+
+pub extern service Keyboard {
+    fn new_source(state: i32) -> u64 = "CGEventSourceCreate"
+    fn key_event(source: u64, code: u16, down: u8) -> u64 = "CGEventCreateKeyboardEvent"
+    fn key_text(event: u64, max: u64, mut n: u64, @ptr mut units: [u16]) = "CGEventKeyboardGetUnicodeString"
+}
+
+// A private event source. The shared one adds the keys that are held, and Option turns K into another character.
+const NO_KEYS_HELD: i32 = -1
+const SHIFT_KEY: u64 = 0x2_0000
+const CONTROL_KEY: u64 = 0x4_0000
+const OPTION_KEY: u64 = 0x8_0000
+const COMMAND_KEY: u64 = 0x10_0000
+
+// Virtual key codes from HIToolbox/Events.h, next to the Windows codes that the shared code uses.
+const KEYS: [(u16, u32); 45] = [
+    (36, 0x0d), (76, 0x0d), (48, 0x09), (49, 0x20), (51, 0x08), (53, 0x1b),
+    (115, 0x24), (119, 0x23), (116, 0x21), (121, 0x22), (117, 0x2e),
+    (123, 0x25), (126, 0x26), (124, 0x27), (125, 0x28),
+    (122, 0x70), (120, 0x71), (99, 0x72), (118, 0x73), (96, 0x74), (97, 0x75), (98, 0x76), (100, 0x77), (101, 0x78), (109, 0x79),
+    (103, 0x7a), (111, 0x7b), (105, 0x7c), (107, 0x7d), (113, 0x7e), (106, 0x7f), (64, 0x80), (79, 0x81), (80, 0x82), (90, 0x83),
+    (82, 0x60), (83, 0x61), (84, 0x62), (85, 0x63), (86, 0x64), (87, 0x65), (88, 0x66), (89, 0x67), (91, 0x68), (92, 0x69),
+]
+
+pub fn shared_mods(flags: u64) -> u32 {
+    let mods: u32 = 0
+    if flags & COMMAND_KEY != 0 { mods |= settings.CTRL }
+    if flags & OPTION_KEY != 0 { mods |= settings.ALT }
+    if flags & SHIFT_KEY != 0 { mods |= settings.SHIFT }
+    if flags & CONTROL_KEY != 0 { mods |= settings.CONTROL }
+    mods
+}
+
+// Carbon's cmdKey, optionKey, shiftKey and controlKey.
+pub fn carbon_mods(mods: u32) -> u32 {
+    let out: u32 = 0
+    if mods & settings.CTRL != 0 { out |= 0x100 }
+    if mods & settings.ALT != 0 { out |= 0x800 }
+    if mods & settings.SHIFT != 0 { out |= 0x200 }
+    if mods & settings.CONTROL != 0 { out |= 0x1000 }
+    out
+}
+
+priv fn letter(unit: u32) -> u32 {
+    if unit >= 0x61 && unit <= 0x7a { return unit - 0x20 }
+    if (unit >= 0x41 && unit <= 0x5a) || (unit >= 0x30 && unit <= 0x39) { return unit }
+    0
+}
+
+priv fn typed_by(code: u16) -> u32 needs { Base, Keyboard } {
+    let source = Keyboard.new_source(NO_KEYS_HELD)
+    let event = Keyboard.key_event(source, code, 1)
+    release(source)
+    let units: [u16; 4] = [0; 4]
+    let n: u64 = 0
+    Keyboard.key_text(event, 4, mut n, mut units)
+    release(event)
+    if n == 1 { units[0].to_u32() } else { 0 }
+}
+
+// Where a US keyboard has 0 to 9 and A to Z.
+const DIGITS: [u16; 10] = [29, 18, 19, 20, 21, 23, 22, 26, 28, 25]
+const LETTERS: [u16; 26] = [0, 11, 8, 2, 14, 3, 5, 4, 34, 38, 40, 37, 46, 45, 31, 35, 12, 15, 1, 17, 32, 9, 13, 7, 16, 6]
+
+priv fn fixed_key(code: u16) -> u32 {
+    for k in KEYS { if k.0 == code { return k.1 } }
+    0
+}
+
+priv fn layout() -> Vec<u32> needs { Base, Keyboard } {
+    let out: Vec<u32> = []
+    for code in 0u16..128 { out.push(letter(typed_by(code))) }
+    out
+}
+
+// Some layouts type no digits without Shift, and some no Latin letters at all. Those keys count as on a US keyboard.
+pub fn key_on(typed: Vec<u32>, code: u16) -> u32 {
+    let known = fixed_key(code)
+    if known != 0 { return known }
+    let key = typed.get_cloned(code.to_u64()) ?? 0
+    if key != 0 { return key }
+    for i in 0..DIGITS.len() { if DIGITS[i] == code { key = 0x30 + i.to_u32() } }
+    for i in 0..LETTERS.len() { if LETTERS[i] == code { key = 0x41 + i.to_u32() } }
+    for i in 0..typed.len() { if typed[i] == key && fixed_key(i.to_u16()) == 0 { return 0 } }
+    key
+}
+
+pub fn shared_key(code: u16) -> u32 needs { Base, Keyboard } {
+    let known = fixed_key(code)
+    if known != 0 { return known }
+    let key = letter(typed_by(code))
+    if key != 0 { key } else { key_on(layout(), code) }
+}
+
+pub fn mac_key(key: u32) -> Option<u16> needs { Base, Keyboard } {
+    let typed = layout()
+    for code in 0u16..128 { if key_on(typed, code) == key { return .Some(code) } }
+    .None
+}

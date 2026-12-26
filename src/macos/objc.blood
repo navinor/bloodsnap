@@ -1,0 +1,52 @@
+namespace macos
+
+@derive(Copy, Eq)
+@repr(transparent)
+pub struct Id { priv raw: u64 }
+
+@derive(Copy)
+@repr(C)
+pub struct Point { x: f64, y: f64 }
+
+@derive(Copy)
+@repr(C)
+pub struct Size { w: f64, h: f64 }
+
+@derive(Copy)
+@repr(C)
+pub struct Rect { at: Point, size: Size }
+
+pub extern service Runtime {
+    fn retain(o: u64) -> u64 = "CFRetain"
+    fn release(o: u64) = "CFRelease"
+    fn autorelease(o: u64) -> u64 = "objc_autorelease"
+    fn pool_push() -> u64 = "objc_autoreleasePoolPush"
+    fn pool_pop(token: u64) = "objc_autoreleasePoolPop"
+    fn calloc(n: u64, size: u64) -> u64 = "calloc"
+    fn free(p: u64) = "free"
+    fn copy(to: u64, from: u64, n: u64) -> u64 = "memmove"
+    fn copy_in(to: u64, @ptr from: [u8], n: u64) -> u64 = "memcpy"
+    fn copy_out(@ptr mut to: [u8], from: u64, n: u64) -> u64 = "memcpy"
+    fn symbol(from: i64, name: std.ffi.CStr) -> u64 = "dlsym"
+    fn make_text(allocator: u64, @ptr bytes: [u8], n: i64, encoding: u32, external: u8) -> u64 = "CFStringCreateWithBytes"
+}
+
+pub bundle Base = { std.Unsafe, Runtime }
+
+const UTF8: u32 = 0x08000100
+const EVERY_IMAGE: i64 = -2
+
+pub fn id(raw: u64) -> Id { Id { raw } }
+
+pub fn Id.raw(i: Id) -> u64 { i.raw }
+
+pub fn release(o: u64) needs { Runtime } { if o != 0 { Runtime.release(o) } }
+
+pub fn text(s: str) -> u64 needs { Runtime } {
+    let bytes = std.bytes.of_str(s)
+    Runtime.autorelease(Runtime.make_text(0, bytes, bytes.len().to_i64(), UTF8, 0))
+}
+
+pub fn constant(name: std.ffi.CStr) -> u64 needs { Base } {
+    std.ffi.Ptr.from_raw<u64>(Runtime.symbol(EVERY_IMAGE, name)).read()
+}
