@@ -686,7 +686,7 @@ def permission():
     file, made, switch = APP_DIR / "settings.ini", RUN / "refused", (640, 539)
     for args in (["windows"], ["shot", "-o", f"{made}.png"], ["record", "--seconds", "1", "-o", f"{made}.mp4"]):
         code, said, errors = bsnap(*args)
-        check(f"bsnap {args[0]} is refused until the user allows it", code == 1 and said == "" and errors.startswith("bsnap: Bloodsnap's user hasn't allowed captures. Ask them to right-click"), errors)
+        check(f"bsnap {args[0]} is refused until the user allows it", code == 1 and said == "" and errors.startswith("bsnap: Captures from the command line are off. To allow them, right-click"), errors)
     check("and nothing was written", not list(RUN.glob("refused*")))
     keys("ctrl+Print")
     click(700, 34)

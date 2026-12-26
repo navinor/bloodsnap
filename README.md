@@ -23,14 +23,14 @@ Press **Print Screen** (`PrtSc`), drag, and the picture is on your clipboard. Pr
 - **Records up to 120 fps**, including at 4K, with system audio and your microphone.
 - **Edits before you share.** Draw, highlight, blur and crop, on screenshots and on recordings. Trim a clip and export it as MP4 or GIF.
 - **Keeps your folders clean.** Nothing lands in Pictures or Videos until you press Save.
-- **Has a command line, for people and agents.** `bsnap` takes screenshots and records from a terminal or a script.
+- **Has a command line, for people and agents.** `bsnap` takes screenshots and records from a terminal or a script, once you allow it in the settings.
 - **Stays out of the way.** It is a small icon in the notification area, and it hands its memory back to Windows after five idle seconds.
 
 ## Install
 
 Download `Bloodsnap-Setup` from the [latest release](https://github.com/navinor/bloodsnap/releases/latest) and run it. It installs for your user only, so it needs no administrator rights. To update, quit Bloodsnap from its tray icon and run the newer setup.
 
-If you prefer no installer, take the `.zip` and run `bloodsnap.exe` from anywhere. `bsnap.exe` next to it is the [command line](#command-line). It works on its own.
+If you prefer no installer, take the `.zip` and run `bloodsnap.exe` from anywhere. `bsnap.exe` next to it is the [command line](#command-line). Its captures have to be turned on in Bloodsnap once.
 
 > [!NOTE]
 > Releases are not code-signed yet, so Windows SmartScreen may warn you the first time. You can check your download against `SHA256SUMS.txt` in the same release.
@@ -92,6 +92,8 @@ Drag the capture bar or the recording bar to move it out of the way.
 ### Command line
 
 `bsnap` is Bloodsnap for the terminal, for people and agents. It lists screens and windows, takes a picture of one, and records for a fixed number of seconds. It opens no window and works whether Bloodsnap runs or not.
+
+**Allow it first.** Open Bloodsnap's settings and turn on **Let agents capture the screen**. It is off by default, and it counts for you too: until you turn it on, your own `bsnap` commands are refused as well, except `bsnap screens` and `bsnap --help`. This is a courtesy lock: it stops an agent that plays by the rules. A program that runs under your account can read your screen or change the setting without asking.
 
 Take a picture in five seconds, with time to open a menu first:
 
@@ -158,7 +160,7 @@ Open them from the gear button or the tray menu. Highlights use your Windows acc
 - **GIF size:** 1280 pixels on the longest side by default, which keeps files small enough to share.
 - **Shortcuts:** click one, then press the new keys. Letters, numbers and most other keys need `Ctrl` or `Alt`. Function keys and `PrtSc` work alone. Picking the other action's shortcut swaps the two.
 - **HDR:** off by default. HDR screens are converted to normal colors unless you turn it on.
-- **Let AI agents capture the screen:** off by default. It lets [`bsnap`](#for-agents-and-scripts) take pictures and record.
+- **Let agents capture the screen:** off by default. It lets [`bsnap`](#command-line) take pictures and record, for you and for agents.
 
 Bloodsnap keeps your choices in `%LOCALAPPDATA%\Bloodsnap\settings.ini`.
 

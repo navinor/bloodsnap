@@ -537,7 +537,7 @@ def command_line():
     out = HOME / "made.png"
     check("screens lists both, the main one first", bsnap("screens") == (0, "1\t0,0,1280,800\n2\t1280,0,1600,900\n", ""), bsnap("screens"))
     code, said, errors = bsnap("shot", "-o", out)
-    check("without the switch it refuses and GNOME asks nothing", code == 1 and said == "" and "hasn't allowed captures" in errors and not is_asking(), errors)
+    check("without the switch it refuses and GNOME asks nothing", code == 1 and said == "" and "Captures from the command line are off" in errors and not is_asking(), errors)
     settings = HOME / ".local/share/Bloodsnap/settings.ini"
     settings.parent.mkdir(parents=True, exist_ok=True)
     settings.write_text("agent_capture=on\n")

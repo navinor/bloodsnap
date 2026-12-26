@@ -14,7 +14,7 @@ drive move 900 700
 sleep 2
 run screens
 same "screens" "$said" $'1\t0,0,1024,768'
-for line in "windows" "shot -o $made/a.png" "record --seconds 1 -o $made/a.mp4"; do refused 1 "hasn't allowed captures. Ask them to click the Bloodsnap icon in the menu bar" $line; done
+for line in "windows" "shot -o $made/a.png" "record --seconds 1 -o $made/a.mp4"; do refused 1 "Captures from the command line are off. To allow them, click the Bloodsnap icon in the menu bar" $line; done
 same "files after that" "$(ls "$made")" ""
 echo "agent_capture=on" > "$settings"
 run windows

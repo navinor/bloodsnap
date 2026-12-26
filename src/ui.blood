@@ -118,7 +118,7 @@ pub fn label(a: Action) -> str {
         .AutoCopy => "Copy MP4 when recording stops"
         .Gif => "Save GIF"
         .CopyShot => "Copy screenshots automatically"
-        .AgentCapture => "Let AI agents capture the screen"
+        .AgentCapture => "Let agents capture the screen"
         .Shortcut { keys, .. } => if keys.key == 0 { "Set in your desktop's settings" } else { settings.shortcut_name(keys) }
         _ => ""
     }

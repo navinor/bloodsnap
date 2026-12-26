@@ -46,7 +46,7 @@ $r = Invoke-Bsnap 'screens'
 Check 'screens lists the main screen first' ($r.Code -eq 0 -and $r.Said.StartsWith("1`t0,0,$($screen.Width),$($screen.Height)`n")) $r.Said.Trim()
 foreach ($line in 'windows', 'shot -o screen.png', 'record --seconds 1 -o film.mp4') {
     $r = Invoke-Bsnap $line
-    Check "bsnap $line is refused until the user allows it" ($r.Code -eq 1 -and $r.Said -eq '' -and $r.Errors.StartsWith("bsnap: Bloodsnap's user hasn't allowed captures.")) "$($r.Code) $($r.Errors.Trim())"
+    Check "bsnap $line is refused until the user allows it" ($r.Code -eq 1 -and $r.Said -eq '' -and $r.Errors.StartsWith("bsnap: Captures from the command line are off.")) "$($r.Code) $($r.Errors.Trim())"
 }
 Check 'and nothing was written' (-not (Get-ChildItem $out))
 $settings = New-Item -ItemType Directory "$env:LOCALAPPDATA\Bloodsnap" -Force
