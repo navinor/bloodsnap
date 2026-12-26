@@ -23,7 +23,7 @@ record() {
   drive key 8 cmd
   sleep 3
   cp "$(copied)" "$out/$1.mp4" || fail "no video of the $1 was copied"
-  recorded "$1" "$out/$1.mp4" "$4"
+  recorded "$1" "$out/$1.mp4" "$4" 60 2
   drive key 53
   sleep 1
 }

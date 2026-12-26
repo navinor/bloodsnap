@@ -45,25 +45,58 @@ func line(_ row: UnsafeMutableRawPointer, _ from: Int, _ to: Int) -> Int {
 }
 
 // ScreenCaptureKit with the app's settings and nothing behind it, to see what this machine can deliver.
+// With a file, it also encodes the test window at a steady rate like the app, and counts only the pictures that got into the video.
 final class Probe: NSObject, SCStreamOutput {
     var stream: SCStream?
     var frames = 0, different = 0, last = 0, first = 0.0, span = 0.0
-    func start(_ display: SCDisplay, _ pace: Int32) {
+    let queue = DispatchQueue(label: "probe")
+    var writer: AVAssetWriter?, input: AVAssetWriterInput?, adaptor: AVAssetWriterInputPixelBufferAdaptor?, timer: DispatchSourceTimer?
+    var newest: CVPixelBuffer?, began = 0.0, tick = 0
+    func start(_ display: SCDisplay, _ pace: Int32, _ file: String?) {
         let look = SCStreamConfiguration()
         look.width = display.width
         look.height = display.height
         look.queueDepth = 6
         look.minimumFrameInterval = CMTime(value: 1, timescale: pace)
+        if let file { encode(look, pace, URL(fileURLWithPath: file)) }
         stream = SCStream(filter: SCContentFilter(display: display, excludingWindows: []), configuration: look, delegate: nil)
-        try! stream!.addStreamOutput(self, type: .screen, sampleHandlerQueue: DispatchQueue(label: "probe"))
+        try! stream!.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)
         stream!.startCapture { error in if let error { print(error); exit(1) } }
     }
     func stream(_ stream: SCStream, didOutputSampleBuffer sample: CMSampleBuffer, of type: SCStreamOutputType) {
         guard let pixels = CMSampleBufferGetImageBuffer(sample) else { return }
+        if writer != nil { newest = pixels } else { count(pixels, 270, 100, CMSampleBufferGetPresentationTimeStamp(sample).seconds) }
+    }
+    func encode(_ look: SCStreamConfiguration, _ pace: Int32, _ file: URL) {
+        look.sourceRect = CGRect(x: 100, y: 120, width: 400, height: 300)
+        look.width = 400
+        look.height = 300
+        try? FileManager.default.removeItem(at: file)
+        writer = try! AVAssetWriter(url: file, fileType: .mp4)
+        input = AVAssetWriterInput(mediaType: .video, outputSettings: [AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 400, AVVideoHeightKey: 300])
+        input!.expectsMediaDataInRealTime = true
+        writer!.add(input!)
+        adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input!, sourcePixelBufferAttributes: nil)
+        if !writer!.startWriting() { print(writer!.error!); exit(1) }
+        writer!.startSession(atSourceTime: .zero)
+        timer = DispatchSource.makeTimerSource(flags: .strict, queue: queue)
+        timer!.schedule(deadline: .now(), repeating: 1.0 / Double(pace), leeway: .zero)
+        timer!.setEventHandler { [self] in
+            guard let newest else { return }
+            let now = ProcessInfo.processInfo.systemUptime
+            if began == 0 { began = now }
+            let due = Int((now - began) * Double(pace))
+            if frames > 0 && due <= tick || !input!.isReadyForMoreMediaData { return }
+            tick = due
+            if !adaptor!.append(newest, withPresentationTime: CMTime(value: Int64(due), timescale: pace)) { print(writer!.error!); exit(1) }
+            count(newest, 150, 0, now)
+        }
+        timer!.resume()
+    }
+    func count(_ pixels: CVPixelBuffer, _ row: Int, _ left: Int, _ time: Double) {
         CVPixelBufferLockBaseAddress(pixels, .readOnly)
-        let sum = line(CVPixelBufferGetBaseAddress(pixels)! + 270 * CVPixelBufferGetBytesPerRow(pixels), 100, 500)
+        let sum = line(CVPixelBufferGetBaseAddress(pixels)! + row * CVPixelBufferGetBytesPerRow(pixels), left, left + 400)
         CVPixelBufferUnlockBaseAddress(pixels, .readOnly)
-        let time = CMSampleBufferGetPresentationTimeStamp(sample).seconds
         if frames == 0 { first = time }
         span = time - first
         frames += 1
@@ -266,7 +299,7 @@ case "differ":
     print(found)
 case "probe":
     let probe = Probe()
-    SCShareableContent.getExcludingDesktopWindows(false, onScreenWindowsOnly: false) { content, _ in probe.start(content!.displays[0], Int32(args[2])!) }
+    SCShareableContent.getExcludingDesktopWindows(false, onScreenWindowsOnly: false) { content, _ in probe.start(content!.displays[0], Int32(args[2])!, args.count > 3 ? args[3] : nil) }
     RunLoop.main.run(until: Date(timeIntervalSinceNow: number(1) + 1))
     print("\(probe.frames) \(probe.different) \(probe.span)")
 case "windows":
