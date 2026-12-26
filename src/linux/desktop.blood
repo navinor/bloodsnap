@@ -82,6 +82,10 @@ priv fn type_text(ic: u64, pressed: XEvent) needs { Eventful } {
     let sym: u64 = 0
     let status: i32 = 0
     let n = X.look_up(ic, mut e, mut out, 64, mut sym, mut status)
+    if n > 64 {
+        out = Vec.filled<u8>(n.to_u64(), 0)
+        n = X.look_up(ic, mut e, mut out, n, mut sym, mut status)
+    }
     if n <= 0 { return }
     let text = std.bytes.to_str(out.slice(0, n.to_u64())) ?? ""
     for unit in text.chars() { Memory.push(.Typed { unit }) }

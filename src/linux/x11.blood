@@ -203,6 +203,8 @@ pub fn atom(d: XDisplay, name: std.ffi.CStr) -> u64 needs { X } { X.atom(d.raw, 
 
 pub fn words(d: XDisplay, w: u64, name: std.ffi.CStr) -> Vec<u64> needs { Xlib } { words_at(d, w, atom(d, name)) }
 
+const PIXELS_MAX: u64 = 65535
+
 /// Xlib widens each 32-bit value to a signed 64-bit one, so the upper half is cut off.
 pub fn words_at(d: XDisplay, w: u64, name: u64) -> Vec<u64> needs { Xlib } {
     let kind: u64 = 0
@@ -219,6 +221,9 @@ pub fn words_at(d: XDisplay, w: u64, name: u64) -> Vec<u64> needs { Xlib } {
     let _ = X.free(data)
     out
 }
+
+/// Any app can write any number there, and sums have to fit into 32 bits.
+pub fn pixels(n: u64) -> i32 { std.num.min(n, PIXELS_MAX).to_i32() }
 
 pub fn pointer_at(d: XDisplay) -> geo.Point needs { X } {
     let root: u64 = 0
@@ -247,13 +252,15 @@ pub fn monitor_list(d: XDisplay) -> Vec<geo.Rect> needs { Xlib } {
     out
 }
 
+const SCALE_MAX: f64 = 8.0
+
 pub fn display_scale(d: XDisplay) -> f32 needs { Xlib } {
     let text = text_at(X.resources(d.raw))
     for line in text.lines() {
         let pair = std.text.split_once(line, ":") ?? continue
         if pair.before == "Xft.dpi" {
             let dpi = std.num.parse_f64(pair.after.trim()) ?? 96.0
-            return std.num.max(dpi / 96.0, 1.0).to_f32()
+            return std.num.clamp(dpi / 96.0, 1.0, SCALE_MAX).to_f32()
         }
     }
     1.0

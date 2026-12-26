@@ -52,6 +52,13 @@ test "a window's frame grows by its title bar and shrinks by its shadow" {
     assert grow(grow(r, sides, 1), sides, -1) == r
 }
 
+test "numbers that no window can have don't end Bloodsnap" {
+    let r = geo.Rect { x: 100, y: 100, w: 200, h: 100 }
+    let odd: Vec<u64> = [0xffff_ffff, 0x7fff_ffff, 2_000_000_000, 2_000_000_000]
+    assert grow(r, odd, -1).w < 0 && grow(r, odd, 1).w > r.w
+    assert beside_panels(r, r, odd) == r
+}
+
 test "blurring keeps an even area even and spreads a dot without losing light" {
     let flat = Vec.filled<u8>(9 * 4, 255)
     for i in 0u64..9 { flat[i * 4 + 1] = 100 }
@@ -94,7 +101,7 @@ test "a copied address becomes the exact file name again" {
     let name = "/home/me/Schöne Bilder/100% #2.png"
     provide { C, std.Unsafe } {
         assert path_of(file_uri(name)) == name
+        assert path_of("file:///home/Sch%c3%b6n(1)@x.mp4") == "/home/Schön(1)@x.mp4"
         for text in ["file:///a%/b", "100% done", "%", "", "https://example.com/a.mp4"] { assert path_of(text).is_empty() }
     }
 }
-        assert path_of("file:///home/Sch%c3%b6n(1)@x.mp4") == "/home/Schön(1)@x.mp4"
