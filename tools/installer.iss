@@ -21,7 +21,7 @@ OutputBaseFilename=Bloodsnap-Setup-v{#Version}
 
 [Tasks]
 Name: startup; Description: "Start Bloodsnap when I sign in"
-Name: path; Description: "Add the bsnap command to PATH, for terminals and AI agents"
+Name: path; Description: "Add the bsnap command to PATH, for people and agents"
 
 [Files]
 Source: "..\bloodsnap.exe"; DestDir: "{app}"; Flags: ignoreversion

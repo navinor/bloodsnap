@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="#install">Install</a> · <a href="#use">Use</a> · <a href="#for-agents-and-scripts">Agents</a> · <a href="#settings">Settings</a> · <a href="#how-it-works">How it works</a> · <a href="#build">Build</a>
+  <a href="#install">Install</a> · <a href="#use">Use</a> · <a href="#command-line">Command line</a> · <a href="#settings">Settings</a> · <a href="#how-it-works">How it works</a> · <a href="#build">Build</a>
 </p>
 
 **Bloodsnap is quick.** It grabs your screen within a few milliseconds of the key press, so you get the moment you meant to catch. The app is about 600 KB.
@@ -23,14 +23,14 @@ Press **Print Screen** (`PrtSc`), drag, and the picture is on your clipboard. Pr
 - **Records up to 120 fps**, including at 4K, with system audio and your microphone.
 - **Edits before you share.** Draw, highlight, blur and crop, on screenshots and on recordings. Trim a clip and export it as MP4 or GIF.
 - **Keeps your folders clean.** Nothing lands in Pictures or Videos until you press Save.
-- **Works for AI agents.** The `bsnap` command takes screenshots and records the screen without anyone clicking, once you allow it in the settings.
+- **Has a command line, for people and agents.** `bsnap` takes screenshots and records from a terminal or a script.
 - **Stays out of the way.** It is a small icon in the notification area, and it hands its memory back to Windows after five idle seconds.
 
 ## Install
 
 Download `Bloodsnap-Setup` from the [latest release](https://github.com/navinor/bloodsnap/releases/latest) and run it. It installs for your user only, so it needs no administrator rights. To update, quit Bloodsnap from its tray icon and run the newer setup.
 
-If you prefer no installer, take the `.zip` and run `bloodsnap.exe` from anywhere. `bsnap.exe` next to it is the [command line](#for-agents-and-scripts). Open Bloodsnap once to allow its captures.
+If you prefer no installer, take the `.zip` and run `bloodsnap.exe` from anywhere. `bsnap.exe` next to it is the [command line](#command-line). It works on its own.
 
 > [!NOTE]
 > Releases are not code-signed yet, so Windows SmartScreen may warn you the first time. You can check your download against `SHA256SUMS.txt` in the same release.
@@ -89,9 +89,18 @@ Windows blocks shortcuts without `Ctrl` or `Alt`, such as plain `PrtSc`, while a
 
 Drag the capture bar or the recording bar to move it out of the way.
 
-### For agents and scripts
+### Command line
 
-`bsnap` lets an AI agent or a script see the screen: it lists screens and windows, takes a picture of one, and records for a fixed number of seconds. It opens no window and works whether Bloodsnap runs or not.
+`bsnap` is Bloodsnap for the terminal, for people and agents. It lists screens and windows, takes a picture of one, and records for a fixed number of seconds. It opens no window and works whether Bloodsnap runs or not.
+
+Take a picture in five seconds, with time to open a menu first:
+
+```console
+$ sleep 5; bsnap shot
+/home/runner/Pictures/Screenshots/Screenshot 2026-12-26 205449.png
+```
+
+Or find a window, take its picture and record it, as an agent does:
 
 ```console
 $ bsnap windows
@@ -103,9 +112,7 @@ $ bsnap record --seconds 4 --window 4194327 -o calculator.gif --json
 {"path":"/home/runner/demo/calculator.gif","width":262,"height":384,"seconds":4.0}
 ```
 
-**Allow it first.** Open Bloodsnap's settings and turn on **Let AI agents capture the screen**. It is off by default, and until then `bsnap` can only list the screens. This is a courtesy lock: it stops an agent that plays by the rules. A program that runs under your account can read your screen or change the setting without asking.
-
-Tell your agent to run `bsnap --help`. It has everything else: how to pick a screen, GIFs, the output format and the exit codes.
+`bsnap --help` is the full reference, for you and for your agent: how to pick a screen, GIFs, the output format and the exit codes. Tell your agent to run it first.
 
 - **Nothing on the screen shows that `bsnap` captures it.** Whoever can run it can see what is on your screen, so only let agents use it that you trust with that.
 - **Recordings have no sound.**
