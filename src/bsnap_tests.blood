@@ -81,14 +81,15 @@ test "a file in a folder that isn't there is refused before anything is captured
     }
 }
 
-/// Stands in for the video encoder, which needs a graphics card. It hangs near the end of a second, and a signal comes at frame 30 of `long.mp4`.
+/// Stands in for the video encoder, which needs a graphics card. It hangs near the end of a second, and a signal comes at frame 30 of `int.mp4` and `quit.mp4`.
 layer Paper: os.Video needs { win.Api, std.sys.Fs, std.sys.Signals.TestControl } {
     fn create(g: os.Device, path: str, w: i32, h: i32, prefs: settings.Values) -> os.Writer fails { os.Failed } {
         std.sys.Fs.write(path, [1]) ?? fail os.Failed { what: "paper", code: 0 }
-        os.Writer { linux: if path.contains("long") { 1 } else { 0 }, fps: prefs.fps }
+        os.Writer { linux: if path.contains("int.mp4") { 1 } else if path.contains("quit.mp4") { 2 } else { 0 }, fps: prefs.fps }
     }
     fn write_frame(w: os.Writer, g: os.Device, texture: u64, n: i64) fails { os.Failed } {
         if n == 30 && w.linux == 1 { std.sys.Signals.Test.inject(.Int) }
+        if n == 30 && w.linux == 2 { std.sys.Signals.Test.inject(.Quit) }
         if n == 55 { win.Api.sleep(500) }
     }
     fn write_sound(w: os.Writer, samples: Vec<i16>, at: i64) fails { os.Failed } { }
@@ -114,9 +115,11 @@ test "a recording has exactly the asked length, and a signal ends it without a f
                 make_film(Request { action: .Record, seconds: 1, out: "$dir\\short.mp4" })?
                 assert std.sys.Fs.list(dir)?.len() == 1
                 std.sys.Fs.remove("$dir\\short.mp4")?
-                let stopped: Option<()> = try make_film(Request { action: .Record, seconds: 3, out: "$dir\\long.mp4" })
-                assert stopped.is_none()
-                assert std.sys.Fs.list(dir)?.is_empty()
+                for name in ["int.mp4", "quit.mp4"] {
+                    let stopped: Option<()> = try make_film(Request { action: .Record, seconds: 3, out: "$dir\\$name" })
+                    assert stopped.is_none()
+                    assert std.sys.Fs.list(dir)?.is_empty()
+                }
 
                 let g = os.Gpu.open()?
                 let w = std.sys.Signals.open([.Int])?

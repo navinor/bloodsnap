@@ -763,7 +763,7 @@ def command_line():
     late.unlink()
 
     encoders = text("pgrep", "-x", "ffmpeg")
-    for name, how, ready in (("stopped.mp4", signal.SIGINT, "*.frames.mp4"), ("stopped.gif", signal.SIGTERM, "*.part.mp4"), ("hung-up.mp4", signal.SIGHUP, "*.frames.mp4")):
+    for name, how, ready in (("stopped.mp4", signal.SIGINT, "*.frames.mp4"), ("stopped.gif", signal.SIGTERM, "*.part.mp4"), ("hung-up.mp4", signal.SIGHUP, "*.frames.mp4"), ("quit.mp4", signal.SIGQUIT, "*.frames.mp4")):
         p = subprocess.Popen([EXE.with_name("bsnap"), "record", "--seconds", "5", "-o", folder / name], stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
         # The recording is whole when `ready` is there for the GIF, so that signal comes while the GIF is made.
         seen = wait_until(lambda: list(folder.glob(name + ready)), 20)

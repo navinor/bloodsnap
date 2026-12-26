@@ -46,7 +46,7 @@ sleep 1
 run record --seconds 3 --region 520,120,400,300 -o "$made/film.mp4" --json
 echo "$said $errors"
 film "the recording" "$made/film.mp4" 400x300 2.95 3.05
-for how in INT TERM HUP; do
+for how in INT TERM HUP QUIT; do
   "$bsnap" record --seconds 20 -o "$made/stopped.mp4" > "$out/stopped.txt" 2>&1 & recording=$!
   sleep 3
   ls "$made" | grep -q "stopped.mp4.*part" || fail "no recording to stop with $how"

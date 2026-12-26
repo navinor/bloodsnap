@@ -86,6 +86,22 @@ try {
     Assert-UserPath 'ExpandString %USERPROFILE%\bin;C:\Later' 'after uninstall'
     Uninstall-App
     Assert-UserPath 'ExpandString %USERPROFILE%\bin;C:\Later' 'after the uninstall of the first folder'
+
+    Install-App
+    Install-App "/DIR=`"$moved`""
+    Uninstall-App
+    Assert-UserPath "ExpandString %USERPROFILE%\bin;C:\Later;$moved" 'after a move and the uninstall of the first folder'
+    Uninstall-App $moved
+    Assert-UserPath 'ExpandString %USERPROFILE%\bin;C:\Later' 'after the uninstall of the second folder'
+
+    Install-App
+    Install-App '/MERGETASKS="!path"'
+    Assert-UserPath 'ExpandString %USERPROFILE%\bin;C:\Later' 'after an update with the box unticked'
+    Install-App
+    Assert-UserPath 'ExpandString %USERPROFILE%\bin;C:\Later' 'after an update that asks nothing'
+    Uninstall-App
+    Assert-UserPath 'ExpandString %USERPROFILE%\bin;C:\Later' 'after uninstall'
+    if (Test-Path 'HKCU:\Software\Bloodsnap') { throw 'Uninstall left its registry key behind' }
 } finally {
     Set-UserPath $oldKind $oldPath
 }
