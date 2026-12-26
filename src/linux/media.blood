@@ -2,7 +2,7 @@ namespace linux
 
 @derive(Copy)
 @repr(C)
-pub struct Encoder { frames: Process, sound: Process, heard: i64 = 0, fps: i64, size: u64, last: u64 = 0, sent: i64 = -1, wanted: i64 = -1, path: u64, frames_path: u64, sound_path: u64 }
+pub struct Encoder { frames: Process, sound: Process, heard: i64 = 0, fps: i64, size: u64, last: u64 = 0, left: u64 = 0, sent: i64 = -1, wanted: i64 = -1, path: u64, frames_path: u64, sound_path: u64 }
 
 @derive(Copy)
 @repr(C)
@@ -11,6 +11,8 @@ pub struct Decoder { frames: Process = Process {}, sound: Process = Process {}, 
 pub struct Clip { w: i32, h: i32, fps: i64, length: i64, has_sound: bool }
 
 const SOUND_PIECE: u64 = 4096
+const WRITABLE: i16 = 4
+const PATIENCE_MS: i32 = 4
 
 pub fn put<T: std.Copy>(move v: T) -> u64 needs { C, std.Unsafe } {
     let at = C.allocate(1, std.mem.size_of<T>())
@@ -46,14 +48,14 @@ pub fn encoders_in(list: str, codec: settings.Codec) -> Vec<str> {
 
 /// The encoder that made the last video, so an export doesn't try them all again.
 @derive(Copy)
-pub struct Chosen { name: u64 = 0, hevc: bool = false, w: i32 = 0, h: i32 = 0 }
+pub struct Chosen { name: u64 = 0, hevc: bool = false, w: i32 = 0, h: i32 = 0, fps: i64 = 0 }
 
 /// `ffmpeg` lists encoders for graphics cards that aren't there, so those first have to encode two frames of this size.
 priv fn choose_encoder(prefs: settings.Values, w: i32, h: i32, fps: i64) -> str needs { Memory, Processes } fails { os.Failed } {
     let s = Memory.get()
     let c = s.chosen
     let hevc = prefs.codec == .Hevc
-    if c.name != 0 && c.hevc == hevc && c.w == w && c.h == h { return text_at(c.name) }
+    if c.name != 0 && c.hevc == hevc && c.w == w && c.h == h && c.fps == fps { return text_at(c.name) }
     for name in encoders_in(ask(["ffmpeg", "-hide_banner", "-encoders"])?, prefs.codec) {
         let works = !(name.ends_with("_nvenc") || name.ends_with("_vaapi")) || {
             let args = encode_args(name, ["-f", "lavfi", "-i", "color=black:s=${w}x$h:r=$fps"], prefs.quality, w, h, fps, ["-frames:v", "2", "-f", "null", "-"])
@@ -61,7 +63,7 @@ priv fn choose_encoder(prefs: settings.Values, w: i32, h: i32, fps: i64) -> str 
         }
         if works {
             C.free(c.name)
-            s.chosen = Chosen { name: heap_text(name), hevc, w, h }
+            s.chosen = Chosen { name: heap_text(name), hevc, w, h, fps }
             Memory.set(s)
             return name.clone()
         }
@@ -108,6 +110,7 @@ pub fn start_encoder(path: str, w: i32, h: i32, fps: i64, prefs: settings.Values
     let frames = start_process(encode_args(name, ["-f", "matroska", "-i", "pipe:0"], prefs.quality, w, h, fps, ["$stem.mp4"]), true, false, false)?
     errdefer stop_process(frames)
     if !send_bytes(frames.to, stream_head(w, h, fps)) { fail os.Failed { what: "The video encoder stopped", code: 0 } }
+    let _ = Spawn.fcntl(frames.to, SET_FLAGS, NON_BLOCKING)
     let bits = if prefs.quality == .Compact { "96k" } else { "128k" }
     let sound = start_process(["ffmpeg", "-loglevel", "error", "-y", "-f", "s16le", "-ar", "48000", "-ac", "2", "-i", "pipe:0", "-c:a", "aac", "-b:a", bits, "$stem.m4a"], true, false, false)?
     put(Encoder { frames, sound, fps, size: w.to_u64() * h.to_u64() * 4, path: heap_text(path), frames_path: heap_text("$stem.mp4"), sound_path: heap_text("$stem.m4a") })
@@ -118,24 +121,60 @@ priv fn encoder(at: u64) -> Encoder needs { std.Unsafe } { std.ffi.Ptr.from_raw<
 priv fn keep_encoder(at: u64, e: Encoder) needs { std.Unsafe } { std.ffi.MutPtr.from_raw<Encoder>(at).write(e) }
 
 /// A picture that was sent already carries the encoder's mark and is not sent again: `ffmpeg` repeats it until the next one.
-pub fn encode_frame(at: u64, texture: u64, n: i64) needs { Processes, Cairo } fails { os.Failed } {
+pub fn encode_frame(at: u64, texture: u64, n: i64) needs { Memory, Processes, Cairo } fails { os.Failed } {
     let e = encoder(at)
     e.wanted = n
     if Cairo.mark_of(texture, at) == 0 {
         Cairo.flush(texture)
-        send_frame(e, texture, n)?
         let _ = Cairo.mark(texture, at, at, 0)
-        if e.last != 0 { Cairo.drop_surface(e.last) }
-        e.last = Cairo.keep_surface(texture)
-        e.sent = n
+        send_frame(mut e, texture, n)?
+        let _ = send_rest(mut e, PATIENCE_MS)
     }
     keep_encoder(at, e)
 }
 
-priv fn send_frame(e: Encoder, texture: u64, n: i64) needs { Processes, Cairo } fails { os.Failed } {
-    if !send_bytes(e.frames.to, frame_head(n, e.fps, e.size)) || !send_all(e.frames.to, Cairo.data(texture), e.size) {
-        fail os.Failed { what: "The video encoder stopped", code: 0 }
+/// A recording leaves out frames while the encoder hasn't taken the last one, because waiting would freeze its bar.
+pub fn is_encoder_behind(at: u64, n: i64) -> bool needs { Processes, Cairo } {
+    let e = encoder(at)
+    let went = send_rest(mut e, PATIENCE_MS)
+    let behind = went && (e.left > 0 || !takes_more(e.frames.to, 0))
+    if behind { e.wanted = n }
+    keep_encoder(at, e)
+    behind
+}
+
+priv fn send_frame(mut e: Encoder, texture: u64, n: i64) needs { Memory, Processes, Cairo } fails { os.Failed } {
+    if !send_rest(mut e, ANY_LENGTH) || !takes_more(e.frames.to, ANY_LENGTH) || !send_bytes(e.frames.to, frame_head(n, e.fps, e.size)) {
+        fail encoder_failed("The video encoder stopped")
     }
+    let old = e.last
+    e.last = Cairo.keep_surface(texture)
+    e.left = e.size
+    e.sent = n
+    if old != 0 { Cairo.drop_surface(old) }
+}
+
+/// The next video tries the encoders again, because a graphics card that failed can keep failing.
+priv fn encoder_failed(what: str) -> os.Failed needs { Memory } {
+    let s = Memory.get()
+    s.chosen.w = 0
+    Memory.set(s)
+    os.Failed { what: what.clone(), code: 0 }
+}
+
+/// Goes on with the last frame until the encoder takes nothing for `ms`, and tells whether the encoder still runs.
+priv fn send_rest(mut e: Encoder, ms: i32) -> bool needs { C, Cairo } {
+    while e.left > 0 && takes_more(e.frames.to, ms) {
+        let n = C.write_from(e.frames.to, Cairo.data(e.last) + e.size - e.left, e.left)
+        if n <= 0 { return false }
+        e.left -= n.to_u64()
+    }
+    true
+}
+
+priv fn takes_more(fd: i32, ms: i32) -> bool needs { C } {
+    let one: [Watch; 1] = [Watch { fd, events: WRITABLE }]
+    C.poll(mut one, 1, ms) > 0
 }
 
 priv fn send_bytes(fd: i32, bytes: std.bytes.Bytes) -> bool needs { C } {
@@ -158,15 +197,16 @@ pub fn encode_sound(at: u64, samples: Vec<i16>, position: i64) needs { Processes
     keep_encoder(at, e)
 }
 
-pub fn finish_encoder(at: u64) needs { Processes, Cairo, std.sys.Fs } fails { os.Failed } {
+pub fn finish_encoder(at: u64) needs { Memory, Processes, Cairo, std.sys.Fs } fails { os.Failed } {
     let e = encoder(at)
-    if e.wanted > e.sent { send_frame(e, e.last, e.wanted)? }
+    if e.wanted > e.sent { send_frame(mut e, e.last, e.wanted)? }
+    if !send_rest(mut e, ANY_LENGTH) { fail encoder_failed("The video encoder stopped") }
     shut(e.frames.to)
     shut(e.sound.to)
     let whole = join_process(e.frames)
     let heard = join_process(e.sound) && e.heard > 0
     keep_encoder(at, Encoder { frames: Process {}, sound: Process {}, ..e })
-    if !whole { fail os.Failed { what: "finishing the video", code: 0 } }
+    if !whole { fail encoder_failed("finishing the video") }
     let args: Vec<str> = ["ffmpeg", "-loglevel", "error", "-y", "-i", text_at(e.frames_path)]
     if heard { args.append_move(["-i", text_at(e.sound_path)]) }
     args.append_move(["-c", "copy", "-movflags", "+faststart", text_at(e.path)])

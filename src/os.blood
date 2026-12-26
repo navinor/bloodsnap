@@ -3,6 +3,9 @@ namespace os
 @derive(Show)
 pub struct Failed { what: str, code: i32 }
 
+/// Our own messages have no system error code.
+pub fn reason(what: str, code: i32) -> str { if code == 0 { what.clone() } else { "$what ($code)" } }
+
 pub fn pass(r: Result<(), Failed>) fails { Failed } {
     if r is .Err(e) { fail Failed { what: e.what.clone(), code: e.code } }
 }
@@ -197,6 +200,8 @@ pub service Clipboard {
     fn encode_png(pixels: Vec<u8>, w: i32, h: i32, deep: bool) -> Vec<u8> fails { Failed }
     fn copy_image(owner: Option<Surface>, image: output.Image) fails { Failed }
     fn copy_file(owner: Option<Surface>, path: str) -> bool
+    /// The file on the clipboard, on systems where a copied file has to outlive the app that copied it.
+    fn copied_file() -> str { "" }
 }
 
 pub service Worker {

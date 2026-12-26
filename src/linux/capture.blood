@@ -87,9 +87,9 @@ priv fn frame_within(w: u64, base: u64) -> geo.Rect needs { Running } {
 
 /// `sides` holds left, right, top and bottom, as window managers store them.
 pub fn grow(r: geo.Rect, sides: Vec<u64>, by: i32) -> geo.Rect {
-    let l = sides[0].to_i32() * by
-    let t = sides[2].to_i32() * by
-    geo.Rect { x: r.x - l, y: r.y - t, w: r.w + l + sides[1].to_i32() * by, h: r.h + t + sides[3].to_i32() * by }
+    let l = pixels(sides[0]) * by
+    let t = pixels(sides[2]) * by
+    geo.Rect { x: r.x - l, y: r.y - t, w: r.w + l + pixels(sides[1]) * by, h: r.h + t + pixels(sides[3]) * by }
 }
 
 pub fn is_hidden(w: u64) -> bool needs { Running } {

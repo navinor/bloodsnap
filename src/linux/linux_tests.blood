@@ -52,6 +52,13 @@ test "a window's frame grows by its title bar and shrinks by its shadow" {
     assert grow(grow(r, sides, 1), sides, -1) == r
 }
 
+test "numbers that no window can have don't end Bloodsnap" {
+    let r = geo.Rect { x: 100, y: 100, w: 200, h: 100 }
+    let odd: Vec<u64> = [0xffff_ffff, 0x7fff_ffff, 2_000_000_000, 2_000_000_000]
+    assert grow(r, odd, -1).w < 0 && grow(r, odd, 1).w > r.w
+    assert beside_panels(r, r, odd) == r
+}
+
 test "blurring keeps an even area even and spreads a dot without losing light" {
     let flat = Vec.filled<u8>(9 * 4, 255)
     for i in 0u64..9 { flat[i * 4 + 1] = 100 }
@@ -73,8 +80,29 @@ test "a frame's header gives its time and the exact size of what follows" {
 test "a small window moves off the panels, and one that covers the screen stays" {
     let free: Vec<u64> = [60, 30, 1220, 730, 0, 0, 1280, 800]
     let bar = geo.Rect { x: 1005, y: 740, w: 276, h: 60 }
-    assert beside_panels(bar, free) == geo.Rect { x: 1004, y: 700, ..bar }
-    assert beside_panels(geo.Rect { x: 0, y: 0, ..bar }, free) == geo.Rect { x: 60, y: 30, ..bar }
     let screen = geo.Rect { x: 0, y: 0, w: 1280, h: 800 }
-    assert beside_panels(screen, free) == screen && beside_panels(bar, []) == bar
+    assert beside_panels(bar, screen, free) == geo.Rect { x: 1004, y: 700, ..bar }
+    assert beside_panels(geo.Rect { x: 0, y: 0, ..bar }, screen, free) == geo.Rect { x: 60, y: 30, ..bar }
+    assert beside_panels(screen, screen, free) == screen && beside_panels(bar, screen, []) == bar
+}
+
+test "a window that covers one of several monitors stays, whatever panel is on which" {
+    let left = geo.Rect { x: 0, y: 0, w: 1280, h: 800 }
+    let right = geo.Rect { x: 1280, y: 0, w: 1280, h: 720 }
+    let docks: Vec<Vec<u64>> = [[70, 0, 2490, 800], [0, 30, 2560, 770]]
+    for free in docks {
+        assert beside_panels(left, left, free) == left && beside_panels(right, right, free) == right
+    }
+    let bar = geo.Rect { x: 1300, y: 0, w: 276, h: 60 }
+    assert beside_panels(bar, right, [70, 0, 2490, 800]) == bar
+}
+
+@tag("linux")
+test "a copied address becomes the exact file name again" {
+    let name = "/home/me/Schöne Bilder/100% #2.png"
+    provide { C, std.Unsafe } {
+        assert path_of(file_uri(name)) == name
+        assert path_of("file:///home/Sch%c3%b6n(1)@x.mp4") == "/home/Schön(1)@x.mp4"
+        for text in ["file:///a%/b", "100% done", "%", "", "https://example.com/a.mp4"] { assert path_of(text).is_empty() }
+    }
 }

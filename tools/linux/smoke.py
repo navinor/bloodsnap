@@ -90,9 +90,9 @@ def hold(key, seconds):
     time.sleep(0.4)
 
 
-def rude(what):
+def rude(what, *names):
     """Another app that keeps the keyboard, the pointer or a paste to itself."""
-    p = subprocess.Popen([sys.executable, Path(__file__).with_name("rude.py"), what], stdout=subprocess.PIPE)
+    p = subprocess.Popen([sys.executable, Path(__file__).with_name("rude.py"), what, *names], stdout=subprocess.PIPE)
     running.append(p)
     check(f"another app holds the {what}", p.stdout.readline() == b"ready\n")
     return p
@@ -132,8 +132,12 @@ def clipboard_png(name):
     return path
 
 
+def put_clipboard(content, kind="UTF8_STRING"):
+    subprocess.run(["xclip", "-selection", "clipboard", "-t", kind, "-i"], input=content, timeout=5, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
 def clear_clipboard():
-    subprocess.run(["xclip", "-selection", "clipboard", "-i"], input=b"nothing", timeout=5, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    put_clipboard(b"nothing")
 
 
 def viewable():
@@ -314,6 +318,20 @@ def preferences():
     keys("ctrl+shift+Print")
     check("and the free key works", viewable())
     keys("Escape")
+    again("--quit")
+    file.write_text("quick_key=F9\nfull_key=F10\n")
+    rude("shortcut", "F9", "F10")
+    launch()
+    keys("Return")
+    again("--settings")
+    click(quick_key[0], quick_key[1] + 38)
+    keys("F10")
+    keys("Return")
+    check("a key that another app uses is refused", "full_key=F10" in file.read_text())
+    click(quick_key[0], quick_key[1] + 38)
+    keys("ctrl+shift+f")
+    shot("13-other-still-taken")
+    check("one shortcut can be changed while the other one is taken", "full_key=Ctrl+Shift+F" in file.read_text() and "quick_key=F9" in file.read_text())
 
 
 def small_window():
@@ -483,6 +501,12 @@ def record():
     check("the video file is on the clipboard after the recorder ended", path is not None and path.exists() and processes() == 1, str(path))
     again("--quit")
     check("the video can still be pasted after quitting", copied_file() == path and path.exists())
+    unused = path.with_name("unused.mp4")
+    unused.write_bytes(b"x")
+    launch()
+    check("a new start keeps the copied video and removes the others", copied_file() == path and path.exists() and not unused.exists())
+    again("--quit")
+    check("and so does quitting it", copied_file() == path and path.exists())
     streams, length = probe(path)
     v, a = streams["video"], streams.get("audio")
     check("the video is H.264 at the picked size and 60 fps", (v["codec_name"], v["width"], v["height"], v["r_frame_rate"]) == ("h264", 600, 400, "60/1"), f"{v['codec_name']} {v['width']}x{v['height']} {v['r_frame_rate']}")
@@ -494,6 +518,23 @@ def record():
         check("the video has sound as long as the picture", a and abs(float(a["duration"]) - float(v["duration"])) < 0.15, a and a["duration"])
         check("system audio is in it", loudness(path, 440) > -40, f"{loudness(path, 440)} dB")
         check("the microphone is not, while it is off", loudness(path, 1000) < -60, f"{loudness(path, 1000)} dB")
+    (APP_DIR / "settings.ini").write_text("copy_video=on\n")
+    launch()
+    begin((300, 200, 899, 599))
+    wait_until(recording, 15)
+    shake(1)
+    keys("Print")
+    wait_until(viewable, 10)
+    time.sleep(0.5)
+    path = copied_file()
+    again("--quit")
+    wait_until(lambda: processes() == 1, 5)
+    check("quitting in the trim window keeps the video that was copied by itself", path is not None and copied_file() == path and path.exists(), str(path))
+    put_clipboard(b"file:///100% done", "text/uri-list")
+    launch()
+    keys("ctrl+Print")
+    check("it starts whatever another app has copied", viewable())
+    keys("Escape")
 
 
 def full_screen():
@@ -511,7 +552,10 @@ def full_screen():
     time.sleep(1)
     encoder = text("pgrep", "-f", f"ffmpeg.*matroska.*{HOME}")
     sh("kill", "-STOP", encoder)
-    time.sleep(2.5)
+    time.sleep(1)
+    clock = crop(shot("00-stuck"), bar[0], bar[1], 90, 60).rename(RUN / "clock.png")
+    time.sleep(1.2)
+    check("the recording bar goes on while the encoder is stuck", difference(clock, crop(shot("00-stuck"), bar[0], bar[1], 90, 60)) > 0)
     sh("kill", "-CONT", encoder)
     time.sleep(1.5)
     shot("19-full-screen-recording")
@@ -523,7 +567,7 @@ def full_screen():
     streams, length = probe(path)
     check("a slow encoder doesn't make the video shorter", length > 4.9, f"{length:.2f} s")
     check("it has the size of the screen", (streams["video"]["width"], streams["video"]["height"]) == (W, H))
-    seen = frame(path, 1.5, "20-full-screen-frame")
+    seen = frame(path, length - 1, "20-full-screen-frame")
     box = (bar[0], bar[1], 260, 60)
     score = unlike(crop(before, *box), crop_again(seen, *box))
     check("the recording bar is not in the video", score < 0.06, f"difference {score:.3f}")

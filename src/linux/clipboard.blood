@@ -17,6 +17,7 @@ const TRANSFERS_MAX: u64 = 8
 const STALLED: i64 = 100_000_000
 const KEEP_FLAG: str = "--keep-clipboard"
 const SAVE_MS: i32 = 3000
+const ASK_MS: i32 = 1000
 const HANG_UP: i32 = 1
 
 priv fn clipboard(d: XDisplay) -> u64 needs { X } { atom(d, c"CLIPBOARD") }
@@ -65,6 +66,16 @@ pub fn file_uri(path: str) -> str {
         let plain = (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '/' || b == '-' || b == '_' || b == '.' || b == '~'
         if plain { out.push(std.text.from_scalar(b.to_u32())) } else { out.push("%${hex(b >> 4)}${hex(b & 15)}") }
     }
+    out
+}
+
+/// Empty if `uri` isn't the address of a file on this computer.
+pub fn path_of(uri: str) -> str needs { C, std.Unsafe } {
+    let at = heap_text(uri)
+    let path = C.file_of(at, 0, 0)
+    C.free(at)
+    let out = text_at(path)
+    C.free_text(path)
     out
 }
 
@@ -194,15 +205,27 @@ pub fn property_changed(e: XEvent) needs { Memory, Xlib } {
     }
 }
 
+pub fn copied_file() -> str needs { Memory, Xlib } {
+    let s = Memory.get()
+    let into = atom(s.x, c"_BLOODSNAP_PASTE")
+    let _ = X.convert(s.x.raw, clipboard(s.x), atom(s.x, c"text/uri-list"), into, s.app, 0)
+    let .Some(e) = serve_until(SELECTION_NOTIFY, ASK_MS) else { return "" }
+    if e.words[7] == 0 { return "" }
+    let list = property_text(s.x, s.app, c"_BLOODSNAP_PASTE")
+    let _ = X.delete_property(s.x.raw, s.app, into)
+    for line in list.lines() { return path_of(line.trim()) }
+    ""
+}
+
 /// X11 apps ask the owner for the data at each paste, so something has to answer after Bloodsnap quits.
 pub fn leave_clipboard() needs { Memory, Xlib, Processes, std.sys.Process } {
     let s = Memory.get()
     if s.offer.data == 0 || X.owner(s.x.raw, clipboard(s.x)) != s.app || save_to_manager(s) { return }
     let me = std.sys.Process.self_path() ?? return
     let p = start_process([me, KEEP_FLAG, "${s.app}", if s.offer.is_file { "file" } else { "image" }], true, false, false) ?? return
-    let _ = send_all(p.to, s.offer.data, s.offer.n)
+    let sent = send_all(p.to, s.offer.data, s.offer.n)
     shut(p.to)
-    let _ = serve_until(SELECTION_CLEAR, SAVE_MS)
+    if sent { let _ = serve_until(SELECTION_CLEAR, SAVE_MS) }
 }
 
 /// Hands the copy to a clipboard manager: https://www.freedesktop.org/wiki/ClipboardManager/

@@ -249,7 +249,7 @@ pub fn run_session(spec_path: str) needs { app.Running } fails { os.Failed } {
     } catch {
         os.Failed { what, code } => {
             app.close(mut a)
-            app.complain(a, "$what ($code)")
+            app.complain(a, os.reason(what, code))
         }
         std.sys.IoError { path, .. } => {
             app.close(mut a)

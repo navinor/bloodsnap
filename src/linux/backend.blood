@@ -65,7 +65,8 @@ pub layer os.Draw.Linux: os.Draw needs { Memory, Painting } {
 
 pub layer os.Overlay.Linux: os.Overlay needs { Capturing } {
     fn open(g: os.Device, area: geo.Rect, click_through: bool) -> os.Surface fails { os.Failed } {
-        let to = if click_through { area } else { beside_panels(area, words(Memory.get().x, Memory.get().x.root, c"_NET_WORKAREA")) }
+        let monitor = nearest_monitor(geo.Point { x: area.x + area.w / 2, y: area.y + area.h / 2 })
+        let to = if click_through { area } else { beside_panels(area, monitor, words(Memory.get().x, Memory.get().x.root, c"_NET_WORKAREA")) }
         os.Surface { linux: open_pane(to, click_through)?, area: to }
     }
     fn close(s: os.Surface) { close_quiet_pane(s.linux) }
@@ -161,6 +162,7 @@ pub layer os.Clipboard.Linux: os.Clipboard needs { Memory, Xlib, Cairo, PngCallb
         if Memory.get().is_session && hand_over(path) { return true }
         copy_bytes(std.bytes.of_str(path), true)
     }
+    fn copied_file() -> str { copied_file() }
 }
 
 pub layer os.Video.Linux: os.Video needs { Memory, Processes, Painting, std.sys.Env, std.sys.Fs } {
@@ -168,6 +170,7 @@ pub layer os.Video.Linux: os.Video needs { Memory, Processes, Painting, std.sys.
         os.Writer { linux: start_encoder(path, w, h, prefs.fps, prefs)?, fps: prefs.fps }
     }
     fn write_frame(w: os.Writer, g: os.Device, texture: u64, n: i64) fails { os.Failed } { encode_frame(w.linux, texture, n)? }
+    fn is_behind(w: os.Writer, n: i64) -> bool { is_encoder_behind(w.linux, n) }
     fn write_sound(w: os.Writer, samples: Vec<i16>, at: i64) fails { os.Failed } { encode_sound(w.linux, samples, at)? }
     fn finish(w: os.Writer) fails { os.Failed } { finish_encoder(w.linux)? }
     fn abandon(w: os.Writer) { drop_encoder(w.linux) }
