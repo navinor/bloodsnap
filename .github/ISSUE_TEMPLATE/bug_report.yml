@@ -1,0 +1,61 @@
+name: Bug report
+description: Something doesn't work as it should
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: This page is public. Before you add a screenshot, a recording or a log, check that nothing private is in it.
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened?
+      description: Also say what you expected. If Bloodsnap showed a message, copy its exact text.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we make it happen?
+      placeholder: |
+        1. Press Ctrl+PrtSc
+        2. Choose Record and drag a region
+        3. ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Bloodsnap version
+      description: It is at the top of the settings.
+      placeholder: 1.1.0
+    validations:
+      required: true
+  - type: dropdown
+    id: system
+    attributes:
+      label: System
+      options:
+        - Windows
+        - macOS
+        - Linux with X11
+        - Linux with Wayland
+    validations:
+      required: true
+  - type: input
+    id: details
+    attributes:
+      label: System version and desktop
+      placeholder: Windows 11 25H2, macOS 26.1, or Ubuntu 24.04 with GNOME 46
+    validations:
+      required: true
+  - type: input
+    id: hardware
+    attributes:
+      label: Graphics card and screens
+      description: For problems with recording, colors or several screens.
+      placeholder: RTX 5060, 2560 x 1600 at 150% and 1920 x 1080 at 100%
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else?
+      description: Screenshots, a recording, or whether it worked in an earlier version.

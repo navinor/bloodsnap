@@ -179,8 +179,6 @@ blood test --skip-tag gpu --skip-tag windows --skip-tag linux --skip-tag display
 bash tools/macos/package.sh
 ```
 
-To publish a release, set the version in `src/version.blood` and push the matching tag, such as `v1.0.1`. CI builds the installer and the zip, installs and removes the result once, and attaches both files to a new GitHub release.
-
 On Linux you need Blood, Clang 16 or newer, and these packages on Debian and Ubuntu:
 
 ```sh
@@ -189,7 +187,9 @@ blood test --skip-tag gpu --skip-tag windows --skip-tag macos
 bash tools/linux/package.sh
 ```
 
-`tools/linux/smoke.sh` drives the finished app on virtual desktops, so it never touches your own screen.
+## Contribute
+
+Found a bug or have an idea? [Open an issue](https://github.com/navinor/bloodsnap/issues/new/choose). [CONTRIBUTING.md](CONTRIBUTING.md) explains the code, the tests, releases, and how to bring Bloodsnap to another system.
 
 ## License
 
