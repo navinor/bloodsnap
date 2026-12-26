@@ -90,9 +90,9 @@ def hold(key, seconds):
     time.sleep(0.4)
 
 
-def rude(what):
+def rude(what, *names):
     """Another app that keeps the keyboard, the pointer or a paste to itself."""
-    p = subprocess.Popen([sys.executable, Path(__file__).with_name("rude.py"), what], stdout=subprocess.PIPE)
+    p = subprocess.Popen([sys.executable, Path(__file__).with_name("rude.py"), what, *names], stdout=subprocess.PIPE)
     running.append(p)
     check(f"another app holds the {what}", p.stdout.readline() == b"ready\n")
     return p
@@ -314,6 +314,20 @@ def preferences():
     keys("ctrl+shift+Print")
     check("and the free key works", viewable())
     keys("Escape")
+    again("--quit")
+    file.write_text("quick_key=F9\nfull_key=F10\n")
+    rude("shortcut", "F9", "F10")
+    launch()
+    keys("Return")
+    again("--settings")
+    click(quick_key[0], quick_key[1] + 38)
+    keys("F10")
+    keys("Return")
+    check("a key that another app uses is refused", "full_key=F10" in file.read_text())
+    click(quick_key[0], quick_key[1] + 38)
+    keys("ctrl+shift+f")
+    shot("13-other-still-taken")
+    check("one shortcut can be changed while the other one is taken", "full_key=Ctrl+Shift+F" in file.read_text() and "quick_key=F9" in file.read_text())
 
 
 def small_window():

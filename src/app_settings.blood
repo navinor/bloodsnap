@@ -153,11 +153,15 @@ pub fn set_shortcut(mut a: App, keys: settings.Shortcut) needs { Running } {
     a.listening = .None
     let old = a.settings
     let v = settings.with_shortcut(old, quick, keys)
-    if os.Desktop.use_shortcuts(a.tray, v) is .Some(taken) {
+    let other = if quick { v.full_key } else { v.quick_key }
+    // Of two taken keys, every system reports the quick one. So the new key goes there first, and the answer is about it.
+    if os.Desktop.use_shortcuts(a.tray, settings.Values { quick_key: keys, full_key: other, ..v }) == .Some(keys) {
         let _ = os.Desktop.use_shortcuts(a.tray, old)
-        complain(a, "${settings.shortcut_name(taken)} is already used by another app")
+        complain(a, "${settings.shortcut_name(keys)} is already used by another app")
     } else if !store(mut a, v) {
         let _ = os.Desktop.use_shortcuts(a.tray, old)
+    } else if os.Desktop.use_shortcuts(a.tray, v) is .Some(taken) {
+        complain(a, "${settings.shortcut_name(taken)} is still used by another app. Pick another shortcut for ${if quick { "full capture" } else { "quick copy" }} too.")
     }
     if a.focus.is_some() { a.focus = .Some(.Shortcut { quick, keys: if quick { a.settings.quick_key } else { a.settings.full_key } }) }
     layout(mut a)
