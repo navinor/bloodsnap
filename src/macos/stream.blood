@@ -9,7 +9,7 @@ pub struct MediaTime { value: i64, scale: i32, flags: u32 = 1, epoch: i64 = 0 }
 pub struct SoundFormat { rate: f64, kind: u32, flags: u32, packet: u32, packet_frames: u32, frame: u32, channels: u32, bits: u32, reserved: u32 = 0 }
 
 @derive(Copy)
-pub struct Capture { stream: u64 = 0, sink: u64 = 0, look: u64 = 0 }
+pub struct Capture { stream: u64 = 0, sink: u64 = 0, look: u64 = 0, scale: i32 = 0 }
 
 @derive(Copy)
 pub struct Input { stream: u64 = 0, sink: u64 = 0, look: u64 = 0, next: i64 = 0, question: Option<Reply> = .None }
@@ -46,6 +46,9 @@ pub extern service Samples {
     @objc("pointPixelScale") fn pixel_scale(o: Id) -> f32
     @objc("setMinimumFrameInterval:") fn set_pace(o: Id, move t: MediaTime)
     @objc("setQueueDepth:") fn set_depth(o: Id, n: i64)
+    @objc("setSourceRect:") fn set_region(o: Id, move r: Rect)
+    @objc("width") fn width(o: Id) -> u64
+    @objc("height") fn height(o: Id) -> u64
     @objc("setIgnoreShadowsSingleWindow:") fn skip_shadow(o: Id, on: u8)
     @objc("setCapturesAudio:") fn hear_system(o: Id, on: u8)
     @objc("setCaptureMicrophone:") fn hear_microphone(o: Id, on: u8)
@@ -218,7 +221,8 @@ pub fn start_capture(source: os.Source) -> os.Session needs { Streaming } fails 
     Samples.skip_shadow(look, 1)
     Samples.set_depth(look, 6)
     let started = start_stream(filter, look, SCREEN)?
-    os.Session { macos: Capture { stream: started.0, sink: started.1, look: look.raw() }, w, h }
+    let cut = if source is .Monitor(_) { whole(scale) } else { 0 }
+    os.Session { macos: Capture { stream: started.0, sink: started.1, look: look.raw(), scale: cut }, w, h }
 }
 
 priv fn window_filter(shared: u64, window: u32) -> u64 needs { Streaming } fails { os.Failed } {
@@ -235,6 +239,20 @@ pub fn Capture.pace(c: Capture, fps: i64) needs { Streaming } {
     Samples.update(id(c.stream), c.look, 0)
 }
 
+// Copying a region out of each picture has to wait for the graphics card, so macOS cuts the region out itself.
+// Only a region on whole points stays sharp.
+priv fn Capture.cut_out(c: Capture, area: geo.Rect) needs { Streaming } {
+    let look = id(c.look)
+    if c.scale == 0 || area.x % c.scale != 0 || area.y % c.scale != 0 || area.w % c.scale != 0 || area.h % c.scale != 0 { return }
+    if Samples.width(look) == area.w.to_u64() && Samples.height(look) == area.h.to_u64() { return }
+    let scale = c.scale.to_f64()
+    let at = Point { x: area.x.to_f64() / scale, y: area.y.to_f64() / scale }
+    Samples.set_region(look, Rect { at, size: Size { w: area.w.to_f64() / scale, h: area.h.to_f64() / scale } })
+    Sharing.set_width(look, area.w.to_u64())
+    Sharing.set_height(look, area.h.to_u64())
+    Samples.update(id(c.stream), c.look, 0)
+}
+
 pub fn Capture.newest(c: Capture, area: geo.Rect) -> Option<u64> needs { Streaming } fails { os.Failed } {
     if has_stopped(c.sink) { fail os.Failed { what: "The screen capture stopped", code: 0 } }
     let list = take_samples(c.sink)
@@ -242,10 +260,11 @@ pub fn Capture.newest(c: Capture, area: geo.Rect) -> Option<u64> needs { Streami
     let pixels = Sharing.sample_image(list[0])
     defer release(list[0])
     let all = geo.Rect { x: 0, y: 0, w: Graphics.width(pixels).to_i32(), h: Graphics.height(pixels).to_i32() }
-    if area == all {
+    if area.w == all.w && area.h == all.h {
         Samples.drop_tags(pixels)
         return .Some(Runtime.retain(pixels))
     }
+    c.cut_out(area)
     let out = make_texture(area.w, area.h)?
     let seen = geo.intersect(area, all)
     if seen != area { blacken(out) }
