@@ -11,7 +11,6 @@ $zipPath = Join-Path $distDir $zipName
 $setupName = "Bloodsnap-Setup-v$Version.exe"
 $setupPath = Join-Path $distDir $setupName
 $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
-$sumsPath = Join-Path $distDir 'SHA256SUMS.txt'
 
 Push-Location -LiteralPath $root
 try {
@@ -68,8 +67,6 @@ try {
 
     $setupHash = (Get-FileHash -LiteralPath $setupPath -Algorithm SHA256).Hash.ToLowerInvariant()
     $zipHash = (Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
-    $sumsContent = "$setupHash  $setupName`n$zipHash  $zipName`n"
-    [System.IO.File]::WriteAllText($sumsPath, $sumsContent, (New-Object System.Text.UTF8Encoding($false)))
 
     Write-Host "Release staged in $distDir"
     Write-Host "  $zipName ($zipHash)"
