@@ -2,7 +2,7 @@ name: Linux
 
 on:
   push:
-    branches: [master]
+    branches: [master, linux-wayland-try]
     paths-ignore: ['**.md', 'docs/**']
   pull_request:
     paths-ignore: ['**.md', 'docs/**']
@@ -133,8 +133,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: gnome-46, image: 'ubuntu:24.04', parts: 'question question_alone denied denied_alone gone refused screenshots two double custom' }
-          - { name: gnome-48, image: 'debian:13', parts: 'question question_alone denied denied_alone gone cold refused screenshots two double fraction portal portal_refused' }
+          - { name: gnome-46, image: 'ubuntu:24.04', parts: 'question question_alone denied denied_alone gone' }
+          - { name: gnome-46b, image: 'ubuntu:24.04', parts: 'refused screenshots two double custom film' }
+          - { name: gnome-48, image: 'debian:13', parts: 'question question_alone denied denied_alone gone cold' }
+          - { name: gnome-48b, image: 'debian:13', parts: 'refused screenshots two double fraction portal portal_refused film' }
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -156,6 +158,16 @@ jobs:
         env:
           PARTS: ${{ matrix.parts }}
         run: printf '%s\n' $PARTS | xargs -P 2 -I PART docker run --rm --init --shm-size=1g -v "$PWD:/work" gnome bash /work/tools/linux/wayland.sh /work/screens PART
+
+      - if: always()
+        run: docker run --rm -v "$PWD:/work" -w /work gnome bash -c 'mkdir small; cp screens/film.gif small/; for f in screens/*.png; do convert "$f" -resize "1280x>" -quality 88 "small/$(basename "$f" .png).jpg"; done'
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: small-${{ matrix.name }}
+          path: small
+          retention-days: 7
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()

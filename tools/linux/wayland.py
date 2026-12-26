@@ -487,7 +487,46 @@ def portal_refused():
     keys("Escape")
 
 
+def film():
+    allow("yes")
+    start_quietly()
+    frames = []
+
+    def frame(hundredths):
+        path = HOME / f"frame{len(frames)}.png"
+        service("org.gnome.Shell.Screenshot", "/org/gnome/Shell/Screenshot").Screenshot(True, False, str(path), dbus_interface="org.gnome.Shell.Screenshot")
+        frames.extend(["-delay", str(hundredths), str(path)])
+
+    move(300, 150)
+    frame(120)
+    again("--screenshot")
+    wait_until(overlay)
+    time.sleep(0.5)
+    frame(70)
+    move(200, 80)
+    button(True)
+    for i in range(1, 9):
+        move(200 + 75 * i, 80 + 50 * i)
+        time.sleep(0.15)
+        frame(12)
+    button(False)
+    time.sleep(0.8)
+    frame(120)
+    click(170, 232)
+    click(400, 250)
+    frame(40)
+    for letter in "Hello":
+        keys(letter, 0.2)
+        frame(18)
+    frame(150)
+    keys("ctrl+c", 1)
+    frame(150)
+    sh("convert", *frames, "-loop", "0", "-resize", "960x", "-layers", "optimize", OUT / "film.gif")
+    check("the film is there", (OUT / "film.gif").exists())
+
+
 ALL = {
+    "film": film,
     "question": question, "question_alone": question, "denied": denied, "denied_alone": denied, "gone": gone, "cold": cold, "refused": refused, "screenshots": screenshots, "two": lambda: screenshots((1600, 900, 1280, 0)),
     "double": lambda: scaled(2.0, True), "fraction": lambda: scaled(1.25, False), "custom": custom, "portal": portal, "portal_refused": portal_refused,
 }
