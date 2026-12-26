@@ -175,7 +175,7 @@ pub fn high(word: i64) -> i32 { (word >> 32).to_i32() }
 
 pub fn open_display() -> XDisplay needs { Xlib, XCallbacks } fails { os.Failed } {
     let raw = X.open(0)
-    if raw == 0 { fail os.Failed { what: "X11 display", code: 0 } }
+    if raw == 0 { fail os.Failed { what: "There is no X11 display to connect to. DISPLAY must name one", code: 0 } }
     let _ = X.on_error(XCallbacks.error())
     let _ = C.set_locale(LC_CTYPE, c"")
     let _ = X.quiet_repeat(raw, 1, 0)
@@ -202,6 +202,19 @@ priv fn input_method(raw: u64) -> u64 needs { X } {
 pub fn atom(d: XDisplay, name: std.ffi.CStr) -> u64 needs { X } { X.atom(d.raw, name, 0) }
 
 pub fn words(d: XDisplay, w: u64, name: std.ffi.CStr) -> Vec<u64> needs { Xlib } { words_at(d, w, atom(d, name)) }
+
+/// Xlib ends every property it returns with a zero byte.
+pub fn text_property(d: XDisplay, w: u64, name: std.ffi.CStr) -> str needs { Xlib } {
+    let kind: u64 = 0
+    let format: i32 = 0
+    let n: u64 = 0
+    let left: u64 = 0
+    let data: u64 = 0
+    if X.property(d.raw, w, atom(d, name), 0, 4096, 0, 0, mut kind, mut format, mut n, mut left, mut data) != 0 || data == 0 { return "" }
+    let text = if format == 8 { text_at(data) } else { "" }
+    let _ = X.free(data)
+    text
+}
 
 const PIXELS_MAX: u64 = 65535
 

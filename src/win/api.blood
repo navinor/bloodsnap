@@ -145,6 +145,7 @@ pub extern service Api {
     fn window_dpi(h: u64) -> u32 = "GetDpiForWindow"
     fn top_window(h: u64) -> u64 = "GetTopWindow"
     fn next_window(h: u64, how: u32) -> u64 = "GetWindow"
+    fn window_text(h: u64, @ptr mut out: [u16], n: i32) -> i32 = "GetWindowTextW"
     fn is_window(h: u64) -> i32 = "IsWindow"
     fn is_visible(h: u64) -> i32 = "IsWindowVisible"
     fn is_iconic(h: u64) -> i32 = "IsIconic"

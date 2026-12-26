@@ -96,12 +96,17 @@ pub layer os.Overlay.Linux: os.Overlay needs { Capturing } {
 pub layer os.Screen.Linux: os.Screen needs { Capturing } {
     fn pointer() -> geo.Point { pointer_at(Memory.get().x) }
     fn monitor_at(p: geo.Point) -> os.Monitor { os.Monitor { handle: monitor_at(p), area: nearest_monitor(p) } }
+    fn monitors() -> Vec<os.Monitor> {
+        let list = monitor_list(Memory.get().x)
+        [os.Monitor { handle: i, area: list[i] } for i in 0..list.len()]
+    }
     fn still(g: os.Device, monitor: u64, hdr: bool) -> os.Still fails { os.Failed } {
         let area = monitor_list(Memory.get().x).get_cloned(monitor) ?? fail os.Failed { what: "That screen is gone", code: 0 }
         os.Still { texture: still(area)?, area: geo.Rect { x: 0, y: 0, ..area } }
     }
     fn windows(screen: geo.Rect) -> Vec<windows.Window> { window_list(screen) }
     fn window_frame(handle: u64) -> geo.Rect { frame_of(handle) }
+    fn title(handle: u64) -> str { title_of(handle) }
     fn is_minimized(handle: u64) -> bool { is_hidden(handle) }
     fn is_open(handle: u64) -> bool {
         let a = Attributes {}

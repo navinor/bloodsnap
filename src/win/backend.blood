@@ -91,9 +91,11 @@ pub layer os.Screen.Windows: os.Screen needs { capture.Capturing } {
         let m = info.monitor
         os.Monitor { handle, area: geo.Rect { x: m.l, y: m.t, w: m.r - m.l, h: m.b - m.t } }
     }
+    fn monitors() -> Vec<os.Monitor> { capture.monitors() }
     fn still(g: os.Device, monitor: u64, hdr: bool) -> os.Still fails { os.Failed } { capture.best(g.win, monitor, hdr)? }
     fn windows(screen: geo.Rect) -> Vec<windows.Window> { windows.list(screen) }
     fn window_frame(handle: u64) -> geo.Rect { windows.frame(handle) }
+    fn title(handle: u64) -> str { windows.title(handle) }
     fn is_minimized(handle: u64) -> bool { Api.is_iconic(handle) != 0 }
     fn is_open(handle: u64) -> bool { Api.is_window(handle) != 0 }
     fn start(g: os.Device, source: os.Source, hdr: bool) -> os.Session fails { os.Failed } {

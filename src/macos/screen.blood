@@ -121,6 +121,20 @@ priv fn find_window(handle: u64) -> Option<(Rect, bool)> needs { Capturing } {
     .Some((read_bounds(entry), read_number(entry, constant(c"kCGWindowIsOnscreen")) != 0))
 }
 
+// Without permission to record the screen there are no titles, only the names of apps.
+priv fn title_of(handle: u64) -> str needs { Capturing, Session } {
+    let pool = Runtime.pool_push()
+    defer Runtime.pool_pop(pool)
+    let list = id(Sharing.windows(ONE_WINDOW, handle.to_u32()))
+    defer release(list.raw())
+    if Sharing.count(list) == 0 { return "" }
+    for key in [constant(c"kCGWindowName"), constant(c"kCGWindowOwnerName")] {
+        let name = Sharing.get(Sharing.at(list, 0), key)
+        if name != 0 && Session.utf8(id(name)) is .Some(s) && !s.is_empty() { return s.clone() }
+    }
+    ""
+}
+
 pub fn list_windows(screen: geo.Rect) -> Vec<windows.Window> needs { Capturing } {
     let pool = Runtime.pool_push()
     defer Runtime.pool_pop(pool)
@@ -141,13 +155,15 @@ pub fn list_windows(screen: geo.Rect) -> Vec<windows.Window> needs { Capturing }
     out
 }
 
-pub layer os.Screen.MacOs: os.Screen needs { Streaming } {
+pub layer os.Screen.MacOs: os.Screen needs { Streaming, Session } {
     fn pointer() -> geo.Point { pointer() }
 
     fn monitor_at(p: geo.Point) -> os.Monitor {
         let d = display_at(displays(), p)
         os.Monitor { handle: d.id.to_u64(), area: d.area }
     }
+
+    fn monitors() -> Vec<os.Monitor> { [os.Monitor { handle: d.id.to_u64(), area: d.area } for d in displays()] }
 
     fn still(g: os.Device, monitor: u64, hdr: bool) -> os.Still fails { os.Failed } { take_still(monitor)? }
 
@@ -158,6 +174,8 @@ pub layer os.Screen.MacOs: os.Screen needs { Streaming } {
         let r = found.0
         display_at_point(displays(), Point { x: r.at.x + r.size.w / 2.0, y: r.at.y + r.size.h / 2.0 }).to_pixels(r)
     }
+
+    fn title(handle: u64) -> str { title_of(handle) }
 
     fn is_minimized(handle: u64) -> bool { find_window(handle) is .Some(found) && !found.1 }
 

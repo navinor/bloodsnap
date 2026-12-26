@@ -160,14 +160,33 @@ pub fn is_hdr_screen(source: os.Source) -> bool needs { Capturing } {
         .Monitor(handle) => handle
         .Window(handle) => win.Api.monitor_of(handle, 2)
     }
+    for d in outputs() { if d.basic.monitor == monitor { return d.color_space == HDR10 } }
+    false
+}
+
+pub fn monitors() -> Vec<os.Monitor> needs { Capturing } {
+    let main: Vec<os.Monitor> = []
+    let others: Vec<os.Monitor> = []
+    for d in outputs() {
+        if d.basic.attached == 0 { continue }
+        let r = d.basic.area
+        let m = os.Monitor { handle: d.basic.monitor, area: geo.Rect { x: r.l, y: r.t, w: r.r - r.l, h: r.b - r.t } }
+        if r.l == 0 && r.t == 0 { main.push(m) } else { others.push(m) }
+    }
+    main.append_move(others)
+    main
+}
+
+priv fn outputs() -> Vec<OutputDesc1> needs { Capturing } {
+    let list: Vec<OutputDesc1> = []
     // A factory never sees HDR being switched on or off after it was made: https://learn.microsoft.com/windows/win32/api/dxgi1_6/nf-dxgi1_6-idxgioutput6-getdesc1
     let factory: u64 = 0
-    if gpu.D3.create_factory(0, com.guid(0x50c83a1c, 0xe072, 0x4c48, [0x87, 0xb0, 0x36, 0x30, 0xfa, 0x36, 0xa6, 0xd0]), mut factory) < 0 { return false }
+    if gpu.D3.create_factory(0, com.guid(0x50c83a1c, 0xe072, 0x4c48, [0x87, 0xb0, 0x36, 0x30, 0xfa, 0x36, 0xa6, 0xd0]), mut factory) < 0 { return list }
     defer com.release(factory)
     let i: u64 = 0
     while true {
         let adapter: u64 = 0
-        if com.Call.o1(com.method(factory, 7), factory, i, mut adapter) < 0 { return false }
+        if com.Call.o1(com.method(factory, 7), factory, i, mut adapter) < 0 { return list }
         defer com.release(adapter)
         let n: u64 = 0
         while true {
@@ -177,14 +196,12 @@ pub fn is_hdr_screen(source: os.Source) -> bool needs { Capturing } {
             let screen = com.query(out, com.guid(0x068346e8, 0xaaec, 0x4b84, [0xad, 0xd7, 0x13, 0x7f, 0x51, 0x3f, 0x77, 0xa1]), "monitor output") ?? 0
             defer com.release(screen)
             let d = OutputDesc1 { basic: no_desc(), primaries: [0.0; 8], luminance: [0.0; 3] }
-            if screen != 0 && Rt.output_desc1(com.method(screen, 27), screen, mut d) >= 0 && d.basic.monitor == monitor {
-                return d.color_space == HDR10
-            }
+            if screen != 0 && Rt.output_desc1(com.method(screen, 27), screen, mut d) >= 0 { list.push(d) }
             n += 1
         }
         i += 1
     }
-    false
+    list
 }
 
 priv fn output_of(g: gpu.Device, monitor: u64) -> u64 needs { Capturing } fails { os.Failed } {
