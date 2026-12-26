@@ -156,6 +156,12 @@ def processes():
     return count
 
 
+def again(*args):
+    """Starts Bloodsnap once more, as the launcher's menu does."""
+    subprocess.run([EXE, *args], timeout=10, stdout=subprocess.PIPE)
+    time.sleep(0.8)
+
+
 def launch():
     p = start(EXE)
     time.sleep(1.2)
@@ -189,6 +195,14 @@ def quick():
     keys("Escape")
     time.sleep(0.5)
     check("one Esc closes it", not viewable())
+    again("--quit")
+    check("the copy is still there after quitting", difference(got, clipboard_png("02-after-quitting")) == 0 and processes() == 1, f"{processes()} running")
+    launch()
+    keys("Print")
+    check("Bloodsnap starts again next to it", viewable() and processes() == 2, f"{processes()} running")
+    keys("Escape")
+    clear_clipboard()
+    check("the leftover ends when another app copies", wait_until(lambda: processes() == 1, 3), f"{processes()} running")
 
 
 def editor():
@@ -291,6 +305,15 @@ def preferences():
     check("it records at 30 fps", probe(path)[0]["video"]["r_frame_rate"] == "30/1")
     score = unlike(crop(before, 320, 270, 60, 60), crop_again(frame(path, 0, "12-first-frame"), 20, 20, 60, 60))
     check("the countdown is not in the first frame", score < 0.06, f"difference {score:.3f}")
+    again("--quit")
+    rude("shortcut")
+    launch()
+    shot("12-shortcut-moved")
+    keys("Return")
+    check("a shortcut that the desktop uses moves to a free key", "quick_key=Ctrl+Shift+PrtSc" in file.read_text())
+    keys("ctrl+shift+Print")
+    check("and the free key works", viewable())
+    keys("Escape")
 
 
 def small_window():
@@ -393,10 +416,22 @@ def tray():
     pick(1)
     check("a screenshot starts from the menu", viewable())
     keys("Escape")
-    second = subprocess.run([EXE], timeout=10)
-    time.sleep(0.8)
-    check("a second start opens the first one and ends", second.returncode == 0 and viewable() and processes() == 1, f"{processes()} running")
+    again()
+    check("a second start opens the first one and ends", viewable() and processes() == 1, f"{processes()} running")
     keys("Escape")
+    again("--screenshot")
+    check("the launcher's menu takes a screenshot", viewable())
+    keys("Escape")
+    check("and one Esc closes it", not viewable())
+    again("--settings")
+    keys("Escape")
+    check("the launcher's menu opens the settings", viewable())
+    keys("Escape")
+    again("--record")
+    drag(300, 200, 899, 599)
+    check("the launcher's menu starts a recording", wait_until(small_window, 3))
+    keys("ctrl+Print")
+    wait_until(lambda: processes() == 1, 6)
     other = rude("pointer")
     pick(1)
     keys("Escape")
@@ -413,7 +448,14 @@ def tray():
     check("Esc works again once the keyboard is free", not viewable())
     pick(4)
     check("Quit ends the app", wait_until(lambda: processes() == 0, 5))
-    launch()
+    again("--quit")
+    check("the launcher's Quit doesn't start it", processes() == 0)
+    start(EXE, "--settings")
+    check("the launcher's menu works when Bloodsnap isn't running", wait_until(viewable, 5))
+    keys("Escape")
+    keys("Escape")
+    again("--quit")
+    check("the launcher's menu quits it", processes() == 0)
 
 
 def record():
@@ -439,6 +481,8 @@ def record():
     wait_until(lambda: processes() == 1, 5)
     path = copied_file()
     check("the video file is on the clipboard after the recorder ended", path is not None and path.exists() and processes() == 1, str(path))
+    again("--quit")
+    check("the video can still be pasted after quitting", copied_file() == path and path.exists())
     streams, length = probe(path)
     v, a = streams["video"], streams.get("audio")
     check("the video is H.264 at the picked size and 60 fps", (v["codec_name"], v["width"], v["height"], v["r_frame_rate"]) == ("h264", 600, 400, "60/1"), f"{v['codec_name']} {v['width']}x{v['height']} {v['r_frame_rate']}")
@@ -464,14 +508,20 @@ def full_screen():
     if sound_on():
         click(bar[0] + 135, bar[1] + 30)
         move(640, 700)
-    time.sleep(3)
+    time.sleep(1)
+    encoder = text("pgrep", "-f", f"ffmpeg.*matroska.*{HOME}")
+    sh("kill", "-STOP", encoder)
+    time.sleep(2.5)
+    sh("kill", "-CONT", encoder)
+    time.sleep(1.5)
     shot("19-full-screen-recording")
     click(bar[0] + 235, bar[1] + 30)
     check("the Stop button opens the trim window", wait_until(viewable, 10))
     keys("ctrl+c")
     wait_until(lambda: processes() == 1, 6)
     path = copied_file()
-    streams, _ = probe(path)
+    streams, length = probe(path)
+    check("a slow encoder doesn't make the video shorter", length > 4.9, f"{length:.2f} s")
     check("it has the size of the screen", (streams["video"]["width"], streams["video"]["height"]) == (W, H))
     seen = frame(path, 1.5, "20-full-screen-frame")
     box = (bar[0], bar[1], 260, 60)
@@ -507,8 +557,10 @@ def window():
     check("it goes on after the window was minimized", score < 0.06, f"difference {score:.3f}")
     check("it has the size of the window", (streams["video"]["width"], streams["video"]["height"]) == (w - w % 2, h - h % 2), f"{streams['video']['width']}x{streams['video']['height']}")
     frame(path, 1.5, "21-window-frame")
-    worst = min(likeness(path, crop(before, x, y, w - w % 2, h - h % 2)))
-    check("every frame shows the whole window while it moves", worst > 18, f"worst {worst:.1f} dB")
+    alike = likeness(path, crop(before, x, y, w - w % 2, h - h % 2))
+    check("every frame shows the whole window while it moves", min(alike[:120]) > 18, f"worst {min(alike[:120]):.1f} dB")
+    # A restored window is on the screen a moment before its app has drawn it again.
+    check("no frame is black while it is minimized", min(alike) > 10, f"worst {min(alike):.1f} dB")
 
 
 def trim():

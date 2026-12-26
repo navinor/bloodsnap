@@ -91,6 +91,17 @@ priv fn parse_shortcut(text: str) -> Option<Shortcut> {
     .None
 }
 
+/// The next key to try when the desktop uses `taken` itself, as most Linux desktops do with Print Screen.
+pub fn spare_key(taken: Shortcut, quick: bool) -> Option<Shortcut> {
+    let keys: Vec<Shortcut> = if quick {
+        [Shortcut { mods: 0, key: PRINT_SCREEN }, Shortcut { mods: CTRL | SHIFT, key: PRINT_SCREEN }, Shortcut { mods: CTRL | SHIFT, key: 0x31 }]
+    } else {
+        [Shortcut { mods: CTRL, key: PRINT_SCREEN }, Shortcut { mods: CTRL | SHIFT, key: 0x32 }]
+    }
+    for i in 1..keys.len() { if keys[i - 1] == taken { return .Some(keys[i]) } }
+    .None
+}
+
 pub fn with_shortcut(v: Values, quick: bool, keys: Shortcut) -> Values {
     if quick {
         Values { quick_key: keys, full_key: if keys == v.full_key { v.quick_key } else { v.full_key }, ..v }

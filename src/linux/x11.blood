@@ -67,6 +67,14 @@ pub struct MonitorInfo { name: u64, primary: i32, automatic: i32, outputs_n: i32
 @repr(C)
 pub struct GrabCookie { sequence: u32 }
 
+@derive(Copy)
+@repr(C)
+pub struct KeyMask { device: i32 = ALL_KEYBOARDS, n: i32 = 1, bits: u64 }
+
+@derive(Copy)
+@repr(C)
+pub struct GrabMods { mods: i32, status: i32 = 0 }
+
 pub extern service X {
     fn open(name: u64) -> u64 = "XOpenDisplay"
     fn default_screen(d: u64) -> i32 = "XDefaultScreen"
@@ -113,6 +121,7 @@ pub extern service X {
     fn quiet_repeat(d: u64, on: i32, supported: u64) -> i32 = "XkbSetDetectableAutoRepeat"
     fn owner(d: u64, selection: u64) -> u64 = "XGetSelectionOwner"
     fn own(d: u64, selection: u64, w: u64, time: u64) -> i32 = "XSetSelectionOwner"
+    fn convert(d: u64, selection: u64, kind: u64, into: u64, w: u64, time: u64) -> i32 = "XConvertSelection"
     fn max_request(d: u64) -> i64 = "XMaxRequestSize"
     fn locale_modifiers(list: std.ffi.CStr) -> u64 = "XSetLocaleModifiers"
     fn open_im(d: u64, db: u64, name: u64, class: u64) -> u64 = "XOpenIM"
@@ -125,6 +134,9 @@ pub extern service X {
     fn grab_key_checked(c: u64, owner: u8, w: u32, mods: u16, key: u8, pointer_mode: u8, keyboard_mode: u8) -> GrabCookie = "xcb_grab_key_checked"
     fn check(c: u64, move cookie: GrabCookie) -> u64 = "xcb_request_check"
     fn free_reply(p: u64) = "free"
+    fn input_version(d: u64, mut major: i32, mut minor: i32) -> i32 = "XIQueryVersion"
+    fn grab_code(d: u64, device: i32, code: i32, w: u64, mode: i32, pair_mode: i32, owner: i32, mask: KeyMask, n: i32, mut mods: GrabMods) -> i32 = "XIGrabKeycode"
+    fn ungrab_code(d: u64, device: i32, code: i32, w: u64, n: i32, mods: GrabMods) -> i32 = "XIUngrabKeycode"
 }
 
 pub extern service XCallbacks {
@@ -146,7 +158,9 @@ pub const BUTTON_RELEASE: i32 = 5
 pub const MOTION: i32 = 6
 pub const EXPOSE: i32 = 12
 pub const PROPERTY: i32 = 28
+pub const SELECTION_CLEAR: i32 = 29
 pub const SELECTION_REQUEST: i32 = 30
+pub const SELECTION_NOTIFY: i32 = 31
 pub const VIEWABLE: i32 = 2
 const TRUE_COLOR: i32 = 4
 const LC_CTYPE: i32 = 0
@@ -187,15 +201,17 @@ priv fn input_method(raw: u64) -> u64 needs { X } {
 
 pub fn atom(d: XDisplay, name: std.ffi.CStr) -> u64 needs { X } { X.atom(d.raw, name, 0) }
 
+pub fn words(d: XDisplay, w: u64, name: std.ffi.CStr) -> Vec<u64> needs { Xlib } { words_at(d, w, atom(d, name)) }
+
 /// Xlib widens each 32-bit value to a signed 64-bit one, so the upper half is cut off.
-pub fn words(d: XDisplay, w: u64, name: std.ffi.CStr) -> Vec<u64> needs { Xlib } {
+pub fn words_at(d: XDisplay, w: u64, name: u64) -> Vec<u64> needs { Xlib } {
     let kind: u64 = 0
     let format: i32 = 0
     let n: u64 = 0
     let left: u64 = 0
     let data: u64 = 0
     let out: Vec<u64> = []
-    if X.property(d.raw, w, atom(d, name), 0, 4096, 0, 0, mut kind, mut format, mut n, mut left, mut data) != 0 || data == 0 { return out }
+    if X.property(d.raw, w, name, 0, 4096, 0, 0, mut kind, mut format, mut n, mut left, mut data) != 0 || data == 0 { return out }
     if format == 32 {
         let at = std.ffi.Ptr.from_raw<u64>(data)
         for i in 0..n { out.push(at.read_at(i) & 0xffff_ffff) }
@@ -263,11 +279,27 @@ pub fn window_bounds(d: XDisplay, w: u64, base: u64) -> Option<geo.Rect> needs {
 pub fn is_composited(d: XDisplay) -> bool needs { X } { X.owner(d.raw, atom(d, c"_NET_WM_CM_S0")) != 0 }
 
 const LOCKS: [u16; 4] = [0, 2, 16, 18]
+const ALL_KEYBOARDS: i32 = 1
+const KEY_PRESS_BIT: u64 = 4
+
+/// GNOME and Cinnamon grab through XInput 2, which X11 allows next to our own grab, and then only one of us gets the key.
+priv fn is_held(d: XDisplay, mods: u16, key: u8) -> bool needs { Xlib } {
+    let major: i32 = 2
+    let minor: i32 = 2
+    if X.input_version(d.raw, mut major, mut minor) != 0 { return false }
+    let bits = C.allocate(1, 8)
+    std.ffi.MutPtr.from_raw<u64>(bits).write(KEY_PRESS_BIT)
+    let m = GrabMods { mods: mods.to_i32() }
+    let failed = X.grab_code(d.raw, ALL_KEYBOARDS, key.to_i32(), d.root, 1, 1, 0, KeyMask { bits }, 1, mut m)
+    C.free(bits)
+    if failed == 0 { let _ = X.ungrab_code(d.raw, ALL_KEYBOARDS, key.to_i32(), d.root, 1, GrabMods { mods: mods.to_i32() }) }
+    failed != 0
+}
 
 /// `Caps Lock` and `Num Lock` count as modifiers for X11, so a shortcut is grabbed once for each mix of them.
 pub fn grab_key(d: XDisplay, mods: u16, sym: u64) -> bool needs { Xlib } {
     let key = X.key_code(d.raw, sym)
-    if key == 0 { return false }
+    if key == 0 || is_held(d, mods, key) { return false }
     for lock in LOCKS {
         let error = X.check(X.xcb(d.raw), X.grab_key_checked(X.xcb(d.raw), 1, d.root.to_u32(), mods | lock, key, 1, 1))
         if error != 0 {

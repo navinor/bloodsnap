@@ -15,6 +15,9 @@ const DELETED: i32 = 1
 const HAND_OVER_TRIES: i32 = 100
 const TRANSFERS_MAX: u64 = 8
 const STALLED: i64 = 100_000_000
+const KEEP_FLAG: str = "--keep-clipboard"
+const SAVE_MS: i32 = 3000
+const HANG_UP: i32 = 1
 
 priv fn clipboard(d: XDisplay) -> u64 needs { X } { atom(d, c"CLIPBOARD") }
 
@@ -74,7 +77,7 @@ pub fn serve_selection(e: XEvent) needs { Memory, Xlib } {
     let kind = e.words[7].to_u64()
     let property = if e.words[8] == 0 { kind } else { e.words[8].to_u64() }
     let answer = XEvent { words: [0; 24] }
-    answer.words[0] = 31
+    answer.words[0] = SELECTION_NOTIFY.to_i64()
     answer.words[4] = e.words[5]
     answer.words[5] = e.words[6]
     answer.words[6] = e.words[7]
@@ -84,6 +87,20 @@ pub fn serve_selection(e: XEvent) needs { Memory, Xlib } {
     let _ = X.flush(d.raw)
 }
 
+priv fn kinds_of(s: State) -> Vec<u64> needs { X } {
+    if s.offer.is_file { [atom(s.x, c"text/uri-list"), atom(s.x, c"x-special/gnome-copied-files")] } else { [atom(s.x, c"image/png")] }
+}
+
+/// The property holds pairs of a kind and the property to put it in. Clipboard managers ask this way.
+priv fn give_all(s: State, to: u64, property: u64) -> bool needs { Memory, Xlib } {
+    let pairs = words_at(s.x, to, property)
+    for i in 0..pairs.len() / 2 {
+        if !give(Memory.get(), to, pairs[i * 2], pairs[i * 2 + 1]) { pairs[i * 2 + 1] = 0 }
+    }
+    let _ = X.set_property_words(s.x.raw, to, property, atom(s.x, c"ATOM_PAIR"), 32, REPLACE_PROPERTY, pairs, pairs.len().to_i32())
+    !pairs.is_empty()
+}
+
 priv fn give(s: State, to: u64, kind: u64, property: u64) -> bool needs { Memory, Xlib } {
     let d = s.x
     if s.offer.data == 0 { return false }
@@ -91,10 +108,12 @@ priv fn give(s: State, to: u64, kind: u64, property: u64) -> bool needs { Memory
     let list = atom(d, c"text/uri-list")
     let nautilus = atom(d, c"x-special/gnome-copied-files")
     if kind == atom(d, c"TARGETS") {
-        let all: Vec<u64> = if s.offer.is_file { [kind, list, nautilus] } else { [kind, image] }
+        let all: Vec<u64> = [kind, atom(d, c"MULTIPLE")]
+        all.append_move(kinds_of(s))
         let _ = X.set_property_words(d.raw, to, property, ATOM, 32, REPLACE_PROPERTY, all, all.len().to_i32())
         return true
     }
+    if kind == atom(d, c"MULTIPLE") { return give_all(s, to, property) }
     if s.offer.is_file {
         let uri = file_uri(text_at(s.offer.data))
         if kind != list && kind != nautilus { return false }
@@ -158,7 +177,7 @@ pub fn property_changed(e: XEvent) needs { Memory, Xlib } {
             let _ = X.delete_property(d.raw, w, name)
             let _ = X.flush(d.raw)
         }
-        if name == atom(d, c"_BLOODSNAP_OPEN") { Memory.push(.Tray { command: .Capture }) }
+        if name == atom(d, c"_BLOODSNAP_OPEN") { hear_other(property_text(d, w, c"_BLOODSNAP_OPEN")) }
         return
     }
     if !is_deleted { return }
@@ -173,4 +192,70 @@ pub fn property_changed(e: XEvent) needs { Memory, Xlib } {
         let _ = X.flush(d.raw)
         return
     }
+}
+
+/// X11 apps ask the owner for the data at each paste, so something has to answer after Bloodsnap quits.
+pub fn leave_clipboard() needs { Memory, Xlib, Processes, std.sys.Process } {
+    let s = Memory.get()
+    if s.offer.data == 0 || X.owner(s.x.raw, clipboard(s.x)) != s.app || save_to_manager(s) { return }
+    let me = std.sys.Process.self_path() ?? return
+    let p = start_process([me, KEEP_FLAG, "${s.app}", if s.offer.is_file { "file" } else { "image" }], true, false, false) ?? return
+    let _ = send_all(p.to, s.offer.data, s.offer.n)
+    shut(p.to)
+    let _ = serve_until(SELECTION_CLEAR, SAVE_MS)
+}
+
+/// Hands the copy to a clipboard manager: https://www.freedesktop.org/wiki/ClipboardManager/
+priv fn save_to_manager(s: State) -> bool needs { Memory, Xlib } {
+    let d = s.x
+    let manager = atom(d, c"CLIPBOARD_MANAGER")
+    if X.owner(d.raw, manager) == 0 { return false }
+    let into = atom(d, c"_BLOODSNAP_SAVE")
+    let kinds = kinds_of(s)
+    let _ = X.set_property_words(d.raw, s.app, into, ATOM, 32, REPLACE_PROPERTY, kinds, kinds.len().to_i32())
+    let _ = X.convert(d.raw, manager, atom(d, c"SAVE_TARGETS"), into, s.app, 0)
+    let .Some(e) = serve_until(SELECTION_NOTIFY, SAVE_MS) else { return false }
+    e.words[7] != 0
+}
+
+/// The process that stays: it holds the copy until another app copies something.
+pub fn keep_clipboard(args: Vec<str>) needs { Memory, Xlib, XCallbacks } {
+    if args.len() != 3 { return }
+    let raw = X.open(0)
+    if raw == 0 { return }
+    let _ = X.on_error(XCallbacks.error())
+    let _ = C.signal(HANG_UP, IGNORE)
+    let x = XDisplay { raw, root: X.default_root(raw) }
+    let app = X.create_window(raw, x.root, -10, -10, 1, 1, 0, 0, 2, 0, 0x800, WindowSetup { events: PROPERTY_EVENTS })
+    let bytes = read_all(0)
+    Memory.set(State { x, app })
+    if "${X.owner(raw, clipboard(x))}" != args[1] || !copy_bytes(bytes, args[2] == "file") { return }
+    let _ = serve_until(SELECTION_CLEAR, ANY_LENGTH)
+    for t in Memory.get().transfers {
+        if t.to != 0 {
+            let _ = serve_until(SELECTION_CLEAR, SAVE_MS)
+            return
+        }
+    }
+}
+
+/// Answers pastes until an event of `kind` comes, or for `ms`.
+priv fn serve_until(kind: i32, ms: i32) -> Option<XEvent> needs { Memory, Xlib } {
+    let raw = Memory.get().x.raw
+    let until = ticks() + ms.to_i64() * 10_000
+    while ms < 0 || ticks() < until {
+        while X.pending(raw) != 0 {
+            let e = no_event()
+            let _ = X.next_event(raw, mut e)
+            if e.kind() == kind { return .Some(e) }
+            match e.kind() {
+                SELECTION_REQUEST => serve_selection(e)
+                PROPERTY => property_changed(e)
+                _ => {}
+            }
+        }
+        let one: [Watch; 1] = [Watch { fd: X.connection_fd(raw) }]
+        let _ = C.poll(mut one, 1, if ms < 0 { ms } else { RETRY_MS })
+    }
+    .None
 }

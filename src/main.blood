@@ -93,10 +93,7 @@ priv fn run() needs { app.Running, std.sys.Env } fails { os.Failed } {
     let g = os.Gpu.open()?
     let a = app.App { g, settings: settings.load(settings_path), settings_path, tray: os.Desktop.open_tray(instance)?, delegate_record: true }
     let child: Option<worker.Child> = .None
-    if os.Desktop.use_shortcuts(a.tray, a.settings) is .Some(taken) {
-        let click = if std.os.target() is .MacOs { "Click the Bloodsnap icon in the menu bar" } else { "Right-click the Bloodsnap icon" }
-        app.complain(a, "${settings.shortcut_name(taken)} is already used by another app. $click and open Settings to pick another shortcut.")
-    }
+    app.start_shortcuts(mut a, std.sys.Env.var("XDG_CURRENT_DESKTOP") ?? "")
     let running = true
     while running {
         try { running = turn(mut a, mut child)? } catch {
@@ -119,7 +116,7 @@ priv fn run() needs { app.Running, std.sys.Env } fails { os.Failed } {
         let _ = c.collect()
     }
     app.close(mut a)
-    let _ = output.cleanup_other_temp("")
+    let _ = output.cleanup_other_temp(a.clipboard_file)
     os.Desktop.close_tray(a.tray)
 }
 

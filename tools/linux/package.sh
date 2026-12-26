@@ -10,8 +10,9 @@ trap 'rm -r "$work"' EXIT
 mkdir -p dist
 
 exe="$work/bloodsnap"
-# Packed relocations would need glibc 2.36, and Ubuntu 22.04 has 2.35.
-BLOOD_NO_RELR=1 blood build bloodsnap.main -o "$exe"
+# Packed relocations would need glibc 2.36, and Ubuntu 22.04 has 2.35. Blood's default processor is x86-64-v3, which has AVX.
+BLOOD_CPU=x86-64 BLOOD_NO_RELR=1 blood build bloodsnap.main -o "$exe"
+[ "$(objdump -d "$exe" | grep -c '%ymm')" = 0 ]
 
 deb="$work/deb"
 install -Dm755 "$exe" "$deb/usr/bin/bloodsnap"
@@ -28,7 +29,7 @@ Section: graphics
 Priority: optional
 Homepage: https://github.com/navinor/bloodsnap
 Installed-Size: $(du -sk "$deb/usr" | cut -f1)
-Depends: libc6 (>= 2.34), libx11-6, libx11-xcb1, libxcb1, libxext6, libxrandr2, libxfixes3, libxcomposite1, libcairo2, libpango-1.0-0, libpangocairo-1.0-0, libglib2.0-0t64 | libglib2.0-0, libdbus-1-3, libpulse0, ffmpeg
+Depends: libc6 (>= 2.34), libx11-6, libx11-xcb1, libxcb1, libxext6, libxrandr2, libxfixes3, libxcomposite1, libxi6, libcairo2, libpango-1.0-0, libpangocairo-1.0-0, libglib2.0-0t64 | libglib2.0-0, libdbus-1-3, libpulse0, ffmpeg
 Description: Screenshots and screen recording for X11
  Press Print Screen, drag, and the picture is on your clipboard.
  Press Ctrl+Print Screen to mark it up or to record the screen.

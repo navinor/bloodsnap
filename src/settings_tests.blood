@@ -108,3 +108,13 @@ test "settings accept Windows-style paths" {
         assert load(path) == v
     }
 }
+
+test "a spare key follows each default until there is none, and a chosen key has none" {
+    let quick = Shortcut { mods: 0, key: PRINT_SCREEN }
+    let second = spare_key(quick, true)
+    assert second == .Some(Shortcut { mods: CTRL | SHIFT, key: PRINT_SCREEN })
+    assert spare_key(second ?? quick, true) == .Some(Shortcut { mods: CTRL | SHIFT, key: 0x31 })
+    assert spare_key(Shortcut { mods: CTRL | SHIFT, key: 0x31 }, true) == .None
+    assert spare_key(quick, false) == .None && spare_key(Shortcut { mods: ALT, key: 0x70 }, true) == .None
+    for keys in [spare_key(quick, true), spare_key(Shortcut { mods: CTRL, key: PRINT_SCREEN }, false)] { assert is_usable(keys ?? Shortcut { mods: 0, key: 0 }) }
+}

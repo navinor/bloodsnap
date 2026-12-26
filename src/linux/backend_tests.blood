@@ -115,6 +115,9 @@ test "after a seek the next frame and the next sound start at the same moment" {
     }
 }
 
+/// Far longer than a busy computer needs, because only a preview that never catches up is a fault.
+const PATIENT: i64 = 600_000_000
+
 @tag("linux")
 test "the preview keeps up while the strip is dragged, and ends on the exact frame" {
     provide { std.sys.Host, std.Unsafe } {
@@ -125,15 +128,18 @@ test "the preview keeps up while the strip is dragged, and ends on the exact fra
             make_clip(path)?
             let p = os.Playback.open(os.Gpu.open()?, path, 320, 240, 60)?
             let shown: u64 = 0
-            for i in 0i64..100 {
-                os.Playback.seek(p, i)
+            let i: i64 = 0
+            let until = os.Clock.now() + PATIENT
+            while shown < 3 && os.Clock.now() < until {
+                os.Playback.seek(p, i % 100)
                 if os.Playback.update(p) { shown += 1 }
                 os.Clock.sleep(10)
+                i += 1
             }
-            assert shown >= 3
+            assert shown == 3
             for want in [119i64, 120] {
                 os.Playback.seek(p, want)
-                let until = os.Clock.now() + 50_000_000
+                let until = os.Clock.now() + PATIENT
                 while os.Clock.now() < until { if os.Playback.update(p) && preview(p.linux).at == want { break } }
                 assert os.Playback.frame(p) == want
                 assert (read_image(p.texture)[0] > 128) == (want == 120)

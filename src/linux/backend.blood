@@ -64,7 +64,10 @@ pub layer os.Draw.Linux: os.Draw needs { Memory, Painting } {
 }
 
 pub layer os.Overlay.Linux: os.Overlay needs { Capturing } {
-    fn open(g: os.Device, area: geo.Rect, click_through: bool) -> os.Surface fails { os.Failed } { os.Surface { linux: open_pane(area, click_through)?, area } }
+    fn open(g: os.Device, area: geo.Rect, click_through: bool) -> os.Surface fails { os.Failed } {
+        let to = if click_through { area } else { beside_panels(area, words(Memory.get().x, Memory.get().x.root, c"_NET_WORKAREA")) }
+        os.Surface { linux: open_pane(to, click_through)?, area: to }
+    }
     fn close(s: os.Surface) { close_quiet_pane(s.linux) }
     fn begin(s: os.Surface, g: os.Device) { aim(s.linux.picture) }
     fn end(s: os.Surface, g: os.Device, wait: bool) fails { os.Failed } {
@@ -113,7 +116,7 @@ pub layer os.Screen.Linux: os.Screen needs { Capturing } {
     fn stop(s: os.Session) { stop_capture() }
 }
 
-pub layer os.Desktop.Linux: os.Desktop needs { Eventful, Running, XCallbacks, std.sys.Env, std.sys.Fs } {
+pub layer os.Desktop.Linux: os.Desktop needs { Eventful, Running, XCallbacks, std.sys.Env, std.sys.Fs, std.sys.Process } {
     fn start(session: bool) -> Option<u64> fails { os.Failed } { start_desktop(session)? }
     fn next_event(idle: bool) -> Option<os.Event> { next_event() }
     fn wait(ms: u32) { wait_for(if ms == os.FOREVER { ANY_LENGTH } else { ms.to_i32() }, -1) }
@@ -131,6 +134,7 @@ pub layer os.Desktop.Linux: os.Desktop needs { Eventful, Running, XCallbacks, st
         os.Tray {}
     }
     fn close_tray(t: os.Tray) {
+        leave_clipboard()
         let s = Memory.get()
         close_bus(s.bus)
         s.bus = 0
@@ -159,7 +163,7 @@ pub layer os.Clipboard.Linux: os.Clipboard needs { Memory, Xlib, Cairo, PngCallb
     }
 }
 
-pub layer os.Video.Linux: os.Video needs { Processes, Painting, std.sys.Env, std.sys.Fs } {
+pub layer os.Video.Linux: os.Video needs { Memory, Processes, Painting, std.sys.Env, std.sys.Fs } {
     fn create(g: os.Device, path: str, w: i32, h: i32, prefs: settings.Values) -> os.Writer fails { os.Failed } {
         os.Writer { linux: start_encoder(path, w, h, prefs.fps, prefs)?, fps: prefs.fps }
     }

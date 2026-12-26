@@ -33,13 +33,16 @@ test "ffprobe's answer gives the video's own rate and length, not the sound's" {
     assert parse_clip("codec_type=video\nwidth=2\nheight=2\nr_frame_rate=30000/1001\nduration=1.0\n").fps == 30
 }
 
-test "HEVC falls back to H.264, and no encoder at all is noticed" {
+test "the graphics card comes first, HEVC falls back to H.264, and no encoder at all is noticed" {
     let fedora = " V....D libopenh264          OpenH264 (codec h264)\n A....D aac   AAC\n"
     let debian = " V....D libx264              H.264\n V....D libx264rgb           H.264 RGB\n V....D libx265              H.265\n"
-    assert pick_encoder(debian, .Hevc) == .Some("libx265")
-    assert pick_encoder(debian, .H264) == .Some("libx264")
-    assert pick_encoder(fedora, .Hevc) == .Some("libopenh264")
-    assert pick_encoder(" A....D aac   AAC\n", .H264) == .None
+    let card = "$debian V....D h264_nvenc           NVENC\n V....D hevc_vaapi           VAAPI\n"
+    assert encoders_in(debian, .Hevc) == ["libx265", "libx264"]
+    assert encoders_in(debian, .H264) == ["libx264"]
+    assert encoders_in(card, .H264) == ["h264_nvenc", "libx264"]
+    assert encoders_in(card, .Hevc) == ["hevc_vaapi", "libx265", "h264_nvenc", "libx264"]
+    assert encoders_in(fedora, .Hevc) == ["libopenh264"]
+    assert encoders_in(" A....D aac   AAC\n", .H264).is_empty()
 }
 
 test "a window's frame grows by its title bar and shrinks by its shadow" {
@@ -65,4 +68,13 @@ test "a frame's header gives its time and the exact size of what follows" {
     assert head[11].to_u64() + head[10].to_u64() * 256 == head.len() - 12 + 1000
     let time = head[27].to_u64() * 256 + head[28].to_u64()
     assert time == 15_000
+}
+
+test "a small window moves off the panels, and one that covers the screen stays" {
+    let free: Vec<u64> = [60, 30, 1220, 730, 0, 0, 1280, 800]
+    let bar = geo.Rect { x: 1005, y: 740, w: 276, h: 60 }
+    assert beside_panels(bar, free) == geo.Rect { x: 1004, y: 700, ..bar }
+    assert beside_panels(geo.Rect { x: 0, y: 0, ..bar }, free) == geo.Rect { x: 60, y: 30, ..bar }
+    let screen = geo.Rect { x: 0, y: 0, w: 1280, h: 800 }
+    assert beside_panels(screen, free) == screen && beside_panels(bar, []) == bar
 }
