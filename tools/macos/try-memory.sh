@@ -15,9 +15,12 @@ drive click 475 34
 drive drag 100 120 499 419
 sleep 10
 recorder=$(pgrep -f record-session)
-before=$(drive memory "$recorder")
-sleep 60
-grown "a minute of recording" "$before" "$(drive memory "$recorder")" 10
+# The encoder's waiting pictures come and go, so only a rise of the lowest use counts.
+lowest() { for i in 1 2 3; do drive memory "$recorder"; sleep 10; done | tee -a "$out/recorder.txt" | sort -n | head -1; }
+before=$(lowest)
+after=$(lowest)
+echo "memory of the recorder every 10 s:" $(cat "$out/recorder.txt")
+grown "a minute of recording" "$before" "$after" 10
 drive click 468 450
 sleep 3
 finish
