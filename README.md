@@ -47,13 +47,12 @@ Bloodsnap runs in an X11 session. It doesn't work on Wayland yet, which is the d
 There is no Linux release yet. Every CI run has a `.deb` and a `.tar.gz` in its `bloodsnap-linux` artifact, or you can [build it](#build).
 
 - The `.deb` is for Ubuntu 22.04 or newer and Debian 12 or newer: `sudo apt install ./bloodsnap_*_amd64.deb`.
-- The `.tar.gz` is for other systems with glibc 2.34 or newer, such as Fedora. It needs libX11, libX11-xcb, libxcb, libXext, libXrandr, libXfixes, libXcomposite, cairo, pango with pangocairo, GLib, D-Bus and libpulse, which most desktops have.
-- Recording needs the `ffmpeg` program. The `.deb` installs it for you. HEVC needs an `ffmpeg` with libx265; without it, recordings are H.264.
-- You need a processor from about 2013 or newer (x86-64-v3).
+- The `.tar.gz` is for other systems with glibc 2.34 or newer, such as Fedora. It needs libX11, libX11-xcb, libxcb, libXext, libXrandr, libXfixes, libXcomposite, libXi, cairo, pango with pangocairo, GLib, D-Bus and libpulse, which most desktops have.
+- Recording needs the `ffmpeg` program. The `.deb` installs it for you. It encodes on an NVIDIA card, or on an AMD or Intel one through VAAPI (not tested on a real card yet), and on the processor if that doesn't work. HEVC needs one of those cards or an `ffmpeg` with libx265; without them, recordings are H.264.
 
-The tray icon needs a desktop that shows app indicators. KDE Plasma, Cinnamon, Xfce, MATE and Ubuntu do; plain GNOME needs the AppIndicator extension. Without an icon, start Bloodsnap a second time to open the capture bar.
+Most Linux desktops use Print Screen themselves. Bloodsnap then takes the next free key, such as `Ctrl+Shift+PrtSc`, and tells you which. To use Print Screen, turn it off in your desktop first (in GNOME: Settings > Keyboard > View and Customize Shortcuts > Screenshots), then pick it in Bloodsnap's settings.
 
-If another program already uses Print Screen, as GNOME does, Bloodsnap says so. Free the key in your desktop's keyboard settings, or start Bloodsnap a second time and pick another shortcut in its settings.
+Plain GNOME shows no tray icons without the AppIndicator extension. Right-click Bloodsnap in the dash or the app list instead: its menu takes a screenshot, starts a recording, opens the settings or quits. The `.deb` adds that entry for you.
 
 Saved files go to your Pictures and Videos folders. Settings are in `~/.local/share/Bloodsnap/settings.ini`.
 
@@ -129,7 +128,7 @@ To publish a release, set the version in `src/version.blood` and push the matchi
 On Linux you need Blood, Clang 16 or newer, and these packages on Debian and Ubuntu:
 
 ```sh
-sudo apt install clang lld libx11-dev libx11-xcb-dev libxext-dev libxrandr-dev libxfixes-dev libxcomposite-dev libcairo2-dev libpango1.0-dev libdbus-1-dev libpulse-dev ffmpeg
+sudo apt install clang lld libx11-dev libx11-xcb-dev libxext-dev libxrandr-dev libxfixes-dev libxcomposite-dev libxi-dev libcairo2-dev libpango1.0-dev libdbus-1-dev libpulse-dev ffmpeg
 blood test --skip-tag gpu --skip-tag windows
 bash tools/linux/package.sh
 ```
