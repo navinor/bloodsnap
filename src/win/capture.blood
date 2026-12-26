@@ -1,7 +1,7 @@
 namespace capture
 
 @derive(Copy)
-pub struct Session { monitor: u64 = 0, item: u64 = 0, pool: u64 = 0, session: u64 = 0, w: i32 = 0, h: i32 = 0, hdr: bool = false }
+pub struct Session { monitor: u64 = 0, display: [u16; 32] = [0; 32], item: u64 = 0, pool: u64 = 0, session: u64 = 0, w: i32 = 0, h: i32 = 0, hdr: bool = false }
 
 @derive(Copy)
 pub struct Still { texture: u64, area: geo.Rect, hdr: bool = false }
@@ -72,7 +72,9 @@ pub fn open_hdr(g: gpu.Device, source: os.Source, cursor: bool, hdr: bool) -> Se
     let _ = com.Call.r1(com.method(border, 7), border, 0)
     com.release(border)
     com.ok(com.Call.r0(com.method(session, 6), session), "capture start")?
-    Session { monitor: if source is .Monitor(handle) { handle } else { 0 }, item, pool, session, w: (size & 0xffff_ffff).to_i32(), h: (size >> 32).to_i32(), hdr: actual_hdr }
+    let monitor: u64 = if source is .Monitor(handle) { handle } else { 0 }
+    let display: [u16; 32] = if win.monitor_info(monitor) is .Some(info) { info.name } else { [0; 32] }
+    Session { monitor, display, item, pool, session, w: (size & 0xffff_ffff).to_i32(), h: (size >> 32).to_i32(), hdr: actual_hdr }
 }
 
 pub fn Session.pace(s: Session, fps: i64) needs { Capturing } {
@@ -89,7 +91,8 @@ pub fn Session.close(s: Session) needs { Capturing } {
     com.release(s.item)
 }
 
-pub fn Session.has_ended(s: Session) -> bool needs { win.Api } { s.monitor != 0 && win.monitor_area(s.monitor).is_none() }
+// Every monitor gets a new handle when one is plugged in or out, but keeps its name.
+pub fn Session.has_ended(s: Session) -> bool needs { win.Api } { s.monitor != 0 && win.monitor_info(s.monitor).is_none() && !win.is_connected(s.display) }
 
 priv fn newest_frame(s: Session) -> u64 needs { Capturing } fails { os.Failed } {
     let frame: u64 = 0
