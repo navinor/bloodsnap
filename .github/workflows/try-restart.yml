@@ -29,6 +29,8 @@ jobs:
           & $env:RUNNER_TEMP\old\tools\build.ps1
           Copy-Item $env:RUNNER_TEMP\old\bloodsnap.exe $env:RUNNER_TEMP\old.exe
       - name: Old version deletes the copied recording
+        shell: powershell
         run: .\tools\try-restart.ps1 -Exe $env:RUNNER_TEMP\old.exe -Kept $false
       - name: New version keeps it
+        shell: powershell
         run: .\tools\try-restart.ps1 -Exe $env:RUNNER_TEMP\new.exe -Kept $true
