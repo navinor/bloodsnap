@@ -93,12 +93,15 @@ pub layer os.Overlay.Linux: os.Overlay needs { Capturing } {
     }
 }
 
-pub layer os.Screen.Linux: os.Screen needs { Capturing } {
-    fn pointer() -> geo.Point { pointer_at(Memory.get().x) }
+pub layer os.Screen.Linux: os.Screen needs { Capturing, Bus, std.sys.Fs } {
+    fn pointer() -> geo.Point {
+        let s = Memory.get()
+        if s.wayland && s.shown[0].window == 0 { find_pointer() } else { pointer_at(s.x) }
+    }
     fn monitor_at(p: geo.Point) -> os.Monitor { os.Monitor { handle: monitor_at(p), area: nearest_monitor(p) } }
     fn still(g: os.Device, monitor: u64, hdr: bool) -> os.Still fails { os.Failed } {
         let area = monitor_list(Memory.get().x).get_cloned(monitor) ?? fail os.Failed { what: "That screen is gone", code: 0 }
-        os.Still { texture: still(area)?, area: geo.Rect { x: 0, y: 0, ..area } }
+        os.Still { texture: if Memory.get().wayland { portal_picture(area)? } else { still(area)? }, area: geo.Rect { x: 0, y: 0, ..area } }
     }
     fn windows(screen: geo.Rect) -> Vec<windows.Window> { window_list(screen) }
     fn window_frame(handle: u64) -> geo.Rect { frame_of(handle) }

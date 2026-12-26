@@ -1,0 +1,140 @@
+namespace linux
+
+/// GNOME on Wayland: our windows run through XWayland, and the picture of the screen comes from the desktop's portal.
+const PORTAL_MS: i64 = 60_000
+const ERROR: i32 = 3
+const ENTER: i32 = 7
+const CLIENT_MESSAGE: i32 = 33
+const ENTER_EVENTS: i64 = 0x10
+const PAINTED_FIELDS: u64 = 0x2a0a
+const OVERRIDE_FIELD: u64 = 0x200
+const MANAGER_EVENTS: i64 = 0x18_0000
+const FROM_PAGER: i64 = 2
+const POINTER_TRIES: i32 = 20
+
+pub fn portal_picture(area: geo.Rect) -> u64 needs { Running, Bus, std.sys.Fs } fails { os.Failed } {
+    let path = portal_file()?
+    let at = heap_text(path)
+    let whole = Cairo.read_png(at)
+    C.free(at)
+    let _ = try std.sys.Fs.remove(path)
+    defer Cairo.drop_surface(whole)
+    let d = Memory.get().x
+    let root = window_place(d, d.root)
+    if Cairo.surface_status(whole) != 0 { fail os.Failed { what: "The desktop's picture of the screen can't be read", code: 0 } }
+    if Cairo.width(whole) != root.w || Cairo.height(whole) != root.h {
+        fail os.Failed { what: "Bloodsnap can't take exact pictures while GNOME scales a screen in fractions. In Settings > Displays, set the scale of every screen to 100%, or turn off Fractional Scaling if it is there", code: 0 }
+    }
+    let out = new_image(area.w, area.h, RGB)?
+    copy_part(out, 0, 0, whole, area)
+    out
+}
+
+/// The portal writes one new file for each picture and returns its name.
+priv fn portal_file() -> str needs { Bus } fails { os.Failed } {
+    let c = open_bus()
+    if c == 0 { fail os.Failed { what: "D-Bus session", code: 0 } }
+    defer close_bus(c)
+    let m = Dbus.call(c"org.freedesktop.portal.Desktop", c"/org/freedesktop/portal/desktop", c"org.freedesktop.portal.Screenshot", c"Screenshot")
+    let i = Cursor {}
+    Dbus.writer(m, mut i)
+    put_string(mut i, "")
+    inside(mut i, ARRAY, "{sv}") { mut _ => {} }
+    let _ = Dbus.send(c, m, 0)
+    Dbus.flush(c)
+    Dbus.drop_message(m)
+    let until = ticks() + PORTAL_MS * 10_000
+    while ticks() < until && Dbus.read_write(c, 50) != 0 {
+        while true {
+            let answer = Dbus.pop(c)
+            if answer == 0 { break }
+            let kind = Dbus.kind(answer)
+            let done = kind == SIGNAL && text_at(Dbus.member(answer)) == "Response"
+            let uri = if done { uri_in(answer) } else { "" }
+            Dbus.drop_message(answer)
+            if kind == ERROR { fail os.Failed { what: "This desktop has no screenshot portal. Install xdg-desktop-portal-gnome", code: 0 } }
+            if done && uri.is_empty() { fail os.Failed { what: "GNOME didn't allow the picture. Start Bloodsnap from the app menu, turn on Screenshots for it in Settings > Apps, and try again", code: 0 } }
+            if done { return path_of(uri) }
+        }
+    }
+    fail os.Failed { what: "GNOME didn't answer the request for a picture of the screen", code: 0 }
+}
+
+/// The answer is a number, 0 for success, and named values.
+priv fn uri_in(answer: u64) -> str needs { Bus } {
+    let i = Cursor {}
+    let _ = Dbus.reader(answer, mut i)
+    let _ = Dbus.next(mut i)
+    if Dbus.arg_type(mut i) != ARRAY { return "" }
+    let list = Cursor {}
+    Dbus.enter(mut i, mut list)
+    while Dbus.arg_type(mut list) == ENTRY {
+        let pair = Cursor {}
+        Dbus.enter(mut list, mut pair)
+        let name = text_arg(mut pair)
+        let _ = Dbus.next(mut pair)
+        if name == "uri" {
+            let value = Cursor {}
+            Dbus.enter(mut pair, mut value)
+            return text_arg(mut value)
+        }
+        let _ = Dbus.next(mut list)
+    }
+    ""
+}
+
+/// XWayland only knows where the pointer is while it is over one of its windows, so an invisible one covers the screen for a moment.
+pub fn find_pointer() -> geo.Point needs { Running } {
+    let d = Memory.get().x
+    let r = window_place(d, d.root)
+    let setup = WindowSetup { events: ENTER_EVENTS, colormap: d.argb_map }
+    let w = X.create_window(d.raw, d.root, 0, 0, r.w.to_u32(), r.h.to_u32(), 0, 32, 1, d.argb, PAINTED_FIELDS, setup)
+    let _ = X.map_raised(d.raw, w)
+    let _ = X.sync(d.raw, 0)
+    for _ in 0..POINTER_TRIES {
+        let e = no_event()
+        if X.typed_event(d.raw, w, ENTER, mut e) != 0 { break }
+        let _ = C.sleep(10_000)
+    }
+    let at = pointer_at(d)
+    let _ = X.destroy_window(d.raw, w)
+    let _ = X.sync(d.raw, 0)
+    at
+}
+
+/// GNOME gives the keyboard only to windows it manages. `X.map_raised` comes next.
+pub fn let_manage(p: Pane) needs { Running } {
+    let d = Memory.get().x
+    let _ = X.change_window(d.raw, p.window, OVERRIDE_FIELD, WindowSetup { override_redirect: 0 })
+    let set = [c"_NET_WM_WINDOW_TYPE", c"WM_PROTOCOLS"]
+    let to = [c"_NET_WM_WINDOW_TYPE_UTILITY", c"WM_DELETE_WINDOW"]
+    for i in 0u64..2 { let _ = X.set_property_words(d.raw, p.window, atom(d, set[i]), ATOM, 32, REPLACE_PROPERTY, [atom(d, to[i])], 1) }
+    let no_frame: Vec<u64> = [2, 0, 0, 0, 0]
+    let _ = X.set_property_words(d.raw, p.window, atom(d, c"_MOTIF_WM_HINTS"), atom(d, c"_MOTIF_WM_HINTS"), 32, REPLACE_PROPERTY, no_frame, 5)
+    let own_place = Vec.filled<u64>(18, 0)
+    own_place[0] = 5
+    let _ = X.set_property_words(d.raw, p.window, atom(d, c"WM_NORMAL_HINTS"), atom(d, c"WM_SIZE_HINTS"), 32, REPLACE_PROPERTY, own_place, 18)
+    let _ = X.set_property(d.raw, p.window, atom(d, c"WM_CLASS"), atom(d, c"STRING"), 8, REPLACE_PROPERTY, std.bytes.of_str("bloodsnap\0bloodsnap\0"), 20)
+    let _ = X.set_property(d.raw, p.window, atom(d, c"WM_NAME"), atom(d, c"STRING"), 8, REPLACE_PROPERTY, std.bytes.of_str("Bloodsnap"), 9)
+    let states: Vec<u64> = [atom(d, c"_NET_WM_STATE_ABOVE"), atom(d, c"_NET_WM_STATE_FULLSCREEN")]
+    let n = if monitor_list(d).contains(window_place(d, p.window)) { 2 } else { 1 }
+    let _ = X.set_property_words(d.raw, p.window, atom(d, c"_NET_WM_STATE"), ATOM, 32, REPLACE_PROPERTY, states, n)
+}
+
+pub fn ask_for_keyboard(p: Pane) needs { Running } {
+    let d = Memory.get().x
+    let e = no_event()
+    e.words[0] = CLIENT_MESSAGE.to_i64()
+    e.words[4] = p.window.to_i64()
+    e.words[5] = atom(d, c"_NET_ACTIVE_WINDOW").to_i64()
+    e.words[6] = 32
+    e.words[7] = FROM_PAGER
+    let _ = X.send_event(d.raw, d.root, 0, MANAGER_EVENTS, mut e)
+    let _ = X.flush(d.raw)
+}
+
+/// Closing one of our windows from the desktop, such as with `Alt+F4`, works like `Esc`.
+pub fn close_asked(e: XEvent) needs { Memory, X } {
+    let d = Memory.get().x
+    if e.words[7].to_u64() == atom(d, c"WM_DELETE_WINDOW") { Memory.push(.Key { code: 27, mods: 0, down: true }) }
+}

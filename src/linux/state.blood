@@ -7,6 +7,7 @@ pub struct State {
     x: XDisplay = XDisplay {}
     app: u64 = 0
     is_session: bool = false
+    wayland: bool = false
     pen: u64 = 0
     typing: u64 = 0
     waiting: u64 = 0

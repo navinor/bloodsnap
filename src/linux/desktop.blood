@@ -42,6 +42,7 @@ priv fn take_event(e: XEvent) needs { Eventful } {
         EXPOSE => if pane_of(window) is .Some(p) { put_pane(p) }
         SELECTION_REQUEST => serve_selection(e)
         PROPERTY => property_changed(e)
+        CLIENT_MESSAGE => close_asked(e)
         _ => {}
     }
 }
@@ -137,13 +138,14 @@ pub fn start_desktop(session: bool) -> Option<u64> needs { Eventful, XCallbacks,
     let _ = C.signal(BROKEN_PIPE, IGNORE)
     let _ = C.tune_memory(MAP_FROM, KEEP_BYTES)
     let _ = C.tune_memory(TRIM_FROM, KEEP_BYTES)
-    if std.sys.Env.var("WAYLAND_DISPLAY").is_some() {
+    let wayland = std.sys.Env.var("WAYLAND_DISPLAY").is_some()
+    if wayland && !(std.sys.Env.var("XDG_CURRENT_DESKTOP") ?? "").contains("GNOME") {
         if (try open_display()) is .Ok(d) { Memory.set(State { x: d }) }
-        fail os.Failed { what: "Bloodsnap doesn't work on Wayland yet. Log out, choose an X11 (Xorg) session on the login screen, and start Bloodsnap again", code: 0 }
+        fail os.Failed { what: "On Wayland, Bloodsnap works only with GNOME so far. Log out, choose an X11 (Xorg) session on the login screen, and start Bloodsnap again", code: 0 }
     }
     let d = open_display()?
     let app = X.create_window(d.raw, d.root, -10, -10, 1, 1, 0, 0, 2, 0, 0x800, WindowSetup { events: PROPERTY_EVENTS })
-    Memory.set(State { x: d, app, is_session: session })
+    Memory.set(State { x: d, app, is_session: session, wayland })
     if session {
         let _ = Spawn.fcntl(CHILD_FD, SET_FD_FLAGS, CLOSES_ON_EXEC)
         return .Some(app)
