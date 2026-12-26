@@ -11,20 +11,18 @@ drive key 19 cmd shift
 drive await
 drive click 475 34
 step 1-record-chosen
-drive drag 100 120 499 419
-chosen=$(drive now)
+begin drag 100 120 499 419
 step 2-countdown 1
 pixels "the countdown on the screen" "$out/2-countdown.png" 250 220 46 46 255 255 255 60 60 1000
 step 3-recording 3.5
 pixels "the border on the screen" "$out/3-recording.png" 97 130 3 280 255 107 94 20 700 840
 drive click 419 450
-paused=$(drive now)
+pause=$(drive now)
 step 4-paused 4
 drive click 419 450
-resumed=$(drive now)
+paused=$(echo "$(drive now) - $pause" | bc)
 sleep 1.5
-drive click 468 450
-stopped=$(drive now)
+end click 468 450
 step 5-trim 2.5
 same "overlays with the clip editor open" "$(windows 1000)" 1
 drive key 49
@@ -33,7 +31,7 @@ drive key 49
 drive key 8 cmd
 sleep 2
 cp "$(copied)" "$out/recording.mp4" || fail "no video was copied"
-film recording "$out/recording.mp4" 400x300 1 "$(echo "$stopped - $chosen - 3 - ($resumed - $paused) + 0.5" | bc)"
+recorded recording "$out/recording.mp4" 400x300
 within "the sound that played" "$peak" 3000 32768
 first=$out/recording-0.png
 pixels "red in the first frame" "$first" 0 0 196 146 255 0 0 40 25000 28616

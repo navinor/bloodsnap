@@ -122,6 +122,10 @@ jobs:
         if: ${{ !cancelled() }}
         run: bash tools/macos/try-extras.sh "$PWD/dist/Bloodsnap.app/Contents/MacOS/bloodsnap" "$PWD/out/extras" "$PWD/drive"
 
+      - name: Compare the length of recordings with the clock
+        if: ${{ !cancelled() }}
+        run: bash tools/macos/try-length.sh "$PWD/dist/Bloodsnap.app/Contents/MacOS/bloodsnap" "$PWD/out/length" "$PWD/drive"
+
       - name: Compare the frame rate with a bare capture
         if: ${{ !cancelled() }}
         run: bash tools/macos/try-frame-rate.sh "$PWD/dist/Bloodsnap.app/Contents/MacOS/bloodsnap" "$PWD/out/frame-rate" "$PWD/drive"

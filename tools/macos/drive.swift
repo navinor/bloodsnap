@@ -160,14 +160,19 @@ case "movie":
     reader.add(pictures)
     if let sounds { reader.add(sounds) }
     reader.startReading()
-    var frames = 0, different = 0, last = 0, peak = 0
+    var frames = 0, different = 0, last = 0, peak = 0, changed = 0.0, still = 0.0
     while let sample = pictures.copyNextSampleBuffer() {
         guard let pixels = CMSampleBufferGetImageBuffer(sample) else { continue }
         CVPixelBufferLockBaseAddress(pixels, .readOnly)
         let base = CVPixelBufferGetBaseAddress(pixels)!, pitch = CVPixelBufferGetBytesPerRow(pixels)
         let w = CVPixelBufferGetWidth(pixels), h = CVPixelBufferGetHeight(pixels)
         let sum = line(base + h / 2 * pitch, 0, w)
-        if frames == 0 || sum != last { different += 1 }
+        let time = CMSampleBufferGetPresentationTimeStamp(sample).seconds
+        still = max(still, time - changed)
+        if frames == 0 || sum != last {
+            different += 1
+            changed = time
+        }
         last = sum
         if frames == 0 || frames == 30 {
             let image = CIContext().createCGImage(CIImage(cvPixelBuffer: pixels), from: CGRect(x: 0, y: 0, width: w, height: h))!
@@ -186,7 +191,7 @@ case "movie":
     let track = asset.tracks(withMediaType: .video)[0]
     let code = CMFormatDescriptionGetMediaSubType(track.formatDescriptions[0] as! CMFormatDescription)
     let codec = String(bytes: [24, 16, 8, 0].map { UInt8((code >> $0) & 255) }, encoding: .ascii)!
-    print("\(Int(track.naturalSize.width))x\(Int(track.naturalSize.height)) \(track.timeRange.duration.seconds) \(frames) \(different) \(peak) \(codec)")
+    print("\(Int(track.naturalSize.width))x\(Int(track.naturalSize.height)) \(track.timeRange.duration.seconds) \(frames) \(different) \(peak) \(codec) \(max(still, track.timeRange.duration.seconds - changed))")
 case "await":
     let start = Date()
     while Date().timeIntervalSince(start) < 15 {

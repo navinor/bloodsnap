@@ -12,18 +12,18 @@ record() {
   drive key 19 cmd shift
   drive await
   drive click 475 34
-  drive click "$2" "$3"
+  begin click "$2" "$3"
   sleep 5
   screencapture -x "$out/$1-recording.png"
   drive key 53
   sleep 1
-  drive key 19 cmd shift
+  end key 19 cmd shift
   sleep 5
   screencapture -x "$out/$1-clip.png"
   drive key 8 cmd
   sleep 3
   cp "$(copied)" "$out/$1.mp4" || fail "no video of the $1 was copied"
-  film "$1" "$out/$1.mp4" "$4" 0.5 5
+  recorded "$1" "$out/$1.mp4" "$4"
   drive key 53
   sleep 1
 }
@@ -44,11 +44,7 @@ drive click 266 450
 drive key 48 shift
 step bar-with-keyboard 0.3
 drive key 36
-pressed=$(drive now)
-sleep 2
-[ "$(windows 1000)" = 1 ] || sample "$(pgrep -f record-session)" 1 -file "$out/after-stop.sample" > /dev/null
-for _ in $(seq 30); do [ "$(windows 1000)" = 1 ] && break; sleep 0.5; done
-echo "the clip editor was there $(echo "$(drive now) - $pressed" | bc) s after Return"
+sleep 3
 same "overlays after Stop with the keyboard" "$(windows 1000)" 1
 step stopped-with-keyboard 0
 drive key 53

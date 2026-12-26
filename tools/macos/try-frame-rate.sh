@@ -15,13 +15,13 @@ record() {
   drive key 19 cmd shift
   drive await
   drive click 475 34
-  drive drag 100 120 499 419
+  begin drag 100 120 499 419
   sleep 4
   [ "$1" = alone ] && sleep 9 || bare 60 " during recording $1"
-  drive key 19 cmd shift
+  end key 19 cmd shift
   sleep 4
   cp "$support/temp"/Recording*.mp4 "$out/$1.mp4" || fail "there is no recording"
-  film "recording $1" "$out/$1.mp4" 400x300 5 12
+  recorded "recording $1" "$out/$1.mp4" 400x300
   echo "the app, recording $1: $(rate "$different" "$length") new pictures a second"
   [ "$1" = alone ] || within "the app's share of the new pictures" "$(rate "$(rate "$different" "$length")" "$alone")" 0.8 2
   drive key 53

@@ -46,17 +46,17 @@ sleep 3
 drive key 19 cmd shift
 drive await
 drive click 475 34
-drive drag 100 120 499 419
+begin drag 100 120 499 419
 step 6-microphone-question 6
 drive allow
 step 7-microphone-on 3
 pixels "the line through Mic after Allow" "$out/7-microphone-on.png" 357 438 22 24 255 107 94 40 0 0
-drive key 19 cmd shift
+end key 19 cmd shift
 sleep 4
 drive key 8 cmd
 sleep 2
 cp "$(copied)" "$out/no-microphone.mp4" || fail "nothing was recorded while macOS asked about the microphone"
-film "the recording with the question" "$out/no-microphone.mp4" 400x300 3 12
+recorded "the recording with the question" "$out/no-microphone.mp4" 400x300 60 2
 within "the microphone after Allow" "$peak" 3000 32768
 quit
 

@@ -21,15 +21,31 @@ pixels() { within "$1" "$(drive count "${@:2:9}")" "${11}" "${12}"; }
 windows() { drive windows | grep -c "^Bloodsnap level $1 "; }
 
 # Reads a whole video: name, file, size, shortest and longest length, frames a second. Leaves the rest behind.
+# A recording can have fewer frames than that, because the app leaves some out when the encoder is slow.
 film() {
   local rate=${6:-60}
-  read -r size length frames different peak codec < <(drive movie "$2" "${2%.mp4}")
+  read -r size length frames different peak codec still < <(drive movie "$2" "${2%.mp4}")
   [ -n "$size" ] || return
   echo "$1: $codec, size $size, $length s, $frames frames, $different of them new, sound peak $peak"
   same "$1 size" "$size" "$3"
   within "$1 length" "$length" "$4" "$5"
-  within "$1 frames" "$frames" "$(echo "$length * $rate - 6" | bc)" "$(echo "$length * $rate + 6" | bc)"
+  within "$1 frames" "$frames" 10 "$(echo "$length * $rate + 6" | bc)"
   within "$1 new frames" "$different" 10 "$frames"
+}
+# An export has every frame.
+complete() { within "$1 frames without a gap" "$frames" "$(echo "$length * 60 - 6" | bc)" "$(echo "$length * 60 + 6" | bc)"; }
+
+# Start and stop a recording with a use of the driver, and remember when.
+begin() { drive "$@"; began=$(drive now) paused=0; }
+end() { drive "$@"; ended=$(drive now); }
+# The recorder needs a moment to start, and then counts down from 3. Everything after that has to be in the video.
+# Name, file, size, frames a second, and the longest time in which the moving test window may stand still.
+recorded() {
+  local time
+  time=$(echo "$ended - $began - 3 - $paused" | bc)
+  echo "$1: $time s between start and stop"
+  film "$1" "$2" "$3" "$(echo "$time - 1" | bc)" "$(echo "$time + 0.3" | bc)" "${4:-60}"
+  within "$1: seconds without a new picture" "$still" 0 "${5:-1}"
 }
 copied() { drive board "$out/none.png" | sed -n 's/^files: \["\(.*\)"\]$/\1/p'; }
 

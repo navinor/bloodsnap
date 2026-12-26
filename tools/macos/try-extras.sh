@@ -12,9 +12,9 @@ record() {
   drive key 19 cmd shift
   drive await
   drive click 475 34
-  drive drag 100 120 499 419
+  begin drag 100 120 499 419
   sleep 6
-  drive key 19 cmd shift
+  end key 19 cmd shift
   sleep 4
 }
 stop() { kill $pid $scene; pkill -f record-session; wait $pid; }
@@ -25,7 +25,7 @@ step 1-clip 0
 drive key 8 cmd
 sleep 3
 cp "$(copied)" "$out/fast.mp4" || fail "no video was copied"
-film "HEVC at 120" "$out/fast.mp4" 400x300 1 5 120
+recorded "HEVC at 120" "$out/fast.mp4" 400x300 120
 same "codec" "$codec" hvc1
 stop
 
@@ -37,7 +37,8 @@ step 2-cropped
 drive click 843 538
 sleep 5
 cp "$HOME/Movies/Screen Recordings"/*.mp4 "$out/cropped.mp4" || fail "no cropped clip was saved"
-film "the cropped clip" "$out/cropped.mp4" 200x150 1 5
+recorded "the cropped clip" "$out/cropped.mp4" 200x150 60 2
+complete "the cropped clip"
 pixels "red in the cropped clip" "$out/cropped-0.png" 2 2 80 50 255 0 0 40 3000 4000
 stop
 
@@ -56,7 +57,7 @@ record
 drive key 8 cmd
 sleep 3
 cp "$(copied)" "$out/microphone.mp4" || fail "no video was copied"
-film "the microphone" "$out/microphone.mp4" 400x300 1 5
+recorded "the microphone" "$out/microphone.mp4" 400x300
 within "the sound from the microphone" "$peak" 3000 32768
 killall afplay
 finish

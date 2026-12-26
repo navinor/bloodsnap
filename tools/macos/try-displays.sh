@@ -12,15 +12,15 @@ record() {
   drive key 19 cmd shift
   drive await
   drive click "$4" "$5"
-  drive drag "$2" "$3" $(($2 + 399)) $(($3 + 299))
+  begin drag "$2" "$3" $(($2 + 399)) $(($3 + 299))
   sleep 6
   screencapture -x "$out/$1.png" "$out/$1-other.png"
-  drive key 19 cmd shift
+  end key 19 cmd shift
   sleep 5
   drive key 8 cmd
   sleep 3
   cp "$(copied)" "$out/$1.mp4" || fail "no video of the $1 display was copied"
-  film "$1" "$out/$1.mp4" "$6" 0.5 6
+  recorded "$1" "$out/$1.mp4" "$6"
   kill $scene
   sleep 0.5
 }

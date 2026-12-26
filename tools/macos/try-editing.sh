@@ -90,12 +90,12 @@ rm -f "$HOME/Movies/Screen Recordings"/*
 drive key 19 cmd shift
 drive await
 drive click 475 34
-drive drag 100 120 499 419
+begin drag 100 120 499 419
 sleep 6.5
-drive click 468 450
+end click 468 450
 sleep 2.5
 cp "$support/temp"/Recording*.mp4 "$out/whole.mp4" || fail "there is no recording"
-film "the whole clip" "$out/whole.mp4" 400x300 1.5 5
+recorded "the whole clip" "$out/whole.mp4" 400x300
 whole=$length
 drive drag 138 538 216 538
 drive click 281 326; drive drag 400 260 600 420
@@ -107,6 +107,7 @@ drive click 843 538
 sleep 6
 for file in "$HOME/Movies/Screen Recordings"/*; do cp "$file" "$out/export.${file##*.}"; done
 film "the trimmed clip" "$out/export.mp4" 400x300 "$(echo "$whole * 0.6" | bc)" "$(echo "$whole * 0.9" | bc)"
+complete "the trimmed clip"
 pixels "the box in the trimmed clip" "$out/export-0.png" 85 45 215 175 255 81 64 40 500 1500
 read -r size frames < <(drive gif "$out/export.gif")
 same "GIF size" "$size" 400x300
