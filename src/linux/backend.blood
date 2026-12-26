@@ -93,12 +93,15 @@ pub layer os.Overlay.Linux: os.Overlay needs { Capturing } {
     }
 }
 
-pub layer os.Screen.Linux: os.Screen needs { Capturing } {
-    fn pointer() -> geo.Point { pointer_at(Memory.get().x) }
+pub layer os.Screen.Linux: os.Screen needs { Capturing, Bus, std.sys.Fs } {
+    fn pointer() -> geo.Point {
+        let s = Memory.get()
+        if s.wayland && s.shown[0].window == 0 { find_pointer() } else { pointer_at(s.x) }
+    }
     fn monitor_at(p: geo.Point) -> os.Monitor { os.Monitor { handle: monitor_at(p), area: nearest_monitor(p) } }
     fn still(g: os.Device, monitor: u64, hdr: bool) -> os.Still fails { os.Failed } {
         let area = monitor_list(Memory.get().x).get_cloned(monitor) ?? fail os.Failed { what: "That screen is gone", code: 0 }
-        os.Still { texture: still(area)?, area: geo.Rect { x: 0, y: 0, ..area } }
+        os.Still { texture: if Memory.get().wayland { portal_picture(area)? } else { still(area)? }, area: geo.Rect { x: 0, y: 0, ..area } }
     }
     fn windows(screen: geo.Rect) -> Vec<windows.Window> { window_list(screen) }
     fn window_frame(handle: u64) -> geo.Rect { frame_of(handle) }
@@ -138,10 +141,20 @@ pub layer os.Desktop.Linux: os.Desktop needs { Eventful, Running, XCallbacks, st
         leave_clipboard()
         let s = Memory.get()
         close_bus(s.bus)
+        close_bus(s.portal)
         s.bus = 0
+        s.portal = 0
         Memory.set(s)
     }
-    fn use_shortcuts(t: os.Tray, v: settings.Values) -> Option<settings.Shortcut> { use_shortcuts(v.quick_key, v.full_key) }
+    fn use_shortcuts(t: os.Tray, v: settings.Values) -> Option<settings.Shortcut> {
+        let s = Memory.get()
+        if !s.wayland { return use_shortcuts(v.quick_key, v.full_key) }
+        s.own_path = heap_text(std.sys.Process.self_path() ?? "bloodsnap")
+        Memory.set(s)
+        bind_shortcuts(v)
+        .None
+    }
+    fn shortcut_help() -> str { if Memory.get().wayland { shortcut_help() } else { "" } }
     fn alert(owner: Option<os.Surface>, text: str) { alert(text) }
     fn reveal(path: str) { reveal(path) }
     fn folder(kind: os.Folder) -> str fails { os.Failed } { user_folder(kind)? }

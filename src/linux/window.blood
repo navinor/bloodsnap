@@ -154,7 +154,10 @@ pub fn cut_pane(p: Pane) needs { Running } {
 
 pub fn show_pane(p: Pane) needs { Running } {
     let x = Memory.get().x
+    let wayland = Memory.get().wayland
+    if wayland { let_manage(p) }
     let _ = X.map_raised(x.raw, p.window)
+    if wayland { ask_for_keyboard(p) }
     let _ = X.sync(x.raw, 0)
     if p.typing != 0 { X.focus_ic(p.typing) }
     let s = Memory.get()

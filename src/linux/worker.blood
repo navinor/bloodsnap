@@ -17,7 +17,8 @@ priv fn open_line(path: str) -> i32 needs { C } {
     C.open_at(at, OPEN_LINE)
 }
 
-pub fn spawn_recorder(spec_path: str, stop: str) -> Recorder needs { Processes, std.sys.Env, std.sys.Process } fails { os.Failed } {
+pub fn spawn_recorder(spec_path: str, stop: str) -> Recorder needs { Memory, Processes, std.sys.Env, std.sys.Process } fails { os.Failed } {
+    if Memory.get().wayland { fail os.Failed { what: "Bloodsnap can't record on Wayland yet. Log out and choose an X11 (Xorg) session on the login screen to record", code: 0 } }
     let path = heap_text(line_path(stop))
     if C.make_fifo(path, PRIVATE) != 0 { fail os.Failed { what: "recorder signal", code: 0 } }
     let line = C.open_at(path, OPEN_LINE)
