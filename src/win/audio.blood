@@ -5,7 +5,7 @@ namespace audio
 pub struct WaveFormat { tag: u16 = 1, channels: u16 = 2, rate: u32 = 48000, bytes: u32 = 192000, block: u16 = 4, bits: u16 = 16, extra: u16 = 0 }
 
 @derive(Copy)
-pub struct Input { client: u64, capture: u64, next: i64 }
+pub struct Input { client: u64 = 0, capture: u64 = 0, next: i64 = 0 }
 
 pub extern service Wasapi {
     @indirect fn activate(f: u64, me: u64, id: com.Guid, ctx: u32, params: u64, mut out: u64) -> i32
@@ -20,7 +20,7 @@ const LOOPBACK: u32 = 0x20000
 const SILENT: u32 = 2
 const TIMESTAMP_ERROR: u32 = 4
 
-pub fn open(microphone: bool) -> Input needs { Listening } fails { com.Failed } {
+pub fn open(microphone: bool) -> Input needs { Listening } fails { os.Failed } {
     let devices: u64 = 0
     com.ok(com.Call.create(com.guid(0xbcde0395, 0xe52f, 0x467c, [0x8e, 0x3d, 0xc4, 0x57, 0x92, 0x91, 0x69, 0x2e]), 0, 1, com.guid(0xa95664d2, 0x9614, 0x4f35, [0xa7, 0x46, 0xde, 0x8d, 0xb6, 0x36, 0x17, 0xe6]), mut devices), "sound devices")?
     defer com.release(devices)

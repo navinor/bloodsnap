@@ -1,0 +1,217 @@
+namespace os
+
+@derive(Show)
+pub struct Failed { what: str, code: i32 }
+
+pub fn pass(r: Result<(), Failed>) fails { Failed } {
+    if r is .Err(e) { fail Failed { what: e.what.clone(), code: e.code } }
+}
+
+@derive(Copy)
+pub struct Device { win: gpu.Device = gpu.Device {}, accent: u32 }
+
+@derive(Copy)
+pub struct Surface { win: gpu.Surface = gpu.Surface {}, area: geo.Rect }
+
+@derive(Copy)
+pub struct Session { win: capture.Session = capture.Session {}, w: i32, h: i32, hdr: bool = false }
+
+@derive(Copy)
+pub struct Writer { win: video.Writer = video.Writer {}, fps: i64 }
+
+@derive(Copy)
+pub struct Reader { win: video.Reader = video.Reader {}, w: i32, h: i32, length: i64, fps: i64 }
+
+@derive(Copy)
+pub struct Player { win: player.Player = player.Player {}, texture: u64, w: i32, h: i32 }
+
+@derive(Copy)
+pub struct Input { win: audio.Input = audio.Input {} }
+
+@derive(Copy)
+pub struct Tray { win: win.Tray = win.Tray {} }
+
+@derive(Copy)
+pub struct Child { win: win.Child = win.Child {} }
+
+@derive(Copy)
+pub struct Monitor { handle: u64, area: geo.Rect }
+
+@derive(Copy, Eq)
+pub enum Source { Monitor { handle: u64 }, Window { handle: u64 } }
+
+@derive(Copy)
+pub struct Still { texture: u64, hdr: u64 = 0, area: geo.Rect }
+
+@derive(Copy)
+pub struct LocalTime { year: i64, month: i64, day: i64, hour: i64, minute: i64, second: i64 }
+
+@derive(Copy, Eq)
+pub enum Folder { AppData, Pictures, Videos }
+
+@derive(Copy, Eq)
+pub enum Cursor { Arrow, Hand, Cross, Text, Move, NwSe, NeSw, WestEast, NorthSouth }
+
+@derive(Copy, Eq)
+pub enum Command { Capture, Record, Settings, RestartAsAdmin }
+
+@derive(Copy)
+pub enum Event {
+    Move { at: geo.Point }
+    Down { at: geo.Point }
+    Up { at: geo.Point }
+    Key { code: u32, mods: u32, down: bool }
+    Typed { unit: u32 }
+    Shortcut { quick: bool, keys: settings.Shortcut }
+    Tray { command: Command }
+    Quit
+}
+
+pub const FOREVER: u32 = 0xffff_ffff
+pub const MENU_FADE: u32 = 300
+
+pub service Clock {
+    fn now() -> i64
+    fn sleep(ms: u32)
+}
+
+pub service Gpu {
+    fn open() -> Device fails { Failed }
+    fn close(g: Device)
+    fn is_lost(g: Device) -> bool
+    fn texture(g: Device, w: i32, h: i32) -> u64 fails { Failed }
+    fn picture(g: Device, texture: u64) -> u64 fails { Failed }
+    fn release(handle: u64)
+    fn copy(g: Device, to: u64, x: i32, y: i32, from: u64, r: geo.Rect)
+    fn read(g: Device, texture: u64, w: i32, h: i32) -> Vec<u8> fails { Failed }
+    fn begin(g: Device, texture: u64) fails { Failed }
+    fn end(g: Device) fails { Failed }
+    fn texture_hdr(g: Device, w: i32, h: i32) -> u64 fails { Failed } { fail no_hdr() }
+    fn picture_hdr(g: Device, texture: u64) -> u64 fails { Failed } { fail no_hdr() }
+    fn begin_hdr(g: Device, texture: u64) fails { Failed } { fail no_hdr() }
+    fn read_hdr(g: Device, texture: u64, w: i32, h: i32) -> Vec<u8> fails { Failed } { fail no_hdr() }
+    fn to_sdr(g: Device, texture: u64, w: i32, h: i32) -> u64 fails { Failed } { fail no_hdr() }
+}
+
+priv fn no_hdr() -> Failed { Failed { what: "HDR is not supported on this system", code: 0 } }
+
+pub service Draw {
+    fn clear(g: Device, c: u32, a: f32)
+    fn fill(g: Device, r: geo.Rect, c: u32, a: f32)
+    fn outline(g: Device, r: geo.Rect, radius: f32, w: f32, c: u32, a: f32)
+    fn fill_round(g: Device, r: geo.Rect, radius: f32, c: u32, a: f32)
+    fn dot(g: Device, p: draw.PointF, radius: f32, c: u32, a: f32)
+    fn ring(g: Device, p: draw.PointF, radius: f32, w: f32, c: u32, a: f32)
+    fn line(g: Device, a: draw.PointF, b: draw.PointF, w: f32, c: u32, alpha: f32)
+    fn curve(g: Device, points: Vec<geo.Point>, w: f32, c: u32, a: f32) fails { Failed }
+    fn image(g: Device, picture: u64, to: draw.RectF, from: draw.RectF, smooth: bool)
+    fn blur(g: Device, picture: u64, r: geo.Rect, sigma: f32) fails { Failed }
+    fn place(g: Device, scale: f32, x: f32, y: f32)
+    fn clip(g: Device, r: geo.Rect)
+    fn unclip(g: Device)
+    fn label(g: Device, s: str, r: geo.Rect, size: f32, weight: u32, c: u32) fails { Failed }
+    fn caption(g: Device, s: str, r: geo.Rect, size: f32, weight: u32, c: u32) fails { Failed }
+    fn icon(g: Device, code: u32, r: geo.Rect, size: f32, c: u32) fails { Failed }
+    fn note(g: Device, s: str, at: geo.Point, size: f32, c: u32) fails { Failed }
+    fn measure(g: Device, s: str, size: f32, weight: u32) -> draw.PointF fails { Failed }
+}
+
+pub service Overlay {
+    fn open(g: Device, area: geo.Rect, click_through: bool) -> Surface fails { Failed }
+    fn close(s: Surface)
+    fn begin(s: Surface, g: Device) fails { Failed }
+    fn end(s: Surface, g: Device, wait: bool) fails { Failed }
+    fn scale(s: Surface) -> f32
+    fn show(s: Surface)
+    fn show_quietly(s: Surface)
+    fn move_to(s: Surface, to: geo.Rect)
+    fn hide(s: Surface)
+}
+
+pub service Screen {
+    fn pointer() -> geo.Point
+    fn monitor_at(p: geo.Point) -> Monitor
+    fn still(g: Device, monitor: u64, hdr: bool) -> Still fails { Failed }
+    fn windows(screen: geo.Rect) -> Vec<windows.Window>
+    fn window_frame(handle: u64) -> geo.Rect
+    fn is_minimized(handle: u64) -> bool
+    fn is_open(handle: u64) -> bool
+    fn start(g: Device, source: Source, hdr: bool) -> Session fails { Failed }
+    fn pace(s: Session, fps: i64)
+    fn newest(s: Session, g: Device, area: geo.Rect) -> Option<u64> fails { Failed }
+    fn stop(s: Session)
+}
+
+pub service Video {
+    fn create(g: Device, path: str, w: i32, h: i32, prefs: settings.Values) -> Writer fails { Failed }
+    fn write_frame(w: Writer, g: Device, texture: u64, n: i64) fails { Failed }
+    fn write_sound(w: Writer, samples: Vec<i16>, at: i64) fails { Failed }
+    fn finish(w: Writer) fails { Failed }
+    fn abandon(w: Writer)
+    fn open(g: Device, path: str) -> Reader fails { Failed }
+    fn seek(r: Reader, time: i64) fails { Failed }
+    fn next_frame(r: Reader) -> Option<video.Frame> fails { Failed }
+    fn next_sound(r: Reader) -> Option<video.Sound> fails { Failed }
+    fn show(r: Reader, f: video.Frame, g: Device, texture: u64) fails { Failed }
+    fn release_frame(f: video.Frame)
+    fn close(r: Reader)
+}
+
+pub service Playback {
+    fn open(g: Device, path: str, w: i32, h: i32, fps: i64) -> Player fails { Failed }
+    fn play(p: Player)
+    fn pause(p: Player)
+    fn seek(p: Player, frame: i64)
+    fn frame(p: Player) -> i64
+    fn is_ended(p: Player) -> bool
+    fn update(p: Player) -> bool
+    fn close(p: Player)
+}
+
+pub service Audio {
+    fn open(microphone: bool) -> Input fails { Failed }
+    fn drain(mut i: Input, mut m: mixer.Mixer, origin: i64, keep: bool) -> bool
+    fn close(i: Input)
+}
+
+pub service Desktop {
+    fn start(session: bool) -> Option<u64> fails { Failed }
+    fn next_event(idle: bool) -> Option<Event>
+    fn wait(ms: u32)
+    fn rest(g: Device, child: Option<Child>)
+    fn settle()
+    fn set_cursor(c: Cursor)
+    fn open_tray(instance: u64) -> Tray fails { Failed }
+    fn close_tray(t: Tray)
+    fn use_shortcuts(t: Tray, v: settings.Values) -> Option<settings.Shortcut>
+    fn restart_as_admin(mut t: Tray, v: settings.Values) -> bool fails { Failed } { false }
+    fn alert(owner: Option<Surface>, text: str)
+    fn reveal(path: str)
+    fn folder(kind: Folder) -> str fails { Failed }
+    fn local_time() -> LocalTime
+}
+
+pub service Clipboard {
+    fn encode_png(pixels: Vec<u8>, w: i32, h: i32, deep: bool) -> Vec<u8> fails { Failed }
+    fn copy_image(owner: Option<Surface>, image: output.Image) fails { Failed }
+    fn copy_file(owner: Option<Surface>, path: str) -> bool
+}
+
+pub service Worker {
+    fn spawn(spec_path: str, stop: str) -> Child fails { Failed }
+    fn is_done(c: Child) -> bool
+    fn stop(c: Child)
+    fn quit(c: Child)
+    fn wait_exit(c: Child, ms: u32) -> bool
+    fn kill(c: Child)
+    fn close(c: Child)
+    fn open_stop(name: str) -> u64
+    fn wait_stop(stop: u64, ms: u32) -> bool
+    fn close_stop(stop: u64)
+}
+
+pub bundle Backend = { Clock, Gpu, Draw, Overlay, Screen, Video, Playback, Audio, Desktop, Clipboard, Worker }
+
+pub fn join(dir: str, name: str) -> str {
+    if std.os.target() is .Windows { "$dir\\$name" } else { "$dir/$name" }
+}

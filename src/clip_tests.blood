@@ -42,26 +42,27 @@ test "sound is cut on the exact sample of the first and last frame" {
     assert part30.samples[0] == 1600 && part30.samples[3199] == 3199
 }
 
-priv fn write_sample(g: gpu.Device, path: str) needs { Clipping } fails { com.Failed } {
-    let w = video.create(g, path, 640, 360)?
+priv fn write_sample(g: os.Device, path: str) needs { Clipping } fails { os.Failed } {
+    let w = os.Video.create(g, path, 640, 360, settings.Values {})?
     for i in 0..90 {
-        let tex = gpu.texture(g, 640, 360)?
-        gpu.begin(g, tex)?
-        draw.clear(g, (20 + i * 2).to_u32() * 0x010101, 1.0)
-        gpu.end(g)?
-        w.frame(g, tex, i.to_i64())?
-        com.release(tex)
-        w.sound(Vec.filled<i16>(1600, 500), i.to_i64() * 800)?
+        let tex = os.Gpu.texture(g, 640, 360)?
+        os.Gpu.begin(g, tex)?
+        os.Draw.clear(g, (20 + i * 2).to_u32() * 0x010101, 1.0)
+        os.Gpu.end(g)?
+        os.Video.write_frame(w, g, tex, i.to_i64())?
+        os.Gpu.release(tex)
+        os.Video.write_sound(w, Vec.filled<i16>(1600, 500), i.to_i64() * 800)?
     }
-    w.finish()?
+    os.Video.finish(w)?
 }
 
 @tag("gpu")
+@tag("windows")
 test "an export holds exactly the chosen frames, cropped" {
     provide { std.sys.Host, std.Unsafe } {
-        provide { win.Api, com.Call, gpu.D3, draw.D2, video.Mf, convert.Vp, player.Engine, player.Listener } {
+        provide { win.Backend } {
             let _ = com.Call.ro_init(1)
-            let g = gpu.open()?
+            let g = os.Gpu.open()?
             let dir = std.r#test.TempDir.with_prefix("bloodsnap")?
             defer std.r#test.TempDir.close_quiet(move dir)
             let base = std.text.replace(dir.path(), "/", "\\")
@@ -69,30 +70,31 @@ test "an export holds exactly the chosen frames, cropped" {
             let shot = geo.Rect { x: 100, y: 50, w: 320, h: 200 }
             let j = begin_export(g, "$base\\a.mp4", "$base\\b.mp4", Range { start: 25, end: 70, count: 90 }, shot)?
             while !j.step(g, shot, [], 1.0)? {}
-            let r = video.read(g, "$base\\b.mp4")?
+            let r = os.Video.open(g, "$base\\b.mp4")?
             assert r.w == 320 && r.h == 200
-            let tex = gpu.texture(g, 320, 200)?
+            let tex = os.Gpu.texture(g, 320, 200)?
             let n: i64 = 0
-            while r.frame()? is .Some(f) {
-                r.show(f, g, tex)?
-                f.close()
-                let got = gpu.read(g, tex, 320, 200)?[(100 * 320 + 160) * 4].to_i64()
+            while os.Video.next_frame(r)? is .Some(f) {
+                os.Video.show(r, f, g, tex)?
+                os.Video.release_frame(f)
+                let got = os.Gpu.read(g, tex, 320, 200)?[(100 * 320 + 160) * 4].to_i64()
                 assert (got - (20 + (n + 25) * 2)).abs() <= 3
                 n += 1
             }
             assert n == 45
             assert (r.length - 7_500_000).abs() < 400_000
-            r.close()
+            os.Video.close(r)
         }
     }
 }
 
 @tag("gpu")
+@tag("windows")
 test "an export that fails while finishing is released once when the clip closes" {
     provide { std.sys.Host, std.Unsafe } {
-        provide { win.Api, com.Call, gpu.D3, draw.D2, video.Mf, convert.Vp, player.Engine, player.Listener } {
+        provide { win.Backend } {
             let _ = com.Call.ro_init(1)
-            let g = gpu.open()?
+            let g = os.Gpu.open()?
             let dir = std.r#test.TempDir.with_prefix("bloodsnap")?
             defer std.r#test.TempDir.close_quiet(move dir)
             let base = std.text.replace(dir.path(), "/", "\\")

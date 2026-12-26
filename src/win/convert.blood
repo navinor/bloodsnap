@@ -1,7 +1,7 @@
 namespace convert
 
 @derive(Copy)
-pub struct Converter { device: u64, context: u64, kinds: u64, processor: u64, w: i32, h: i32, format: u32 = NV12, fp16_in: bool = false }
+pub struct Converter { device: u64 = 0, context: u64 = 0, kinds: u64 = 0, processor: u64 = 0, w: i32 = 0, h: i32 = 0, format: u32 = NV12, fp16_in: bool = false }
 
 @derive(Copy)
 @repr(C)
@@ -62,7 +62,7 @@ const RGB_G10_P709: u32 = 1
 const YCBCR_G22_P709: u32 = 8
 const YCBCR_G2084_P2020: u32 = 13
 
-priv fn open(g: gpu.Device, w: i32, h: i32, from: u32, to: u32, format: u32) -> Converter needs { Converting } fails { com.Failed } {
+priv fn open(g: gpu.Device, w: i32, h: i32, from: u32, to: u32, format: u32) -> Converter needs { Converting } fails { os.Failed } {
     let device = com.query(g.d3d, com.guid(0x10ec4d5b, 0x975a, 0x4689, [0xb9, 0xe4, 0xd0, 0xaa, 0xc3, 0x0f, 0xe3, 0x33]), "color converter")?
     errdefer com.release(device)
     let context = com.query(g.context, com.guid(0x61f21c45, 0x3c0e, 0x4a74, [0x9c, 0xea, 0x67, 0x10, 0x0d, 0x9a, 0xd5, 0xe4]), "color converter")?
@@ -88,9 +88,9 @@ priv fn supports_conversion(kinds: u64, in_fmt: u32, in_cs: u32, out_fmt: u32, o
     Vp.check_conversion(com.method(enum1, 13), enum1, in_fmt, in_cs, out_fmt, out_cs, mut ok) >= 0 && ok != 0
 }
 
-pub fn encoding(g: gpu.Device, w: i32, h: i32) -> Converter needs { Converting } fails { com.Failed } { open(g, w, h, FULL_RGB, VIDEO_709, NV12)? }
+pub fn encoding(g: gpu.Device, w: i32, h: i32) -> Converter needs { Converting } fails { os.Failed } { open(g, w, h, FULL_RGB, VIDEO_709, NV12)? }
 
-pub fn encoding_hdr(g: gpu.Device, w: i32, h: i32, p010: bool) -> Converter needs { Converting } fails { com.Failed } {
+pub fn encoding_hdr(g: gpu.Device, w: i32, h: i32, p010: bool) -> Converter needs { Converting } fails { os.Failed } {
     let c = open(g, w, h, FULL_RGB, VIDEO_709, NV12)?
     let ctx1 = com.query(c.context, com.guid(0xa7f026da, 0xa5f8, 0x4487, [0xa5, 0x64, 0x15, 0xe3, 0x43, 0x57, 0x65, 0x1e]), "color converter") ?? 0
     if ctx1 == 0 { return c }
@@ -108,7 +108,7 @@ pub fn encoding_hdr(g: gpu.Device, w: i32, h: i32, p010: bool) -> Converter need
     c
 }
 
-pub fn decoding(g: gpu.Device, w: i32, h: i32) -> Converter needs { Converting } fails { com.Failed } { open(g, w, h, VIDEO_709, FULL_RGB, NV12)? }
+pub fn decoding(g: gpu.Device, w: i32, h: i32) -> Converter needs { Converting } fails { os.Failed } { open(g, w, h, VIDEO_709, FULL_RGB, NV12)? }
 
 pub fn Converter.close(c: Converter) needs { Converting } {
     com.release(c.processor)
@@ -117,14 +117,14 @@ pub fn Converter.close(c: Converter) needs { Converting } {
     com.release(c.device)
 }
 
-pub fn upload_nv12(g: gpu.Device, w: i32, h: i32, data: u64, pitch: u32) -> u64 needs { Converting } fails { com.Failed } {
+pub fn upload_nv12(g: gpu.Device, w: i32, h: i32, data: u64, pitch: u32) -> u64 needs { Converting } fails { os.Failed } {
     let out: u64 = 0
     let d = gpu.TextureDesc { w: w.to_u32(), h: h.to_u32(), format: NV12, usage: 0, bind: 0, cpu: 0 }
     com.ok(Vp.texture_init(com.method(g.d3d, 5), g.d3d, d, Subresource { data, pitch }, mut out), "video frame")?
     out
 }
 
-pub fn Converter.encode(c: Converter, g: gpu.Device, from: u64) -> u64 needs { Converting } fails { com.Failed } {
+pub fn Converter.encode(c: Converter, g: gpu.Device, from: u64) -> u64 needs { Converting } fails { os.Failed } {
     let out: u64 = 0
     let d = gpu.TextureDesc { w: c.w.to_u32(), h: c.h.to_u32(), format: c.format, usage: 0, bind: 0x20, cpu: 0 }
     com.ok(gpu.D3.texture(com.method(g.d3d, 5), g.d3d, d, 0, mut out), "video frame")?
@@ -141,7 +141,7 @@ pub fn Converter.encode(c: Converter, g: gpu.Device, from: u64) -> u64 needs { C
     out
 }
 
-pub fn Converter.convert(c: Converter, g: gpu.Device, out: u64, from: u64, slice: u32) needs { Converting } fails { com.Failed } {
+pub fn Converter.convert(c: Converter, g: gpu.Device, out: u64, from: u64, slice: u32) needs { Converting } fails { os.Failed } {
     gpu.finish(g)?
     let input: u64 = 0
     com.ok(Vp.input(com.method(c.device, 8), c.device, from, c.kinds, InputView { slice }, mut input), "video frame input")?

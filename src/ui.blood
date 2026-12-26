@@ -55,6 +55,7 @@ pub const INKS: [u32; 6] = [0xff5140, 0xffb900, 0x3fd07f, 0x4cc2ff, 0xffffff, 0x
 pub const SURFACE: u32 = 0x1c1115
 const RED: u32 = 0xff6b5e
 const PAD: i32 = 4
+const EXAMPLE: settings.Shortcut = settings.Shortcut { mods: settings.CTRL | settings.SHIFT, key: 0x53 }
 
 pub fn px(n: i32, scale: f32) -> i32 { (n.to_f32() * scale).round().to_i32() }
 
@@ -220,16 +221,16 @@ pub fn clock(ticks: i64) -> str {
     if s >= 3600 { "${s / 3600}:${two(s / 60 % 60)}:${two(s % 60)}" } else { "${s / 60}:${two(s % 60)}" }
 }
 
-pub fn draw(g: gpu.Device, panel: Panel, look: Look) needs { draw.Drawing } fails { com.Failed } {
+pub fn draw(g: os.Device, panel: Panel, look: Look) needs { os.Draw } fails { os.Failed } {
     let s = look.scale
     let r = panel.rect
-    draw.fill_round(g, r.offset(0, px(3, s)).inset(-px(2, s)), 10.0 * s, 0, 0.28)
-    draw.fill_round(g, r, 8.0 * s, SURFACE, 1.0)
-    draw.outline(g, r, 8.0 * s, 1.0, 0xffffff, 0.16)
+    os.Draw.fill_round(g, r.offset(0, px(3, s)).inset(-px(2, s)), 10.0 * s, 0, 0.28)
+    os.Draw.fill_round(g, r, 8.0 * s, SURFACE, 1.0)
+    os.Draw.outline(g, r, 8.0 * s, 1.0, 0xffffff, 0.16)
     for b in panel.buttons { button(g, b, panel.column, look)? }
 }
 
-priv fn button(g: gpu.Device, b: Button, column: bool, look: Look) needs { draw.Drawing } fails { com.Failed } {
+priv fn button(g: os.Device, b: Button, column: bool, look: Look) needs { os.Draw } fails { os.Failed } {
     let s = look.scale
     let r = b.rect
     let mid = draw.PointF { x: r.x.to_f32() + r.w.to_f32() / 2.0, y: r.y.to_f32() + r.h.to_f32() / 2.0 }
@@ -243,68 +244,68 @@ priv fn button(g: gpu.Device, b: Button, column: bool, look: Look) needs { draw.
             } else {
                 geo.Rect { x: r.x + r.w / 2, y: r.y + r.h / 4, w: 1, h: r.h / 2 }
             }
-            draw.fill(g, line, 0xffffff, 0.14)
+            os.Draw.fill(g, line, 0xffffff, 0.14)
             return
         }
         .Time => {
-            draw.label(g, look.time, r, 14.0 * s, 600, 0xffffff)?
+            os.Draw.label(g, look.time, r, 14.0 * s, 600, 0xffffff)?
             return
         }
         .Strip => return
         .Preset { .. } | .Fps { .. } | .Codec { .. } | .GifFps { .. } | .GifSize { .. } => {
             let bg = if active { g.accent } else { 0xffffff }
-            draw.fill_round(g, r, radius, bg, if active { 1.0 } else if hover { 0.14 } else { 0.065 })
-            draw.label(g, label(b.action), r, 13.0 * s, 600, if active { 0x101820 } else { 0xf2f2f2 })?
+            os.Draw.fill_round(g, r, radius, bg, if active { 1.0 } else if hover { 0.14 } else { 0.065 })
+            os.Draw.label(g, label(b.action), r, 13.0 * s, 600, if active { 0x101820 } else { 0xf2f2f2 })?
         }
         .Shortcut { .. } => {
-            draw.fill_round(g, r, radius, if active { g.accent } else { 0xffffff }, if active { 1.0 } else if hover { 0.14 } else { 0.065 })
-            draw.label(g, if active { "Press keys, like Ctrl+Shift+S" } else { label(b.action) }, r, 13.0 * s, 600, if active { 0x101820 } else { 0xf2f2f2 })?
+            os.Draw.fill_round(g, r, radius, if active { g.accent } else { 0xffffff }, if active { 1.0 } else if hover { 0.14 } else { 0.065 })
+            os.Draw.label(g, if active { "Press keys, like ${settings.shortcut_name(EXAMPLE)}" } else { label(b.action) }, r, 13.0 * s, 600, if active { 0x101820 } else { 0xf2f2f2 })?
         }
         .Hdr | .SystemSound | .Microphone | .CopyShot | .AutoCopy => {
-            if hover { draw.fill_round(g, r, radius, 0xffffff, 0.06) }
-            draw.icon(g, icon(b.action), geo.Rect { w: px(38, s), ..r }, 16.0 * s, 0xdedede)?
+            if hover { os.Draw.fill_round(g, r, radius, 0xffffff, 0.06) }
+            os.Draw.icon(g, icon(b.action), geo.Rect { w: px(38, s), ..r }, 16.0 * s, 0xdedede)?
             let text = geo.Rect { x: r.x + px(42, s), w: r.w - px(110, s), ..r }
-            draw.caption(g, label(b.action), text, 14.0 * s, 450, 0xffffff)?
+            os.Draw.caption(g, label(b.action), text, 14.0 * s, 450, 0xffffff)?
             let track = geo.Rect { x: r.right() - px(50, s), y: r.y + (r.h - px(20, s)) / 2, w: px(40, s), h: px(20, s) }
             if active {
-                draw.fill_round(g, track, 10.0 * s, g.accent, 1.0)
+                os.Draw.fill_round(g, track, 10.0 * s, g.accent, 1.0)
             } else {
-                draw.outline(g, track.inset(1), 10.0 * s, 1.0, 0xffffff, 0.55)
+                os.Draw.outline(g, track.inset(1), 10.0 * s, 1.0, 0xffffff, 0.55)
             }
             let knob = draw.PointF { x: (track.x + px(if active { 30 } else { 10 }, s)).to_f32(), y: mid.y }
-            draw.dot(g, knob, 6.0 * s, if active { 0x121212 } else { 0xdddddd }, 1.0)
+            os.Draw.dot(g, knob, 6.0 * s, if active { 0x121212 } else { 0xdddddd }, 1.0)
         }
         .Color => {
-            if hover || active { draw.fill_round(g, r, radius, 0xffffff, 0.08) }
+            if hover || active { os.Draw.fill_round(g, r, radius, 0xffffff, 0.08) }
             swatch(g, mid, look.ink, s)
         }
         .Ink(index) => {
-            if hover || look.ink == INKS[index] { draw.fill_round(g, r, radius, 0xffffff, 0.10) }
+            if hover || look.ink == INKS[index] { os.Draw.fill_round(g, r, radius, 0xffffff, 0.10) }
             swatch(g, mid, INKS[index], s)
         }
         .Copy | .Export | .Stop => {
             let fill = if b.action == .Stop { RED } else { g.accent }
             let block = if b.action == .Stop { r.inset(px(2, s)) } else { r }
-            draw.fill_round(g, block, radius, fill, if hover { 0.88 } else { 1.0 })
-            draw.label(g, label(b.action), r, 13.5 * s, 600, if b.action == .Stop { 0x2d0500 } else { 0x001a2b })?
+            os.Draw.fill_round(g, block, radius, fill, if hover { 0.88 } else { 1.0 })
+            os.Draw.label(g, label(b.action), r, 13.5 * s, 600, if b.action == .Stop { 0x2d0500 } else { 0x001a2b })?
         }
         .CopyVideo | .CopyGif | .Gif => {
-            draw.fill_round(g, r, radius, 0xffffff, if hover { 0.14 } else { 0.08 })
-            draw.label(g, label(b.action), r, 13.0 * s, 600, if hover { 0xffffff } else { 0xe8e8e8 })?
+            os.Draw.fill_round(g, r, radius, 0xffffff, if hover { 0.14 } else { 0.08 })
+            os.Draw.label(g, label(b.action), r, 13.0 * s, 600, if hover { 0xffffff } else { 0xe8e8e8 })?
         }
         _ => {
-            if active { draw.fill_round(g, r, radius, 0xffffff, 0.08) } else if hover { draw.fill_round(g, r, radius, 0xffffff, 0.06) }
+            if active { os.Draw.fill_round(g, r, radius, 0xffffff, 0.08) } else if hover { os.Draw.fill_round(g, r, radius, 0xffffff, 0.06) }
             let color: u32 = if look.off.contains(b.action) { 0x8a8a8a } else if active || hover { 0xffffff } else { 0xd6d6d6 }
             let text = label(b.action)
             let glyph = if text.is_empty() { r } else { geo.Rect { w: px(38, s), ..r } }
-            draw.icon(g, icon(b.action), glyph, 16.0 * s, color)?
+            os.Draw.icon(g, icon(b.action), glyph, 16.0 * s, color)?
             if !text.is_empty() {
                 let rest = geo.Rect { x: r.x + px(30, s), w: r.w - px(36, s), ..r }
-                draw.label(g, text, rest, 14.0 * s, 500, color)?
+                os.Draw.label(g, text, rest, 14.0 * s, 500, color)?
             }
             if look.off.contains(b.action) {
                 let d = 8.0 * s
-                draw.line(g, draw.PointF { x: mid.x - d, y: mid.y - d }, draw.PointF { x: mid.x + d, y: mid.y + d }, 1.5 * s, RED, 1.0)
+                os.Draw.line(g, draw.PointF { x: mid.x - d, y: mid.y - d }, draw.PointF { x: mid.x + d, y: mid.y + d }, 1.5 * s, RED, 1.0)
             }
             if active {
                 let bar = if column {
@@ -312,14 +313,14 @@ priv fn button(g: gpu.Device, b: Button, column: bool, look: Look) needs { draw.
                 } else {
                     geo.Rect { x: r.x + (r.w - px(16, s)) / 2, y: r.bottom() - px(4, s), w: px(16, s), h: px(3, s) }
                 }
-                draw.fill_round(g, bar, 1.5 * s, g.accent, 1.0)
+                os.Draw.fill_round(g, bar, 1.5 * s, g.accent, 1.0)
             }
         }
     }
-    if look.focus == .Some(b.action) { draw.outline(g, r.inset(1), radius, 2.0 * s, 0xffffff, 1.0) }
+    if look.focus == .Some(b.action) { os.Draw.outline(g, r.inset(1), radius, 2.0 * s, 0xffffff, 1.0) }
 }
 
-priv fn swatch(g: gpu.Device, at: draw.PointF, ink: u32, s: f32) needs { draw.Drawing } {
-    draw.dot(g, at, 7.0 * s, ink, 1.0)
-    draw.ring(g, at, 7.5 * s, 1.5 * s, 0xffffff, 0.9)
+priv fn swatch(g: os.Device, at: draw.PointF, ink: u32, s: f32) needs { os.Draw } {
+    os.Draw.dot(g, at, 7.0 * s, ink, 1.0)
+    os.Draw.ring(g, at, 7.5 * s, 1.5 * s, 0xffffff, 0.9)
 }

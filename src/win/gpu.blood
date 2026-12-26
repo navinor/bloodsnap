@@ -2,18 +2,18 @@ namespace gpu
 
 @derive(Copy)
 pub struct Device {
-    d3d: u64
-    context: u64
-    threads: u64
-    dxgi: u64
-    factory: u64
-    d2d: u64
-    dc: u64
-    brush: u64
-    text: u64
-    round: u64
-    comp: u64
-    accent: u32
+    d3d: u64 = 0
+    context: u64 = 0
+    threads: u64 = 0
+    dxgi: u64 = 0
+    factory: u64 = 0
+    d2d: u64 = 0
+    dc: u64 = 0
+    brush: u64 = 0
+    text: u64 = 0
+    round: u64 = 0
+    comp: u64 = 0
+    accent: u32 = 0
 }
 
 @derive(Copy)
@@ -102,7 +102,7 @@ const SURFACE: com.Guid = com.Guid { a: 0xcafcb56c, b: 0x6ac3, c: 0x4889, d: [0x
 const HDR_TONEMAP: com.Guid = com.Guid { a: 0x7b0b748d, b: 0x4610, c: 0x4486, d: [0xa9, 0x0c, 0x99, 0x9d, 0x9a, 0x2e, 0x2b, 0x11] }
 const COLOR_MGMT: com.Guid = com.Guid { a: 0x1a28524c, b: 0xfdd6, c: 0x4aa4, d: [0xae, 0x8f, 0x83, 0x7e, 0xb8, 0x26, 0x7b, 0x37] }
 
-pub fn open() -> Device needs { com.Windows, D3 } fails { com.Failed } {
+pub fn open() -> Device needs { com.Windows, D3 } fails { os.Failed } {
     let d3d: u64 = 0
     let context: u64 = 0
     let level: u32 = 0
@@ -135,17 +135,17 @@ pub fn Device.close(g: Device) needs { com.Windows } {
     for part in [g.comp, g.text, g.round, g.brush, g.dc, g.d2d, g.factory, g.dxgi, g.threads, g.context, g.d3d] { com.release(part) }
 }
 
-priv fn make(g: Device, d: TextureDesc) -> u64 needs { com.Windows, D3 } fails { com.Failed } {
+priv fn make(g: Device, d: TextureDesc) -> u64 needs { com.Windows, D3 } fails { os.Failed } {
     let out: u64 = 0
     com.ok(D3.texture(com.method(g.d3d, 5), g.d3d, d, 0, mut out), "texture")?
     out
 }
 
-pub fn texture(g: Device, w: i32, h: i32) -> u64 needs { com.Windows, D3 } fails { com.Failed } {
+pub fn texture(g: Device, w: i32, h: i32) -> u64 needs { com.Windows, D3 } fails { os.Failed } {
     make(g, TextureDesc { w: w.to_u32(), h: h.to_u32(), usage: 0, bind: 0x28, cpu: 0 })?
 }
 
-pub fn texture_hdr(g: Device, w: i32, h: i32) -> u64 needs { com.Windows, D3 } fails { com.Failed } {
+pub fn texture_hdr(g: Device, w: i32, h: i32) -> u64 needs { com.Windows, D3 } fails { os.Failed } {
     make(g, TextureDesc { w: w.to_u32(), h: h.to_u32(), format: FORMAT_FP16, usage: 0, bind: 0x28, cpu: 0 })?
 }
 
@@ -167,7 +167,7 @@ pub fn trim(g: Device) needs { com.Windows } {
     com.Call.v0(com.method(device, 17), device)
 }
 
-pub fn finish(g: Device) needs { com.Windows, D3 } fails { com.Failed } {
+pub fn finish(g: Device) needs { com.Windows, D3 } fails { os.Failed } {
     let query: u64 = 0
     com.ok(D3.query(com.method(g.d3d, 24), g.d3d, [0, 0], mut query), "graphics wait")?
     defer com.release(query)
@@ -181,15 +181,15 @@ pub fn finish(g: Device) needs { com.Windows, D3 } fails { com.Failed } {
     }
 }
 
-pub fn bitmap(g: Device, tex: u64, target: bool) -> u64 needs { com.Windows, D3 } fails { com.Failed } {
+pub fn bitmap(g: Device, tex: u64, target: bool) -> u64 needs { com.Windows, D3 } fails { os.Failed } {
     bitmap_with(g, tex, FORMAT_BGRA8, target)?
 }
 
-pub fn bitmap_hdr(g: Device, tex: u64, target: bool) -> u64 needs { com.Windows, D3 } fails { com.Failed } {
+pub fn bitmap_hdr(g: Device, tex: u64, target: bool) -> u64 needs { com.Windows, D3 } fails { os.Failed } {
     bitmap_with(g, tex, FORMAT_FP16, target)?
 }
 
-priv fn bitmap_with(g: Device, tex: u64, format: u32, target: bool) -> u64 needs { com.Windows, D3 } fails { com.Failed } {
+priv fn bitmap_with(g: Device, tex: u64, format: u32, target: bool) -> u64 needs { com.Windows, D3 } fails { os.Failed } {
     let s = com.query(tex, SURFACE, "texture surface")?
     defer com.release(s)
     let options: u32 = if target { 3 } else { 0 }
@@ -200,27 +200,27 @@ priv fn bitmap_with(g: Device, tex: u64, format: u32, target: bool) -> u64 needs
     out
 }
 
-pub fn blacken(g: Device, tex: u64) needs { com.Windows, D3 } fails { com.Failed } {
+pub fn blacken(g: Device, tex: u64) needs { com.Windows, D3 } fails { os.Failed } {
     begin(g, tex)?
     D3.clear(com.method(g.dc, 47), g.dc, Color { r: 0.0, g: 0.0, b: 0.0, a: 1.0 })
     end(g)?
 }
 
-pub fn blacken_hdr(g: Device, tex: u64) needs { com.Windows, D3 } fails { com.Failed } {
+pub fn blacken_hdr(g: Device, tex: u64) needs { com.Windows, D3 } fails { os.Failed } {
     begin_hdr(g, tex)?
     D3.clear(com.method(g.dc, 47), g.dc, Color { r: 0.0, g: 0.0, b: 0.0, a: 1.0 })
     end(g)?
 }
 
-pub fn read(g: Device, tex: u64, w: i32, h: i32) -> Vec<u8> needs { com.Windows, D3 } fails { com.Failed } {
+pub fn read(g: Device, tex: u64, w: i32, h: i32) -> Vec<u8> needs { com.Windows, D3 } fails { os.Failed } {
     read_with(g, tex, w, h, FORMAT_BGRA8, 4)?
 }
 
-pub fn read_hdr(g: Device, tex: u64, w: i32, h: i32) -> Vec<u8> needs { com.Windows, D3 } fails { com.Failed } {
+pub fn read_hdr(g: Device, tex: u64, w: i32, h: i32) -> Vec<u8> needs { com.Windows, D3 } fails { os.Failed } {
     read_with(g, tex, w, h, FORMAT_FP16, 8)?
 }
 
-priv fn read_with(g: Device, tex: u64, w: i32, h: i32, format: u32, bpp: u64) -> Vec<u8> needs { com.Windows, D3 } fails { com.Failed } {
+priv fn read_with(g: Device, tex: u64, w: i32, h: i32, format: u32, bpp: u64) -> Vec<u8> needs { com.Windows, D3 } fails { os.Failed } {
     let stage = make(g, TextureDesc { w: w.to_u32(), h: h.to_u32(), format, usage: 3, bind: 0, cpu: 0x20000 })?
     defer com.release(stage)
     com.Call.v2(com.method(g.context, 47), g.context, stage, tex)
@@ -235,22 +235,7 @@ priv fn read_with(g: Device, tex: u64, w: i32, h: i32, format: u32, bpp: u64) ->
     out
 }
 
-pub fn half_to_f32(h: u16) -> f32 {
-    let sign = ((h >> 15) & 1).to_u32()
-    let exp = ((h >> 10) & 0x1f).to_u32()
-    let frac = (h & 0x3ff).to_u32()
-    if exp == 0 {
-        if frac == 0 { return std.f32.from_bits(sign << 31) }
-        let v = frac.to_f32() * 5.960464477539063e-8
-        return if sign != 0 { -v } else { v }
-    }
-    if exp == 31 {
-        return std.f32.from_bits((sign << 31) | 0x7f80_0000 | (frac << 13))
-    }
-    std.f32.from_bits((sign << 31) | ((exp + 112) << 23) | (frac << 13))
-}
-
-pub fn tonemap_to_sdr(g: Device, hdr_tex: u64, w: i32, h: i32) -> u64 needs { com.Windows, D3 } fails { com.Failed } {
+pub fn tonemap_to_sdr(g: Device, hdr_tex: u64, w: i32, h: i32) -> u64 needs { com.Windows, D3 } fails { os.Failed } {
     let out = texture(g, w, h)?
     errdefer com.release(out)
     let src = bitmap_hdr(g, hdr_tex, false)?
@@ -289,13 +274,13 @@ pub fn tonemap_to_sdr(g: Device, hdr_tex: u64, w: i32, h: i32) -> u64 needs { co
 }
 
 @derive(Copy)
-pub struct Surface { hwnd: u64, swap: u64, target: u64, visual: u64, area: geo.Rect }
+pub struct Surface { hwnd: u64 = 0, swap: u64 = 0, target: u64 = 0, visual: u64 = 0 }
 
 pub const PASS_THROUGH: u32 = 0x8080020
 
-pub fn surface(g: Device, area: geo.Rect, extra: u32) -> Surface needs { com.Windows, D3 } fails { com.Failed } {
+pub fn surface(g: Device, area: geo.Rect, extra: u32) -> Surface needs { com.Windows, D3 } fails { os.Failed } {
     let hwnd = win.Api.create_window(0x200088 | extra, win.wide("BloodsnapSurface"), win.wide("Bloodsnap"), 0x80000000, area.x, area.y, area.w, area.h, 0, 0, win.Api.module(0), 0)
-    if hwnd == 0 { fail com.Failed { what: "window", code: win.Api.last_error().to_i32() } }
+    if hwnd == 0 { fail os.Failed { what: "window", code: win.Api.last_error().to_i32() } }
     let swap: u64 = 0
     let d = SwapDesc { w: area.w.to_u32(), h: area.h.to_u32() }
     com.ok(D3.swap_chain(com.method(g.factory, 24), g.factory, g.d3d, d, 0, mut swap), "swap chain")?
@@ -306,7 +291,7 @@ pub fn surface(g: Device, area: geo.Rect, extra: u32) -> Surface needs { com.Win
     com.ok(com.Call.r1(com.method(visual, 15), visual, swap), "visual content")?
     com.ok(com.Call.r1(com.method(target, 3), target, visual), "visual root")?
     com.ok(com.Call.r0(com.method(g.comp, 3), g.comp), "composition")?
-    Surface { hwnd, swap, target, visual, area }
+    Surface { hwnd, swap, target, visual }
 }
 
 pub fn Surface.close(s: Surface) needs { com.Windows } {
@@ -316,23 +301,23 @@ pub fn Surface.close(s: Surface) needs { com.Windows } {
     let _ = win.Api.destroy_window(s.hwnd)
 }
 
-pub fn Surface.begin(s: Surface, g: Device) needs { com.Windows, D3 } fails { com.Failed } {
+pub fn Surface.begin(s: Surface, g: Device) needs { com.Windows, D3 } fails { os.Failed } {
     let tex: u64 = 0
     com.ok(com.Call.g1(com.method(s.swap, 9), s.swap, 0, TEXTURE, mut tex), "back buffer")?
     defer com.release(tex)
     begin(g, tex)?
 }
 
-pub fn Surface.end(s: Surface, g: Device, wait: bool) needs { com.Windows } fails { com.Failed } {
+pub fn Surface.end(s: Surface, g: Device, wait: bool) needs { com.Windows } fails { os.Failed } {
     end(g)?
     com.ok(com.Call.r2(com.method(s.swap, 8), s.swap, if wait { 1 } else { 0 }, 0), "present")?
 }
 
-pub fn begin(g: Device, tex: u64) needs { com.Windows, D3 } fails { com.Failed } {
+pub fn begin(g: Device, tex: u64) needs { com.Windows, D3 } fails { os.Failed } {
     begin_with(g, bitmap(g, tex, true)?)
 }
 
-pub fn begin_hdr(g: Device, tex: u64) needs { com.Windows, D3 } fails { com.Failed } {
+pub fn begin_hdr(g: Device, tex: u64) needs { com.Windows, D3 } fails { os.Failed } {
     begin_with(g, bitmap_hdr(g, tex, true)?)
 }
 
@@ -343,7 +328,7 @@ priv fn begin_with(g: Device, b: u64) needs { com.Windows, D3 } {
     com.Call.v0(com.method(g.dc, 48), g.dc)
 }
 
-pub fn end(g: Device) needs { com.Windows } fails { com.Failed } {
+pub fn end(g: Device) needs { com.Windows } fails { os.Failed } {
     let code = com.Call.r2(com.method(g.dc, 49), g.dc, 0, 0)
     com.Call.v1(com.method(g.dc, 74), g.dc, 0)
     com.Call.v0(com.method(g.threads, 4), g.threads)
