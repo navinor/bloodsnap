@@ -170,6 +170,7 @@ pub layer os.Video.Linux: os.Video needs { Memory, Processes, Painting, std.sys.
         os.Writer { linux: start_encoder(path, w, h, prefs.fps, prefs)?, fps: prefs.fps }
     }
     fn write_frame(w: os.Writer, g: os.Device, texture: u64, n: i64) fails { os.Failed } { encode_frame(w.linux, texture, n)? }
+    fn is_behind(w: os.Writer, n: i64) -> bool { is_encoder_behind(w.linux, n) }
     fn write_sound(w: os.Writer, samples: Vec<i16>, at: i64) fails { os.Failed } { encode_sound(w.linux, samples, at)? }
     fn finish(w: os.Writer) fails { os.Failed } { finish_encoder(w.linux)? }
     fn abandon(w: os.Writer) { drop_encoder(w.linux) }

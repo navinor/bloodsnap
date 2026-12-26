@@ -124,7 +124,7 @@ pub fn Recorder.step(mut r: Recorder, g: os.Device) needs { Recording } fails { 
     }
     let due = frames_due_at(r.clock.elapsed(os.Clock.now()), r.fps)
     while r.frames < due {
-        os.Video.write_frame(r.writer, g, r.latest, r.frames)?
+        if !os.Video.is_behind(r.writer, r.frames) { os.Video.write_frame(r.writer, g, r.latest, r.frames)? }
         r.frames += 1
     }
     sound(mut r, r.frames * video.RATE / r.fps - SOUND_DELAY)?
