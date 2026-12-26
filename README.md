@@ -37,7 +37,7 @@ If you prefer no installer, take the `.zip` and run `bloodsnap.exe` from anywher
 | Platform | Status |
 |---|---|
 | Windows 11, x64 | Available |
-| macOS | Planned |
+| macOS 15 or newer, Apple silicon | [Preview](#macos), no release yet |
 | Linux, x86-64, X11 only | Builds from source, [see below](#linux) |
 
 ### Linux
@@ -81,6 +81,32 @@ Windows blocks shortcuts without `Ctrl` or `Alt`, such as plain `PrtSc`, while a
 
 Drag the capture bar or the recording bar to move it out of the way.
 
+### macOS
+
+The app has no paid Apple signature, so macOS blocks a downloaded copy until you allow it:
+
+1. Unzip it, move `Bloodsnap.app` to Applications and open it. macOS says it can't check the app. Choose **Done**, not **Move to Trash**.
+2. Open **System Settings > Privacy & Security**, scroll down to Security and choose **Open Anyway**. The button is there for [about an hour](https://support.apple.com/guide/mac-help/mh40616/mac) after step 1.
+3. Confirm with your password.
+4. Bloodsnap asks to record the screen and audio. Turn it on under **Privacy & Security > Screen & System Audio Recording**, then press the shortcut again.
+5. If macOS says Bloodsnap wants to "bypass the system private window picker", choose **Allow**. Bloodsnap uses its own window picker.
+
+After an update, repeat steps 1 to 3. The permission from step 4 stays, because every build has [the same certificate](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements). Only the first update from a build without the certificate needs it once more. If Bloodsnap is already in the list but can't see the screen, remove it with the minus button and add it again.
+
+Bloodsnap sits in the menu bar. Click its icon for the menu.
+
+| Key | Action |
+|---|---|
+| `Cmd+Shift+1` | Copy a region, with no toolbar |
+| `Cmd+Shift+2` | Open the full capture bar, or stop a recording |
+| `Cmd+C`, `Cmd+S`, `Cmd+Z` | Copy, save, undo |
+
+Shortcuts can use Command, Option, Control and Shift.
+
+- **Files.** Screenshots go to `Pictures/Screenshots`, recordings to `Movies/Screen Recordings`, and settings to `~/Library/Application Support/Bloodsnap`.
+- **Microphone.** The first time you turn it on, macOS asks. The recording goes on, and the microphone joins in once you choose **Allow**.
+- **HDR.** Screens are always captured in normal colors.
+
 ## Settings
 
 <img src="docs/assets/settings.png" alt="The settings panel with video quality, frame rate and codec, GIF frame rate and size, switches for HDR, audio and automatic copying, and the two shortcuts" width="420" align="right">
@@ -117,11 +143,18 @@ You need [Blood](https://github.com/anomalyco/blood) `0.0.23`, Clang 16 or newer
 
 ```powershell
 blood check
-blood test --skip-tag gpu --skip-tag linux
+blood test --skip-tag gpu --skip-tag linux --skip-tag macos
 powershell -ExecutionPolicy Bypass -File tools\build.ps1
 ```
 
 Tests tagged `gpu` make real videos, so they need a graphics card. Plain `blood test` runs them too, and it replaces what is on your clipboard.
+
+On a Mac you need Blood and the Xcode command line tools. This builds `dist/Bloodsnap.app` and its zip:
+
+```sh
+blood test --skip-tag gpu --skip-tag windows --skip-tag linux --skip-tag displays
+bash tools/macos/package.sh
+```
 
 To publish a release, set the version in `src/version.blood` and push the matching tag, such as `v1.0.1`. CI builds the installer and the zip, installs and removes the result once, and attaches both files to a new GitHub release.
 
@@ -129,7 +162,7 @@ On Linux you need Blood, Clang 16 or newer, and these packages on Debian and Ubu
 
 ```sh
 sudo apt install clang lld libx11-dev libx11-xcb-dev libxext-dev libxrandr-dev libxfixes-dev libxcomposite-dev libxi-dev libcairo2-dev libpango1.0-dev libdbus-1-dev libpulse-dev ffmpeg
-blood test --skip-tag gpu --skip-tag windows
+blood test --skip-tag gpu --skip-tag windows --skip-tag macos
 bash tools/linux/package.sh
 ```
 
