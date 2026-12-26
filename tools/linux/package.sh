@@ -10,12 +10,16 @@ trap 'rm -r "$work"' EXIT
 mkdir -p dist
 
 exe="$work/bloodsnap"
+cli="$work/bsnap"
 # Packed relocations would need glibc 2.36, and Ubuntu 22.04 has 2.35. Blood's default processor is x86-64-v3, which has AVX.
-BLOOD_CPU=x86-64 BLOOD_NO_RELR=1 blood build bloodsnap.main -o "$exe"
-[ "$(objdump -d "$exe" | grep -c '%ymm')" = 0 ]
+export BLOOD_CPU=x86-64 BLOOD_NO_RELR=1
+blood build bloodsnap.main -o "$exe"
+blood build bsnap.main -o "$cli"
+for program in "$exe" "$cli"; do [ "$(objdump -d "$program" | grep -c '%ymm')" = 0 ]; done
 
 deb="$work/deb"
 install -Dm755 "$exe" "$deb/usr/bin/bloodsnap"
+install -Dm755 "$cli" "$deb/usr/bin/bsnap"
 install -Dm644 tools/linux/bloodsnap.desktop "$deb/usr/share/applications/bloodsnap.desktop"
 install -Dm644 assets/bloodsnap.svg "$deb/usr/share/icons/hicolor/scalable/apps/bloodsnap.svg"
 install -Dm644 LICENSE "$deb/usr/share/doc/bloodsnap/copyright"
@@ -33,12 +37,13 @@ Depends: libc6 (>= 2.34), libx11-6, libx11-xcb1, libxcb1, libxext6, libxrandr2, 
 Description: Screenshots and screen recording for X11
  Press Print Screen, drag, and the picture is on your clipboard.
  Press Ctrl+Print Screen to mark it up or to record the screen.
+ The bsnap command does it for scripts and AI agents.
 EOF
 dpkg-deb --root-owner-group --build "$deb" "dist/bloodsnap_${version}_amd64.deb"
 
 name="bloodsnap-$version-linux-x86_64"
 mkdir "$work/$name"
-install -m755 "$exe" "$work/$name/bloodsnap"
+install -m755 "$exe" "$cli" "$work/$name/"
 install -m644 tools/linux/bloodsnap.desktop assets/bloodsnap.svg LICENSE "$work/$name/"
 tar -C "$work" --owner=0 --group=0 -czf "dist/$name.tar.gz" "$name"
 ls -l dist
