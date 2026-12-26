@@ -49,7 +49,7 @@ Everything works in an X11 session. On Wayland, which is the default session on 
 - Recording doesn't work yet, and you can't pick a window with a click. Drag over it instead.
 - Fractional scaling, such as 125%, doesn't work. Use 100% or 200%.
 
-In these cases, and on other Wayland desktops, Bloodsnap says what to do. For everything else, choose an X11 or Xorg session on the login screen if your desktop still has one.
+Bloodsnap says what to do when a picture or a recording can't work, and also on other Wayland desktops. For everything else, choose an X11 or Xorg session on the login screen if your desktop still has one.
 
 There is no Linux release yet. Every CI run has a `.deb` and a `.tar.gz` in its `bloodsnap-linux` artifact, or you can [build it](#build).
 
@@ -57,7 +57,7 @@ There is no Linux release yet. Every CI run has a `.deb` and a `.tar.gz` in its 
 - The `.tar.gz` is for other systems with glibc 2.34 or newer, such as Fedora. It needs libX11, libX11-xcb, libxcb, libXext, libXrandr, libXfixes, libXcomposite, libXi, cairo, pango with pangocairo, GLib, D-Bus and libpulse, which most desktops have.
 - Recording needs the `ffmpeg` program. The `.deb` installs it for you. It encodes on an NVIDIA card, or on an AMD or Intel one through VAAPI (not tested on a real card yet), and on the processor if that doesn't work. HEVC needs one of those cards or an `ffmpeg` with libx265; without them, recordings are H.264.
 
-Most Linux desktops use Print Screen themselves. Bloodsnap then takes the next free key, such as `Ctrl+Shift+PrtSc`, and tells you which. To use Print Screen, turn it off in your desktop first (in GNOME: Settings > Keyboard > View and Customize Shortcuts > Screenshots), then pick it in Bloodsnap's settings.
+Most Linux desktops use Print Screen themselves. In an X11 session, Bloodsnap then takes the next free key, such as `Ctrl+Shift+PrtSc`, and tells you which. To use Print Screen, turn it off in your desktop first (in GNOME: Settings > Keyboard > View and Customize Shortcuts > Screenshots), then pick it in Bloodsnap's settings.
 
 Plain GNOME shows no tray icons without the AppIndicator extension. Right-click Bloodsnap in the dash or the app list instead: its menu takes a screenshot, starts a recording, opens the settings or quits. The `.deb` adds that entry for you.
 

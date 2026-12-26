@@ -108,6 +108,7 @@ pub fn wait_for(ms: i32, also: i32) needs { Eventful } {
 }
 
 pub fn rest(also: i32) needs { Eventful } {
+    offer_shortcuts()
     let before = ticks()
     wait_for(IDLE_AFTER, also)
     if ticks() - before < IDLE_AFTER.to_i64() * 10_000 { return }

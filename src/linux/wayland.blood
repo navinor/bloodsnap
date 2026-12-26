@@ -13,12 +13,14 @@ const FROM_PAGER: i64 = 2
 const POINTER_TRIES: i32 = 20
 const FOCUS_US: u32 = 300_000
 const SESSION_MS: i64 = 3000
+const LOOKUP_MS: i32 = 3000
+const APP: str = "io.github.navinor.bloodsnap"
 const SHORTCUTS: std.ffi.CStr = c"org.freedesktop.portal.GlobalShortcuts"
 const QUICK: str = "quick-copy"
 const PRINT: settings.Shortcut = settings.Shortcut { mods: 0, key: settings.PRINT_SCREEN }
 
 pub fn portal_picture(area: geo.Rect) -> u64 needs { Running, Bus, std.sys.Fs } fails { os.Failed } {
-    let path = portal_file()?
+    let path = if has_answer() { portal_file()? } else { "" }
     if path.is_empty() { path = portal_file_with_focus()? }
     if path.is_empty() { fail os.Failed { what: "GNOME didn't allow the picture. Start Bloodsnap from the app menu, turn on Screenshots for it in Settings > Apps, and try again", code: 0 } }
     let at = heap_text(path)
@@ -32,12 +34,40 @@ pub fn portal_picture(area: geo.Rect) -> u64 needs { Running, Bus, std.sys.Fs } 
     if Cairo.width(whole) != root.w || Cairo.height(whole) != root.h {
         fail os.Failed { what: "Bloodsnap can't take exact pictures while GNOME scales a screen in fractions. In Settings > Displays, set the scale of every screen to 100%, or turn off Fractional Scaling if it is there", code: 0 }
     }
+    if geo.intersect(area, root) != area { fail os.Failed { what: "That screen is gone", code: 0 } }
     let out = new_image(area.w, area.h, RGB)?
     copy_part(out, 0, 0, whole, area)
     out
 }
 
-/// GNOME only lets the app that has the focus ask for a permission, and only a normal window counts: https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/48.0/js/ui/accessDialog.js#L167
+/// Whether the person has answered GNOME's question before. Portals before 1.20 store it without a name.
+priv fn has_answer() -> bool needs { Bus } {
+    let c = open_bus()
+    if c == 0 { return false }
+    defer close_bus(c)
+    let m = Dbus.call(c"org.freedesktop.impl.portal.PermissionStore", c"/org/freedesktop/impl/portal/PermissionStore", c"org.freedesktop.impl.portal.PermissionStore", c"Lookup")
+    let i = Cursor {}
+    Dbus.writer(m, mut i)
+    put_string(mut i, "screenshot")
+    put_string(mut i, "screenshot")
+    let answer = Dbus.ask(c, m, LOOKUP_MS, 0)
+    Dbus.drop_message(m)
+    if answer == 0 { return false }
+    defer Dbus.drop_message(answer)
+    let _ = Dbus.reader(answer, mut i)
+    let list = Cursor {}
+    Dbus.enter(mut i, mut list)
+    while Dbus.arg_type(mut list) == ENTRY {
+        let pair = Cursor {}
+        Dbus.enter(mut list, mut pair)
+        let name = text_arg(mut pair)
+        if name.is_empty() || name == APP { return true }
+        let _ = Dbus.next(mut list)
+    }
+    false
+}
+
+/// GNOME only lets the app that has the focus ask for a permission, only a normal window counts, and GNOME 48 never answers if nothing has the focus: https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/48.0/js/ui/accessDialog.js#L167
 priv fn portal_file_with_focus() -> str needs { Running, Bus } fails { os.Failed } {
     let p = open_pane(geo.Rect { x: 0, y: 0, w: 1, h: 1 }, false)?
     defer close_pane(p)
@@ -73,7 +103,7 @@ priv fn open_portal() -> u64 needs { Bus } {
     let c = open_bus()
     if c == 0 { return 0 }
     let _ = ask_portal(c, c"org.freedesktop.host.portal.Registry", c"Register") { mut i =>
-        put_string(mut i, "io.github.navinor.bloodsnap")
+        put_string(mut i, APP)
         inside(mut i, ARRAY, "{sv}") { mut _ => {} }
     }
     c
@@ -134,7 +164,7 @@ priv fn text_in(answer: u64, wanted: str) -> str needs { Bus } {
     text_arg(mut value)
 }
 
-/// Offers our two shortcuts to the desktop, which asks the person the first time and remembers the answer.
+/// Prepares our two shortcuts for `offer_shortcuts`.
 pub fn bind_shortcuts(v: settings.Values) needs { Eventful, std.sys.Env } {
     let c = open_portal()
     if c == 0 { return }
@@ -150,17 +180,29 @@ pub fn bind_shortcuts(v: settings.Values) needs { Eventful, std.sys.Env } {
         return
     }
     let wanted = if v.quick_key == PRINT { settings.move_key(v, PRINT) ?? v } else { v }
-    let _ = ask_portal(c, SHORTCUTS, c"BindShortcuts") { mut i =>
-        put_text(mut i, PATH, session)
+    let s = Memory.get()
+    s.portal = c
+    s.unasked = heap_text(session)
+    s.quick = wanted.quick_key
+    s.full = wanted.full_key
+    Memory.set(s)
+}
+
+/// The desktop asks the person the first time and remembers the answer. The question takes the keyboard, so a picture that is being taken comes first.
+pub fn offer_shortcuts() needs { Eventful } {
+    let s = Memory.get()
+    if s.unasked == 0 { return }
+    let _ = ask_portal(s.portal, SHORTCUTS, c"BindShortcuts") { mut i =>
+        put_text(mut i, PATH, text_at(s.unasked))
         inside(mut i, ARRAY, "(sa{sv})") { mut list =>
-            put_shortcut(mut list, QUICK, "Quick copy", wanted.quick_key)
-            put_shortcut(mut list, "full-capture", "Full capture", wanted.full_key)
+            put_shortcut(mut list, QUICK, "Quick copy", s.quick)
+            put_shortcut(mut list, "full-capture", "Full capture", s.full)
         }
         put_string(mut i, "")
         inside(mut i, ARRAY, "{sv}") { mut _ => {} }
     }
-    let s = Memory.get()
-    s.portal = c
+    C.free(s.unasked)
+    s.unasked = 0
     Memory.set(s)
 }
 
@@ -184,10 +226,11 @@ priv fn put_named(mut list: Cursor, name: str, text: str) needs { Bus } {
 
 /// Hears the shortcuts, and whether the desktop took them.
 pub fn read_portal(c: u64) needs { Eventful } {
-    let _ = Dbus.read_write(c, 0)
-    while true {
+    let ended = Dbus.read_write(c, 0) == 0
+    let refused = false
+    while !refused {
         let m = Dbus.pop(c)
-        if m == 0 { return }
+        if m == 0 { break }
         let i = Cursor {}
         let _ = Dbus.reader(m, mut i)
         if is_signal(m, "Activated") {
@@ -195,24 +238,24 @@ pub fn read_portal(c: u64) needs { Eventful } {
             Memory.push(.Shortcut { quick: text_arg(mut i) == QUICK, keys: settings.Shortcut { mods: 0, key: 0 } })
         }
         // The number is random in GNOME 48, but only an accepted request has the list: https://gitlab.gnome.org/GNOME/xdg-desktop-portal-gnome/-/blob/48.0/src/globalshortcuts.c#L498
-        let refused = Dbus.kind(m) == ERROR || (is_signal(m, "Response") && value_in(m, "shortcuts").is_none())
+        refused = Dbus.kind(m) == ERROR || (is_signal(m, "Response") && value_in(m, "shortcuts").is_none())
+        ended = ended || is_signal(m, "Closed")
         Dbus.drop_message(m)
-        if refused {
-            let s = Memory.get()
-            s.portal = 0
-            Memory.set(s)
-            close_bus(c)
-            alert(shortcut_help())
-            return
-        }
     }
+    if !refused && !ended { return }
+    let s = Memory.get()
+    s.portal = 0
+    s.unasked = 0
+    Memory.set(s)
+    close_bus(c)
+    if refused { alert(shortcut_help()) }
 }
 
 pub fn shortcut_help() -> str needs { Memory, std.Unsafe } {
     let s = Memory.get()
     if s.portal != 0 { return "GNOME keeps Bloodsnap's shortcuts. Change them in Settings > Apps > Bloodsnap > Global Shortcuts." }
     let path = text_at(s.own_path)
-    "On this desktop, only you can give Bloodsnap a shortcut. In Settings > Keyboard > View and Customize Shortcuts > Custom Shortcuts, add these commands:\n\nQuick copy:   $path --copy\nFull capture:   $path --screenshot"
+    "On this desktop, only you can give Bloodsnap a shortcut. In Settings > Keyboard > View and Customize Shortcuts > Custom Shortcuts, add these commands:\n\nQuick copy:   '$path' --copy\nFull capture:   '$path' --screenshot"
 }
 
 /// XWayland only knows where the pointer is while it is over one of its windows, so an invisible one covers the screen for a moment.
