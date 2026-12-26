@@ -195,6 +195,8 @@ pub service Clipboard {
     fn encode_png(pixels: Vec<u8>, w: i32, h: i32, deep: bool) -> Vec<u8> fails { Failed }
     fn copy_image(owner: Option<Surface>, image: output.Image) fails { Failed }
     fn copy_file(owner: Option<Surface>, path: str) -> bool
+    /// The file on the clipboard, on systems where a copied file has to outlive the app that copied it.
+    fn copied_file() -> str { "" }
 }
 
 pub service Worker {

@@ -88,10 +88,11 @@ priv fn run() needs { app.Running, std.sys.Env } fails { os.Failed } {
         return
     }
     let .Some(instance) = os.Desktop.start(false)? else { return }
-    let _ = output.cleanup_other_temp("")
+    let clipboard_file = output.copied_temp()
+    let _ = output.cleanup_other_temp(clipboard_file)
     let settings_path = output.app_dir("settings.ini")?
     let g = os.Gpu.open()?
-    let a = app.App { g, settings: settings.load(settings_path), settings_path, tray: os.Desktop.open_tray(instance)?, delegate_record: true }
+    let a = app.App { g, settings: settings.load(settings_path), settings_path, clipboard_file, tray: os.Desktop.open_tray(instance)?, delegate_record: true }
     let child: Option<worker.Child> = .None
     app.start_shortcuts(mut a, std.sys.Env.var("XDG_CURRENT_DESKTOP") ?? "")
     let running = true
@@ -113,7 +114,7 @@ priv fn run() needs { app.Running, std.sys.Env } fails { os.Failed } {
             os.Worker.kill(c.process)
             let _ = os.Worker.wait_exit(c.process, 1000)
         }
-        let _ = c.collect()
+        worker.apply_outcome(mut a, c.collect())
     }
     app.close(mut a)
     let _ = output.cleanup_other_temp(a.clipboard_file)

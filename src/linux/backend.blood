@@ -162,6 +162,7 @@ pub layer os.Clipboard.Linux: os.Clipboard needs { Memory, Xlib, Cairo, PngCallb
         if Memory.get().is_session && hand_over(path) { return true }
         copy_bytes(std.bytes.of_str(path), true)
     }
+    fn copied_file() -> str { copied_file() }
 }
 
 pub layer os.Video.Linux: os.Video needs { Memory, Processes, Painting, std.sys.Env, std.sys.Fs } {
