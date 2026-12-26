@@ -529,7 +529,9 @@ test "a region cut out by macOS has the same pixels as a copied one, and is blac
             for d in displays() {
                 let s = d.scale.round().to_i32()
                 let r = geo.Rect { x: 90 * s, y: 110 * s, w: 420 * s, h: 400 * s }
-                let session = os.Screen.start(g, .Monitor(d.id.to_u64()), false)?
+                let started = try os.Screen.start(g, .Monitor(d.id.to_u64()), false)
+                if started is .Err(e) { std.sys.Stdio.eprintln("${e.what}, code ${e.code}") }
+                let session = started?
                 let until = ticks() + 10 * SECOND
                 let copied: Vec<u8> = []
                 while copied.is_empty() {
@@ -588,7 +590,9 @@ test "a recording that ends with a picture but before its first frame closes wit
             let g = os.Gpu.open()?
             let path = "${dir.path()}/clip.mp4"
             let d = displays()[0]
-            let r = record.start(g, .Monitor(d.id.to_u64()), geo.Rect { x: 200, y: 240, w: 400, h: 300 }, path, settings.Values {})?
+            let started = try record.start(g, .Monitor(d.id.to_u64()), geo.Rect { x: 200, y: 240, w: 400, h: 300 }, path, settings.Values {})
+            if started is .Err(e) { std.sys.Stdio.eprintln("${e.what}, code ${e.code}") }
+            let r = started?
             let until = ticks() + 10 * SECOND
             while r.latest == 0 {
                 assert ticks() < until

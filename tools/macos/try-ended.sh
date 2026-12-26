@@ -4,7 +4,7 @@
 source "$(dirname "$0")/checks.sh"
 display=$4
 
-# Name, seconds of pause, how much longer than the clock the video can be, and what ends the recording.
+# Name, seconds of pause, how long macOS can take to end the recording, and what ends it.
 record() {
   "$driver" scene 100 120 400 300 moving &
   scene=$!
@@ -21,9 +21,8 @@ record() {
     pause=$(drive now)
     sleep "$2"
   fi
-  "${@:4}" || fail "$* did not work"
   ended=$(drive now)
-  [ "$2" = 0 ] || paused=$(echo "$ended - $pause" | bc)
+  "${@:4}" || fail "$* did not work"
   # The clip editor is as wide as the display. A stop that macOS never answers would take five seconds.
   until drive windows | grep -q "^Bloodsnap level 1000 .*Width = 1[0-9][0-9][0-9];" || [ "$(echo "$(drive now) > $ended + 12" | bc)" = 1 ]; do sleep 0.1; done
   within "seconds until the clip editor after $1" "$(echo "$(drive now) - $ended" | bc)" 0 "$(echo "$3 + 4" | bc)"
@@ -35,9 +34,13 @@ record() {
   drive key 8 cmd
   sleep 3
   cp "$(copied)" "$out/$1.mp4" || fail "no video after $1"
-  time=$(echo "$ended - $began - 3 - $paused" | bc)
-  echo "$1: $time s between start and end"
-  film "$1" "$out/$1.mp4" 798x598 "$(echo "$time - 1" | bc)" "$(echo "$time + $3" | bc)"
+  [ "$2" = 0 ] && pause=$ended
+  film "$1" "$out/$1.mp4" 798x598 1 60
+  first=$(moment "$first" "$(echo "$pause - $length" | bc)")
+  last=$(moment "$last" "$pause")
+  within "$1: seconds from the bar to the first picture" "$(echo "$first - $began" | bc)" 2.5 10
+  within "$1: seconds from the last picture to the end" "$(echo "$pause - $last" | bc)" "-$3" 1
+  within "$1: seconds in the video after its last picture" "$(echo "$length - $last + $first" | bc)" -0.3 "$(echo "$3 + 0.3" | bc)"
   kill $pid $scene
   wait $pid $scene
 }
