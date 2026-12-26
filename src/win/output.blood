@@ -112,8 +112,6 @@ pub fn file_list(path: str) -> u64 needs { win.Api, std.Unsafe } {
     std.ffi.MutPtr.from_raw<DropFiles>(at).write(DropFiles {})
     for i in 0..wide.len() { std.ffi.MutPtr.from_raw<u16>(at + 20).write_at(i, wide[i]) }
     std.ffi.MutPtr.from_raw<u16>(at + 20).write_at(wide.len(), 0)
-    let nul: [u8; 2] = [0; 2]
-    win.Api.copy_out(at + 20 + bytes, nul, 2)
     let _ = win.Api.global_unlock(mem)
     mem
 }
@@ -128,7 +126,7 @@ pub fn copied_file() -> str needs { win.Api } {
     let tries: u64 = 0
     while win.Api.open_clipboard(0) == 0 {
         tries += 1
-        if tries > 40 { return "" }
+        if tries > 400 { return "" }
         win.Api.sleep(5)
     }
     let list = win.Api.get_clipboard(15)
