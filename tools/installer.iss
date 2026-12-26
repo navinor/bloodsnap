@@ -37,6 +37,10 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 Filename: "{app}\bloodsnap.exe"; Description: "Start Bloodsnap"; Flags: nowait postinstall skipifsilent
 
 [Code]
+const
+  // Not Inno's own previous data: that is one for all folders, and each uninstaller deletes it.
+  OwnKey = 'Software\Bloodsnap';
+
 var
   // The exact text that setup added to PATH, with its semicolon.
   PathEntry: String;
@@ -88,22 +92,40 @@ begin
   if RegWriteStringValue(HKCU, 'Environment', 'Path', Path + Entry) then PathEntry := Entry;
 end;
 
-procedure CurStepChanged(CurStep: TSetupStep);
+procedure LoadEntry;
 begin
-  // Setup deletes what the last one stored before it calls RegisterPreviousData.
-  if CurStep = ssInstall then PathEntry := GetPreviousData('PathEntry', '');
+  if not RegQueryStringValue(HKCU, OwnKey, 'PathEntry', PathEntry) then PathEntry := '';
 end;
 
-procedure RegisterPreviousData(PreviousDataKey: Integer);
+procedure SaveEntry;
 begin
-  if CompareText(EntryFolder, ExpandConstant('{app}')) <> 0 then RemoveEntry;
+  if PathEntry <> '' then
+    RegWriteStringValue(HKCU, OwnKey, 'PathEntry', PathEntry)
+  else begin
+    RegDeleteValue(HKCU, OwnKey, 'PathEntry');
+    RegDeleteKeyIfEmpty(HKCU, OwnKey);
+  end;
+end;
+
+function IsEntryOurs: Boolean;
+begin
+  Result := CompareText(EntryFolder, ExpandConstant('{app}')) = 0;
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep <> ssPostInstall then exit;
+  LoadEntry;
+  if not WizardIsTaskSelected('path') or not IsEntryOurs then RemoveEntry;
   if WizardIsTaskSelected('path') then AddEntry;
-  SetPreviousData(PreviousDataKey, 'PathEntry', PathEntry);
+  SaveEntry;
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
   if CurUninstallStep <> usUninstall then exit;
-  PathEntry := GetPreviousData('PathEntry', '');
+  LoadEntry;
+  if not IsEntryOurs then exit;
   RemoveEntry;
+  SaveEntry;
 end;

@@ -307,7 +307,7 @@ priv fn make_film(r: Request) needs { app.Running, std.sys.Signals, std.sys.Stdi
     let place = find(r.target)?
     let path = if r.out.is_empty() { output.new_path(true)? } else { full_path(r.out)? }
     let part = part_of(path, "mp4")
-    let w = std.sys.Signals.open([.Int, .Term, .Hup])?
+    let w = std.sys.Signals.open([.Int, .Term, .Hup, .Quit])?
     defer { std.sys.Signals.close(move w) ?? () }
     defer remove_quiet(part)
     let g = os.Gpu.open()?
