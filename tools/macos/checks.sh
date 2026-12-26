@@ -1,7 +1,7 @@
 # Shared by the try-*.sh scripts, which get the app, a folder for their results and the test driver.
 # A failed check or a failed use of the driver fails the script, but the rest still runs, because runners are scarce.
 set -uo pipefail
-[ -n "${CI:-}" ] || { echo "This empties your recordings folder and the clipboard, and fills the disk. It only runs on a CI machine." >&2; exit 1; }
+[ "${RUNNER_ENVIRONMENT:-}" = github-hosted ] || { echo "This empties your recordings folder and the clipboard, and fills the disk. It only runs on a machine from GitHub." >&2; exit 1; }
 app=$1 out=$2 driver=$3
 support="$HOME/Library/Application Support/Bloodsnap"
 settings="$support/settings.ini"

@@ -4,10 +4,11 @@
 # The median of the app has to reach 80 % of the median of the bare capture. A virtual Mac's encoder is slow and uneven.
 source "$(dirname "$0")/checks.sh"
 
-rate() { awk -v n="$1" -v s="$2" 'BEGIN { printf "%.2f\n", n / s }'; }
+rate() { awk -v n="$1" -v s="$2" 'BEGIN { printf "%.6f\n", n / s }'; }
+short() { printf "%.2f" "$1"; }
 bare() {
   read -r frames different span < <(drive probe 4 60 "$out/bare-$1.mp4")
-  echo "bare capture with an encoder, $1: $(rate "$different" "$span") new pictures a second, $(rate "$frames" "$span") in all"
+  echo "bare capture with an encoder, $1: $(short "$(rate "$different" "$span")") new pictures a second, $(short "$(rate "$frames" "$span")") in all"
   rate "$different" "$span" >> "$out/bare.txt"
 }
 app() {
@@ -20,7 +21,7 @@ app() {
   sleep 3
   cp "$support/temp"/Recording*.mp4 "$out/app-$1.mp4" || fail "there is no recording"
   recorded "the app, $1" "$out/app-$1.mp4" 400x300
-  echo "the app, $1: $(rate "$different" "$length") new pictures a second, $(rate "$frames" "$length") in all"
+  echo "the app, $1: $(short "$(rate "$different" "$length")") new pictures a second, $(short "$(rate "$frames" "$length")") in all"
   rate "$different" "$length" >> "$out/app-rate.txt"
   drive key 53
   sleep 0.5
@@ -32,6 +33,6 @@ start_app
 for i in 1 2 3 4 5; do
   if [ $((i % 2)) = 1 ]; then bare $i; app $i; else app $i; bare $i; fi
 done
-echo "medians: the app $(median app-rate), the bare capture with an encoder $(median bare)"
+echo "medians: the app $(short "$(median app-rate)"), the bare capture with an encoder $(short "$(median bare)")"
 within "the app's median as a part of the bare one" "$(rate "$(median app-rate)" "$(median bare)")" 0.8 9
 finish
