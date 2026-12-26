@@ -322,7 +322,9 @@ def asks_for_screen():
 
 
 def bar():
-    return next((w for w in windows() if 200 < w[0] < 400 and w[1] < 100), None)
+    """The recording bar has no name, so its size tells."""
+    found = re.findall(r"(0x[0-9a-f]+) .* (\d+)x(\d+)\+-?\d+\+-?\d+\s+\+(-?\d+)\+(-?\d+)", text("xwininfo", "-root", "-tree"))
+    return next((f for f in found if 200 < int(f[1]) < 400 and 40 < int(f[2]) < 100 and "IsViewable" in text("xwininfo", "-id", f[0])), None)
 
 
 def videos():
@@ -352,19 +354,19 @@ def region():
     start_quietly()
     move(1000, 700)
     time.sleep(0.5)
-    before = crop(shot("before"), 200, 80, 600, 400, "before")
+    screen = shot("before")
     check("GNOME asks for the screen", record_region())
     time.sleep(1.5)
     shot("asked")
-    check("and our windows make room", not windows(), windows())
+    check("and our windows make room", not windows() and not bar(), f"{windows()} {bar()}")
     click(925, 189)
-    check("the bar comes back for the countdown", wait_until(bar), windows())
+    check("the bar comes back for the countdown", wait_until(bar), bar())
+    began = time.time() + 3
     move(1000, 700)
-    time.sleep(1)
+    time.sleep(0.5)
     shot("countdown")
-    time.sleep(2.6)
+    time.sleep(3)
     shot("recording")
-    began = time.time() - 0.6
     time.sleep(3)
     for i in range(20):
         move(300 + i * 15, 300)
@@ -372,7 +374,7 @@ def region():
     move(1000, 700)
     time.sleep(1)
     again("--copy")
-    took = time.time() - began - 0.4
+    took = time.time() - 0.4 - began
     check("the shortcut stops it and opens the trim window", wait_until(overlay), windows())
     time.sleep(1)
     shot("trim")
@@ -382,8 +384,9 @@ def region():
     check("it has the region's size", (stream["width"], stream["height"]) == (600, 400), stream)
     check("and the right length", abs(length - took) < 1, f"{length:.2f} s, about {took:.2f} s went by")
     check("and every frame", abs(int(stream["nb_read_frames"]) - length * 60) < 6, stream)
+    before = crop(screen, 200, 80, 600, 400, "before")
     first, last = likeness(video, ["-ss", "0"], before, "first"), likeness(video, ["-sseof", "-0.3"], before, "last")
-    check("the first and the last frame show the region", first < 0.02 and last < 0.02, f"{first:.4f} {last:.4f}")
+    check("the first and the last frame show the region", first < 0.01 and last < 0.01, f"{first:.4f} {last:.4f}")
     moved = likeness(video, ["-ss", str(length - 2)], before, "moved")
     print("DIAG pointer", moved, flush=True)
     keys("Escape")
