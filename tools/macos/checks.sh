@@ -13,7 +13,12 @@ pbcopy < /dev/null
 trap 'kill $(jobs -p) 2> /dev/null; pkill -f record-session' EXIT
 
 fail() { echo "FAILED: $1" | tee -a "$out/failed.txt" >&2; }
-drive() { "$driver" "$@" || fail "drive $*"; }
+drive() {
+  "$driver" "$@" && return
+  fail "drive $*"
+  # Where the app is then says why its overlay is missing.
+  [ "$1" != await ] || for p in $(pgrep -x bloodsnap); do sudo sample "$p" 1 -file "$out/no-overlay-$p.txt" > /dev/null; done
+}
 same() { if [ "$2" = "$3" ]; then echo "ok: $1 is $2"; else fail "$1 is '$2', not '$3'"; fi; }
 within() {
   if awk -v n="$2" -v low="$3" -v high="$4" 'BEGIN { exit !(n != "" && n + 0 >= low && n + 0 <= high) }'; then echo "ok: $1 is $2"
@@ -29,7 +34,7 @@ windows() { drive windows | grep -c "^Bloodsnap level $1 "; }
 # A recording can have fewer frames than that, because the app leaves some out when the encoder is slow.
 film() {
   local rate=${6:-60}
-  read -r size length frames different peak codec still < <(drive movie "$2" "${2%.mp4}")
+  read -r size length frames different peak codec still first last < <(drive movie "$2" "${2%.mp4}")
   [ -n "$size" ] || return
   echo "$1: $codec, size $size, $length s, $frames frames, $different of them new, sound peak $peak"
   same "$1 size" "$size" "$3"
@@ -40,16 +45,26 @@ film() {
 # An export has every frame.
 complete() { within "$1 frames without a gap" "$frames" "$(echo "$length * 60 - 6" | bc)" "$(echo "$length * 60 + 6" | bc)"; }
 
-# Start and stop a recording with a use of the driver, and remember when.
-begin() { drive "$@"; began=$(drive now) paused=0; }
+# Start and stop a recording with a use of the driver, and remember when. The app counts down from 3 when its bar is on the screen.
+begin() {
+  "$driver" bar > "$out/bar.txt" &
+  local waiting=$!
+  drive "$@"
+  wait $waiting || fail "no bar"
+  began=$(cat "$out/bar.txt") paused=0
+}
 end() { drive "$@"; ended=$(drive now); }
-# The recorder needs a moment to start, and then counts down from 3. Everything after that has to be in the video.
+# When the moving bar of the test window was at a place, nearest to a time.
+moment() { awk -v at="$1" -v near="$2" 'BEGIN { d = (at / 100 - near) % 4; if (d < -2) d += 4; if (d >= 2) d -= 4; printf "%.3f", near + d }'; }
+# A slow start of the capture makes the countdown longer. Everything from the first picture on has to be in the video.
 # Name, file, size, frames a second, and the longest time in which the moving test window may stand still.
 recorded() {
-  local time
-  time=$(echo "$ended - $began - 3 - $paused" | bc)
-  echo "$1: $time s between start and stop"
-  film "$1" "$2" "$3" "$(echo "$time - 1" | bc)" "$(echo "$time + 0.3" | bc)" "${4:-60}"
+  local start
+  film "$1" "$2" "$3" 1 60 "${4:-60}"
+  start=$(echo "$began + 3" | bc)
+  [ "$first" = -1 ] || start=$(moment "$first" "$(echo "$ended - $paused - $length" | bc)")
+  within "$1: seconds from the bar to the first picture" "$(echo "$start - $began" | bc)" 2.5 10
+  within "$1: seconds that are not in the video" "$(echo "$ended - $paused - $start - $length" | bc)" -0.3 1
   within "$1: seconds without a new picture" "$still" 0 "${5:-1}"
 }
 copied() { drive board "$out/none.png" | sed -n 's/^files: \["\(.*\)"\]$/\1/p'; }
