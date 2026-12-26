@@ -19,7 +19,7 @@ jobs:
         os: [macos-26]
         copy: [1]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -65,15 +65,12 @@ jobs:
           bash tools/macos/package.sh
           wait $drive
 
-      - name: Miss an overlay on purpose, without a key press
+      - name: Take the recorded display away again and again
         run: |
-          cat > "$RUNNER_TEMP/miss.sh" <<'END'
-          source tools/macos/checks.sh
-          start_app
-          drive await
-          echo "after the miss: $(ls "$out")"
-          grep -m1 -A25 main-thread "$out"/no-overlay-*.txt | cut -c1-150
-          rm "$out/failed.txt"
-          finish
-          END
-          bash "$RUNNER_TEMP/miss.sh" "$PWD/dist/Bloodsnap.app/Contents/MacOS/bloodsnap" "$PWD/out/miss" "$PWD/drive"
+          clang -fobjc-arc -framework AppKit tools/macos/retina.m -o retina
+          for i in $(seq 10); do
+            ./retina 120 > displays.txt & retina=$!
+            for j in $(seq 30); do grep -q ready displays.txt && break; sleep 0.5; done
+            bash tools/macos/try-late.sh "$PWD/dist/Bloodsnap.app/Contents/MacOS/bloodsnap" "$PWD/out/ended" "$PWD/drive" $retina 2>&1 | sed "s/^/ROUND $i: /"
+            sleep 2
+          done

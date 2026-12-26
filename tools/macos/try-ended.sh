@@ -21,8 +21,9 @@ record() {
     pause=$(drive now)
     sleep "$2"
   fi
-  "${@:4}" || fail "$* did not work"
+  # The driver starts slowly while macOS takes a display away, so it reads the clock before that.
   ended=$(drive now)
+  "${@:4}" || fail "$* did not work"
   [ "$2" = 0 ] || paused=$(echo "$ended - $pause" | bc)
   # The clip editor is as wide as the display. A stop that macOS never answers would take five seconds.
   until drive windows | grep -q "^Bloodsnap level 1000 .*Width = 1[0-9][0-9][0-9];" || [ "$(echo "$(drive now) > $ended + 12" | bc)" = 1 ]; do sleep 0.1; done
