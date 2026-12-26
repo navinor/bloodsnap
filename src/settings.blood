@@ -89,14 +89,25 @@ priv fn parse_shortcut(text: str) -> Option<Shortcut> {
 }
 
 /// The next key to try when the desktop uses `taken` itself, as most Linux desktops do with Print Screen.
-pub fn spare_key(taken: Shortcut, quick: bool) -> Option<Shortcut> {
+/// It never takes the key of the other action.
+priv fn spare_key(taken: Shortcut, quick: bool, other: Shortcut) -> Option<Shortcut> {
     let keys: Vec<Shortcut> = if quick {
         [Shortcut { mods: 0, key: PRINT_SCREEN }, Shortcut { mods: CTRL | SHIFT, key: PRINT_SCREEN }, Shortcut { mods: CTRL | SHIFT, key: 0x31 }]
     } else {
         [Shortcut { mods: CTRL, key: PRINT_SCREEN }, Shortcut { mods: CTRL | SHIFT, key: 0x32 }]
     }
-    for i in 1..keys.len() { if keys[i - 1] == taken { return .Some(keys[i]) } }
+    let found = false
+    for k in keys {
+        if found && k != other { return .Some(k) }
+        if k == taken { found = true }
+    }
     .None
+}
+
+/// Moves the action that uses `taken` to a spare key, if it has one.
+pub fn move_key(v: Values, taken: Shortcut) -> Option<Values> {
+    if taken == v.quick_key { return .Some(Values { quick_key: spare_key(taken, true, v.full_key)?, ..v }) }
+    .Some(Values { full_key: spare_key(taken, false, v.quick_key)?, ..v })
 }
 
 pub fn with_shortcut(v: Values, quick: bool, keys: Shortcut) -> Values {

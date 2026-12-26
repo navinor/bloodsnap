@@ -100,12 +100,18 @@ test "settings accept Windows-style paths" {
     }
 }
 
-test "a spare key follows each default until there is none, and a chosen key has none" {
-    let quick = Shortcut { mods: 0, key: PRINT_SCREEN }
-    let second = spare_key(quick, true)
-    assert second == .Some(Shortcut { mods: CTRL | SHIFT, key: PRINT_SCREEN })
-    assert spare_key(second ?? quick, true) == .Some(Shortcut { mods: CTRL | SHIFT, key: 0x31 })
-    assert spare_key(Shortcut { mods: CTRL | SHIFT, key: 0x31 }, true) == .None
-    assert spare_key(quick, false) == .None && spare_key(Shortcut { mods: ALT, key: 0x70 }, true) == .None
-    for keys in [spare_key(quick, true), spare_key(Shortcut { mods: CTRL, key: PRINT_SCREEN }, false)] { assert is_usable(keys ?? Shortcut { mods: 0, key: 0 }) }
+test "a key the desktop uses moves to the next spare one until there is none, and the other action keeps its key" {
+    let second = Shortcut { mods: CTRL | SHIFT, key: PRINT_SCREEN }
+    let third = Shortcut { mods: CTRL | SHIFT, key: 0x31 }
+    let v = Values {}
+    let moved = move_key(v, v.quick_key) ?? v
+    assert moved == Values { quick_key: second }
+    assert move_key(moved, second) == .Some(Values { quick_key: third })
+    assert move_key(Values { quick_key: third }, third) == .None
+    assert move_key(v, v.full_key) == .Some(Values { full_key: Shortcut { mods: CTRL | SHIFT, key: 0x32 } })
+    assert is_usable(second) && is_usable(third)
+    let chosen = Values { full_key: second }
+    assert move_key(chosen, v.quick_key) == .Some(Values { quick_key: third, full_key: second })
+    let f9 = Shortcut { mods: 0, key: 0x78 }
+    assert move_key(Values { quick_key: second, full_key: f9 }, f9) == .None
 }
