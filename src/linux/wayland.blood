@@ -3,14 +3,12 @@ namespace linux
 /// GNOME on Wayland: our windows run through XWayland, and the picture of the screen comes from the desktop's portal.
 const PORTAL_MS: i64 = 60_000
 const ERROR: i32 = 3
-const ENTER: i32 = 7
 const CLIENT_MESSAGE: i32 = 33
-const ENTER_EVENTS: i64 = 0x10
 const PAINTED_FIELDS: u64 = 0x2a0a
 const OVERRIDE_FIELD: u64 = 0x200
 const MANAGER_EVENTS: i64 = 0x18_0000
 const FROM_PAGER: i64 = 2
-const POINTER_TRIES: i32 = 20
+const POINTER_TRIES: i32 = 10
 const FOCUS_US: u32 = 300_000
 const SESSION_MS: i64 = 3000
 const LOOKUP_MS: i32 = 3000
@@ -279,20 +277,21 @@ pub fn shortcut_help() -> str needs { Memory, std.Unsafe } {
     "On this desktop, only you can give Bloodsnap a shortcut. In Settings > Keyboard > View and Customize Shortcuts > Custom Shortcuts, add these commands:\n\nQuick copy:   '$path' --copy\nFull capture:   '$path' --screenshot"
 }
 
-/// XWayland only knows where the pointer is while it is over one of its windows, so an invisible one covers the screen for a moment.
+/// XWayland only knows where the pointer is while it is over one of its windows, so an invisible one covers the screen until the pointer has moved, or for 100 ms if it was there already.
 pub fn find_pointer() -> geo.Point needs { Running } {
     let d = Memory.get().x
     let r = window_place(d, d.root)
-    let setup = WindowSetup { events: ENTER_EVENTS, colormap: d.argb_map }
+    let setup = WindowSetup { colormap: d.argb_map }
     let w = X.create_window(d.raw, d.root, 0, 0, r.w.to_u32(), r.h.to_u32(), 0, 32, 1, d.argb, PAINTED_FIELDS, setup)
+    let before = pointer_at(d)
+    let at = before
     let _ = X.map_raised(d.raw, w)
     let _ = X.sync(d.raw, 0)
     for _ in 0..POINTER_TRIES {
-        let e = no_event()
-        if X.typed_event(d.raw, w, ENTER, mut e) != 0 { break }
         let _ = C.sleep(10_000)
+        at = pointer_at(d)
+        if at != before { break }
     }
-    let at = pointer_at(d)
     let _ = X.destroy_window(d.raw, w)
     let _ = X.sync(d.raw, 0)
     at
