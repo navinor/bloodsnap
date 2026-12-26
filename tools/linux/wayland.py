@@ -1,0 +1,435 @@
+"""Drives the real app on GNOME on Wayland, with input through GNOME itself. wayland.sh starts the desktop. Usage: wayland.py OUTDIR PART"""
+import json
+import re
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import dbus
+
+EXE = "/usr/bin/bloodsnap"
+APP = "io.github.navinor.bloodsnap"
+OUT, PART = Path(sys.argv[1]), sys.argv[2]
+HOME = Path.home()
+SCREEN = (1280, 800, 0, 0)
+REMOTE, CAST, DISPLAYS = (f"org.gnome.Mutter.{name}" for name in ("RemoteDesktop", "ScreenCast", "DisplayConfig"))
+KEYS = {"ctrl": 0xFFE3, "shift": 0xFFE1, "alt": 0xFFE9, "Escape": 0xFF1B, "Return": 0xFF0D, "Tab": 0xFF09, "F4": 0xFFC1, "Print": 0xFF61}
+CUSTOM_KEYS = "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/"
+results, app = [], None
+bus = dbus.SessionBus()
+
+
+def sh(*args):
+    return subprocess.run([str(a) for a in args], capture_output=True, timeout=30)
+
+
+def text(*args):
+    return sh(*args).stdout.decode(errors="replace").strip()
+
+
+def check(name, ok, detail=""):
+    results.append(bool(ok))
+    print(f"{'ok  ' if ok else 'FAIL'} {PART}: {name} {detail}", flush=True)
+
+
+def wait_until(test, seconds=8):
+    until = time.time() + seconds
+    while time.time() < until:
+        if test():
+            return True
+        time.sleep(0.05)
+    return False
+
+
+def service(name, path):
+    return bus.get_object(name, path)
+
+
+def shell(code):
+    """Runs JavaScript in GNOME Shell."""
+    return json.loads(service("org.gnome.Shell", "/org/gnome/Shell").Eval(code, dbus_interface="org.gnome.Shell")[1] or "null")
+
+
+def set_scale(wanted):
+    config = dbus.Interface(service(DISPLAYS, "/org/gnome/Mutter/DisplayConfig"), DISPLAYS)
+    serial, monitors, _, _ = config.GetCurrentState()
+    mode = next(m for m in monitors[0][1] if m[6].get("is-current"))
+    scale = min(mode[5], key=lambda s: abs(s - wanted))
+    empty = dbus.Dictionary({}, signature="sv")
+    layout = [(0, 0, scale, dbus.UInt32(0), True, [(monitors[0][0][0], mode[0], empty)])]
+    config.ApplyMonitorsConfig(serial, dbus.UInt32(1), dbus.Array(layout, signature="(iiduba(ssa{sv}))"), empty)
+    time.sleep(2.5)
+
+
+def connect_input():
+    """The pointer moves on a stream of a monitor, so there is one stream for each."""
+    global remote, streams
+    path = service(REMOTE, "/org/gnome/Mutter/RemoteDesktop").CreateSession(dbus_interface=REMOTE)
+    remote = dbus.Interface(service(REMOTE, path), REMOTE + ".Session")
+    session = service(REMOTE, path).Get(REMOTE + ".Session", "SessionId", dbus_interface="org.freedesktop.DBus.Properties")
+    cast = service(CAST, "/org/gnome/Mutter/ScreenCast").CreateSession({"remote-desktop-session-id": session}, dbus_interface=CAST)
+    monitors = service(DISPLAYS, "/org/gnome/Mutter/DisplayConfig").GetCurrentState(dbus_interface=DISPLAYS)[1]
+    streams = [service(CAST, cast).RecordMonitor(m[0][0], dbus.Dictionary({}, signature="sv"), dbus_interface=CAST + ".Session") for m in monitors]
+    remote.Start()
+    time.sleep(0.5)
+
+
+def keys(combination, wait=0.7):
+    codes = [KEYS.get(k) or ord(k) for k in combination.split("+")]
+    for down, order in ((True, codes), (False, codes[::-1])):
+        for code in order:
+            remote.NotifyKeyboardKeysym(dbus.UInt32(code), down)
+            time.sleep(0.03)
+    time.sleep(wait)
+
+
+def move(x, y, monitor=0):
+    remote.NotifyPointerMotionAbsolute(streams[monitor], float(x), float(y))
+    time.sleep(0.06)
+
+
+def button(down):
+    remote.NotifyPointerButton(272, down)
+    time.sleep(0.08)
+
+
+def click(x, y, monitor=0):
+    move(x - 40, y + 8, monitor)
+    move(x - 5, y, monitor)
+    move(x, y, monitor)
+    time.sleep(0.3)
+    button(True)
+    button(False)
+    time.sleep(0.8)
+
+
+def drag(x, y, x2, y2, monitor=0):
+    move(x, y, monitor)
+    button(True)
+    for i in range(1, 7):
+        move(x + (x2 - x) * i // 6, y + (y2 - y) * i // 6, monitor)
+    button(False)
+    time.sleep(0.8)
+
+
+def shot(name):
+    path = OUT / f"{PART}-{name}.png"
+    service("org.gnome.Shell.Screenshot", "/org/gnome/Shell/Screenshot").Screenshot(False, False, str(path), dbus_interface="org.gnome.Shell.Screenshot")
+    return path
+
+
+def crop(path, x, y, w, h, name="crop"):
+    out = HOME / f"{name}.png"
+    sh("convert", path, "-crop", f"{w}x{h}+{x}+{y}", "+repage", out)
+    return out
+
+
+def difference(a, b):
+    found = re.match(r"[\d.e+]+", sh("compare", "-metric", "AE", a, b, "null:").stderr.decode())
+    return int(float(found[0])) if found else -1
+
+
+def size(path):
+    return text("identify", "-format", "%wx%h", path)
+
+
+def pasted(name):
+    """What a Wayland app gets from the clipboard."""
+    path = OUT / f"{PART}-{name}.png"
+    path.write_bytes(sh("timeout", "5", "wl-paste", "-t", "image/png").stdout)
+    return path
+
+
+def windows():
+    """Places of the app's windows, the front one first."""
+    found = re.findall(r'(0x[0-9a-f]+) "Bloodsnap".* (\d+)x(\d+)\+-?\d+\+-?\d+\s+\+(-?\d+)\+(-?\d+)', text("xwininfo", "-root", "-tree"))
+    return [tuple(map(int, f[1:])) for f in found if "IsViewable" in text("xwininfo", "-id", f[0])]
+
+
+def overlay(place=SCREEN):
+    return place in windows()
+
+
+def message():
+    return next((w for w in windows() if 400 < w[0] < 700), None)
+
+
+def message_in_front(picture):
+    """The OK button is where the message has it, so nothing covers it."""
+    if not message():
+        return False
+    x, y = message()[2] + message()[0] - 98, message()[3] + message()[1] - 39
+    red, green = map(int, text("convert", picture, "-format", f"%[fx:int(255*p{{{x},{y}}}.r)] %[fx:int(255*p{{{x},{y}}}.g)]", "info:").split())
+    return red > 230 and green < 140
+
+
+def processes():
+    if app:
+        app.poll()
+    return len(text("pgrep", "-x", "bloodsnap").split())
+
+
+def again(*args):
+    """Starts Bloodsnap once more, as the launcher's menu does."""
+    subprocess.Popen([EXE, *args], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    time.sleep(0.4)
+
+
+def start():
+    global app
+    app = subprocess.Popen([EXE], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def quit_app():
+    again("--quit")
+    wait_until(lambda: app.poll() is not None)
+    time.sleep(0.5)
+
+
+def allow(answer):
+    """Stores the person's answer to GNOME's question. Portals before 1.20 don't know the app's name."""
+    store = service("org.freedesktop.impl.portal.PermissionStore", "/org/freedesktop/impl/portal/PermissionStore")
+    for name in ("", APP):
+        store.SetPermission("screenshot", True, "screenshot", name, [answer], dbus_interface="org.freedesktop.impl.portal.PermissionStore")
+
+
+def asks_for_shortcuts():
+    return shell("global.get_window_actors().some(a => (a.meta_window.get_wm_class() || '').includes('GlobalShortcutsProvider'))")
+
+
+def start_quietly():
+    """Starts it and closes what it has to say about shortcuts."""
+    start()
+    wait_until(lambda: message() or asks_for_shortcuts())
+    time.sleep(1)
+    if asks_for_shortcuts():
+        keys("Escape")
+        wait_until(message)
+    keys("Return")
+    check("Bloodsnap starts", processes() == 1 and not windows())
+
+
+def native_window():
+    """A window of a Wayland app that has the keyboard."""
+    subprocess.Popen(["nautilus", "--new-window"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    time.sleep(4)
+    click(700, 560)
+
+
+def question():
+    """The very first screenshot, before the person has allowed anything."""
+    start_quietly()
+    click(700, 560)
+    again("--screenshot")
+    check("GNOME asks for the permission", wait_until(lambda: shell("Main.modalCount") > 0))
+    time.sleep(1)
+    shot("asked")
+    keys("Tab")
+    keys("Return")
+    check("the overlay opens after it", wait_until(overlay), windows())
+    keys("Escape")
+    check("Esc closes it", not windows())
+    again("--screenshot")
+    check("the next time it doesn't ask", wait_until(overlay))
+    keys("Escape")
+
+
+def refused():
+    allow("no")
+    start_quietly()
+    again("--screenshot")
+    wait_until(message)
+    time.sleep(0.5)
+    check("a refusal gives a message", message_in_front(shot("message")), windows())
+    keys("Return")
+    check("Return closes it", not windows() and processes() == 1)
+
+
+def screenshots(place=SCREEN):
+    monitor, left = (1, place[2]) if place != SCREEN else (0, 0)
+    mine = [HOME / "Screenshot.png", HOME / "Screenshot-9.png"]
+    for path in mine:
+        path.write_bytes(b"mine")
+    allow("yes")
+    start_quietly()
+    good = 0
+    for i in range(10):
+        if i % 2:
+            click(700, 560)
+        move(900, 620, monitor)
+        again("--screenshot")
+        opened = wait_until(lambda: overlay(place))
+        focused = wait_until(lambda: "Bloodsnap" in text("xdotool", "getwindowfocus", "getwindowname"), 3)
+        time.sleep(0.1)
+        keys("Escape")
+        good += opened and focused and not windows()
+    check("ten times over a Wayland app: it opens in place and Esc closes it", good == 10, f"{good} of 10")
+    move(640, 790, monitor)
+    time.sleep(0.5)
+    before = shot("before")
+    again("--screenshot")
+    wait_until(lambda: overlay(place))
+    time.sleep(0.5)
+    drag(200, 80, 799, 479, monitor)
+    editor = shot("editor")
+    keys("ctrl+c", 1)
+    check("Ctrl+C copies and closes", not windows())
+    copy = pasted("copy")
+    check("a Wayland app pastes the exact pixels", difference(crop(before, left + 200, 80, 600, 400), copy) == 0, size(copy))
+    again("--screenshot")
+    wait_until(lambda: overlay(place))
+    drag(200, 80, 799, 479, monitor)
+    click(170, 80 + 152, monitor)
+    click(400, 250, monitor)
+    keys("H", 0.1)
+    keys("i", 0.3)
+    typed = difference(crop(editor, left + 390, 230, 80, 50), crop(shot("text"), left + 390, 230, 80, 50, "typed"))
+    check("the text tool writes", typed > 60, f"{typed} px")
+    while windows():
+        keys("Escape")
+    again("--screenshot")
+    wait_until(lambda: overlay(place))
+    keys("alt+F4", 1)
+    check("Alt+F4 closes the overlay and not the app", not windows() and processes() == 1)
+    quit_app()
+    check("the copy is still there after quitting", difference(copy, pasted("after-quitting")) == 0 and processes() == 1, f"{processes()} running")
+    subprocess.run("echo -n other | wl-copy >/dev/null 2>&1", shell=True)
+    check("the leftover ends when a Wayland app copies", wait_until(lambda: processes() == 0, 3))
+    left_over = sorted(p.name for p in HOME.rglob("*creenshot*.png"))
+    check("the portal's files are gone and other ones are not", left_over == ["Screenshot-9.png", "Screenshot.png"], left_over)
+
+
+def scaled(wanted, works):
+    set_scale(wanted)
+    connect_input()
+    allow("yes")
+    start_quietly()
+    move(5, 795)
+    before = shot("before")
+    again("--screenshot")
+    if works:
+        check("the overlay covers the screen", wait_until(lambda: overlay((2560, 1600, 0, 0))), windows())
+        time.sleep(0.5)
+        drag(200, 200, 499, 399)
+        keys("ctrl+c", 1)
+        copy = pasted("copy")
+        same = [scale for scale in (1, 2) if difference(crop(before, 200 * scale, 200 * scale, *map(int, size(copy).split("x"))), copy) == 0]
+        check("the copy has the exact pixels", same, size(copy))
+    else:
+        wait_until(message)
+        time.sleep(0.5)
+        shot("message")
+        check("it says why it doesn't take a wrong picture", message(), windows())
+
+
+def takes_pictures(quick, full, first=""):
+    keys(quick, 0)
+    check(f"the shortcut for a quick copy opens the overlay{first}", wait_until(overlay))
+    time.sleep(0.5)
+    drag(200, 200, 599, 499)
+    copy = pasted("quick")
+    check("and a drag copies at once", not windows() and size(copy) == "400x300", size(copy))
+    keys(full, 0)
+    check("the shortcut for a full capture opens it", wait_until(overlay))
+    time.sleep(0.5)
+    drag(200, 200, 599, 499)
+    check("and it stays for editing", overlay())
+    while windows():
+        keys("Escape")
+
+
+def explains_in_settings(name):
+    again("--settings")
+    wait_until(overlay)
+    time.sleep(0.6)
+    lit = int(text("convert", crop(shot(f"{name}-settings"), 550, 588, 300, 20), "-threshold", "60%", "-format", "%[fx:int(mean*w*h)]", "info:"))
+    check("the settings say that the desktop keeps the shortcuts", lit > 450, f"{lit} lit pixels")
+    click(700, 598)
+    check("a click says how to change them", message_in_front(shot(f"{name}-help")), windows())
+    keys("Return")
+    while windows():
+        keys("Escape")
+
+
+def custom():
+    """GNOME before 48: the person adds two commands as custom shortcuts."""
+    allow("yes")
+    start()
+    check("a plain start explains the shortcuts", wait_until(message))
+    time.sleep(0.5)
+    shot("start")
+    keys("Return")
+    quit_app()
+    schema = "org.gnome.settings-daemon.plugins.media-keys"
+    for name, binding in (("copy", "<Control><Shift>Print"), ("screenshot", "<Control>Print")):
+        for field, value in (("name", name), ("command", f"{EXE} --{name}"), ("binding", binding)):
+            sh("gsettings", "set", f"{schema}.custom-keybinding:{CUSTOM_KEYS}{name}/", field, value)
+    sh("gsettings", "set", schema, "custom-keybindings", f"['{CUSTOM_KEYS}copy/', '{CUSTOM_KEYS}screenshot/']")
+    subprocess.Popen(["/usr/libexec/gsd-media-keys"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    time.sleep(3)
+    click(700, 560)
+    takes_pictures("ctrl+shift+Print", "ctrl+Print", " and starts Bloodsnap")
+    explains_in_settings("custom")
+    check("one Bloodsnap runs", processes() == 1, processes())
+
+
+def portal():
+    """GNOME 48 and newer: it asks for both shortcuts once."""
+    allow("yes")
+    start()
+    check("GNOME asks for the shortcuts", wait_until(asks_for_shortcuts))
+    time.sleep(1.5)
+    shot("asked")
+    click(843, 308)
+    check("Add closes the question", wait_until(lambda: not asks_for_shortcuts()) and not windows(), windows())
+    click(700, 560)
+    takes_pictures("ctrl+shift+Print", "ctrl+Print")
+    explains_in_settings("portal")
+    quit_app()
+    start()
+    time.sleep(3)
+    check("the next start asks nothing", not asks_for_shortcuts() and not windows(), windows())
+    keys("ctrl+Print", 0)
+    check("and the shortcut works again", wait_until(overlay))
+    keys("Escape")
+    quit_app()
+    keys("ctrl+Print", 1)
+    check("it is free after quitting", not windows())
+
+
+def portal_refused():
+    allow("yes")
+    start()
+    wait_until(asks_for_shortcuts)
+    time.sleep(1.5)
+    keys("Escape")
+    check("a refusal explains the other way", wait_until(message))
+    time.sleep(0.5)
+    shot("message")
+    keys("Return")
+    again("--screenshot")
+    check("and screenshots still work", wait_until(overlay) and processes() == 1)
+    keys("Escape")
+
+
+ALL = {
+    "question": question, "refused": refused, "screenshots": screenshots, "two": lambda: screenshots((1600, 900, 1280, 0)),
+    "double": lambda: scaled(2.0, True), "fraction": lambda: scaled(1.25, False), "custom": custom, "portal": portal, "portal_refused": portal_refused,
+}
+
+
+def main():
+    if PART not in ("double", "fraction"):
+        connect_input()
+        keys("Escape", 1.5)
+        native_window()
+    try:
+        ALL[PART]()
+    finally:
+        shot("end")
+        print(f"{sum(results)} of {len(results)} checks passed", flush=True)
+    sys.exit(not all(results))
+
+
+main()
