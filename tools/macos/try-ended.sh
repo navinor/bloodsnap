@@ -24,7 +24,10 @@ record() {
   "${@:4}" || fail "$* did not work"
   ended=$(drive now)
   [ "$2" = 0 ] || paused=$(echo "$ended - $pause" | bc)
-  sleep 7
+  # The clip editor is as wide as the display. A stop that macOS never answers would take five seconds.
+  until drive windows | grep -q "^Bloodsnap level 1000 .*Width = 1[0-9][0-9][0-9];" || [ "$(echo "$(drive now) > $ended + 12" | bc)" = 1 ]; do sleep 0.1; done
+  within "seconds until the clip editor after $1" "$(echo "$(drive now) - $ended" | bc)" 0 "$(echo "$3 + 4" | bc)"
+  sleep 1
   screencapture -x "$out/$1.png"
   drive windows | grep "^Bloodsnap" | tee "$out/$1-windows.txt"
   same "overlays after $1" "$(windows 1000)" 1
@@ -42,4 +45,4 @@ record service-gone 0 0.3 sudo killall -9 replayd
 record service-gone-in-a-pause 3 0.3 sudo killall -9 replayd
 record display-gone 0 3 kill "$display"
 grep -q "Height = 768.*Width = 1024" "$out/display-gone-windows.txt" || fail "the clip editor does not fit the display that is left"
-finish
+[ ! -e "$out/failed.txt" ]
