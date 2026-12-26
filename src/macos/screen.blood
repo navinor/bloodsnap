@@ -169,5 +169,7 @@ pub layer os.Screen.MacOs: os.Screen needs { Streaming } {
 
     fn newest(s: os.Session, g: os.Device, area: geo.Rect) -> Option<u64> fails { os.Failed } { s.macos.newest(area)? }
 
+    fn has_ended(s: os.Session) -> bool { has_stopped(s.macos.sink) }
+
     fn stop(s: os.Session) { s.macos.stop() }
 }

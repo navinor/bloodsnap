@@ -142,6 +142,8 @@ pub service Screen {
     fn start(g: Device, source: Source, hdr: bool) -> Session fails { Failed }
     fn pace(s: Session, fps: i64)
     fn newest(s: Session, g: Device, area: geo.Rect) -> Option<u64> fails { Failed }
+    /// Whether the system ended the capture, so no new picture will come.
+    fn has_ended(s: Session) -> bool { false }
     fn stop(s: Session)
 }
 

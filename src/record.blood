@@ -203,7 +203,7 @@ pub fn Recorder.toggle_microphone(mut r: Recorder) needs { Recording } fails { o
 }
 
 pub fn Recorder.is_gone(r: Recorder) -> bool needs { os.Screen } {
-    r.source is .Window(h) && !os.Screen.is_open(h)
+    os.Screen.has_ended(r.session) || r.source is .Window(h) && !os.Screen.is_open(h)
 }
 
 priv fn stop_inputs(r: Recorder) needs { Recording } {

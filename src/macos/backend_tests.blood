@@ -472,7 +472,7 @@ test "a start that answers after the wait gave up is stopped once, and one that 
             let ready = new_start(stream)
             stream_started(ready.block, 0)
             assert !ready.gives_up(0)
-            let _ = ready.result("answer", 0)?
+            let _ = Reply { block: ready.block }.result("answer", 0)?
             assert is_stopped.read_at(ENDED) == 0 && Counting.owners(stream) == 1
             release(stream)
         }

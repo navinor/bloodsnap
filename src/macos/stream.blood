@@ -192,16 +192,19 @@ pub fn stream_started(me: u64, error: u64) {
     }
 }
 
-priv fn new_start(stream: u64) -> Reply needs { Streaming } {
+@derive(Copy)
+pub struct Start { block: u64 }
+
+priv fn new_start(stream: u64) -> Start needs { Streaming } {
     let block = new_block(Samples.started().raw(), 6)
     let word = std.ffi.MutPtr.from_raw<u64>(block)
     word.write_at(4, Blocks.semaphore(0))
     word.write_at(STARTING, stream)
-    Reply { block }
+    Start { block }
 }
 
 // Afterwards the answer is either there, or the block deals with it.
-pub fn Reply.gives_up(r: Reply, seconds: i64) -> bool needs { Streaming } {
+pub fn Start.gives_up(r: Start, seconds: i64) -> bool needs { Streaming } {
     let done = std.ffi.Ptr.from_raw<u64>(r.block).read_at(4)
     if Blocks.wait(done, Blocks.deadline(0, seconds * 1_000_000_000)) == 0 { let _ = Blocks.signal(done) }
     Samples.lock(r.block + GUARD * 8)
@@ -221,7 +224,7 @@ priv fn begin_stream(stream: u64, sink: u64, look: u64) needs { Streaming } fail
         Blocks.let_go(r.block)
         fail os.Failed { what: "screen capture timed out", code: TIMED_OUT }
     }
-    let _ = r.result("screen capture", 0)?
+    let _ = Reply { block: r.block }.result("screen capture", 0)?
 }
 
 // Without an answer the stream can still send samples to the sink, so both stay, and its next sample tries to stop it again.
@@ -298,7 +301,6 @@ priv fn Capture.cut_out(c: Capture, area: geo.Rect) needs { Streaming } {
 }
 
 pub fn Capture.newest(c: Capture, area: geo.Rect) -> Option<u64> needs { Streaming } fails { os.Failed } {
-    if has_stopped(c.sink) { fail os.Failed { what: "The screen capture stopped", code: 0 } }
     let list = take_samples(c.sink)
     if list.is_empty() { return .None }
     let pixels = Sharing.sample_image(list[0])

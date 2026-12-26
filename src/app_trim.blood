@@ -2,9 +2,13 @@ namespace app
 
 pub fn open_recorded_clip(mut a: App, done: record.Finished) needs { Running } fails { os.Failed } {
     let c = clip.open_recorded(a.g, done.path, done.w, done.h, done.frames, done.fps, done.strip, done.first_frame)?
-    show_clip(mut a, move c)?
+    // The recorded display can be gone by now. Then this is the one next to it.
+    a.screen = os.Screen.monitor_at(geo.Point { x: a.screen.x + a.screen.w / 2, y: a.screen.y + a.screen.h / 2 }).area
+    a.area = geo.Rect { x: 0, y: 0, w: a.screen.w, h: a.screen.h }
     let s = os.Overlay.open(a.g, a.screen, false)?
     a.overlay = .Some(s)
+    a.scale = os.Overlay.scale(s)
+    show_clip(mut a, move c)?
     a.opened = os.Clock.now() - FADE
     paint(mut a)?
     os.Overlay.show(s)

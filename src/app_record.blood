@@ -114,17 +114,17 @@ pub fn record_buttons(a: App) -> Vec<ui.Action> {
 priv fn record_tick(mut a: App) -> u32 needs { Running } fails { os.Failed, std.sys.IoError } {
     let .Some(held) = a.recorder.take() else { return 0 }
     let r = held
-    let stepped = try r.step(a.g)
-    let time = ui.clock(if r.latest == 0 { 0 } else { r.clock.elapsed(os.Clock.now()) })
-    let wait = std.num.min(r.wait(), 50)
-    let gone = r.is_gone()
-    let source = r.source
-    a.recorder = .Some(r)
-    os.pass(stepped)?
-    if gone {
+    if r.is_gone() {
+        a.recorder = .Some(r)
         stop_recording(mut a)?
         return 0
     }
+    let stepped = try r.step(a.g)
+    let time = ui.clock(if r.latest == 0 { 0 } else { r.clock.elapsed(os.Clock.now()) })
+    let wait = std.num.min(r.wait(), 50)
+    let source = r.source
+    a.recorder = .Some(r)
+    os.pass(stepped)?
     if time != a.time {
         a.time = time
         a.dirty = true
