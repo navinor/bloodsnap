@@ -1,0 +1,65 @@
+namespace linux
+
+@derive(Copy)
+@repr(C)
+pub struct Timespec { s: i64 = 0, ns: i64 = 0 }
+
+@derive(Copy)
+@repr(C)
+pub struct Tm { sec: i32 = 0, min: i32 = 0, hour: i32 = 0, day: i32 = 0, month: i32 = 0, year: i32 = 0, weekday: i32 = 0, yearday: i32 = 0, dst: i32 = 0, offset: i64 = 0, zone: u64 = 0 }
+
+@derive(Copy)
+@repr(C)
+pub struct Watch { fd: i32, events: i16 = READABLE, seen: i16 = 0 }
+
+pub extern service C {
+    fn clock(kind: i32, mut t: Timespec) -> i32 = "clock_gettime"
+    fn local_time(t: Timespec, mut out: Tm) -> u64 = "localtime_r"
+    fn poll(@ptr mut fds: [Watch], n: u64, ms: i32) -> i32 = "poll"
+    fn sleep(us: u32) -> i32 = "usleep"
+    fn copy_in(@ptr mut to: [u8], from: u64, n: u64) -> u64 = "memcpy"
+    fn copy_out(to: u64, @ptr from: [u8], n: u64) -> u64 = "memcpy"
+    fn copy(to: u64, from: u64, n: u64) -> u64 = "memcpy"
+    fn allocate(n: u64, size: u64) -> u64 = "calloc"
+    fn free(p: u64) = "free"
+    fn tune_memory(what: i32, n: i32) -> i32 = "mallopt"
+    fn trim_memory(keep: u64) -> i32 = "malloc_trim"
+    fn signal(which: i32, how: u64) -> u64 = "signal"
+    fn make_fifo(path: u64, mode: u32) -> i32 = "mkfifo"
+    fn open(path: std.ffi.CStr, flags: i32) -> i32 = "open"
+    fn open_at(path: u64, flags: i32) -> i32 = "open"
+    fn read(fd: i32, @ptr mut out: [u8], n: u64) -> i64 = "read"
+    fn read_to(fd: i32, to: u64, n: u64) -> i64 = "read"
+    fn write(fd: i32, @ptr data: [u8], n: u64) -> i64 = "write"
+    fn write_from(fd: i32, data: u64, n: u64) -> i64 = "write"
+    fn close(fd: i32) -> i32 = "close"
+    fn file_of(uri: u64, host: u64, error: u64) -> u64 = "g_filename_from_uri"
+    fn free_text(p: u64) = "g_free"
+    fn set_locale(kind: i32, name: std.ffi.CStr) -> u64 = "setlocale"
+    fn shm_get(key: i32, size: u64, flags: i32) -> i32 = "shmget"
+    fn shm_attach(id: i32, at: u64, flags: i32) -> i64 = "shmat"
+    fn shm_detach(at: u64) -> i32 = "shmdt"
+    fn shm_control(id: i32, command: i32, info: u64) -> i32 = "shmctl"
+}
+
+pub const READABLE: i16 = 1
+const REAL_TIME: i32 = 0
+const MONOTONIC: i32 = 1
+
+pub fn ticks() -> i64 needs { C } {
+    let t = Timespec {}
+    let _ = C.clock(MONOTONIC, mut t)
+    t.s * 10_000_000 + t.ns / 100
+}
+
+pub fn text_at(p: u64) -> str needs { std.Unsafe } {
+    if p == 0 { return "" }
+    let at = std.ffi.Ptr.from_raw<u8>(p)
+    let bytes = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while at.read_at(i) != 0 {
+        bytes.push_byte(at.read_at(i))
+        i += 1
+    }
+    bytes.into_str_lossy()
+}

@@ -1,0 +1,108 @@
+namespace linux
+
+test "every shortcut key the settings can name has one X11 key, and it maps back" {
+    for key in 1u32..256 {
+        if !settings.is_usable(settings.Shortcut { mods: settings.CTRL, key }) { continue }
+        assert sym_of(key) != 0
+        assert key_of(sym_of(key)) == key
+    }
+}
+
+test "modifiers survive the trip to X11, and Caps Lock and Num Lock are ignored" {
+    for mods in 0u32..8 { assert mods_of(mask_of(mods) | 2 | 16) == mods }
+}
+
+test "a copied path is escaped byte by byte" {
+    assert file_uri("/home/me/Screen Recordings/50% ä#1.mp4") == "file:///home/me/Screen%20Recordings/50%25%20%C3%A4%231.mp4"
+}
+
+test "the pictures folder comes from user-dirs.dirs" {
+    let text = "# comment\nXDG_VIDEOS_DIR=\"$$HOME/Videos\"\nXDG_PICTURES_DIR=\"$$HOME/Bilder/\"\n"
+    assert folder_from(text, "/home/me", "XDG_PICTURES_DIR") == .Some("/home/me/Bilder")
+    assert folder_from("XDG_PICTURES_DIR=\"/mnt/photos\"\n", "/home/me", "XDG_PICTURES_DIR") == .Some("/mnt/photos")
+}
+
+test "a folder that was turned off, which is the home folder itself, is not used" {
+    assert folder_from("XDG_PICTURES_DIR=\"$$HOME/\"\n", "/home/me", "XDG_PICTURES_DIR") == .None
+    assert folder_from("", "/home/me", "XDG_PICTURES_DIR") == .None
+}
+
+test "ffprobe's answer gives the video's own rate and length, not the sound's" {
+    let c = parse_clip("codec_type=video\nwidth=600\nheight=400\nr_frame_rate=60/1\nduration=6.600000\ncodec_type=audio\nr_frame_rate=0/0\nduration=6.616000\n")
+    assert c.w == 600 && c.h == 400 && c.fps == 60 && c.length == 66_000_000 && c.has_sound
+    assert parse_clip("codec_type=video\nwidth=2\nheight=2\nr_frame_rate=30000/1001\nduration=1.0\n").fps == 30
+}
+
+test "the graphics card comes first, HEVC falls back to H.264, and no encoder at all is noticed" {
+    let fedora = " V....D libopenh264          OpenH264 (codec h264)\n A....D aac   AAC\n"
+    let debian = " V....D libx264              H.264\n V....D libx264rgb           H.264 RGB\n V....D libx265              H.265\n"
+    let card = "$debian V....D h264_nvenc           NVENC\n V....D hevc_vaapi           VAAPI\n"
+    assert encoders_in(debian, .Hevc) == ["libx265", "libx264"]
+    assert encoders_in(debian, .H264) == ["libx264"]
+    assert encoders_in(card, .H264) == ["h264_nvenc", "libx264"]
+    assert encoders_in(card, .Hevc) == ["hevc_vaapi", "libx265", "h264_nvenc", "libx264"]
+    assert encoders_in(fedora, .Hevc) == ["libopenh264"]
+    assert encoders_in(" A....D aac   AAC\n", .H264).is_empty()
+}
+
+test "a window's frame grows by its title bar and shrinks by its shadow" {
+    let r = geo.Rect { x: 100, y: 100, w: 200, h: 100 }
+    let sides: Vec<u64> = [1, 2, 20, 5]
+    assert grow(r, sides, 1) == geo.Rect { x: 99, y: 80, w: 203, h: 125 }
+    assert grow(grow(r, sides, 1), sides, -1) == r
+}
+
+test "numbers that no window can have don't end Bloodsnap" {
+    let r = geo.Rect { x: 100, y: 100, w: 200, h: 100 }
+    let odd: Vec<u64> = [0xffff_ffff, 0x7fff_ffff, 2_000_000_000, 2_000_000_000]
+    assert grow(r, odd, -1).w < 0 && grow(r, odd, 1).w > r.w
+    assert beside_panels(r, r, odd) == r
+}
+
+test "blurring keeps an even area even and spreads a dot without losing light" {
+    let flat = Vec.filled<u8>(9 * 4, 255)
+    for i in 0u64..9 { flat[i * 4 + 1] = 100 }
+    assert box_blur(flat, 9, 1, 4, 36) == flat
+    let dot = Vec.filled<u8>(15 * 4, 255)
+    for i in 0u64..15 { dot[i * 4] = if i == 7 { 210 } else { 0 } }
+    let out = box_blur(dot, 15, 1, 4, 60)
+    for i in 0u64..15 { assert out[i * 4] == if i >= 4 && i <= 10 { 30 } else { 0 } }
+}
+
+test "a frame's header gives its time and the exact size of what follows" {
+    let head = frame_head(90, 60, 1000).view_of().to_vec()
+    assert head.len() == 12 + 17 + 13
+    assert head[11].to_u64() + head[10].to_u64() * 256 == head.len() - 12 + 1000
+    let time = head[27].to_u64() * 256 + head[28].to_u64()
+    assert time == 15_000
+}
+
+test "a small window moves off the panels, and one that covers the screen stays" {
+    let free: Vec<u64> = [60, 30, 1220, 730, 0, 0, 1280, 800]
+    let bar = geo.Rect { x: 1005, y: 740, w: 276, h: 60 }
+    let screen = geo.Rect { x: 0, y: 0, w: 1280, h: 800 }
+    assert beside_panels(bar, screen, free) == geo.Rect { x: 1004, y: 700, ..bar }
+    assert beside_panels(geo.Rect { x: 0, y: 0, ..bar }, screen, free) == geo.Rect { x: 60, y: 30, ..bar }
+    assert beside_panels(screen, screen, free) == screen && beside_panels(bar, screen, []) == bar
+}
+
+test "a window that covers one of several monitors stays, whatever panel is on which" {
+    let left = geo.Rect { x: 0, y: 0, w: 1280, h: 800 }
+    let right = geo.Rect { x: 1280, y: 0, w: 1280, h: 720 }
+    let docks: Vec<Vec<u64>> = [[70, 0, 2490, 800], [0, 30, 2560, 770]]
+    for free in docks {
+        assert beside_panels(left, left, free) == left && beside_panels(right, right, free) == right
+    }
+    let bar = geo.Rect { x: 1300, y: 0, w: 276, h: 60 }
+    assert beside_panels(bar, right, [70, 0, 2490, 800]) == bar
+}
+
+@tag("linux")
+test "a copied address becomes the exact file name again" {
+    let name = "/home/me/Schöne Bilder/100% #2.png"
+    provide { C, std.Unsafe } {
+        assert path_of(file_uri(name)) == name
+        assert path_of("file:///home/Sch%c3%b6n(1)@x.mp4") == "/home/Schön(1)@x.mp4"
+        for text in ["file:///a%/b", "100% done", "%", "", "https://example.com/a.mp4"] { assert path_of(text).is_empty() }
+    }
+}

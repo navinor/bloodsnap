@@ -1,0 +1,102 @@
+namespace linux
+
+const ALERT_W: i32 = 440
+const STDERR: i32 = 2
+
+/// A message in a window of its own, because the overlay covers every notification.
+pub fn alert(message: str) needs { Eventful } {
+    let s = Memory.get()
+    if s.x.raw == 0 {
+        let line = std.bytes.of_str("Bloodsnap: $message\n")
+        let n = line.len()
+        let _ = C.write(STDERR, line, n)
+        return
+    }
+    let u = display_scale(s.x)
+    let screen = nearest_monitor(pointer_at(s.x))
+    let w = ui.px(ALERT_W, u)
+    let inner = (w - ui.px(48, u)).to_f64()
+    let text_h = wrapped_height(message, 14.0 * u.to_f64(), inner)
+    let h = text_h.ceil().to_i32() + ui.px(118, u)
+    let area = geo.Rect { x: screen.x + (screen.w - w) / 2, y: screen.y + (screen.h - h) / 2, w, h }
+    let button = geo.Rect { x: w - ui.px(104, u), y: h - ui.px(56, u), w: ui.px(80, u), h: ui.px(34, u) }
+    let p = open_pane(area, false) ?? return
+    let c = Cairo.create(p.picture)
+    clear(c, ui.SURFACE, 1.0)
+    outline(c, Area { x: 1.0, y: 1.0, w: w.to_f64() - 2.0, h: h.to_f64() - 2.0 }, 0.0, 1.0, 0x5a4a50, 1.0)
+    let left = ui.px(24, u).to_f64()
+    draw_text(c, "Bloodsnap", Area { x: left, y: ui.px(18, u).to_f64(), w: inner, h: 0.0 }, 15.0 * u.to_f64(), 650, 0xffffff, .Left)
+    draw_wrapped(c, message, left, ui.px(48, u).to_f64(), 14.0 * u.to_f64(), inner)
+    fill_round(c, area_of(button), 5.0 * u.to_f64(), 0xff6b5e, 1.0)
+    draw_text(c, "OK", area_of(button), 13.5 * u.to_f64(), 600, 0x2d0500, .Center)
+    Cairo.destroy(c)
+    show_pane(p)
+    use_cursor(.Arrow)
+    let open = true
+    while open {
+        wait_for(ANY_LENGTH, -1)
+        while next_event() is .Some(e) {
+            match e {
+                .Up { at } => if button.contains(at) { open = false }
+                .Key { code, down, .. } => if down && (code == 13 || code == 27 || code == 32) { open = false }
+                .Quit => {
+                    Memory.push(.Quit)
+                    open = false
+                    break
+                }
+                _ => {}
+            }
+        }
+    }
+    close_pane(p)
+    for other in Memory.get().shown { if other.window != 0 && !other.quiet { show_pane(other) } }
+}
+
+pub fn nearest_monitor(p: geo.Point) -> geo.Rect needs { Memory, Xlib } {
+    let list = monitor_list(Memory.get().x)
+    list.get_cloned(nearest(list, p)) ?? list[0]
+}
+
+pub fn monitor_at(p: geo.Point) -> u64 needs { Memory, Xlib } { nearest(monitor_list(Memory.get().x), p) }
+
+priv fn nearest(list: Vec<geo.Rect>, p: geo.Point) -> u64 {
+    let best: u64 = 0
+    let least = std.i64.MAX
+    for i in 0..list.len() {
+        let r = list[i]
+        let dx = (p.x - std.num.clamp(p.x, r.x, r.right() - 1)).to_i64()
+        let dy = (p.y - std.num.clamp(p.y, r.y, r.bottom() - 1)).to_i64()
+        if dx * dx + dy * dy < least {
+            least = dx * dx + dy * dy
+            best = i
+        }
+    }
+    best
+}
+
+priv fn wrapped(c: u64, s: str, size: f64, w: f64) -> u64 needs { Cairo } {
+    let l = lay_out(c, s, size, 450)
+    Cairo.layout_width(l, (w * PANGO_UNIT).to_i32())
+    l
+}
+
+priv fn wrapped_height(s: str, size: f64, w: f64) -> f64 needs { Cairo } {
+    let surface = Cairo.image(RGB, 1, 1)
+    let c = Cairo.create(surface)
+    let l = wrapped(c, s, size, w)
+    let got_w: i32 = 0
+    let got_h: i32 = 0
+    Cairo.layout_size(l, mut got_w, mut got_h)
+    Cairo.unref(l)
+    Cairo.destroy(c)
+    Cairo.drop_surface(surface)
+    got_h.to_f64() / PANGO_UNIT
+}
+
+priv fn draw_wrapped(c: u64, s: str, x: f64, y: f64, size: f64, w: f64) needs { Cairo } {
+    let l = wrapped(c, s, size, w)
+    ink(c, 0xe8e8e8, 1.0)
+    Cairo.move_to(c, x, y)
+    Cairo.show_layout(c, l)
+    Cairo.unref(l)
+}

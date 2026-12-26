@@ -1,0 +1,284 @@
+namespace linux
+
+/// What Bloodsnap offers while it owns the clipboard. X11 apps ask the owner for the data each time.
+@derive(Copy)
+pub struct Offer { data: u64 = 0, n: u64 = 0, is_file: bool = false }
+
+/// A copy that is too large for one X11 request and goes out in pieces. `data` is its own, so a new copy doesn't disturb it.
+@derive(Copy)
+pub struct Transfer { to: u64 = 0, property: u64 = 0, kind: u64 = 0, data: u64 = 0, n: u64 = 0, sent: u64 = 0, at: i64 = 0 }
+
+const REPLACE_PROPERTY: i32 = 0
+const ATOM: u64 = 4
+const PROPERTY_EVENTS: i64 = 0x40_0000
+const DELETED: i32 = 1
+const HAND_OVER_TRIES: i32 = 100
+const TRANSFERS_MAX: u64 = 8
+const STALLED: i64 = 100_000_000
+const KEEP_FLAG: str = "--keep-clipboard"
+const SAVE_MS: i32 = 3000
+const ASK_MS: i32 = 1000
+const HANG_UP: i32 = 1
+
+priv fn clipboard(d: XDisplay) -> u64 needs { X } { atom(d, c"CLIPBOARD") }
+
+pub fn copy_bytes(bytes: Vec<u8>, is_file: bool) -> bool needs { Memory, Xlib } {
+    let s = Memory.get()
+    if s.offer.data != 0 { C.free(s.offer.data) }
+    let data = C.allocate(bytes.len() + 1, 1)
+    let _ = C.copy_out(data, bytes, bytes.len())
+    s.offer = Offer { data, n: bytes.len(), is_file }
+    Memory.set(s)
+    let _ = X.own(s.x.raw, clipboard(s.x), s.app, 0)
+    let _ = X.flush(s.x.raw)
+    X.owner(s.x.raw, clipboard(s.x)) == s.app
+}
+
+/// A selection ends with its process, so the recorder gives its file to the Bloodsnap that stays.
+pub fn hand_over(path: str) -> bool needs { Memory, Xlib } {
+    let s = Memory.get()
+    let main = X.owner(s.x.raw, atom(s.x, c"_BLOODSNAP"))
+    if main == 0 { return false }
+    let _ = X.set_property(s.x.raw, main, atom(s.x, c"_BLOODSNAP_COPY"), atom(s.x, c"UTF8_STRING"), 8, REPLACE_PROPERTY, std.bytes.of_str(path), path.len().to_i32())
+    let _ = X.flush(s.x.raw)
+    for _ in 0..HAND_OVER_TRIES {
+        if property_text(s.x, main, c"_BLOODSNAP_COPY").is_empty() { return true }
+        let _ = C.sleep(10_000)
+    }
+    false
+}
+
+pub fn property_text(d: XDisplay, w: u64, name: std.ffi.CStr) -> str needs { Xlib } {
+    let kind: u64 = 0
+    let format: i32 = 0
+    let n: u64 = 0
+    let left: u64 = 0
+    let data: u64 = 0
+    if X.property(d.raw, w, atom(d, name), 0, 4096, 0, 0, mut kind, mut format, mut n, mut left, mut data) != 0 || data == 0 { return "" }
+    let out = if format == 8 { text_at(data) } else { "" }
+    let _ = X.free(data)
+    out
+}
+
+pub fn file_uri(path: str) -> str {
+    let out = "file://"
+    for b in std.bytes.of_str(path) {
+        let plain = (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '/' || b == '-' || b == '_' || b == '.' || b == '~'
+        if plain { out.push(std.text.from_scalar(b.to_u32())) } else { out.push("%${hex(b >> 4)}${hex(b & 15)}") }
+    }
+    out
+}
+
+/// Empty if `uri` isn't the address of a file on this computer.
+pub fn path_of(uri: str) -> str needs { C, std.Unsafe } {
+    let at = heap_text(uri)
+    let path = C.file_of(at, 0, 0)
+    C.free(at)
+    let out = text_at(path)
+    C.free_text(path)
+    out
+}
+
+priv fn hex(n: u8) -> str { std.text.from_scalar(if n < 10 { 48 + n.to_u32() } else { 55 + n.to_u32() }) }
+
+pub fn serve_selection(e: XEvent) needs { Memory, Xlib } {
+    let s = Memory.get()
+    let d = s.x
+    let to = e.words[5].to_u64()
+    let kind = e.words[7].to_u64()
+    let property = if e.words[8] == 0 { kind } else { e.words[8].to_u64() }
+    let answer = XEvent { words: [0; 24] }
+    answer.words[0] = SELECTION_NOTIFY.to_i64()
+    answer.words[4] = e.words[5]
+    answer.words[5] = e.words[6]
+    answer.words[6] = e.words[7]
+    answer.words[8] = e.words[9]
+    if give(s, to, kind, property) { answer.words[7] = property.to_i64() }
+    let _ = X.send_event(d.raw, to, 0, 0, mut answer)
+    let _ = X.flush(d.raw)
+}
+
+priv fn kinds_of(s: State) -> Vec<u64> needs { X } {
+    if s.offer.is_file { [atom(s.x, c"text/uri-list"), atom(s.x, c"x-special/gnome-copied-files")] } else { [atom(s.x, c"image/png")] }
+}
+
+/// The property holds pairs of a kind and the property to put it in. Clipboard managers ask this way.
+priv fn give_all(s: State, to: u64, property: u64) -> bool needs { Memory, Xlib } {
+    let pairs = words_at(s.x, to, property)
+    for i in 0..pairs.len() / 2 {
+        if !give(Memory.get(), to, pairs[i * 2], pairs[i * 2 + 1]) { pairs[i * 2 + 1] = 0 }
+    }
+    let _ = X.set_property_words(s.x.raw, to, property, atom(s.x, c"ATOM_PAIR"), 32, REPLACE_PROPERTY, pairs, pairs.len().to_i32())
+    !pairs.is_empty()
+}
+
+priv fn give(s: State, to: u64, kind: u64, property: u64) -> bool needs { Memory, Xlib } {
+    let d = s.x
+    if s.offer.data == 0 { return false }
+    let image = atom(d, c"image/png")
+    let list = atom(d, c"text/uri-list")
+    let nautilus = atom(d, c"x-special/gnome-copied-files")
+    if kind == atom(d, c"TARGETS") {
+        let all: Vec<u64> = [kind, atom(d, c"MULTIPLE")]
+        all.append_move(kinds_of(s))
+        let _ = X.set_property_words(d.raw, to, property, ATOM, 32, REPLACE_PROPERTY, all, all.len().to_i32())
+        return true
+    }
+    if kind == atom(d, c"MULTIPLE") { return give_all(s, to, property) }
+    if s.offer.is_file {
+        let uri = file_uri(text_at(s.offer.data))
+        if kind != list && kind != nautilus { return false }
+        let text = std.bytes.of_str(if kind == list { "$uri\r\n" } else { "copy\n$uri" })
+        let _ = X.set_property(d.raw, to, property, kind, 8, REPLACE_PROPERTY, text, text.len().to_i32())
+        return true
+    }
+    if kind != image { return false }
+    if s.offer.n <= piece(d) {
+        let _ = X.set_property_from(d.raw, to, property, kind, 8, REPLACE_PROPERTY, s.offer.data, s.offer.n.to_i32())
+        return true
+    }
+    let slot = free_slot(to, property) ?? return false
+    let data = C.allocate(s.offer.n, 1)
+    let _ = C.copy(data, s.offer.data, s.offer.n)
+    let _ = X.select_input(d.raw, to, PROPERTY_EVENTS)
+    let _ = X.set_property_words(d.raw, to, property, atom(d, c"INCR"), 32, REPLACE_PROPERTY, [s.offer.n], 1)
+    let now = Memory.get()
+    now.transfers[slot] = Transfer { to, property, kind, data, n: s.offer.n, at: ticks() }
+    Memory.set(now)
+    true
+}
+
+/// Ends transfers whose app closed, asked again or stopped reading, and finds room for one more.
+priv fn free_slot(to: u64, property: u64) -> Option<u64> needs { Memory, Xlib } {
+    let s = Memory.get()
+    let free: Option<u64> = .None
+    for i in 0..TRANSFERS_MAX {
+        let t = s.transfers[i]
+        let a = Attributes {}
+        if t.to != 0 && ((t.to == to && t.property == property) || ticks() - t.at > STALLED || X.attributes(s.x.raw, t.to, mut a) == 0) {
+            end_transfer(i)
+            free = .Some(i)
+        }
+        if t.to == 0 { free = .Some(i) }
+    }
+    free
+}
+
+priv fn end_transfer(i: u64) needs { Memory, Xlib } {
+    let s = Memory.get()
+    let t = s.transfers[i]
+    C.free(t.data)
+    s.transfers[i] = Transfer {}
+    Memory.set(s)
+    for other in s.transfers { if other.to == t.to { return } }
+    let _ = X.select_input(s.x.raw, t.to, 0)
+}
+
+priv fn piece(d: XDisplay) -> u64 needs { X } { X.max_request(d.raw).to_u64() * 4 - 256 }
+
+pub fn property_changed(e: XEvent) needs { Memory, Xlib } {
+    let s = Memory.get()
+    let d = s.x
+    let w = e.words[4].to_u64()
+    let name = e.words[5].to_u64()
+    let is_deleted = low(e.words[7]) == DELETED
+    if w == s.app && !is_deleted {
+        if name == atom(d, c"_BLOODSNAP_COPY") {
+            let _ = copy_bytes(std.bytes.of_str(property_text(d, w, c"_BLOODSNAP_COPY")), true)
+            let _ = X.delete_property(d.raw, w, name)
+            let _ = X.flush(d.raw)
+        }
+        if name == atom(d, c"_BLOODSNAP_OPEN") { hear_other(property_text(d, w, c"_BLOODSNAP_OPEN")) }
+        return
+    }
+    if !is_deleted { return }
+    for i in 0..TRANSFERS_MAX {
+        let t = s.transfers[i]
+        if t.to != w || t.property != name { continue }
+        let n = std.num.min(t.n - t.sent, piece(d))
+        let _ = X.set_property_from(d.raw, w, name, t.kind, 8, REPLACE_PROPERTY, t.data + t.sent, n.to_i32())
+        s.transfers[i] = Transfer { sent: t.sent + n, at: ticks(), ..t }
+        Memory.set(s)
+        if n == 0 { end_transfer(i) }
+        let _ = X.flush(d.raw)
+        return
+    }
+}
+
+pub fn copied_file() -> str needs { Memory, Xlib } {
+    let s = Memory.get()
+    let into = atom(s.x, c"_BLOODSNAP_PASTE")
+    let _ = X.convert(s.x.raw, clipboard(s.x), atom(s.x, c"text/uri-list"), into, s.app, 0)
+    let .Some(e) = serve_until(SELECTION_NOTIFY, ASK_MS) else { return "" }
+    if e.words[7] == 0 { return "" }
+    let list = property_text(s.x, s.app, c"_BLOODSNAP_PASTE")
+    let _ = X.delete_property(s.x.raw, s.app, into)
+    for line in list.lines() { return path_of(line.trim()) }
+    ""
+}
+
+/// X11 apps ask the owner for the data at each paste, so something has to answer after Bloodsnap quits.
+pub fn leave_clipboard() needs { Memory, Xlib, Processes, std.sys.Process } {
+    let s = Memory.get()
+    if s.offer.data == 0 || X.owner(s.x.raw, clipboard(s.x)) != s.app || save_to_manager(s) { return }
+    let me = std.sys.Process.self_path() ?? return
+    let p = start_process([me, KEEP_FLAG, "${s.app}", if s.offer.is_file { "file" } else { "image" }], true, false, false) ?? return
+    let sent = send_all(p.to, s.offer.data, s.offer.n)
+    shut(p.to)
+    if sent { let _ = serve_until(SELECTION_CLEAR, SAVE_MS) }
+}
+
+/// Hands the copy to a clipboard manager: https://www.freedesktop.org/wiki/ClipboardManager/
+priv fn save_to_manager(s: State) -> bool needs { Memory, Xlib } {
+    let d = s.x
+    let manager = atom(d, c"CLIPBOARD_MANAGER")
+    if X.owner(d.raw, manager) == 0 { return false }
+    let into = atom(d, c"_BLOODSNAP_SAVE")
+    let kinds = kinds_of(s)
+    let _ = X.set_property_words(d.raw, s.app, into, ATOM, 32, REPLACE_PROPERTY, kinds, kinds.len().to_i32())
+    let _ = X.convert(d.raw, manager, atom(d, c"SAVE_TARGETS"), into, s.app, 0)
+    let .Some(e) = serve_until(SELECTION_NOTIFY, SAVE_MS) else { return false }
+    e.words[7] != 0
+}
+
+/// The process that stays: it holds the copy until another app copies something.
+pub fn keep_clipboard(args: Vec<str>) needs { Memory, Xlib, XCallbacks } {
+    if args.len() != 3 { return }
+    let raw = X.open(0)
+    if raw == 0 { return }
+    let _ = X.on_error(XCallbacks.error())
+    let _ = C.signal(HANG_UP, IGNORE)
+    let x = XDisplay { raw, root: X.default_root(raw) }
+    let app = X.create_window(raw, x.root, -10, -10, 1, 1, 0, 0, 2, 0, 0x800, WindowSetup { events: PROPERTY_EVENTS })
+    let bytes = read_all(0)
+    Memory.set(State { x, app })
+    if "${X.owner(raw, clipboard(x))}" != args[1] || !copy_bytes(bytes, args[2] == "file") { return }
+    let _ = serve_until(SELECTION_CLEAR, ANY_LENGTH)
+    for t in Memory.get().transfers {
+        if t.to != 0 {
+            let _ = serve_until(SELECTION_CLEAR, SAVE_MS)
+            return
+        }
+    }
+}
+
+/// Answers pastes until an event of `kind` comes, or for `ms`.
+priv fn serve_until(kind: i32, ms: i32) -> Option<XEvent> needs { Memory, Xlib } {
+    let raw = Memory.get().x.raw
+    let until = ticks() + ms.to_i64() * 10_000
+    while ms < 0 || ticks() < until {
+        while X.pending(raw) != 0 {
+            let e = no_event()
+            let _ = X.next_event(raw, mut e)
+            if e.kind() == kind { return .Some(e) }
+            match e.kind() {
+                SELECTION_REQUEST => serve_selection(e)
+                PROPERTY => property_changed(e)
+                _ => {}
+            }
+        }
+        let one: [Watch; 1] = [Watch { fd: X.connection_fd(raw) }]
+        let _ = C.poll(mut one, 1, if ms < 0 { ms } else { RETRY_MS })
+    }
+    .None
+}

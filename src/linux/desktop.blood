@@ -1,0 +1,232 @@
+namespace linux
+
+pub bundle Eventful = { Running, Bus, Processes }
+
+// A new 4K picture costs 8 ms of page faults unless its memory is reused. `rest` gives it back.
+const KEEP_BYTES: i32 = 1_073_741_824
+const TRIM_FROM: i32 = -1
+const MAP_FROM: i32 = -3
+const BROKEN_PIPE: i32 = 13
+const IGNORE: u64 = 1
+const LEFT: i32 = 1
+const REPEAT_WITHIN: i64 = 10_000_000
+const IDLE_AFTER: i32 = 5000
+const ANY_LENGTH: i32 = -1
+const RETRY_MS: i32 = 50
+const SET_FD_FLAGS: i32 = 2
+const CLOSES_ON_EXEC: i32 = 1
+
+pub fn next_event() -> Option<os.Event> needs { Eventful } {
+    let s = Memory.get()
+    if s.bus != 0 { read_bus(s.bus) }
+    take_input()
+    while true {
+        if Memory.pop() is .Some(e) { return .Some(e) }
+        if X.pending(s.x.raw) == 0 { return .None }
+        let e = no_event()
+        let _ = X.next_event(s.x.raw, mut e)
+        if X.filter_event(mut e, 0) != 0 { continue }
+        take_event(e)
+    }
+    .None
+}
+
+priv fn take_event(e: XEvent) needs { Eventful } {
+    let window = e.words[4].to_u64()
+    let at = geo.Point { x: low(e.words[8]), y: high(e.words[8]) }
+    match e.kind() {
+        MOTION => Memory.push(.Move { at })
+        BUTTON_PRESS => if high(e.words[10]) == LEFT { Memory.push(.Down { at }) }
+        BUTTON_RELEASE => if high(e.words[10]) == LEFT { Memory.push(.Up { at }) }
+        KEY_PRESS | KEY_RELEASE => key_event(e, window)
+        EXPOSE => if pane_of(window) is .Some(p) { put_pane(p) }
+        SELECTION_REQUEST => serve_selection(e)
+        PROPERTY => property_changed(e)
+        _ => {}
+    }
+}
+
+priv fn key_event(e: XEvent, window: u64) needs { Eventful } {
+    let s = Memory.get()
+    let is_down = e.kind() == KEY_PRESS
+    let code = high(e.words[10])
+    let mods = mods_of(low(e.words[10]).to_u32())
+    let key = key_at(s.x, code)
+    if window == s.x.root {
+        let now = ticks()
+        let repeats = is_down && s.held == code && now - s.held_at < REPEAT_WITHIN
+        s.held = if is_down { code } else { 0 }
+        s.held_at = now
+        Memory.set(s)
+        if !is_down || repeats { return }
+        for quick in [true, false] {
+            let keys = if quick { s.quick } else { s.full }
+            if keys.mods == mods && sym_of(keys.key) != 0 && X.key_code(s.x.raw, sym_of(keys.key)).to_i32() == code {
+                Memory.push(.Shortcut { quick, keys })
+                return
+            }
+        }
+        return
+    }
+    if !is_down && s.held == code {
+        s.held = 0
+        Memory.set(s)
+    }
+    if key != 0 { Memory.push(.Key { code: key, mods, down: is_down }) }
+    if is_down && s.typing != 0 { type_text(s.typing, e) }
+}
+
+priv fn type_text(ic: u64, pressed: XEvent) needs { Eventful } {
+    let e = pressed
+    let out = Vec.filled<u8>(64, 0)
+    let sym: u64 = 0
+    let status: i32 = 0
+    let n = X.look_up(ic, mut e, mut out, 64, mut sym, mut status)
+    if n > 64 {
+        out = Vec.filled<u8>(n.to_u64(), 0)
+        n = X.look_up(ic, mut e, mut out, n, mut sym, mut status)
+    }
+    if n <= 0 { return }
+    let text = std.bytes.to_str(out.slice(0, n.to_u64())) ?? ""
+    for unit in text.chars() { Memory.push(.Typed { unit }) }
+}
+
+/// Sleeps until X11, the tray or `also` has something, or the time is up.
+pub fn wait_for(ms: i32, also: i32) needs { Eventful } {
+    let s = Memory.get()
+    if X.pending(s.x.raw) != 0 { return }
+    let list: Vec<Watch> = [Watch { fd: X.connection_fd(s.x.raw) }]
+    if s.bus != 0 {
+        let fd: i32 = -1
+        if Dbus.fd(s.bus, mut fd) != 0 { list.push(Watch { fd }) }
+    }
+    if also >= 0 { list.push(Watch { fd: also }) }
+    let n = list.len()
+    let _ = C.poll(mut list, n, if s.waiting != 0 && (ms < 0 || ms > RETRY_MS) { RETRY_MS } else { ms })
+}
+
+pub fn rest(also: i32) needs { Eventful } {
+    let before = ticks()
+    wait_for(IDLE_AFTER, also)
+    if ticks() - before < IDLE_AFTER.to_i64() * 10_000 { return }
+    let _ = C.trim_memory(0)
+    wait_for(ANY_LENGTH, also)
+}
+
+/// What the launcher's right-click menu asks for.
+priv fn asked(word: str) -> Option<os.Event> {
+    match word {
+        "--screenshot" => .Some(.Tray { command: .Capture })
+        "--record" => .Some(.Tray { command: .Record })
+        "--settings" => .Some(.Tray { command: .Settings })
+        "--quit" => .Some(.Quit)
+        _ => .None
+    }
+}
+
+/// Another start of Bloodsnap wrote its argument to our window.
+pub fn hear_other(word: str) needs { Memory } { Memory.push(asked(word) ?? .Tray { command: .Capture }) }
+
+pub fn start_desktop(session: bool) -> Option<u64> needs { Eventful, XCallbacks, std.sys.Env } fails { os.Failed } {
+    let args = std.os.args()
+    let word = if args.is_empty() { "" } else { args[0].clone() }
+    if word == KEEP_FLAG {
+        keep_clipboard(args)
+        return .None
+    }
+    let _ = C.signal(BROKEN_PIPE, IGNORE)
+    let _ = C.tune_memory(MAP_FROM, KEEP_BYTES)
+    let _ = C.tune_memory(TRIM_FROM, KEEP_BYTES)
+    if std.sys.Env.var("WAYLAND_DISPLAY").is_some() {
+        if (try open_display()) is .Ok(d) { Memory.set(State { x: d }) }
+        fail os.Failed { what: "Bloodsnap doesn't work on Wayland yet. Log out, choose an X11 (Xorg) session on the login screen, and start Bloodsnap again", code: 0 }
+    }
+    let d = open_display()?
+    let app = X.create_window(d.raw, d.root, -10, -10, 1, 1, 0, 0, 2, 0, 0x800, WindowSetup { events: PROPERTY_EVENTS })
+    Memory.set(State { x: d, app, is_session: session })
+    if session {
+        let _ = Spawn.fcntl(CHILD_FD, SET_FD_FLAGS, CLOSES_ON_EXEC)
+        return .Some(app)
+    }
+    let name = atom(d, c"_BLOODSNAP")
+    let other = X.owner(d.raw, name)
+    if other != 0 {
+        let _ = X.set_property(d.raw, other, atom(d, c"_BLOODSNAP_OPEN"), atom(d, c"UTF8_STRING"), 8, REPLACE_PROPERTY, std.bytes.of_str(word), word.len().to_i32())
+        let _ = X.sync(d.raw, 0)
+        return .None
+    }
+    if asked(word) is .Some(e) {
+        if e is .Quit { return .None }
+        Memory.push(e)
+    }
+    let _ = X.own(d.raw, name, app, 0)
+    let _ = X.flush(d.raw)
+    .Some(app)
+}
+
+pub fn use_shortcuts(quick: settings.Shortcut, full: settings.Shortcut) -> Option<settings.Shortcut> needs { Memory, Xlib } {
+    let s = Memory.get()
+    for old in [s.quick, s.full] { if old.key != 0 { ungrab_key(s.x, mask_of(old.mods).to_u16(), sym_of(old.key)) } }
+    s.quick = quick
+    s.full = full
+    Memory.set(s)
+    let taken: Option<settings.Shortcut> = .None
+    for k in [full, quick] { if !grab_key(s.x, mask_of(k.mods).to_u16(), sym_of(k.key)) { taken = .Some(k) } }
+    taken
+}
+
+/// Asks the file manager over D-Bus to select the file, which every desktop's file manager answers.
+pub fn reveal(path: str) needs { Bus } {
+    let c = open_bus()
+    if c == 0 { return }
+    let m = Dbus.call(c"org.freedesktop.FileManager1", c"/org/freedesktop/FileManager1", c"org.freedesktop.FileManager1", c"ShowItems")
+    let i = Cursor {}
+    Dbus.writer(m, mut i)
+    inside(mut i, ARRAY, "s") { mut list => put_string(mut list, file_uri(path)) }
+    put_string(mut i, "")
+    let _ = Dbus.send(c, m, 0)
+    Dbus.drop_message(m)
+    close_bus(c)
+}
+
+pub fn user_folder(kind: os.Folder) -> str needs { std.sys.Env, std.sys.Fs } fails { os.Failed } {
+    let home = std.sys.Env.var("HOME") ?? fail os.Failed { what: "home folder", code: 0 }
+    let path = match kind {
+        .AppData => std.sys.Env.var("XDG_DATA_HOME") ?? "$home/.local/share"
+        .Pictures => configured_folder(home, "XDG_PICTURES_DIR") ?? "$home/Pictures"
+        .Videos => configured_folder(home, "XDG_VIDEOS_DIR") ?? "$home/Videos"
+    }
+    if (try std.sys.Fs.make_dir_all(path)).is_err() { fail os.Failed { what: path, code: 0 } }
+    path
+}
+
+priv fn configured_folder(home: str, name: str) -> Option<str> needs { std.sys.Env, std.sys.Fs } {
+    let config = std.sys.Env.var("XDG_CONFIG_HOME") ?? "$home/.config"
+    folder_from(std.sys.Fs.read_text("$config/user-dirs.dirs") ?? return .None, home, name)
+}
+
+/// Reads a line such as `XDG_PICTURES_DIR="$HOME/Pictures"` from `user-dirs.dirs`.
+pub fn folder_from(text: str, home: str, name: str) -> Option<str> {
+    for line in text.lines() {
+        let pair = std.text.split_once(line, "=") ?? continue
+        if pair.before.trim() != name { continue }
+        let quoted = std.text.replace(pair.after, "\"", "")
+        let path = std.text.replace(quoted, "$$HOME", home)
+        let end = path.len()
+        while end > 1 && path.byte(end - 1) == '/' { end -= 1 }
+        let folder: view str = path[..end]
+        if folder.starts_with("/") && folder != home { return .Some(folder.to_owned()) }
+    }
+    .None
+}
+
+pub fn local_time() -> os.LocalTime needs { C } {
+    let now = Timespec {}
+    let _ = C.clock(REAL_TIME, mut now)
+    let t = Tm {}
+    let _ = C.local_time(now, mut t)
+    os.LocalTime {
+        year: t.year.to_i64() + 1900, month: t.month.to_i64() + 1, day: t.day.to_i64(),
+        hour: t.hour.to_i64(), minute: t.min.to_i64(), second: t.sec.to_i64(),
+    }
+}

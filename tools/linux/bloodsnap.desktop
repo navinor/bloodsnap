@@ -1,0 +1,25 @@
+[Desktop Entry]
+Type=Application
+Name=Bloodsnap
+Comment=Take screenshots and record the screen
+Exec=bloodsnap
+Icon=bloodsnap
+Categories=Utility;Graphics;
+Keywords=screenshot;snip;record;gif;
+Actions=screenshot;record;settings;quit;
+
+[Desktop Action screenshot]
+Name=Take a screenshot
+Exec=bloodsnap --screenshot
+
+[Desktop Action record]
+Name=Start recording
+Exec=bloodsnap --record
+
+[Desktop Action settings]
+Name=Settings
+Exec=bloodsnap --settings
+
+[Desktop Action quit]
+Name=Quit
+Exec=bloodsnap --quit

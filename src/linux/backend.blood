@@ -1,0 +1,220 @@
+namespace linux
+
+const ACCENT: u32 = 0xff6b5e
+
+priv fn pen() -> u64 needs { Memory } { Memory.get().pen }
+
+priv fn aim(surface: u64) needs { Memory, Cairo } {
+    let s = Memory.get()
+    s.pen = Cairo.create(surface)
+    Memory.set(s)
+}
+
+priv fn lift() needs { Memory, Cairo } fails { os.Failed } {
+    let s = Memory.get()
+    let code = Cairo.status(s.pen)
+    Cairo.destroy(s.pen)
+    s.pen = 0
+    Memory.set(s)
+    if code != 0 { fail os.Failed { what: "drawing", code } }
+}
+
+priv fn edges(r: draw.RectF) -> Area { Area { x: r.l.to_f64(), y: r.t.to_f64(), w: (r.r - r.l).to_f64(), h: (r.b - r.t).to_f64() } }
+
+pub layer os.Clock.Linux: os.Clock needs { C } {
+    fn now() -> i64 { ticks() }
+    fn sleep(ms: u32) { let _ = C.sleep(ms * 1000) }
+}
+
+pub layer os.Gpu.Linux: os.Gpu needs { Memory, Painting } {
+    fn open() -> os.Device { os.Device { accent: ACCENT } }
+    fn close(g: os.Device) {}
+    fn is_lost(g: os.Device) -> bool { false }
+    fn texture(g: os.Device, w: i32, h: i32) -> u64 fails { os.Failed } { new_image(w, h, RGB)? }
+    fn picture(g: os.Device, texture: u64) -> u64 { Cairo.keep_surface(texture) }
+    fn release(handle: u64) { if handle != 0 { Cairo.drop_surface(handle) } }
+    fn copy(g: os.Device, to: u64, x: i32, y: i32, from: u64, r: geo.Rect) { copy_part(to, x, y, from, r) }
+    fn read(g: os.Device, texture: u64, w: i32, h: i32) -> Vec<u8> { read_opaque(texture, w, h) }
+    fn begin(g: os.Device, texture: u64) { aim(texture) }
+    fn end(g: os.Device) fails { os.Failed } { lift()? }
+}
+
+pub layer os.Draw.Linux: os.Draw needs { Memory, Painting } {
+    fn clear(g: os.Device, c: u32, a: f32) { clear(pen(), c, a) }
+    fn fill(g: os.Device, r: geo.Rect, c: u32, a: f32) { fill(pen(), area_of(r), c, a) }
+    fn outline(g: os.Device, r: geo.Rect, radius: f32, w: f32, c: u32, a: f32) { outline(pen(), area_of(r), radius.to_f64(), w.to_f64(), c, a) }
+    fn fill_round(g: os.Device, r: geo.Rect, radius: f32, c: u32, a: f32) { fill_round(pen(), area_of(r), radius.to_f64(), c, a) }
+    fn dot(g: os.Device, p: draw.PointF, radius: f32, c: u32, a: f32) { dot(pen(), p.x.to_f64(), p.y.to_f64(), radius.to_f64(), c, a) }
+    fn ring(g: os.Device, p: draw.PointF, radius: f32, w: f32, c: u32, a: f32) { ring(pen(), p.x.to_f64(), p.y.to_f64(), radius.to_f64(), w.to_f64(), c, a) }
+    fn line(g: os.Device, a: draw.PointF, b: draw.PointF, w: f32, c: u32, alpha: f32) { line(pen(), a.x.to_f64(), a.y.to_f64(), b.x.to_f64(), b.y.to_f64(), w.to_f64(), c, alpha) }
+    fn curve(g: os.Device, points: Vec<geo.Point>, w: f32, c: u32, a: f32) { curve(pen(), points, w.to_f64(), c, a) }
+    fn image(g: os.Device, picture: u64, to: draw.RectF, from: draw.RectF, smooth: bool) { draw_picture(pen(), picture, edges(to), edges(from), smooth) }
+    fn blur(g: os.Device, picture: u64, r: geo.Rect, sigma: f32) fails { os.Failed } { blur(pen(), picture, r, sigma.to_f64())? }
+    fn place(g: os.Device, scale: f32, x: f32, y: f32) { place(pen(), scale.to_f64(), x.to_f64(), y.to_f64()) }
+    fn clip(g: os.Device, r: geo.Rect) { clip_to(pen(), area_of(r)) }
+    fn unclip(g: os.Device) { unclip(pen()) }
+    fn label(g: os.Device, s: str, r: geo.Rect, size: f32, weight: u32, c: u32) { draw_text(pen(), s, area_of(r), size.to_f64(), weight.to_i32(), c, .Center) }
+    fn caption(g: os.Device, s: str, r: geo.Rect, size: f32, weight: u32, c: u32) { draw_text(pen(), s, area_of(r), size.to_f64(), weight.to_i32(), c, .Middle) }
+    fn icon(g: os.Device, code: u32, r: geo.Rect, size: f32, c: u32) { draw_icon(pen(), code, area_of(r), size.to_f64(), c) }
+    fn note(g: os.Device, s: str, at: geo.Point, size: f32, c: u32) { draw_text(pen(), s, Area { x: at.x.to_f64(), y: at.y.to_f64(), w: 0.0, h: 0.0 }, size.to_f64(), 650, c, .Left) }
+    fn measure(g: os.Device, s: str, size: f32, weight: u32) -> draw.PointF {
+        let m = measure(pen(), s, size.to_f64(), weight.to_i32())
+        draw.PointF { x: m.0.to_f32(), y: m.1.to_f32() }
+    }
+}
+
+pub layer os.Overlay.Linux: os.Overlay needs { Capturing } {
+    fn open(g: os.Device, area: geo.Rect, click_through: bool) -> os.Surface fails { os.Failed } {
+        let monitor = nearest_monitor(geo.Point { x: area.x + area.w / 2, y: area.y + area.h / 2 })
+        let to = if click_through { area } else { beside_panels(area, monitor, words(Memory.get().x, Memory.get().x.root, c"_NET_WORKAREA")) }
+        os.Surface { linux: open_pane(to, click_through)?, area: to }
+    }
+    fn close(s: os.Surface) { close_quiet_pane(s.linux) }
+    fn begin(s: os.Surface, g: os.Device) { aim(s.linux.picture) }
+    fn end(s: os.Surface, g: os.Device, wait: bool) fails { os.Failed } {
+        lift()?
+        cut_pane(s.linux)
+        put_pane(s.linux)
+        if s.linux.click_through { renew_capture() }
+    }
+    fn scale(s: os.Surface) -> f32 { display_scale(Memory.get().x) }
+    fn show(s: os.Surface) { show_pane(s.linux) }
+    fn show_quietly(s: os.Surface) { show_quietly(s.linux) }
+    fn move_to(s: os.Surface, to: geo.Rect) {
+        let d = Memory.get().x
+        let _ = X.move_window(d.raw, s.linux.window, to.x, to.y)
+        let _ = X.map_raised(d.raw, s.linux.window)
+        let _ = X.flush(d.raw)
+    }
+    fn hide(s: os.Surface) {
+        let d = Memory.get().x
+        let _ = X.unmap(d.raw, s.linux.window)
+        let _ = X.flush(d.raw)
+    }
+}
+
+pub layer os.Screen.Linux: os.Screen needs { Capturing } {
+    fn pointer() -> geo.Point { pointer_at(Memory.get().x) }
+    fn monitor_at(p: geo.Point) -> os.Monitor { os.Monitor { handle: monitor_at(p), area: nearest_monitor(p) } }
+    fn still(g: os.Device, monitor: u64, hdr: bool) -> os.Still fails { os.Failed } {
+        let area = monitor_list(Memory.get().x).get_cloned(monitor) ?? fail os.Failed { what: "That screen is gone", code: 0 }
+        os.Still { texture: still(area)?, area: geo.Rect { x: 0, y: 0, ..area } }
+    }
+    fn windows(screen: geo.Rect) -> Vec<windows.Window> { window_list(screen) }
+    fn window_frame(handle: u64) -> geo.Rect { frame_of(handle) }
+    fn is_minimized(handle: u64) -> bool { is_hidden(handle) }
+    fn is_open(handle: u64) -> bool {
+        let a = Attributes {}
+        X.attributes(Memory.get().x.raw, handle, mut a) != 0
+    }
+    fn start(g: os.Device, source: os.Source, hdr: bool) -> os.Session fails { os.Failed } { start_capture(source)? }
+    fn pace(s: os.Session, fps: i64) {
+        let now = Memory.get()
+        now.live.gap = 5_000_000 / fps
+        Memory.set(now)
+    }
+    fn newest(s: os.Session, g: os.Device, area: geo.Rect) -> Option<u64> fails { os.Failed } { newest(area)? }
+    fn stop(s: os.Session) { stop_capture() }
+}
+
+pub layer os.Desktop.Linux: os.Desktop needs { Eventful, Running, XCallbacks, std.sys.Env, std.sys.Fs, std.sys.Process } {
+    fn start(session: bool) -> Option<u64> fails { os.Failed } { start_desktop(session)? }
+    fn next_event(idle: bool) -> Option<os.Event> { next_event() }
+    fn wait(ms: u32) { wait_for(if ms == os.FOREVER { ANY_LENGTH } else { ms.to_i32() }, -1) }
+    fn rest(g: os.Device, child: Option<os.Child>) { rest(if child is .Some(c) { c.linux.process.from } else { -1 }) }
+    fn settle() {
+        let _ = X.sync(Memory.get().x.raw, 0)
+        let _ = C.sleep(SETTLE_US)
+    }
+    fn set_cursor(c: os.Cursor) { use_cursor(c) }
+    fn open_tray(instance: u64) -> os.Tray {
+        let s = Memory.get()
+        s.bus = open_bus()
+        Memory.set(s)
+        if s.bus != 0 { watch_tray(s.bus) }
+        os.Tray {}
+    }
+    fn close_tray(t: os.Tray) {
+        leave_clipboard()
+        let s = Memory.get()
+        close_bus(s.bus)
+        s.bus = 0
+        Memory.set(s)
+    }
+    fn use_shortcuts(t: os.Tray, v: settings.Values) -> Option<settings.Shortcut> { use_shortcuts(v.quick_key, v.full_key) }
+    fn alert(owner: Option<os.Surface>, text: str) { alert(text) }
+    fn reveal(path: str) { reveal(path) }
+    fn folder(kind: os.Folder) -> str fails { os.Failed } { user_folder(kind)? }
+    fn local_time() -> os.LocalTime { local_time() }
+}
+
+const SETTLE_US: u32 = 40_000
+
+pub layer os.Clipboard.Linux: os.Clipboard needs { Memory, Xlib, Cairo, PngCallbacks } {
+    fn encode_png(pixels: Vec<u8>, w: i32, h: i32, deep: bool) -> Vec<u8> fails { os.Failed } {
+        if deep { fail os.Failed { what: "HDR is not supported on this system", code: 0 } }
+        png_from(pixels, w, h, 3)?
+    }
+    fn copy_image(owner: Option<os.Surface>, image: output.Image) fails { os.Failed } {
+        if !copy_bytes(png_from(image.pixels, image.w, image.h, 4)?, false) { fail os.Failed { what: "the clipboard is busy", code: 0 } }
+    }
+    fn copy_file(owner: Option<os.Surface>, path: str) -> bool {
+        if Memory.get().is_session && hand_over(path) { return true }
+        copy_bytes(std.bytes.of_str(path), true)
+    }
+    fn copied_file() -> str { copied_file() }
+}
+
+pub layer os.Video.Linux: os.Video needs { Memory, Processes, Painting, std.sys.Env, std.sys.Fs } {
+    fn create(g: os.Device, path: str, w: i32, h: i32, prefs: settings.Values) -> os.Writer fails { os.Failed } {
+        os.Writer { linux: start_encoder(path, w, h, prefs.fps, prefs)?, fps: prefs.fps }
+    }
+    fn write_frame(w: os.Writer, g: os.Device, texture: u64, n: i64) fails { os.Failed } { encode_frame(w.linux, texture, n)? }
+    fn is_behind(w: os.Writer, n: i64) -> bool { is_encoder_behind(w.linux, n) }
+    fn write_sound(w: os.Writer, samples: Vec<i16>, at: i64) fails { os.Failed } { encode_sound(w.linux, samples, at)? }
+    fn finish(w: os.Writer) fails { os.Failed } { finish_encoder(w.linux)? }
+    fn abandon(w: os.Writer) { drop_encoder(w.linux) }
+    fn open(g: os.Device, path: str) -> os.Reader fails { os.Failed } { start_decoder(path)? }
+    fn seek(r: os.Reader, time: i64) { seek_decoder(r.linux, time) }
+    fn next_frame(r: os.Reader) -> Option<video.Frame> fails { os.Failed } { decode_frame(r.linux)? }
+    fn next_sound(r: os.Reader) -> Option<video.Sound> fails { os.Failed } { decode_sound(r.linux)? }
+    fn show(r: os.Reader, f: video.Frame, g: os.Device, texture: u64) { copy_part(texture, 0, 0, f.sample, geo.Rect { x: 0, y: 0, w: r.w, h: r.h }) }
+    fn release_frame(f: video.Frame) { Cairo.drop_surface(f.sample) }
+    fn close(r: os.Reader) { drop_decoder(r.linux) }
+}
+
+pub layer os.Playback.Linux: os.Playback needs { Previewing } {
+    fn open(g: os.Device, path: str, w: i32, h: i32, fps: i64) -> os.Player fails { os.Failed } { open_preview(path, w, h, fps)? }
+    fn play(p: os.Player) { play_preview(p.linux) }
+    fn pause(p: os.Player) { pause_preview(p.linux) }
+    fn seek(p: os.Player, frame: i64) { seek_preview(p.linux, frame) }
+    fn frame(p: os.Player) -> i64 { preview_frame(p.linux) }
+    fn is_ended(p: os.Player) -> bool { preview_ended(p.linux) }
+    fn update(p: os.Player) -> bool { update_preview(p.linux) }
+    fn close(p: os.Player) { close_preview(p.linux) }
+}
+
+pub layer os.Audio.Linux: os.Audio needs { Sounding } {
+    fn open(microphone: bool) -> os.Input fails { os.Failed } { os.Input { linux: listen(microphone)? } }
+    fn drain(mut i: os.Input, mut m: mixer.Mixer, origin: i64, keep: bool) -> bool { drain_sound(mut i.linux, mut m, origin, keep) }
+    fn close(i: os.Input) { close_sound(i.linux) }
+}
+
+pub layer os.Worker.Linux: os.Worker needs { Eventful, std.sys.Env, std.sys.Fs, std.sys.Process } {
+    fn spawn(spec_path: str, stop: str) -> os.Child fails { os.Failed } { os.Child { linux: spawn_recorder(spec_path, stop)? } }
+    fn is_done(c: os.Child) -> bool { is_over(c.linux) }
+    fn stop(c: os.Child) { tell(c.linux, STOP) }
+    fn quit(c: os.Child) { tell(c.linux, QUIT) }
+    fn wait_exit(c: os.Child, ms: u32) -> bool { wait_over(c.linux, ms) }
+    fn kill(c: os.Child) { let _ = Spawn.kill(c.linux.process.pid, 9) }
+    fn close(c: os.Child) { forget_recorder(c.linux) }
+    fn open_stop(name: str) -> u64 { std.num.max(open_line(line_path(name)), 0).to_u64() }
+    fn wait_stop(stop: u64, ms: u32) -> bool { hear_stop(stop.to_i32(), ms) }
+    fn close_stop(stop: u64) { shut(stop.to_i32()) }
+}
+
+pub bundle Backend = {
+    C, Spawn, X, XCallbacks, Shm, Shape, Composite, Cairo, PngCallbacks, Dbus, Pulse, Memory.Live,
+    os.Clock.Linux, os.Gpu.Linux, os.Draw.Linux, os.Overlay.Linux, os.Screen.Linux, os.Video.Linux,
+    os.Playback.Linux, os.Audio.Linux, os.Desktop.Linux, os.Clipboard.Linux, os.Worker.Linux,
+}

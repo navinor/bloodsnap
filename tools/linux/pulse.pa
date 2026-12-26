@@ -1,0 +1,6 @@
+load-module module-native-protocol-unix auth-anonymous=1
+load-module module-null-sink sink_name=speakers
+load-module module-null-sink sink_name=room
+load-module module-remap-source source_name=microphone master=room.monitor
+set-default-sink speakers
+set-default-source microphone

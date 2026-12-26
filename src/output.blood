@@ -181,6 +181,15 @@ pub fn temp_path(name: str, kind: str) -> str needs { os.Desktop, std.sys.Fs } f
     stamped_path(temp_dir()?, name, kind)?
 }
 
+/// The recording in the temp folder that an earlier run left on the clipboard. Any other copied file is not ours to track.
+pub fn copied_temp() -> str needs { os.Desktop, os.Clipboard, std.sys.Fs } {
+    let copied = os.Clipboard.copied_file()
+    if copied.is_empty() { return "" }
+    let dir = (try temp_dir()).ok() ?? return ""
+    for entry in (try std.sys.Fs.list(dir)).ok() ?? [] { if os.join(dir, entry.name) == copied { return copied } }
+    ""
+}
+
 pub fn cleanup_other_temp(keep: str) -> bool needs { os.Desktop, std.sys.Fs } {
     try {
         let dir = temp_dir()?
