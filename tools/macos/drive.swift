@@ -106,7 +106,7 @@ final class Probe: NSObject, SCStreamOutput {
 }
 
 final class Quarters: NSView {
-    var step = 0, hasClock = false
+    var isMoving = false
     override var isFlipped: Bool { true }
     override func draw(_ r: NSRect) {
         let w = bounds.width / 2, h = bounds.height / 2
@@ -115,17 +115,10 @@ final class Quarters: NSView {
             colors[i].setFill()
             NSRect(x: CGFloat(i % 2) * w, y: CGFloat(i / 2) * h, width: w, height: h).fill()
         }
-        if step > 0 {
+        // The bar's place is the time: one point for 10 ms, and 400 points are 4 s.
+        if isMoving {
             NSColor.black.setFill()
-            NSRect(x: CGFloat(step * 4 % Int(bounds.width)), y: 0, width: 8, height: bounds.height).fill()
-        }
-        // 24 blocks along the top hold the milliseconds at which this was drawn, the lowest bit first.
-        if hasClock {
-            let now = Int(Date().timeIntervalSince1970 * 1000)
-            for bit in 0..<24 {
-                (now >> bit & 1 == 1 ? NSColor.white : NSColor.black).setFill()
-                NSRect(x: bit * 16, y: 0, width: 16, height: 24).fill()
-            }
+            NSRect(x: CGFloat(Int(Date().timeIntervalSince1970 * 100) % 400), y: 0, width: 8, height: bounds.height).fill()
         }
     }
 }
@@ -202,6 +195,7 @@ case "movie":
     if let sounds { reader.add(sounds) }
     reader.startReading()
     var frames = 0, different = 0, last = 0, peak = 0, changed = 0.0, still = 0.0
+    var places: [Int] = []
     while let sample = pictures.copyNextSampleBuffer() {
         guard let pixels = CMSampleBufferGetImageBuffer(sample) else { continue }
         CVPixelBufferLockBaseAddress(pixels, .readOnly)
@@ -215,6 +209,9 @@ case "movie":
             changed = time
         }
         last = sum
+        // Where the moving bar is, in points, if the video shows the whole test window and nothing else. The codec blurs it where the colors meet.
+        let scale = max(1, (w + 2) / 400), row = base + h * 3 / 4 * pitch
+        if abs(w - 400 * scale) <= 2, let x = (0..<w).first(where: { x in (0..<3).allSatisfy { row.load(fromByteOffset: x * 4 + $0, as: UInt8.self) < 60 } }) { places.append(x / scale) }
         if frames == 0 || frames == 30 {
             let image = CIContext().createCGImage(CIImage(cvPixelBuffer: pixels), from: CGRect(x: 0, y: 0, width: w, height: h))!
             try! NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: args[2] + "-\(frames).png"))
@@ -232,7 +229,7 @@ case "movie":
     let track = asset.tracks(withMediaType: .video)[0]
     let code = CMFormatDescriptionGetMediaSubType(track.formatDescriptions[0] as! CMFormatDescription)
     let codec = String(bytes: [24, 16, 8, 0].map { UInt8((code >> $0) & 255) }, encoding: .ascii)!
-    print("\(Int(track.naturalSize.width))x\(Int(track.naturalSize.height)) \(track.timeRange.duration.seconds) \(frames) \(different) \(peak) \(codec) \(max(still, track.timeRange.duration.seconds - changed))")
+    print("\(Int(track.naturalSize.width))x\(Int(track.naturalSize.height)) \(track.timeRange.duration.seconds) \(frames) \(different) \(peak) \(codec) \(max(still, track.timeRange.duration.seconds - changed)) \(places.first ?? -1) \(places.last ?? -1)")
 case "await":
     let start = Date()
     while Date().timeIntervalSince(start) < 15 {
@@ -320,26 +317,6 @@ case "bar":
         pause(5)
     }
     exit(1)
-// When the test window drew the first and the last picture of a video: file, pixels in a point.
-case "shown":
-    let asset = AVURLAsset(url: URL(fileURLWithPath: args[1]))
-    let reader = try! AVAssetReader(asset: asset)
-    let pictures = AVAssetReaderTrackOutput(track: asset.tracks(withMediaType: .video)[0], outputSettings: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA])
-    reader.add(pictures)
-    reader.startReading()
-    let now = Int(Date().timeIntervalSince1970 * 1000), scale = Int(args[2])!
-    var moments: [Double] = []
-    while let sample = pictures.copyNextSampleBuffer() {
-        guard let pixels = CMSampleBufferGetImageBuffer(sample) else { continue }
-        CVPixelBufferLockBaseAddress(pixels, .readOnly)
-        let row = CVPixelBufferGetBaseAddress(pixels)! + 12 * scale * CVPixelBufferGetBytesPerRow(pixels)
-        var clock = 0
-        for bit in 0..<24 where row.load(fromByteOffset: (bit * 16 + 8) * scale * 4, as: UInt8.self) > 128 { clock |= 1 << bit }
-        CVPixelBufferUnlockBaseAddress(pixels, .readOnly)
-        moments.append(Double(now - (now - clock) & 0xffffff) / 1000)
-    }
-    if moments.isEmpty { exit(1) }
-    print(String(format: "%.3f %.3f", moments.first!, moments.last!))
 case "windows":
     for w in CGWindowListCopyWindowInfo(.optionOnScreenOnly, 0) as! [[String: Any]] {
         print("\(w["kCGWindowOwnerName"] ?? "?") level \(w["kCGWindowLayer"]!) \(w["kCGWindowBounds"]!)".replacingOccurrences(of: "\n", with: " "))
@@ -351,14 +328,13 @@ case "scene":
     let w = NSWindow(contentRect: NSRect(x: number(1), y: top - number(2) - number(4), width: number(3), height: number(4)), styleMask: [.borderless], backing: .buffered, defer: false)
     w.colorSpace = .sRGB
     let view = Quarters()
-    view.hasClock = args.contains("clock")
     w.contentView = view
     w.orderFrontRegardless()
     let awake = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .latencyCritical], reason: "steady pictures")
     defer { ProcessInfo.processInfo.endActivity(awake) }
     if args.contains("moving") {
         Timer.scheduledTimer(withTimeInterval: 1.0 / 60, repeats: true) { _ in
-            view.step += 1
+            view.isMoving = true
             view.needsDisplay = true
         }
     }

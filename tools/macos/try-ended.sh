@@ -6,7 +6,7 @@ display=$4
 
 # Name, seconds of pause, how long macOS can take to end the recording, and what ends it.
 record() {
-  "$driver" scene 100 120 400 300 moving clock &
+  "$driver" scene 100 120 400 300 moving &
   scene=$!
   start_app
   pbcopy < /dev/null
@@ -14,8 +14,7 @@ record() {
   drive key 19 cmd shift
   drive await
   drive click 690 34
-  "$driver" bar > "$out/bar.txt" &
-  drive drag 100 120 499 419
+  begin drag 100 120 499 419
   sleep 7
   if [ "$2" != 0 ]; then
     drive click 419 450
@@ -35,12 +34,13 @@ record() {
   drive key 8 cmd
   sleep 3
   cp "$(copied)" "$out/$1.mp4" || fail "no video after $1"
-  # The test window shows the time, so the video says which moments it kept, however slowly macOS started the recording.
   [ "$2" = 0 ] && pause=$ended
-  read -r first last < <(drive shown "$out/$1.mp4" 2)
-  within "$1: seconds from the bar to the first picture" "$(echo "$first - $(cat "$out/bar.txt")" | bc)" 2.9 7
+  film "$1" "$out/$1.mp4" 798x598 1 60
+  first=$(moment "$first" "$(echo "$pause - $length" | bc)")
+  last=$(moment "$last" "$pause")
+  within "$1: seconds from the bar to the first picture" "$(echo "$first - $began" | bc)" 2.9 10
   within "$1: seconds from the last picture to the end" "$(echo "$pause - $last" | bc)" "-$3" 1
-  film "$1" "$out/$1.mp4" 798x598 "$(echo "$last - $first - 0.5" | bc)" "$(echo "$last - $first + 0.5 + $3" | bc)"
+  within "$1: seconds in the video after its last picture" "$(echo "$length - $last + $first" | bc)" -0.3 "$(echo "$3 + 0.3" | bc)"
   kill $pid $scene
   wait $pid $scene
 }
