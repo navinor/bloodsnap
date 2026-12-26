@@ -97,6 +97,7 @@ test "a window that covers one of several monitors stays, whatever panel is on w
     assert beside_panels(bar, right, [70, 0, 2490, 800]) == bar
 }
 
+@tag("linux")
 test "a copied address becomes the exact file name again" {
     let name = "/home/me/Schöne Bilder/100% #2.png"
     provide { C, std.Unsafe } {
