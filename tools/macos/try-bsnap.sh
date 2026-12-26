@@ -60,26 +60,36 @@ same "processes left" "$(pgrep -x bsnap | wc -l | tr -d ' ')" 0
 
 # macOS asks for the permission of the app that started bsnap, which is Terminal here.
 terminal() {
-  rm -f "$out/$1.txt"
-  printf '#!/bin/bash\n"%s" shot -o "%s" > "%s" 2>&1\necho "code $?" >> "%s"\n' "$bsnap" "$made/$1.png" "$out/$1.txt" "$out/$1.txt" > "$out/$1.command"
-  chmod +x "$out/$1.command"
-  open -a Terminal "$out/$1.command"
-  for i in $(seq 40); do grep -q "^code" "$out/$1.txt" 2> /dev/null && break; sleep 0.5; done
-  screencapture -x "$out/$1-screen.png"
-  cat "$out/$1.txt"
+  local name=$1
+  shift
+  rm -f "$out/$name.txt"
+  printf '#!/bin/bash\n"%s" %s > "%s" 2>&1\necho "code $? after $SECONDS s" >> "%s"\n' "$bsnap" "$*" "$out/$name.txt" "$out/$name.txt" > "$out/$name.command"
+  chmod +x "$out/$name.command"
+  open -a Terminal "$out/$name.command"
+  for i in $(seq 60); do grep -q "^code" "$out/$name.txt" 2> /dev/null && break; sleep 0.5; done
+  screencapture -x "$out/$name-screen.png"
+  echo "$name: $(cat "$out/$name.txt")"
+}
+no_permission() {
+  terminal "$@"
+  grep -q "the app that runs bsnap" "$out/$1.txt" && grep -qE "^code 1 after [0-9] s" "$out/$1.txt" || fail "$1 has no clear message, another code or takes too long"
+  [ ! -e "$made/$1.png" ] && [ ! -e "$made/$1.mp4" ] || fail "$1 made a file"
 }
 codesign -d -r- /System/Applications/Utilities/Terminal.app 2> /dev/null | sed -n 's/^.*designated => //p' | csreq -r- -b "$out/requirement.bin"
-allow() { sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" "INSERT OR REPLACE INTO access (service,client,client_type,auth_value,auth_reason,auth_version,csreq,flags) VALUES ('kTCCServiceScreenCapture','com.apple.Terminal',0,$1,4,1,X'$(xxd -p "$out/requirement.bin" | tr -d '\n')',0)"; }
-allow 0
-terminal refused
-grep -q "the app that runs bsnap" "$out/refused.txt" && grep -q "code 1" "$out/refused.txt" || fail "Terminal without permission"
-[ ! -e "$made/refused.png" ] || fail "a picture without permission"
+answer() { sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" "INSERT OR REPLACE INTO access (service,client,client_type,auth_value,auth_reason,auth_version,csreq,flags) VALUES ('kTCCServiceScreenCapture','com.apple.Terminal',0,$1,4,1,X'$(xxd -p "$out/requirement.bin" | tr -d '\n')',0)"; }
+sudo tccutil reset ScreenCapture com.apple.Terminal
+no_permission never-asked shot -o "$made/never-asked.png"
 killall Terminal
+answer 0
 sleep 1
-allow 2
-terminal allowed
-grep -q "code 0" "$out/allowed.txt" || fail "Terminal with permission"
-same "the four colors in Terminal's picture" "$(colors "$made/allowed.png" 299 269 300 269 299 270 300 270)" "$four"
+no_permission refused shot --window "$window" -o "$made/refused.png"
+no_permission refused-recording record --seconds 2 -o "$made/refused-recording.mp4"
+killall Terminal
+answer 2
+sleep 1
+terminal allowed shot --window "$window" -o "$made/allowed.png"
+grep -q "^code 0" "$out/allowed.txt" || fail "Terminal with permission"
+same "the four colors in Terminal's picture" "$(colors "$made/allowed.png" 199 149 200 149 199 150 200 150)" "$four"
 killall Terminal
 kill $scene
 [ ! -e "$out/failed.txt" ]
