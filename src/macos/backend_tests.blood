@@ -209,6 +209,55 @@ test "a written video reads back with every frame in order, its colors, its soun
 }
 
 @tag("macos")
+test "a video with frames left out keeps its length and its frame rate" {
+    provide { std.sys.Host, std.Unsafe } {
+        let dir = std.r#test.TempDir.with_prefix("bloodsnap")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        provide { Backend } {
+            let g = os.Gpu.open()?
+            let path = "${dir.path()}/clip.mp4"
+            let w = os.Video.create(g, path, 320, 240, settings.Values {})?
+            for n in [0i64, 1, 2, 60, 61, 119] {
+                let picture = painted(g, 320, 240, SHADES[(n % 3).to_u64()])?
+                os.Video.write_frame(w, g, picture, n)?
+                os.Gpu.release(picture)
+            }
+            os.Video.finish(w)?
+            let r = os.Video.open(g, path)?
+            assert r.fps == 60
+            assert (r.length - 20_000_000).abs() < 400_000
+            os.Video.close(r)
+            os.Gpu.close(g)
+        }
+    }
+}
+
+@tag("macos")
+test "a recording never waits for a slow encoder, and keeps its length" {
+    provide { std.sys.Host, std.Unsafe } {
+        let dir = std.r#test.TempDir.with_prefix("bloodsnap")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        provide { Backend } {
+            let g = os.Gpu.open()?
+            let path = "${dir.path()}/clip.mp4"
+            let w = os.Video.create(g, path, 1920, 1080, settings.Values {})?
+            let picture = painted(g, 1920, 1080, 0x3060c0)?
+            let left_out: i64 = 0
+            for n in 0i64..600 {
+                if os.Video.is_behind(w, n) { left_out += 1 } else { os.Video.write_frame(w, g, picture, n)? }
+            }
+            os.Video.finish(w)?
+            assert left_out > 0
+            let r = os.Video.open(g, path)?
+            assert (r.length - 100_000_000).abs() < 400_000
+            os.Video.close(r)
+            os.Gpu.release(picture)
+            os.Gpu.close(g)
+        }
+    }
+}
+
+@tag("macos")
 test "the player shows the exact frame it was sent to while paused" {
     provide { std.sys.Host, std.Unsafe } {
         let dir = std.r#test.TempDir.with_prefix("bloodsnap")?

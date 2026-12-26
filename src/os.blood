@@ -145,6 +145,7 @@ pub service Screen {
 pub service Video {
     fn create(g: Device, path: str, w: i32, h: i32, prefs: settings.Values) -> Writer fails { Failed }
     fn write_frame(w: Writer, g: Device, texture: u64, n: i64) fails { Failed }
+    fn is_behind(w: Writer, n: i64) -> bool { false }
     fn write_sound(w: Writer, samples: Vec<i16>, at: i64) fails { Failed }
     fn finish(w: Writer) fails { Failed }
     fn abandon(w: Writer)

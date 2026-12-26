@@ -47,7 +47,7 @@ pub extern service Movies {
     @objc("duration") fn length(o: Id) -> MediaTime
     @objc("tracksWithMediaType:") fn tracks(o: Id, kind: u64) -> Id
     @objc("naturalSize") fn natural_size(o: Id) -> Size
-    @objc("nominalFrameRate") fn frame_rate(o: Id) -> f32
+    @objc("minFrameDuration") fn shortest_frame(o: Id) -> MediaTime
     @objc("initWithAsset:error:") fn new_reader(o: Id, asset: u64, mut error: u64) -> u64
     @objc("initWithTrack:outputSettings:") fn new_output(o: Id, track: u64, settings: u64) -> u64
     @objc("setAlwaysCopiesSampleData:") fn set_copies(o: Id, on: u8)
@@ -237,6 +237,13 @@ pub layer os.Video.MacOs: os.Video needs { Filming } {
         std.ffi.MutPtr.from_raw<i64>(w.macos.count).write(n + 1)
     }
 
+    // The encoder can be slower than the screen. A recording then leaves out frames, because waiting would freeze its bar.
+    fn is_behind(w: os.Writer, n: i64) -> bool {
+        if Movies.is_ready(id(w.macos.picture)) != 0 || Movies.status(id(w.macos.file)) == BROKEN { return false }
+        std.ffi.MutPtr.from_raw<i64>(w.macos.count).write(n + 1)
+        true
+    }
+
     fn write_sound(w: os.Writer, samples: Vec<i16>, at: i64) fails { os.Failed } {
         if samples.is_empty() { return }
         let pool = Runtime.pool_push()
@@ -275,7 +282,8 @@ pub layer os.Video.MacOs: os.Video needs { Filming } {
             fail os.Failed { what: "opening the video", code: 0 }
         }
         let size = Movies.natural_size(Sharing.at(list, 0))
-        let fps = std.num.max(Movies.frame_rate(Sharing.at(list, 0)).round().to_i64(), 1)
+        let shortest = Movies.shortest_frame(Sharing.at(list, 0))
+        let fps = std.num.max((shortest.scale.to_f64() / std.num.max(shortest.value, 1).to_f64()).round().to_i64(), 1)
         let r = Reader { asset, tracks: Runtime.calloc(1, 32) }
         let started = try r.start_at(0)
         if started is .Err(e) {
