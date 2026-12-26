@@ -80,7 +80,7 @@ const SECOND: i64 = 10_000_000
 @c_fn("bloodsnap_sample")
 pub fn sample_arrived(me: u64, name: u64, stream: u64, sample: u64, kind: i64) {
     provide { std.Unsafe, Runtime, Sharing, Samples } {
-        if kind == SCREEN && Sharing.sample_image(sample) == 0 { return }
+        let is_idle = kind == SCREEN && Sharing.sample_image(sample) == 0
         let at = Samples.extra(me)
         let word = std.ffi.MutPtr.from_raw<u64>(at)
         let seen = std.ffi.Ptr.from_raw<u64>(at)
@@ -95,11 +95,11 @@ pub fn sample_arrived(me: u64, name: u64, stream: u64, sample: u64, kind: i64) {
             return
         }
         let n = seen.read_at(WAITING)
-        let extra: u64 = if kind == SCREEN && n == 1 { seen.read_at(FIRST) } else if n == ROOM { held } else { 0 }
-        if kind == SCREEN {
+        let extra: u64 = if is_idle || n == ROOM { held } else if kind == SCREEN && n == 1 { seen.read_at(FIRST) } else { 0 }
+        if kind == SCREEN && !is_idle {
             word.write_at(FIRST, held)
             word.write_at(WAITING, 1)
-        } else if n < ROOM {
+        } else if !is_idle && n < ROOM {
             word.write_at(FIRST + n, held)
             word.write_at(WAITING, n + 1)
         }
@@ -140,13 +140,16 @@ priv fn take_samples(sink: u64) -> Vec<u64> needs { Streaming } {
     out
 }
 
-// The stream can still answer late. Its first sample then stops it.
-priv fn abandon(sink: u64) needs { Streaming } {
+priv fn close_sink(sink: u64, how: u64) needs { Streaming } {
     let at = Samples.extra(sink)
     Samples.lock(at)
-    std.ffi.MutPtr.from_raw<u64>(at).write_at(ENDED, ABANDONED)
+    std.ffi.MutPtr.from_raw<u64>(at).write_at(ENDED, how)
     Samples.unlock(at)
+    for s in take_samples(sink) { release(s) }
 }
+
+// The stream can still answer late. Its first sample then stops it.
+priv fn abandon(sink: u64) needs { Streaming } { close_sink(sink, ABANDONED) }
 
 priv fn has_stopped(sink: u64) -> bool needs { Streaming } {
     let at = Samples.extra(sink)
@@ -191,7 +194,7 @@ priv fn stop_stream(stream: u64, sink: u64, look: u64) needs { Streaming } {
         abandon(sink)
         return
     }
-    for s in take_samples(sink) { release(s) }
+    close_sink(sink, 1)
     release(stream)
     release(sink)
     release(look)
