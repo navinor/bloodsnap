@@ -165,6 +165,21 @@ def message():
     return next((w for w in windows() if 400 < w[0] < 700), None)
 
 
+def said(pattern):
+    """Finds what a message says in the app's memory, because the text is only drawn."""
+    with open(f"/proc/{app.pid}/maps") as maps, open(f"/proc/{app.pid}/mem", "rb", 0) as memory:
+        for line in maps:
+            place, rights, _, _, _, *name = line.split()
+            if not rights.startswith("rw") or name not in ([], ["[heap]"]):
+                continue
+            start, end = (int(n, 16) for n in place.split("-"))
+            memory.seek(start)
+            found = re.search(pattern, memory.read(end - start))
+            if found:
+                return found
+    return None
+
+
 def message_in_front(picture):
     """The OK button is where the message has it, so nothing covers it."""
     if not message():
@@ -282,7 +297,7 @@ def gone(screen):
     wait_until(message)
     time.sleep(0.5)
     shot("message")
-    check("it says that the screen is gone", message() and processes() == 1, f"{windows()} {processes()} running")
+    check("it says that the screen is gone", message() and said(rb"That screen is gone") and processes() == 1, f"{windows()} {said(rb'GNOME [ -~]{20,}')} {processes()} running")
 
 
 def cold():
@@ -431,19 +446,21 @@ def explains_in_settings(name):
 
 def custom():
     """GNOME before 48: the person adds two commands as custom shortcuts."""
+    global EXE
     allow("yes")
+    folder = HOME / "Sam's apps"
+    folder.mkdir()
+    EXE = shutil.copy(EXE, folder)
     start()
     check("a plain start explains the shortcuts", wait_until(message))
     time.sleep(0.5)
     shot("start")
+    commands = said(rb"Quick copy:   ([^\n]*--copy)\nFull capture:   ([^\n]*--screenshot)").groups()
     keys("Return")
     quit_app()
     schema = "org.gnome.settings-daemon.plugins.media-keys"
-    folder = HOME / "a folder"
-    folder.mkdir()
-    shutil.copy(EXE, folder)
-    for name, binding in (("copy", "<Control><Shift>Print"), ("screenshot", "<Control>Print")):
-        for field, value in (("name", name), ("command", f"\"'{folder}/bloodsnap' --{name}\""), ("binding", binding)):
+    for name, binding, command in (("copy", "<Control><Shift>Print", commands[0]), ("screenshot", "<Control>Print", commands[1])):
+        for field, value in (("name", name), ("command", json.dumps(command.decode())), ("binding", binding)):
             sh("gsettings", "set", f"{schema}.custom-keybinding:{CUSTOM_KEYS}{name}/", field, value)
     sh("gsettings", "set", schema, "custom-keybindings", f"['{CUSTOM_KEYS}copy/', '{CUSTOM_KEYS}screenshot/']")
     subprocess.Popen(["/usr/libexec/gsd-media-keys"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
