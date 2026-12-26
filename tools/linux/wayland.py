@@ -58,13 +58,13 @@ def monitors():
     return sorted(((m[0][0], next(mode for mode in m[1] if mode[6].get("is-current"))) for m in state), key=lambda m: m[1][1])
 
 
-def arrange(wanted_scale, count=2):
-    """Puts the first `count` monitors next to each other. GNOME's own order isn't always the same."""
+def arrange(wanted_scale, kept=slice(None)):
+    """Puts the kept monitors next to each other. GNOME's own order isn't always the same."""
     config = dbus.Interface(service(DISPLAYS, "/org/gnome/Mutter/DisplayConfig"), DISPLAYS)
     serial = config.GetCurrentState()[0]
     empty = dbus.Dictionary({}, signature="sv")
     layout, left = [], 0
-    for name, mode in monitors()[:count]:
+    for name, mode in monitors()[kept]:
         scale = min(mode[5], key=lambda s: abs(s - wanted_scale))
         layout.append((left, 0, scale, dbus.UInt32(0), left == 0, [(name, mode[0], empty)]))
         left += int(mode[1])
@@ -197,10 +197,10 @@ def quit_app():
     time.sleep(0.5)
 
 
-def allow(answer):
+def allow(answer, names=("", APP)):
     """Stores the person's answer to GNOME's question. Portals before 1.20 don't know the app's name."""
     store = service("org.freedesktop.impl.portal.PermissionStore", "/org/freedesktop/impl/portal/PermissionStore")
-    for name in ("", APP):
+    for name in names:
         store.SetPermission("screenshot", True, "screenshot", name, [answer], dbus_interface="org.freedesktop.impl.portal.PermissionStore")
 
 
@@ -262,15 +262,21 @@ def denied():
     check("nor later", not is_asking())
 
 
-def gone():
-    """The person unplugs the screen while GNOME asks."""
+def nameless():
+    """An answer that another app without a name got isn't ours."""
+    allow("yes", [""])
+    question()
+
+
+def gone(screen):
+    """The person unplugs the screen while GNOME asks. Without the left one, the other one takes its place."""
     start_quietly()
-    move(800, 400, 1)
-    move(820, 420, 1)
+    move(800, 400, screen)
+    move(820, 420, screen)
     again("--screenshot")
     wait_until(is_asking)
     time.sleep(1)
-    arrange(1.0, 1)
+    arrange(1.0, slice(1 - screen, 2 - screen))
     keys("Tab")
     keys("Return")
     wait_until(message)
@@ -488,7 +494,7 @@ def portal_refused():
 
 
 ALL = {
-    "question": question, "question_alone": question, "denied": denied, "denied_alone": denied, "gone": gone, "cold": cold, "refused": refused, "screenshots": screenshots, "two": lambda: screenshots((1600, 900, 1280, 0)),
+    "question": question, "question_alone": question, "denied": denied, "denied_alone": denied, "gone": lambda: gone(1), "gone_left": lambda: gone(0), "nameless_alone": nameless, "cold": cold, "refused": refused, "screenshots": screenshots, "two": lambda: screenshots((1600, 900, 1280, 0)),
     "double": lambda: scaled(2.0, True), "fraction": lambda: scaled(1.25, False), "custom": custom, "portal": portal, "portal_refused": portal_refused,
 }
 

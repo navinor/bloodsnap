@@ -10,7 +10,7 @@ if [ "$(id -u)" = 0 ]; then
     exec setpriv --reuid me --regid me --init-groups env HOME=/home/me USER=me bash "$0" "$@"
 fi
 case $part in
-    two | gone) monitors=(1280x800 1600x900) ;;
+    two | gone | gone_left) monitors=(1280x800 1600x900) ;;
     double | fraction) monitors=(2560x1600) ;;
     *) monitors=(1280x800) ;;
 esac
