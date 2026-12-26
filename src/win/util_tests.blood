@@ -32,3 +32,16 @@ test "one shortcut press is one event" {
         }
     }
 }
+
+@tag("windows")
+test "a copied recording is found by its exact path" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { Api } {
+            for path in ["C:\\Users\\Zoë\\temp\\Recording 1.mp4", "D:\\录像\\clip.gif"] {
+                let list = output.file_list(path)
+                defer { let _ = Api.global_free(list) }
+                assert output.first_file(list) == path
+            }
+        }
+    }
+}
