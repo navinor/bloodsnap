@@ -547,7 +547,7 @@ def command_line():
     front = "global.display.focus_window && global.display.focus_window.get_wm_class()"
     click(700, 560)
     owner = shell(front)
-    bsnap("shot", "-o", OUT / f"{PART}-over-a-window.png")
+    bsnap("shot", "-o", out)
     check("the window in front gets the keyboard back", owner and wait_until(lambda: shell(front) == owner, 3), f"{owner} {shell(front)}")
     # Without it, because before portal 1.20 bsnap takes the focus for a moment, and GNOME draws the window differently then.
     sh("pkill", "nautilus")
