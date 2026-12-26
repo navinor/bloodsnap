@@ -3,8 +3,10 @@
 # The buttons are where the app puts them on a 1024 x 768 screen.
 source "$(dirname "$0")/checks.sh"
 
-"$driver" scene 100 120 400 300 moving &
+# Saving a clip opens Finder, so each recording gets a new test window in front of it.
 record() {
+  "$driver" scene 100 120 400 300 moving &
+  scene=$!
   start_app
   pbcopy < /dev/null
   drive key 19 cmd shift
@@ -15,7 +17,7 @@ record() {
   drive key 19 cmd shift
   sleep 4
 }
-stop() { kill $pid; pkill -f record-session; wait $pid; }
+stop() { kill $pid $scene; pkill -f record-session; wait $pid; }
 
 printf "codec=HEVC\nfps=120\n" > "$settings"
 record

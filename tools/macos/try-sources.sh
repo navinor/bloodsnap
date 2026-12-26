@@ -44,7 +44,11 @@ drive click 266 450
 drive key 48 shift
 step bar-with-keyboard 0.3
 drive key 36
-sleep 3
+pressed=$(drive now)
+sleep 2
+[ "$(windows 1000)" = 1 ] || sample "$(pgrep -f record-session)" 1 -file "$out/after-stop.sample" > /dev/null
+for _ in $(seq 30); do [ "$(windows 1000)" = 1 ] && break; sleep 0.5; done
+echo "the clip editor was there $(echo "$(drive now) - $pressed" | bc) s after Return"
 same "overlays after Stop with the keyboard" "$(windows 1000)" 1
 step stopped-with-keyboard 0
 drive key 53

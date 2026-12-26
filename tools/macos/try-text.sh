@@ -36,13 +36,11 @@ alike accent-keys accent-typed
 write chinese-typed drive type "你好"
 write latin-typed drive type "nihao!"
 drive layout com.apple.inputmethod.SCIM com.apple.inputmethod.SCIM.ITABC
-chinese() { keys 45 34 4 0 31; step chinese-choices 1; drive windows > "$out/windows.txt"; keys 49; }
+# The list of choices has to be above the overlay's level of 1000.
+chinese() { keys 45 34 4 0 31; step chinese-choices 1; same "lists of choices" "$(windows 1002)" 1; keys 49; }
 write chinese-keys chinese
 alike chinese-keys chinese-typed
 unlike chinese-choices empty
-# The list of choices belongs to the input method, and has to be above the overlay's level of 1000.
-grep -vE '^(Window Server|Dock|Bloodsnap) ' "$out/windows.txt" | awk '{ for (i = 1; i < NF; i++) if ($i == "level" && $(i + 1) > 1000) print }' | tee "$out/choices.txt"
-[ -s "$out/choices.txt" ] || fail "the list of choices is hidden"
 confirm() { keys 45 34 4 0 31 36; sleep 0.3; drive type "!"; }
 write latin-confirmed confirm
 alike latin-confirmed latin-typed
