@@ -521,9 +521,26 @@ def pace():
     check("it stops", trimming())
     player.kill()
     stream, length = about(videos()[0])
-    pictures = {line.split(",")[-1] for line in text("ffmpeg", "-loglevel", "error", "-i", videos()[0], "-map", "0:v", "-f", "framemd5", "-").splitlines() if not line.startswith("#")}
-    rate = len(pictures) / length
+    raw = subprocess.run(["ffmpeg", "-loglevel", "error", "-i", videos()[0], "-f", "rawvideo", "-pix_fmt", "gray", "-"], capture_output=True).stdout
+    frames = [raw[i:i + 240000] for i in range(0, len(raw), 240000)]
+    changed = [sum(abs(a - b) > 24 for a, b in zip(one[::7], two[::7])) for one, two in zip(frames, frames[1:])]
+    rate = sum(n > 20 for n in changed) / length
     check("the picture moves", rate > 15, f"{rate:.1f} new pictures a second, {int(stream['nb_read_frames']) / length:.1f} frames a second")
+
+
+def missing():
+    """A system without PipeWire."""
+    global EXE
+    allow("yes")
+    copy = HOME / "bloodsnap"
+    copy.write_bytes(Path(EXE).read_bytes().replace(b"libpipewire-0.3.so.0", b"libpipewire-0.3.so.9"))
+    copy.chmod(0o755)
+    EXE = str(copy)
+    start_quietly()
+    check("GNOME isn't asked", not record_region())
+    check("a message says what to install", message() and said(rb"Recording on Wayland needs PipeWire. Install libpipewire-0.3"), windows())
+    keys("Return")
+    check("and nothing is left", wait_until(lambda: processes() == 1) and not windows() and not videos(), f"{windows()} {videos()}")
 
 
 def sound():
@@ -722,11 +739,25 @@ def scaled(wanted, works):
         check("something was copied", size(copy))
         same = size(copy) and [scale for scale in (1, 2) if difference(crop(before, 200 * scale, 200 * scale, *map(int, size(copy).split("x"))), copy) == 0]
         check("the copy has the exact pixels", same, size(copy))
+        check("GNOME asks for the screen", record_region(400, 200, 999, 599))
+        time.sleep(1.5)
+        shot("asked")
+        click(1850, 378)
+        time.sleep(5)
+        shot("recording")
+        again("--copy")
+        check("a recording stops", wait_until(lambda: overlay((2560, 1600, 0, 0))) and videos(), windows())
+        stream, length = about(videos()[0])
+        far = likeness(videos()[0], ["-ss", "0"], crop(before, 400, 200, 600, 400, "part"), "first")
+        check("and shows the region", (stream["width"], stream["height"]) == (600, 400) and far < 0.02, f"{stream} {far:.4f}")
     else:
         wait_until(message)
         time.sleep(0.5)
         shot("message")
         check("it says why it doesn't take a wrong picture", message(), windows())
+        keys("Return")
+        again("--record")
+        check("nor a wrong recording", wait_until(message) and said(rb"while GNOME scales a screen in fractions") and not asks_for_screen(), windows())
 
 
 def takes_pictures(quick, full, first=""):
@@ -825,7 +856,7 @@ def portal_refused():
 
 
 ALL = {
-    "region": region, "cancelled": cancelled, "full": full, "again_quietly": again_quietly, "paused": paused, "edge": edge, "other_screen": other_screen, "pace": pace, "sound": sound,
+    "region": region, "cancelled": cancelled, "full": full, "again_quietly": again_quietly, "paused": paused, "edge": edge, "other_screen": other_screen, "pace": pace, "missing": missing, "sound": sound,
     "question": question, "question_alone": question, "denied": denied, "denied_alone": denied, "gone": lambda: gone(1), "gone_left": lambda: gone(0), "follows": follows, "nameless_alone": nameless, "cold": cold, "refused": refused, "screenshots": screenshots, "two": lambda: screenshots((1600, 900, 1280, 0)),
     "double": lambda: scaled(2.0, True), "fraction": lambda: scaled(1.25, False), "custom": custom, "portal": portal, "portal_refused": portal_refused,
 }
