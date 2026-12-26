@@ -11,6 +11,7 @@ pub extern service Dbus {
     fn read_write(c: u64, ms: i32) -> u32 = "dbus_connection_read_write"
     fn pop(c: u64) -> u64 = "dbus_connection_pop_message"
     fn send(c: u64, m: u64, serial: u64) -> u32 = "dbus_connection_send"
+    fn ask(c: u64, m: u64, ms: i32, error: u64) -> u64 = "dbus_connection_send_with_reply_and_block"
     fn flush(c: u64) = "dbus_connection_flush"
     fn close(c: u64) = "dbus_connection_close"
     fn drop_connection(c: u64) = "dbus_connection_unref"
