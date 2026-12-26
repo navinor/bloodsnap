@@ -46,14 +46,14 @@ pub fn encoders_in(list: str, codec: settings.Codec) -> Vec<str> {
 
 /// The encoder that made the last video, so an export doesn't try them all again.
 @derive(Copy)
-pub struct Chosen { name: u64 = 0, hevc: bool = false, w: i32 = 0, h: i32 = 0 }
+pub struct Chosen { name: u64 = 0, hevc: bool = false, w: i32 = 0, h: i32 = 0, fps: i64 = 0 }
 
 /// `ffmpeg` lists encoders for graphics cards that aren't there, so those first have to encode two frames of this size.
 priv fn choose_encoder(prefs: settings.Values, w: i32, h: i32, fps: i64) -> str needs { Memory, Processes } fails { os.Failed } {
     let s = Memory.get()
     let c = s.chosen
     let hevc = prefs.codec == .Hevc
-    if c.name != 0 && c.hevc == hevc && c.w == w && c.h == h { return text_at(c.name) }
+    if c.name != 0 && c.hevc == hevc && c.w == w && c.h == h && c.fps == fps { return text_at(c.name) }
     for name in encoders_in(ask(["ffmpeg", "-hide_banner", "-encoders"])?, prefs.codec) {
         let works = !(name.ends_with("_nvenc") || name.ends_with("_vaapi")) || {
             let args = encode_args(name, ["-f", "lavfi", "-i", "color=black:s=${w}x$h:r=$fps"], prefs.quality, w, h, fps, ["-frames:v", "2", "-f", "null", "-"])
@@ -61,7 +61,7 @@ priv fn choose_encoder(prefs: settings.Values, w: i32, h: i32, fps: i64) -> str 
         }
         if works {
             C.free(c.name)
-            s.chosen = Chosen { name: heap_text(name), hevc, w, h }
+            s.chosen = Chosen { name: heap_text(name), hevc, w, h, fps }
             Memory.set(s)
             return name.clone()
         }
