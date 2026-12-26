@@ -288,7 +288,58 @@ def where(moment):
     print("DIAG", moment, text("xdotool", "getmouselocation").strip(), size, shell("global.get_pointer()"), shell("Main.layoutManager.monitors.map(m => [m.x, m.y, m.width, m.height])"), windows(), is_asking(), flush=True)
 
 
+def probe(label):
+    import ctypes as c
+    class Setup(c.Structure):
+        _fields_ = [(n, c.c_ulong) for n in ("bp", "bg", "brp", "br")] + [(n, c.c_int) for n in ("g1", "g2", "store")] + [("planes", c.c_ulong), ("pixel", c.c_ulong), ("under", c.c_int), ("events", c.c_long), ("no", c.c_long), ("override", c.c_int), ("map", c.c_ulong), ("cursor", c.c_ulong)]
+    class Visual(c.Structure):
+        _fields_ = [("visual", c.c_void_p), ("id", c.c_ulong), ("screen", c.c_int), ("depth", c.c_int), ("kind", c.c_int), ("r", c.c_ulong), ("g", c.c_ulong), ("b", c.c_ulong), ("size", c.c_int), ("bits", c.c_int)]
+    X = c.CDLL("libX11.so.6")
+    for f in ("XOpenDisplay", "XDefaultRootWindow", "XCreateColormap", "XCreateWindow"):
+        getattr(X, f).restype = c.c_void_p
+    d = c.c_void_p(X.XOpenDisplay(None))
+    root = c.c_ulong(X.XDefaultRootWindow(d))
+    v = Visual()
+    X.XMatchVisualInfo(d, 0, 32, 4, c.byref(v))
+    s = Setup(events=0x10, override=1, map=X.XCreateColormap(d, root, c.c_void_p(v.visual), 0))
+    def at():
+        r, w, x, y, a, b, m = c.c_ulong(), c.c_ulong(), c.c_int(), c.c_int(), c.c_int(), c.c_int(), c.c_uint()
+        X.XQueryPointer(d, root, c.byref(r), c.byref(w), c.byref(x), c.byref(y), c.byref(a), c.byref(b), c.byref(m))
+        return x.value, y.value
+    seen = [(0, at())]
+    w = c.c_ulong(X.XCreateWindow(d, root, 0, 0, 2880, 900, 0, 32, 1, c.c_void_p(v.visual), c.c_ulong(0x2a0a), c.byref(s)))
+    begun = time.time()
+    X.XMapRaised(d, w)
+    X.XSync(d, 0)
+    while time.time() - begun < 2.5:
+        now = at()
+        if now != seen[-1][1]:
+            seen.append((round((time.time() - begun) * 1000), now))
+        time.sleep(0.005)
+    X.XDestroyWindow(d, w)
+    X.XCloseDisplay(d)
+    print("DIAG probe", label, shell("global.get_pointer()"), seen, flush=True)
+
+
 def gone(screen):
+    allow("yes")
+    start_quietly()
+    for turn in range(3):
+        for s, x, y in ((0, 820, 420), (1, 800, 400), (0, 60, 700)):
+            move(x - 20, y - 20, s)
+            move(x, y, s)
+            time.sleep(0.5)
+            probe(f"{turn} screen {s}")
+            again("--screenshot")
+            wait_until(windows)
+            time.sleep(0.3)
+            print("DIAG app", turn, "screen", s, (x, y), windows(), flush=True)
+            keys("Escape")
+            probe(f"{turn} screen {s} after the overlay")
+    return
+
+
+def gone_before(screen):
     """The person unplugs the screen while GNOME asks. Without the left one, the other one takes its place."""
     start_quietly()
     move(800, 400, screen)
