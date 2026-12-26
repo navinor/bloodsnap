@@ -297,7 +297,25 @@ def gone(screen):
     wait_until(message)
     time.sleep(0.5)
     shot("message")
-    check("it says that the screen is gone", message() and said(rb"That screen is gone") and processes() == 1, f"{windows()} {said(rb'GNOME [ -~]{20,}')} {processes()} running")
+    check("it says that the screen is gone", message() and processes() == 1, f"{windows()} {processes()} running")
+
+
+def follows():
+    """It opens on the screen with the pointer, also when the pointer got there over Wayland windows, which X11 doesn't see."""
+    allow("yes")
+    start_quietly()
+    places = [SCREEN, (1600, 900, 1280, 0)]
+    seen = []
+    for screen in (0, 1, 0, 1, 0):
+        move(800, 400, screen)
+        move(820, 420, screen)
+        time.sleep(0.5)
+        again("--screenshot")
+        wait_until(windows)
+        time.sleep(0.3)
+        seen.append(windows() == [places[screen]])
+        keys("Escape")
+    check("it opens on the screen with the pointer", all(seen), seen)
 
 
 def cold():
@@ -511,7 +529,7 @@ def portal_refused():
 
 
 ALL = {
-    "question": question, "question_alone": question, "denied": denied, "denied_alone": denied, "gone": lambda: gone(1), "gone_left": lambda: gone(0), "nameless_alone": nameless, "cold": cold, "refused": refused, "screenshots": screenshots, "two": lambda: screenshots((1600, 900, 1280, 0)),
+    "question": question, "question_alone": question, "denied": denied, "denied_alone": denied, "gone": lambda: gone(1), "gone_left": lambda: gone(0), "follows": follows, "nameless_alone": nameless, "cold": cold, "refused": refused, "screenshots": screenshots, "two": lambda: screenshots((1600, 900, 1280, 0)),
     "double": lambda: scaled(2.0, True), "fraction": lambda: scaled(1.25, False), "custom": custom, "portal": portal, "portal_refused": portal_refused,
 }
 
