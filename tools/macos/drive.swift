@@ -80,7 +80,7 @@ final class Probe: NSObject, SCStreamOutput {
         if !writer!.startWriting() { print(writer!.error!); exit(1) }
         writer!.startSession(atSourceTime: .zero)
         timer = DispatchSource.makeTimerSource(flags: .strict, queue: queue)
-        timer!.schedule(deadline: .now(), repeating: 1.0 / Double(pace), leeway: .zero)
+        timer!.schedule(deadline: .now(), repeating: 1.0 / Double(pace), leeway: .nanoseconds(0))
         timer!.setEventHandler { [self] in
             guard let newest else { return }
             let now = ProcessInfo.processInfo.systemUptime
