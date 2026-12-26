@@ -91,7 +91,7 @@ The app has no paid Apple signature, so macOS blocks a downloaded copy until you
 4. Bloodsnap asks to record the screen and audio. Turn it on under **Privacy & Security > Screen & System Audio Recording**, then press the shortcut again.
 5. If macOS says Bloodsnap wants to "bypass the system private window picker", choose **Allow**. Bloodsnap uses its own window picker.
 
-After an update, repeat these steps. macOS [ties the permission to one exact build](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements) of an app without a paid signature. If Bloodsnap is already in the list but can't see the screen, remove it with the minus button and add it again.
+After an update, repeat steps 1 to 3. The permission from step 4 stays, because every build has [the same certificate](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements). Only the first update from a build without the certificate needs it once more. If Bloodsnap is already in the list but can't see the screen, remove it with the minus button and add it again.
 
 Bloodsnap sits in the menu bar. Click its icon for the menu.
 
