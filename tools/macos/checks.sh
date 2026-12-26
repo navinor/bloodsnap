@@ -6,6 +6,8 @@ support="$HOME/Library/Application Support/Bloodsnap"
 settings="$support/settings.ini"
 mkdir -p "$out" "$support"
 rm -f "$out/failed.txt" "$settings"
+# Only one copy of the app can run, so one that is left over would fail every later script.
+trap 'kill $(jobs -p) 2> /dev/null; pkill -f record-session' EXIT
 
 fail() { echo "FAILED: $1" | tee -a "$out/failed.txt" >&2; }
 drive() { "$driver" "$@" || fail "drive $*"; }

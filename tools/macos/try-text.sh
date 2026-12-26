@@ -36,6 +36,8 @@ alike accent-keys accent-typed
 write chinese-typed drive type "你好"
 write latin-typed drive type "nihao!"
 drive layout com.apple.inputmethod.SCIM com.apple.inputmethod.SCIM.ITABC
+# macOS shows the new input method in a small window for a moment, and a click would pick that window.
+sleep 3
 # The list of choices has to be above the overlay's level of 1000.
 chinese() { keys 45 34 4 0 31; step chinese-choices 1; same "lists of choices" "$(windows 1002)" 1; keys 49; }
 write chinese-keys chinese

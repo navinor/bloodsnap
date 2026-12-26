@@ -9,7 +9,7 @@ rate() { awk -v n="$1" -v s="$2" 'BEGIN { printf "%.2f", n / s }'; }
 bare() {
   read -r frames different span < <(drive probe 7 "$1")
   alone=$(rate "$different" "$span")
-  echo "bare capture at $1$2: $(rate "$frames" "$span") pictures a second, $alone of them new"
+  echo "bare capture at $1${2:-}: $(rate "$frames" "$span") pictures a second, $alone of them new"
 }
 record() {
   drive key 19 cmd shift
