@@ -49,7 +49,12 @@ cp "$(copied)" "$out/copied.gif" || fail "no GIF was copied"
 read -r size frames < <(drive gif "$out/copied.gif")
 same "copied GIF size" "$size" 400x300
 within "copied GIF frames" "$frames" 15 75
+gif=$(copied)
 stop
+start_app
+[ -e "$gif" ] || fail "a restart deleted the recording on the clipboard"
+kill $pid
+wait $pid
 
 printf "microphone=on\nsystem_sound=off\n" > "$settings"
 (while true; do afplay /System/Library/Sounds/Submarine.aiff; done) &
