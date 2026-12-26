@@ -64,7 +64,10 @@ pub layer os.Draw.Linux: os.Draw needs { Memory, Painting } {
 }
 
 pub layer os.Overlay.Linux: os.Overlay needs { Capturing } {
-    fn open(g: os.Device, area: geo.Rect, click_through: bool) -> os.Surface fails { os.Failed } { os.Surface { linux: open_pane(area, click_through)?, area } }
+    fn open(g: os.Device, area: geo.Rect, click_through: bool) -> os.Surface fails { os.Failed } {
+        let to = if click_through { area } else { beside_panels(area, words(Memory.get().x, Memory.get().x.root, c"_NET_WORKAREA")) }
+        os.Surface { linux: open_pane(to, click_through)?, area: to }
+    }
     fn close(s: os.Surface) { close_quiet_pane(s.linux) }
     fn begin(s: os.Surface, g: os.Device) { aim(s.linux.picture) }
     fn end(s: os.Surface, g: os.Device, wait: bool) fails { os.Failed } {
