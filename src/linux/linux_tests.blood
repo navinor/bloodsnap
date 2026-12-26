@@ -73,8 +73,24 @@ test "a frame's header gives its time and the exact size of what follows" {
 test "a small window moves off the panels, and one that covers the screen stays" {
     let free: Vec<u64> = [60, 30, 1220, 730, 0, 0, 1280, 800]
     let bar = geo.Rect { x: 1005, y: 740, w: 276, h: 60 }
-    assert beside_panels(bar, free) == geo.Rect { x: 1004, y: 700, ..bar }
-    assert beside_panels(geo.Rect { x: 0, y: 0, ..bar }, free) == geo.Rect { x: 60, y: 30, ..bar }
     let screen = geo.Rect { x: 0, y: 0, w: 1280, h: 800 }
-    assert beside_panels(screen, free) == screen && beside_panels(bar, []) == bar
+    assert beside_panels(bar, screen, free) == geo.Rect { x: 1004, y: 700, ..bar }
+    assert beside_panels(geo.Rect { x: 0, y: 0, ..bar }, screen, free) == geo.Rect { x: 60, y: 30, ..bar }
+    assert beside_panels(screen, screen, free) == screen && beside_panels(bar, screen, []) == bar
+}
+
+test "a window that covers one of several monitors stays, whatever panel is on which" {
+    let left = geo.Rect { x: 0, y: 0, w: 1280, h: 800 }
+    let right = geo.Rect { x: 1280, y: 0, w: 1280, h: 720 }
+    let docks: Vec<Vec<u64>> = [[70, 0, 2490, 800], [0, 30, 2560, 770]]
+    for free in docks {
+        assert beside_panels(left, left, free) == left && beside_panels(right, right, free) == right
+    }
+    let bar = geo.Rect { x: 1300, y: 0, w: 276, h: 60 }
+    assert beside_panels(bar, right, [70, 0, 2490, 800]) == bar
+}
+
+test "a copied address becomes the exact file name again" {
+    let name = "/home/me/Schöne Bilder/100% #2.png"
+    assert path_of(file_uri(name)) == name && path_of("file:///a%2fb%2Fc.mp4") == "/a/b/c.mp4"
 }

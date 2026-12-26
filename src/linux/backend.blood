@@ -65,7 +65,8 @@ pub layer os.Draw.Linux: os.Draw needs { Memory, Painting } {
 
 pub layer os.Overlay.Linux: os.Overlay needs { Capturing } {
     fn open(g: os.Device, area: geo.Rect, click_through: bool) -> os.Surface fails { os.Failed } {
-        let to = if click_through { area } else { beside_panels(area, words(Memory.get().x, Memory.get().x.root, c"_NET_WORKAREA")) }
+        let monitor = nearest_monitor(geo.Point { x: area.x + area.w / 2, y: area.y + area.h / 2 })
+        let to = if click_through { area } else { beside_panels(area, monitor, words(Memory.get().x, Memory.get().x.root, c"_NET_WORKAREA")) }
         os.Surface { linux: open_pane(to, click_through)?, area: to }
     }
     fn close(s: os.Surface) { close_quiet_pane(s.linux) }

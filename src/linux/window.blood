@@ -128,9 +128,9 @@ pub fn put_pane(p: Pane) needs { Running } {
 }
 
 /// Moves a small window off the panels. Cinnamon and GNOME take the clicks there, even where another window covers them.
-pub fn beside_panels(area: geo.Rect, free: Vec<u64>) -> geo.Rect {
+pub fn beside_panels(area: geo.Rect, monitor: geo.Rect, free: Vec<u64>) -> geo.Rect {
     if free.len() < 4 { return area }
-    let r = geo.Rect { x: free[0].to_i32(), y: free[1].to_i32(), w: free[2].to_i32(), h: free[3].to_i32() }
+    let r = geo.intersect(monitor, geo.Rect { x: free[0].to_i32(), y: free[1].to_i32(), w: free[2].to_i32(), h: free[3].to_i32() })
     if area.w > r.w || area.h > r.h { return area }
     geo.Rect { x: std.num.clamp(area.x, r.x, r.right() - area.w), y: std.num.clamp(area.y, r.y, r.bottom() - area.h), ..area }
 }
