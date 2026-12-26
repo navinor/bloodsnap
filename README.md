@@ -9,10 +9,10 @@
 </p>
 
 <p align="center">
-  <a href="#install">Install</a> · <a href="#use">Use</a> · <a href="#settings">Settings</a> · <a href="#how-it-works">How it works</a> · <a href="#build">Build</a>
+  <a href="#install">Install</a> · <a href="#use">Use</a> · <a href="#for-agents-and-scripts">Agents</a> · <a href="#settings">Settings</a> · <a href="#how-it-works">How it works</a> · <a href="#build">Build</a>
 </p>
 
-**Bloodsnap is quick.** It grabs your screen within a few milliseconds of the key press, so you get the moment you meant to catch. The whole app is about 600 KB.
+**Bloodsnap is quick.** It grabs your screen within a few milliseconds of the key press, so you get the moment you meant to catch. The app is about 600 KB.
 
 Press **Print Screen** (`PrtSc`), drag, and the picture is on your clipboard. Press **Ctrl+PrtSc** to mark it up, or to record that part of the screen as an MP4 or GIF.
 
@@ -23,13 +23,14 @@ Press **Print Screen** (`PrtSc`), drag, and the picture is on your clipboard. Pr
 - **Records up to 120 fps**, including at 4K, with system audio and your microphone.
 - **Edits before you share.** Draw, highlight, blur and crop, on screenshots and on recordings. Trim a clip and export it as MP4 or GIF.
 - **Keeps your folders clean.** Nothing lands in Pictures or Videos until you press Save.
-- **Stays out of the way.** It is one small executable in the notification area, and it hands its memory back to Windows after five idle seconds.
+- **Works for AI agents.** The `bsnap` command takes screenshots and records the screen without anyone clicking.
+- **Stays out of the way.** It is a small icon in the notification area, and it hands its memory back to Windows after five idle seconds.
 
 ## Install
 
 Download `Bloodsnap-Setup` from the [latest release](https://github.com/navinor/bloodsnap/releases/latest) and run it. It installs for your user only, so it needs no administrator rights. To update, quit Bloodsnap from its tray icon and run the newer setup.
 
-If you prefer no installer, take the `.zip` and run `bloodsnap.exe` from anywhere.
+If you prefer no installer, take the `.zip` and run `bloodsnap.exe` from anywhere. `bsnap.exe` next to it is the [command line](#for-agents-and-scripts). It works on its own.
 
 > [!NOTE]
 > Releases are not code-signed yet, so Windows SmartScreen may warn you the first time. You can check your download against `SHA256SUMS.txt` in the same release.
@@ -80,6 +81,27 @@ Windows blocks shortcuts without `Ctrl` or `Alt`, such as plain `PrtSc`, while a
 **Recordings.** Choose Record, then pick a region, window or screen. Recording starts after a three-second countdown. When you stop, trim the clip, crop it or draw on it, then copy or save it as MP4 or GIF. Saved files go to `Videos\Screen Recordings`.
 
 Drag the capture bar or the recording bar to move it out of the way.
+
+### For agents and scripts
+
+`bsnap` lets an AI agent or a script see the screen: it lists screens and windows, takes a picture of one, and records for a fixed number of seconds. It opens no window, asks nothing, and works whether Bloodsnap runs or not.
+
+```console
+$ bsnap windows
+6291479	700,450,302,145	xmessage
+$ bsnap shot --window 6291479 -o window.png
+/home/me/window.png
+$ bsnap record --seconds 3 --region 300,200,600,400 -o demo.mp4 --json
+{"path":"/home/me/demo.mp4","width":600,"height":400,"seconds":3.0}
+```
+
+Tell your agent to run `bsnap --help`. It has everything else: how to pick a screen, GIFs, the output format and the exit codes.
+
+- **Nothing on the screen shows that `bsnap` captures it.** Whoever can run it can see what is on your screen, so only let agents use it that you trust with that.
+- **Recordings have no sound.**
+- **Windows.** The installer adds `bsnap` to your PATH if you leave that box ticked. Open a new terminal afterwards.
+- **Linux.** The `.deb` installs it. From the `.tar.gz`, link it into a folder on your PATH: `ln -s "$PWD/bsnap" ~/.local/bin/`.
+- **macOS.** It is inside the app: `ln -s /Applications/Bloodsnap.app/Contents/MacOS/bsnap ~/.local/bin/`, if that folder is on your PATH. macOS asks for the permission of the app that runs `bsnap`, such as Terminal, not of Bloodsnap.
 
 ### macOS
 
