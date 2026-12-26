@@ -17,9 +17,9 @@ jobs:
       fail-fast: false
       matrix:
         os: [macos-26]
-        copy: [1, 2, 3]
+        copy: [1]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 50
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -65,19 +65,15 @@ jobs:
           bash tools/macos/package.sh
           wait $drive
 
-      - name: Add a microphone
+      - name: Miss an overlay on purpose, without a key press
         run: |
-          brew install --quiet blackhole-2ch
-          sudo killall coreaudiod
-          sleep 3
-          ./drive sound "BlackHole 2ch"
-
-      - name: Run the script that failed again and again
-        run: bash tools/macos/repeat-sources.sh "$PWD/dist/Bloodsnap.app/Contents/MacOS/bloodsnap" "$PWD/out" "$PWD/drive"
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: ${{ !cancelled() }}
-        with:
-          name: miss-${{ matrix.copy }}
-          path: out/miss
-          if-no-files-found: ignore
+          cat > "$RUNNER_TEMP/miss.sh" <<'END'
+          source tools/macos/checks.sh
+          start_app
+          drive await
+          echo "after the miss: $(ls "$out")"
+          grep -m1 -A25 main-thread "$out"/no-overlay-*.txt | cut -c1-150
+          rm "$out/failed.txt"
+          finish
+          END
+          bash "$RUNNER_TEMP/miss.sh" "$PWD/dist/Bloodsnap.app/Contents/MacOS/bloodsnap" "$PWD/out/miss" "$PWD/drive"

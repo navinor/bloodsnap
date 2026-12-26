@@ -16,22 +16,8 @@ fail() { echo "FAILED: $1" | tee -a "$out/failed.txt" >&2; }
 drive() {
   "$driver" "$@" && return
   fail "drive $*"
-  [ "$1" = await ] && no_overlay
-}
-# Says where the app is when a shortcut opened nothing: idle, or waiting for something.
-no_overlay() {
-  sudo sample "$pid" 1 -file "$out/no-overlay.txt" > /dev/null 2>&1
-  grep -m1 -A40 "main-thread" "$out/no-overlay.txt" | cut -c1-160
-  # Temporary, for the measurement.
-  screencapture -x "$out/no-overlay-1.png"
-  log show --last 45s --style compact --info --predicate 'process == "bloodsnap" OR process == "replayd" OR process == "tccd" OR process == "WindowServer"' > "$out/no-overlay.log" 2>&1
-  "$driver" move 700 600
-  if "$driver" await > /dev/null; then echo "MISS: opened by itself or after a mouse move"
-  else
-    "$driver" key 19 cmd shift
-    if "$driver" await; then echo "MISS: the second press worked"; else echo "MISS: the second press did nothing"; fi
-  fi
-  screencapture -x "$out/no-overlay-2.png"
+  # Where the app is then says why its overlay is missing.
+  [ "$1" != await ] || for p in $(pgrep -x bloodsnap); do sudo sample "$p" 1 -file "$out/no-overlay-$p.txt" > /dev/null; done
 }
 same() { if [ "$2" = "$3" ]; then echo "ok: $1 is $2"; else fail "$1 is '$2', not '$3'"; fi; }
 within() {
