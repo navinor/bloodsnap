@@ -112,6 +112,7 @@ pub extern service X {
     fn tree(d: u64, w: u64, mut root: u64, mut parent: u64, mut children: u64, mut n: u32) -> i32 = "XQueryTree"
     fn pointer(d: u64, w: u64, mut root: u64, mut child: u64, mut x: i32, mut y: i32, mut wx: i32, mut wy: i32, mut mask: u32) -> i32 = "XQueryPointer"
     fn key_code(d: u64, sym: u64) -> u8 = "XKeysymToKeycode"
+    fn key_text(sym: u64) -> u64 = "XKeysymToString"
     fn key_sym(d: u64, code: u8, group: u32, level: u32) -> u64 = "XkbKeycodeToKeysym"
     fn grab_keyboard(d: u64, w: u64, owner: i32, pointer_mode: i32, keyboard_mode: i32, time: u64) -> i32 = "XGrabKeyboard"
     fn grab_pointer(d: u64, w: u64, owner: i32, mask: u32, pointer_mode: i32, keyboard_mode: i32, confine: u64, cursor: u64, time: u64) -> i32 = "XGrabPointer"

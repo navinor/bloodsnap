@@ -17,6 +17,8 @@ pub extern service Dbus {
     fn unique_name(c: u64) -> u64 = "dbus_bus_get_unique_name"
     fn watch(c: u64, rule: std.ffi.CStr, error: u64) = "dbus_bus_add_match"
     fn call(to: std.ffi.CStr, path: std.ffi.CStr, interface: std.ffi.CStr, member: std.ffi.CStr) -> u64 = "dbus_message_new_method_call"
+    fn serial(m: u64) -> u32 = "dbus_message_get_serial"
+    fn answers(m: u64) -> u32 = "dbus_message_get_reply_serial"
     fn reply(m: u64) -> u64 = "dbus_message_new_method_return"
     fn error(m: u64, name: std.ffi.CStr, text: std.ffi.CStr) -> u64 = "dbus_message_new_error"
     fn drop_message(m: u64) = "dbus_message_unref"

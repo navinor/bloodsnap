@@ -46,8 +46,9 @@ pub fn settings_panel(a: App) -> ui.Panel {
         let rect = geo.Rect { x: ui.px(10, s), y: ui.px(SWITCHES_Y + SWITCH_H * i.to_i32(), s), w: w - ui.px(20, s), h: ui.px(34, s) }
         buttons.push(ui.Button { action: rows[i], rect })
     }
-    push_segment(mut buttons, [.Shortcut { quick: true, keys: a.settings.quick_key }], ctrl_x, ui.px(end + 42, s), ctrl_w, row_h, gap)
-    push_segment(mut buttons, [.Shortcut { quick: false, keys: a.settings.full_key }], ctrl_x, ui.px(end + 80, s), ctrl_w, row_h, gap)
+    let unknown = settings.Shortcut { mods: 0, key: 0 }
+    push_segment(mut buttons, [.Shortcut { quick: true, keys: if a.desktop_sets_keys { unknown } else { a.settings.quick_key } }], ctrl_x, ui.px(end + 42, s), ctrl_w, row_h, gap)
+    push_segment(mut buttons, [.Shortcut { quick: false, keys: if a.desktop_sets_keys { unknown } else { a.settings.full_key } }], ctrl_x, ui.px(end + 80, s), ctrl_w, row_h, gap)
     if a.picture == 0 {
         let rect = geo.Rect { x: w - ui.px(46, s), y: ui.px(12, s), w: ui.px(36, s), h: ui.px(32, s) }
         buttons.push(ui.Button { action: .Close, rect })
@@ -120,6 +121,7 @@ priv fn hear(mut a: App, keys: settings.Shortcut, down: bool) needs { Running } 
 
 /// Registers the shortcuts at the start. On Linux, one that the desktop uses moves to a free key.
 pub fn start_shortcuts(mut a: App, desktop: str) needs { Running } {
+    a.desktop_sets_keys = !os.Desktop.shortcut_help().is_empty()
     let v = a.settings
     let moved = ""
     let stuck = ""

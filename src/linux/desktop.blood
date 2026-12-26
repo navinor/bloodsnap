@@ -19,6 +19,7 @@ const CLOSES_ON_EXEC: i32 = 1
 pub fn next_event() -> Option<os.Event> needs { Eventful } {
     let s = Memory.get()
     if s.bus != 0 { read_bus(s.bus) }
+    if s.portal != 0 { read_portal(s.portal) }
     take_input()
     while true {
         if Memory.pop() is .Some(e) { return .Some(e) }
@@ -97,9 +98,9 @@ pub fn wait_for(ms: i32, also: i32) needs { Eventful } {
     let s = Memory.get()
     if X.pending(s.x.raw) != 0 { return }
     let list: Vec<Watch> = [Watch { fd: X.connection_fd(s.x.raw) }]
-    if s.bus != 0 {
+    for c in [s.bus, s.portal] {
         let fd: i32 = -1
-        if Dbus.fd(s.bus, mut fd) != 0 { list.push(Watch { fd }) }
+        if c != 0 && Dbus.fd(c, mut fd) != 0 { list.push(Watch { fd }) }
     }
     if also >= 0 { list.push(Watch { fd: also }) }
     let n = list.len()
@@ -114,9 +115,10 @@ pub fn rest(also: i32) needs { Eventful } {
     wait_for(ANY_LENGTH, also)
 }
 
-/// What the launcher's right-click menu asks for.
+/// What the launcher's right-click menu and the desktop's own shortcuts ask for.
 priv fn asked(word: str) -> Option<os.Event> {
     match word {
+        "--copy" => .Some(.Shortcut { quick: true, keys: settings.Shortcut { mods: 0, key: 0 } })
         "--screenshot" => .Some(.Tray { command: .Capture })
         "--record" => .Some(.Tray { command: .Record })
         "--settings" => .Some(.Tray { command: .Settings })

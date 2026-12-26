@@ -187,7 +187,10 @@ pub service Desktop {
     fn set_cursor(c: Cursor)
     fn open_tray(instance: u64) -> Tray fails { Failed }
     fn close_tray(t: Tray)
+    /// Returns a shortcut that another app holds, and `v.quick_key` if both are taken: `set_shortcut` relies on that.
     fn use_shortcuts(t: Tray, v: settings.Values) -> Option<settings.Shortcut>
+    /// How to set the shortcuts, on systems where only the desktop can do it.
+    fn shortcut_help() -> str { "" }
     fn restart_as_admin(mut t: Tray, v: settings.Values) -> bool fails { Failed } { false }
     fn alert(owner: Option<Surface>, text: str)
     fn reveal(path: str)

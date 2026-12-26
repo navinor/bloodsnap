@@ -38,11 +38,18 @@ If you prefer no installer, take the `.zip` and run `bloodsnap.exe` from anywher
 |---|---|
 | Windows 11, x64 | Available |
 | macOS | Planned |
-| Linux, x86-64, X11 only | Builds from source, [see below](#linux) |
+| Linux, x86-64, X11 and GNOME on Wayland | Builds from source, [see below](#linux) |
 
 ### Linux
 
-Bloodsnap runs in an X11 session. It doesn't work on Wayland yet, which is the default session on current Ubuntu and Fedora, and it tells you so when you start it. Choose an X11 or Xorg session on the login screen if your desktop still has one.
+Everything works in an X11 session. On Wayland, which is the default session on current Ubuntu and Fedora, Bloodsnap works with GNOME, and only for screenshots so far:
+
+- GNOME asks once whether Bloodsnap may take pictures of the screen.
+- GNOME 48 or newer asks once for the two shortcuts. Older versions can't, so Bloodsnap tells you which two commands to add as custom shortcuts in the keyboard settings.
+- Recording doesn't work yet, and you can't pick a window with a click. Drag over it instead.
+- Fractional scaling, such as 125%, doesn't work. Use 100% or 200%.
+
+In these cases, and on other Wayland desktops, Bloodsnap says what to do. For everything else, choose an X11 or Xorg session on the login screen if your desktop still has one.
 
 There is no Linux release yet. Every CI run has a `.deb` and a `.tar.gz` in its `bloodsnap-linux` artifact, or you can [build it](#build).
 

@@ -141,10 +141,20 @@ pub layer os.Desktop.Linux: os.Desktop needs { Eventful, Running, XCallbacks, st
         leave_clipboard()
         let s = Memory.get()
         close_bus(s.bus)
+        close_bus(s.portal)
         s.bus = 0
+        s.portal = 0
         Memory.set(s)
     }
-    fn use_shortcuts(t: os.Tray, v: settings.Values) -> Option<settings.Shortcut> { use_shortcuts(v.quick_key, v.full_key) }
+    fn use_shortcuts(t: os.Tray, v: settings.Values) -> Option<settings.Shortcut> {
+        let s = Memory.get()
+        if !s.wayland { return use_shortcuts(v.quick_key, v.full_key) }
+        s.own_path = heap_text(std.sys.Process.self_path() ?? "bloodsnap")
+        Memory.set(s)
+        bind_shortcuts(v)
+        .None
+    }
+    fn shortcut_help() -> str { if Memory.get().wayland { shortcut_help() } else { "" } }
     fn alert(owner: Option<os.Surface>, text: str) { alert(text) }
     fn reveal(path: str) { reveal(path) }
     fn folder(kind: os.Folder) -> str fails { os.Failed } { user_folder(kind)? }

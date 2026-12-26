@@ -11,9 +11,16 @@ const OVERRIDE_FIELD: u64 = 0x200
 const MANAGER_EVENTS: i64 = 0x18_0000
 const FROM_PAGER: i64 = 2
 const POINTER_TRIES: i32 = 20
+const FOCUS_US: u32 = 300_000
+const SESSION_MS: i64 = 3000
+const SHORTCUTS: std.ffi.CStr = c"org.freedesktop.portal.GlobalShortcuts"
+const QUICK: str = "quick-copy"
+const PRINT: settings.Shortcut = settings.Shortcut { mods: 0, key: settings.PRINT_SCREEN }
 
 pub fn portal_picture(area: geo.Rect) -> u64 needs { Running, Bus, std.sys.Fs } fails { os.Failed } {
     let path = portal_file()?
+    if path.is_empty() { path = portal_file_with_focus()? }
+    if path.is_empty() { fail os.Failed { what: "GNOME didn't allow the picture. Start Bloodsnap from the app menu, turn on Screenshots for it in Settings > Apps, and try again", code: 0 } }
     let at = heap_text(path)
     let whole = Cairo.read_png(at)
     C.free(at)
@@ -30,57 +37,182 @@ pub fn portal_picture(area: geo.Rect) -> u64 needs { Running, Bus, std.sys.Fs } 
     out
 }
 
-/// The portal writes one new file for each picture and returns its name.
-priv fn portal_file() -> str needs { Bus } fails { os.Failed } {
-    let c = open_bus()
-    if c == 0 { fail os.Failed { what: "D-Bus session", code: 0 } }
-    defer close_bus(c)
-    let m = Dbus.call(c"org.freedesktop.portal.Desktop", c"/org/freedesktop/portal/desktop", c"org.freedesktop.portal.Screenshot", c"Screenshot")
-    let i = Cursor {}
-    Dbus.writer(m, mut i)
-    put_string(mut i, "")
-    inside(mut i, ARRAY, "{sv}") { mut _ => {} }
-    let _ = Dbus.send(c, m, 0)
-    Dbus.flush(c)
-    Dbus.drop_message(m)
-    let until = ticks() + PORTAL_MS * 10_000
-    while ticks() < until && Dbus.read_write(c, 50) != 0 {
-        while true {
-            let answer = Dbus.pop(c)
-            if answer == 0 { break }
-            let kind = Dbus.kind(answer)
-            let done = kind == SIGNAL && text_at(Dbus.member(answer)) == "Response"
-            let uri = if done { uri_in(answer) } else { "" }
-            Dbus.drop_message(answer)
-            if kind == ERROR { fail os.Failed { what: "This desktop has no screenshot portal. Install xdg-desktop-portal-gnome", code: 0 } }
-            if done && uri.is_empty() { fail os.Failed { what: "GNOME didn't allow the picture. Start Bloodsnap from the app menu, turn on Screenshots for it in Settings > Apps, and try again", code: 0 } }
-            if done { return path_of(uri) }
-        }
-    }
-    fail os.Failed { what: "GNOME didn't answer the request for a picture of the screen", code: 0 }
+/// GNOME only lets the app that has the focus ask for a permission, and only a normal window counts: https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/48.0/js/ui/accessDialog.js#L167
+priv fn portal_file_with_focus() -> str needs { Running, Bus } fails { os.Failed } {
+    let p = open_pane(geo.Rect { x: 0, y: 0, w: 1, h: 1 }, false)?
+    defer close_pane(p)
+    let d = Memory.get().x
+    let_manage(p)
+    let _ = X.set_property_words(d.raw, p.window, atom(d, c"_NET_WM_WINDOW_TYPE"), ATOM, 32, REPLACE_PROPERTY, [atom(d, c"_NET_WM_WINDOW_TYPE_NORMAL")], 1)
+    let _ = X.map_raised(d.raw, p.window)
+    ask_for_keyboard(p)
+    let _ = C.sleep(FOCUS_US)
+    portal_file()?
 }
 
-/// The answer is a number, 0 for success, and named values.
-priv fn uri_in(answer: u64) -> str needs { Bus } {
+/// The portal writes one new file for each picture and returns its name, or nothing if the picture isn't allowed.
+priv fn portal_file() -> str needs { Bus } fails { os.Failed } {
+    let c = open_portal()
+    if c == 0 { fail os.Failed { what: "D-Bus session", code: 0 } }
+    defer close_bus(c)
+    let question = ask_portal(c, c"org.freedesktop.portal.Screenshot", c"Screenshot") { mut i =>
+        put_string(mut i, "")
+        inside(mut i, ARRAY, "{sv}") { mut _ => {} }
+    }
+    let answer = portal_answer(c, question, PORTAL_MS)
+    if answer == 0 { fail os.Failed { what: "GNOME didn't answer the request for a picture of the screen", code: 0 } }
+    let failed = Dbus.kind(answer) == ERROR
+    let uri = text_in(answer, "uri")
+    Dbus.drop_message(answer)
+    if failed { fail os.Failed { what: "This desktop has no screenshot portal. Install xdg-desktop-portal-gnome", code: 0 } }
+    path_of(uri)
+}
+
+/// A connection that the portal knows by the name of our launcher file. Portals before 1.20 don't know the call.
+priv fn open_portal() -> u64 needs { Bus } {
+    let c = open_bus()
+    if c == 0 { return 0 }
+    let _ = ask_portal(c, c"org.freedesktop.host.portal.Registry", c"Register") { mut i =>
+        put_string(mut i, "io.github.navinor.bloodsnap")
+        inside(mut i, ARRAY, "{sv}") { mut _ => {} }
+    }
+    c
+}
+
+priv fn ask_portal(c: u64, interface: std.ffi.CStr, member: std.ffi.CStr, body: (mut Cursor) -> ()) -> u32 needs { Bus } {
+    let m = Dbus.call(c"org.freedesktop.portal.Desktop", c"/org/freedesktop/portal/desktop", interface, member)
+    let i = Cursor {}
+    Dbus.writer(m, mut i)
+    body(mut i)
+    let _ = Dbus.send(c, m, 0)
+    Dbus.flush(c)
+    let question = Dbus.serial(m)
+    Dbus.drop_message(m)
+    question
+}
+
+/// The portal's result or error, or 0 if none comes within `ms`.
+priv fn portal_answer(c: u64, question: u32, ms: i64) -> u64 needs { Bus } {
+    let until = ticks() + ms * 10_000
+    while ticks() < until && Dbus.read_write(c, 50) != 0 {
+        while true {
+            let m = Dbus.pop(c)
+            if m == 0 { break }
+            if (Dbus.kind(m) == ERROR && Dbus.answers(m) == question) || is_signal(m, "Response") { return m }
+            Dbus.drop_message(m)
+        }
+    }
+    0
+}
+
+priv fn is_signal(m: u64, name: str) -> bool needs { Bus } { Dbus.kind(m) == SIGNAL && text_at(Dbus.member(m)) == name }
+
+/// A result is a number, 0 for success, and named values. This finds the value called `wanted`.
+priv fn value_in(answer: u64, wanted: str) -> Option<Cursor> needs { Bus } {
     let i = Cursor {}
     let _ = Dbus.reader(answer, mut i)
     let _ = Dbus.next(mut i)
-    if Dbus.arg_type(mut i) != ARRAY { return "" }
+    if Dbus.arg_type(mut i) != ARRAY { return .None }
     let list = Cursor {}
     Dbus.enter(mut i, mut list)
     while Dbus.arg_type(mut list) == ENTRY {
         let pair = Cursor {}
         Dbus.enter(mut list, mut pair)
-        let name = text_arg(mut pair)
-        let _ = Dbus.next(mut pair)
-        if name == "uri" {
+        if text_arg(mut pair) == wanted {
+            let _ = Dbus.next(mut pair)
             let value = Cursor {}
             Dbus.enter(mut pair, mut value)
-            return text_arg(mut value)
+            return .Some(value)
         }
         let _ = Dbus.next(mut list)
     }
-    ""
+    .None
+}
+
+priv fn text_in(answer: u64, wanted: str) -> str needs { Bus } {
+    let value = value_in(answer, wanted) ?? return ""
+    text_arg(mut value)
+}
+
+/// Offers our two shortcuts to the desktop, which asks the person the first time and remembers the answer.
+pub fn bind_shortcuts(v: settings.Values) needs { Eventful, std.sys.Env } {
+    let c = open_portal()
+    if c == 0 { return }
+    let question = ask_portal(c, SHORTCUTS, c"CreateSession") { mut i =>
+        inside(mut i, ARRAY, "{sv}") { mut list => put_named(mut list, "session_handle_token", "bloodsnap") }
+    }
+    let answer = portal_answer(c, question, SESSION_MS)
+    let session = if answer != 0 && Dbus.kind(answer) != ERROR { text_in(answer, "session_handle") } else { "" }
+    if answer != 0 { Dbus.drop_message(answer) }
+    if session.is_empty() {
+        close_bus(c)
+        if std.os.args().is_empty() { alert(shortcut_help()) }
+        return
+    }
+    let wanted = if v.quick_key == PRINT { settings.move_key(v, PRINT) ?? v } else { v }
+    let _ = ask_portal(c, SHORTCUTS, c"BindShortcuts") { mut i =>
+        put_text(mut i, PATH, session)
+        inside(mut i, ARRAY, "(sa{sv})") { mut list =>
+            put_shortcut(mut list, QUICK, "Quick copy", wanted.quick_key)
+            put_shortcut(mut list, "full-capture", "Full capture", wanted.full_key)
+        }
+        put_string(mut i, "")
+        inside(mut i, ARRAY, "{sv}") { mut _ => {} }
+    }
+    let s = Memory.get()
+    s.portal = c
+    Memory.set(s)
+}
+
+priv fn put_shortcut(mut list: Cursor, id: str, name: str, keys: settings.Shortcut) needs { Bus, X } {
+    let trigger = "${if keys.mods & settings.CTRL != 0 { "CTRL+" } else { "" }}${if keys.mods & settings.ALT != 0 { "ALT+" } else { "" }}${if keys.mods & settings.SHIFT != 0 { "SHIFT+" } else { "" }}${text_at(X.key_text(sym_of(keys.key)))}"
+    inside(mut list, STRUCT, "") { mut pair =>
+        put_string(mut pair, id)
+        inside(mut pair, ARRAY, "{sv}") { mut about =>
+            put_named(mut about, "description", name)
+            put_named(mut about, "preferred_trigger", trigger)
+        }
+    }
+}
+
+priv fn put_named(mut list: Cursor, name: str, text: str) needs { Bus } {
+    inside(mut list, ENTRY, "") { mut pair =>
+        put_string(mut pair, name)
+        inside(mut pair, VARIANT, "s") { mut value => put_string(mut value, text) }
+    }
+}
+
+/// Hears the shortcuts, and whether the desktop took them.
+pub fn read_portal(c: u64) needs { Eventful } {
+    let _ = Dbus.read_write(c, 0)
+    while true {
+        let m = Dbus.pop(c)
+        if m == 0 { return }
+        let i = Cursor {}
+        let _ = Dbus.reader(m, mut i)
+        if is_signal(m, "Activated") {
+            let _ = Dbus.next(mut i)
+            Memory.push(.Shortcut { quick: text_arg(mut i) == QUICK, keys: settings.Shortcut { mods: 0, key: 0 } })
+        }
+        // The number is random in GNOME 48, but only an accepted request has the list: https://gitlab.gnome.org/GNOME/xdg-desktop-portal-gnome/-/blob/48.0/src/globalshortcuts.c#L498
+        let refused = Dbus.kind(m) == ERROR || (is_signal(m, "Response") && value_in(m, "shortcuts").is_none())
+        Dbus.drop_message(m)
+        if refused {
+            let s = Memory.get()
+            s.portal = 0
+            Memory.set(s)
+            close_bus(c)
+            alert(shortcut_help())
+            return
+        }
+    }
+}
+
+pub fn shortcut_help() -> str needs { Memory, std.Unsafe } {
+    let s = Memory.get()
+    if s.portal != 0 { return "GNOME keeps Bloodsnap's shortcuts. Change them in Settings > Apps > Bloodsnap > Global Shortcuts." }
+    let path = text_at(s.own_path)
+    "On this desktop, only you can give Bloodsnap a shortcut. In Settings > Keyboard > View and Customize Shortcuts > Custom Shortcuts, add these commands:\n\nQuick copy:   $path --copy\nFull capture:   $path --screenshot"
 }
 
 /// XWayland only knows where the pointer is while it is over one of its windows, so an invisible one covers the screen for a moment.
@@ -102,13 +234,15 @@ pub fn find_pointer() -> geo.Point needs { Running } {
     at
 }
 
-/// GNOME gives the keyboard only to windows it manages. `X.map_raised` comes next.
+/// GNOME gives the keyboard only to windows it manages, and hides a message behind the overlay unless it belongs to it. `X.map_raised` comes next.
 pub fn let_manage(p: Pane) needs { Running } {
     let d = Memory.get().x
     let _ = X.change_window(d.raw, p.window, OVERRIDE_FIELD, WindowSetup { override_redirect: 0 })
     let set = [c"_NET_WM_WINDOW_TYPE", c"WM_PROTOCOLS"]
     let to = [c"_NET_WM_WINDOW_TYPE_UTILITY", c"WM_DELETE_WINDOW"]
     for i in 0u64..2 { let _ = X.set_property_words(d.raw, p.window, atom(d, set[i]), ATOM, 32, REPLACE_PROPERTY, [atom(d, to[i])], 1) }
+    let under = Memory.get().shown[0].window
+    if under != 0 && under != p.window { let _ = X.set_property_words(d.raw, p.window, atom(d, c"WM_TRANSIENT_FOR"), atom(d, c"WINDOW"), 32, REPLACE_PROPERTY, [under], 1) }
     let no_frame: Vec<u64> = [2, 0, 0, 0, 0]
     let _ = X.set_property_words(d.raw, p.window, atom(d, c"_MOTIF_WM_HINTS"), atom(d, c"_MOTIF_WM_HINTS"), 32, REPLACE_PROPERTY, no_frame, 5)
     let own_place = Vec.filled<u64>(18, 0)
