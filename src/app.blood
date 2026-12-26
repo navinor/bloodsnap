@@ -69,6 +69,7 @@ pub struct App {
     settings_path: str = ""
     tray: os.Tray = os.Tray {}
     listening: Option<ui.Action> = .None
+    desktop_sets_keys: bool = false
 }
 
 pub bundle Running = { os.Backend, std.sys.Fs }
@@ -115,7 +116,7 @@ pub fn close(mut a: App) needs { Running } {
     let clipboard_file = a.clipboard_file.clone()
     a = App {
         g: a.g, ink: a.ink, settings: a.settings, settings_path: a.settings_path.clone(), tray: a.tray,
-        clipboard_file, clipboard_touched: a.clipboard_touched, delegate_record: a.delegate_record,
+        clipboard_file, clipboard_touched: a.clipboard_touched, delegate_record: a.delegate_record, desktop_sets_keys: a.desktop_sets_keys,
     }
 }
 
@@ -453,7 +454,7 @@ pub fn act(mut a: App, action: ui.Action) needs { Running } fails { os.Failed, s
             layout(mut a)
         }
         .Preset { .. } | .Fps { .. } | .Codec { .. } | .GifFps { .. } | .GifSize { .. } | .Hdr | .SystemSound | .Microphone | .AutoCopy | .CopyShot => change_setting(mut a, action)
-        .Shortcut { .. } => a.listening = .Some(action)
+        .Shortcut { .. } => if a.desktop_sets_keys { complain(a, os.Desktop.shortcut_help()) } else { a.listening = .Some(action) }
         .Full => if a.recording {
             let mon = a.monitor
             let area = a.area
