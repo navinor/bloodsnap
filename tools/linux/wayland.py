@@ -51,13 +51,22 @@ def shell(code):
     return json.loads(service("org.gnome.Shell", "/org/gnome/Shell").Eval(code, dbus_interface="org.gnome.Shell")[1] or "null")
 
 
-def set_scale(wanted):
+def monitors():
+    """Name and current mode of each monitor, the widest one last."""
+    state = service(DISPLAYS, "/org/gnome/Mutter/DisplayConfig").GetCurrentState(dbus_interface=DISPLAYS)[1]
+    return sorted(((m[0][0], next(mode for mode in m[1] if mode[6].get("is-current"))) for m in state), key=lambda m: m[1][1])
+
+
+def arrange(wanted_scale):
+    """Puts the monitors next to each other. GNOME's own order isn't always the same."""
     config = dbus.Interface(service(DISPLAYS, "/org/gnome/Mutter/DisplayConfig"), DISPLAYS)
-    serial, monitors, _, _ = config.GetCurrentState()
-    mode = next(m for m in monitors[0][1] if m[6].get("is-current"))
-    scale = min(mode[5], key=lambda s: abs(s - wanted))
+    serial = config.GetCurrentState()[0]
     empty = dbus.Dictionary({}, signature="sv")
-    layout = [(0, 0, scale, dbus.UInt32(0), True, [(monitors[0][0][0], mode[0], empty)])]
+    layout, left = [], 0
+    for name, mode in monitors():
+        scale = min(mode[5], key=lambda s: abs(s - wanted_scale))
+        layout.append((left, 0, scale, dbus.UInt32(0), left == 0, [(name, mode[0], empty)]))
+        left += int(mode[1])
     config.ApplyMonitorsConfig(serial, dbus.UInt32(1), dbus.Array(layout, signature="(iiduba(ssa{sv}))"), empty)
     time.sleep(2.5)
 
@@ -69,10 +78,10 @@ def connect_input():
     remote = dbus.Interface(service(REMOTE, path), REMOTE + ".Session")
     session = service(REMOTE, path).Get(REMOTE + ".Session", "SessionId", dbus_interface="org.freedesktop.DBus.Properties")
     cast = service(CAST, "/org/gnome/Mutter/ScreenCast").CreateSession({"remote-desktop-session-id": session}, dbus_interface=CAST)
-    monitors = service(DISPLAYS, "/org/gnome/Mutter/DisplayConfig").GetCurrentState(dbus_interface=DISPLAYS)[1]
-    streams = [service(CAST, cast).RecordMonitor(m[0][0], dbus.Dictionary({}, signature="sv"), dbus_interface=CAST + ".Session") for m in monitors]
+    streams = [service(CAST, cast).RecordMonitor(name, dbus.Dictionary({}, signature="sv"), dbus_interface=CAST + ".Session") for name, _ in monitors()]
     remote.Start()
     time.sleep(0.5)
+    keys("Escape", 1.5)
 
 
 def keys(combination, wait=0.7):
@@ -253,18 +262,19 @@ def screenshots(place=SCREEN):
         path.write_bytes(b"mine")
     allow("yes")
     start_quietly()
-    good = 0
+    good, seen = 0, set()
     for i in range(10):
         if i % 2:
             click(700, 560)
         move(900, 620, monitor)
         again("--screenshot")
         opened = wait_until(lambda: overlay(place))
+        seen.update(windows())
         focused = wait_until(lambda: "Bloodsnap" in text("xdotool", "getwindowfocus", "getwindowname"), 3)
         time.sleep(0.1)
         keys("Escape")
         good += opened and focused and not windows()
-    check("ten times over a Wayland app: it opens in place and Esc closes it", good == 10, f"{good} of 10")
+    check("ten times over a Wayland app: it opens in place and Esc closes it", good == 10, f"{good} of 10 {seen}")
     move(640, 790, monitor)
     time.sleep(0.5)
     before = shot("before")
@@ -292,8 +302,9 @@ def screenshots(place=SCREEN):
     wait_until(lambda: overlay(place))
     keys("alt+F4", 1)
     check("Alt+F4 closes the overlay and not the app", not windows() and processes() == 1)
+    copy = pasted("last-copy")
     quit_app()
-    check("the copy is still there after quitting", difference(copy, pasted("after-quitting")) == 0 and processes() == 1, f"{processes()} running")
+    check("the copy is still there after quitting", difference(copy, pasted("after-quitting")) == 0 and processes() == 1, f"{size(copy)} {processes()} running")
     subprocess.run("echo -n other | wl-copy >/dev/null 2>&1", shell=True)
     check("the leftover ends when a Wayland app copies", wait_until(lambda: processes() == 0, 3))
     left_over = sorted(p.name for p in HOME.rglob("*creenshot*.png"))
@@ -301,8 +312,6 @@ def screenshots(place=SCREEN):
 
 
 def scaled(wanted, works):
-    set_scale(wanted)
-    connect_input()
     allow("yes")
     start_quietly()
     move(5, 795)
@@ -314,7 +323,8 @@ def scaled(wanted, works):
         drag(200, 200, 499, 399)
         keys("ctrl+c", 1)
         copy = pasted("copy")
-        same = [scale for scale in (1, 2) if difference(crop(before, 200 * scale, 200 * scale, *map(int, size(copy).split("x"))), copy) == 0]
+        check("something was copied", size(copy))
+        same = size(copy) and [scale for scale in (1, 2) if difference(crop(before, 200 * scale, 200 * scale, *map(int, size(copy).split("x"))), copy) == 0]
         check("the copy has the exact pixels", same, size(copy))
     else:
         wait_until(message)
@@ -420,9 +430,9 @@ ALL = {
 
 
 def main():
+    arrange({"double": 2.0, "fraction": 1.25}.get(PART, 1.0))
+    connect_input()
     if PART not in ("double", "fraction"):
-        connect_input()
-        keys("Escape", 1.5)
         native_window()
     try:
         ALL[PART]()
