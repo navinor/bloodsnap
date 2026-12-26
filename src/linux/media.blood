@@ -121,7 +121,7 @@ priv fn encoder(at: u64) -> Encoder needs { std.Unsafe } { std.ffi.Ptr.from_raw<
 priv fn keep_encoder(at: u64, e: Encoder) needs { std.Unsafe } { std.ffi.MutPtr.from_raw<Encoder>(at).write(e) }
 
 /// A picture that was sent already carries the encoder's mark and is not sent again: `ffmpeg` repeats it until the next one.
-pub fn encode_frame(at: u64, texture: u64, n: i64) needs { Processes, Cairo } fails { os.Failed } {
+pub fn encode_frame(at: u64, texture: u64, n: i64) needs { Memory, Processes, Cairo } fails { os.Failed } {
     let e = encoder(at)
     e.wanted = n
     if Cairo.mark_of(texture, at) == 0 {
@@ -143,15 +143,23 @@ pub fn is_encoder_behind(at: u64, n: i64) -> bool needs { Processes, Cairo } {
     behind
 }
 
-priv fn send_frame(mut e: Encoder, texture: u64, n: i64) needs { Processes, Cairo } fails { os.Failed } {
+priv fn send_frame(mut e: Encoder, texture: u64, n: i64) needs { Memory, Processes, Cairo } fails { os.Failed } {
     if !send_rest(mut e, ANY_LENGTH) || !takes_more(e.frames.to, ANY_LENGTH) || !send_bytes(e.frames.to, frame_head(n, e.fps, e.size)) {
-        fail os.Failed { what: "The video encoder stopped", code: 0 }
+        fail encoder_failed("The video encoder stopped")
     }
     let old = e.last
     e.last = Cairo.keep_surface(texture)
     e.left = e.size
     e.sent = n
     if old != 0 { Cairo.drop_surface(old) }
+}
+
+/// The next video tries the encoders again, because a graphics card that failed can keep failing.
+priv fn encoder_failed(what: str) -> os.Failed needs { Memory } {
+    let s = Memory.get()
+    s.chosen.w = 0
+    Memory.set(s)
+    os.Failed { what: what.clone(), code: 0 }
 }
 
 /// Goes on with the last frame until the encoder takes nothing for `ms`, and tells whether the encoder still runs.
@@ -189,16 +197,16 @@ pub fn encode_sound(at: u64, samples: Vec<i16>, position: i64) needs { Processes
     keep_encoder(at, e)
 }
 
-pub fn finish_encoder(at: u64) needs { Processes, Cairo, std.sys.Fs } fails { os.Failed } {
+pub fn finish_encoder(at: u64) needs { Memory, Processes, Cairo, std.sys.Fs } fails { os.Failed } {
     let e = encoder(at)
     if e.wanted > e.sent { send_frame(mut e, e.last, e.wanted)? }
-    if !send_rest(mut e, ANY_LENGTH) { fail os.Failed { what: "The video encoder stopped", code: 0 } }
+    if !send_rest(mut e, ANY_LENGTH) { fail encoder_failed("The video encoder stopped") }
     shut(e.frames.to)
     shut(e.sound.to)
     let whole = join_process(e.frames)
     let heard = join_process(e.sound) && e.heard > 0
     keep_encoder(at, Encoder { frames: Process {}, sound: Process {}, ..e })
-    if !whole { fail os.Failed { what: "finishing the video", code: 0 } }
+    if !whole { fail encoder_failed("finishing the video") }
     let args: Vec<str> = ["ffmpeg", "-loglevel", "error", "-y", "-i", text_at(e.frames_path)]
     if heard { args.append_move(["-i", text_at(e.sound_path)]) }
     args.append_move(["-c", "copy", "-movflags", "+faststart", text_at(e.path)])
