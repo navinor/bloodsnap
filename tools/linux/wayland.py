@@ -544,8 +544,15 @@ def command_line():
     keys("Return")
     said, errors = first.communicate(timeout=20)
     check("the first picture comes after it", first.returncode == 0 and said.decode() == f"{out}\n", errors.decode())
+    front = "global.display.focus_window && global.display.focus_window.get_wm_class()"
+    click(700, 560)
+    owner = shell(front)
+    bsnap("shot", "-o", OUT / f"{PART}-over-a-window.png")
+    check("the window in front gets the keyboard back", owner and wait_until(lambda: shell(front) == owner, 3), f"{owner} {shell(front)}")
+    # Without it, because before portal 1.20 bsnap takes the focus for a moment, and GNOME draws the window differently then.
+    sh("pkill", "nautilus")
     move(700, 780)
-    time.sleep(0.5)
+    time.sleep(1.5)
     before = shot("before")
     asked = False
     for name, args, area in (("--screen 1", ["--screen", "1"], (0, 0, 1280, 800)), ("--screen 2", ["--screen", "2"], (1280, 0, 1600, 900)), ("--region", ["--region", "1380,100,501,301"], (1380, 100, 501, 301))):
