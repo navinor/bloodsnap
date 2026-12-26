@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="https://github.com/navinor/bloodsnap/releases/latest"><img src="https://img.shields.io/github/v/release/navinor/bloodsnap?color=e8233f&labelColor=0b090c" alt="Latest release"></a>
-  <a href="https://github.com/anomalyco/blood"><img src="https://img.shields.io/badge/blood-0.0.23-e8233f?labelColor=0b090c" alt="Blood 0.0.23"></a>
+  <a href="https://github.com/anomalyco/blood"><img src="https://img.shields.io/badge/blood-0.0.24-e8233f?labelColor=0b090c" alt="Blood 0.0.24"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-e8233f?labelColor=0b090c" alt="MIT license"></a>
 </p>
 
@@ -37,12 +37,19 @@ If you prefer no installer, take the `.zip` and run `bloodsnap.exe` from anywher
 | Platform | Status |
 |---|---|
 | Windows 11, x64 | Available |
-| macOS | Planned |
-| Linux, x86-64, X11 only | Builds from source, [see below](#linux) |
+| macOS 15 or newer, Apple silicon | [Preview](#macos), no release yet |
+| Linux, x86-64, X11 and GNOME on Wayland | Builds from source, [see below](#linux) |
 
 ### Linux
 
-Bloodsnap runs in an X11 session. It doesn't work on Wayland yet, which is the default session on current Ubuntu and Fedora, and it tells you so when you start it. Choose an X11 or Xorg session on the login screen if your desktop still has one.
+Everything works in an X11 session. On Wayland, which is the default session on current Ubuntu and Fedora, Bloodsnap works with GNOME, and only for screenshots so far:
+
+- GNOME asks once whether Bloodsnap may take pictures of the screen.
+- GNOME 48 or newer asks once for the two shortcuts. Older versions can't, so Bloodsnap tells you which two commands to add as custom shortcuts in the keyboard settings.
+- Recording doesn't work yet, and you can't pick a window with a click. Drag over it instead.
+- Fractional scaling, such as 125%, doesn't work. Use 100% or 200%.
+
+Bloodsnap says what to do when a picture or a recording can't work, and also on other Wayland desktops. For everything else, choose an X11 or Xorg session on the login screen if your desktop still has one.
 
 There is no Linux release yet. Every CI run has a `.deb` and a `.tar.gz` in its `bloodsnap-linux` artifact, or you can [build it](#build).
 
@@ -50,7 +57,7 @@ There is no Linux release yet. Every CI run has a `.deb` and a `.tar.gz` in its 
 - The `.tar.gz` is for other systems with glibc 2.34 or newer, such as Fedora. It needs libX11, libX11-xcb, libxcb, libXext, libXrandr, libXfixes, libXcomposite, libXi, cairo, pango with pangocairo, GLib, D-Bus and libpulse, which most desktops have.
 - Recording needs the `ffmpeg` program. The `.deb` installs it for you. It encodes on an NVIDIA card, or on an AMD or Intel one through VAAPI (not tested on a real card yet), and on the processor if that doesn't work. HEVC needs one of those cards or an `ffmpeg` with libx265; without them, recordings are H.264.
 
-Most Linux desktops use Print Screen themselves. Bloodsnap then takes the next free key, such as `Ctrl+Shift+PrtSc`, and tells you which. To use Print Screen, turn it off in your desktop first (in GNOME: Settings > Keyboard > View and Customize Shortcuts > Screenshots), then pick it in Bloodsnap's settings.
+Most Linux desktops use Print Screen themselves. In an X11 session, Bloodsnap then takes the next free key, such as `Ctrl+Shift+PrtSc`, and tells you which. To use Print Screen, turn it off in your desktop first (in GNOME: Settings > Keyboard > View and Customize Shortcuts > Screenshots), then pick it in Bloodsnap's settings.
 
 Plain GNOME shows no tray icons without the AppIndicator extension. Right-click Bloodsnap in the dash or the app list instead: its menu takes a screenshot, starts a recording, opens the settings or quits. The `.deb` adds that entry for you.
 
@@ -80,6 +87,32 @@ Windows blocks shortcuts without `Ctrl` or `Alt`, such as plain `PrtSc`, while a
 **Recordings.** Choose Record, then pick a region, window or screen. Recording starts after a three-second countdown. When you stop, trim the clip, crop it or draw on it, then copy or save it as MP4 or GIF. Saved files go to `Videos\Screen Recordings`.
 
 Drag the capture bar or the recording bar to move it out of the way.
+
+### macOS
+
+The app has no paid Apple signature, so macOS blocks a downloaded copy until you allow it:
+
+1. Unzip it, move `Bloodsnap.app` to Applications and open it. macOS says it can't check the app. Choose **Done**, not **Move to Trash**.
+2. Open **System Settings > Privacy & Security**, scroll down to Security and choose **Open Anyway**. The button is there for [about an hour](https://support.apple.com/guide/mac-help/mh40616/mac) after step 1.
+3. Confirm with your password.
+4. Bloodsnap asks to record the screen and audio. Turn it on under **Privacy & Security > Screen & System Audio Recording**, then press the shortcut again.
+5. If macOS says Bloodsnap wants to "bypass the system private window picker", choose **Allow**. Bloodsnap uses its own window picker.
+
+After an update, repeat steps 1 to 3. The permission from step 4 stays, because every build has [the same certificate](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements). Only the first update from a build without the certificate needs it once more. If Bloodsnap is already in the list but can't see the screen, remove it with the minus button and add it again.
+
+Bloodsnap sits in the menu bar. Click its icon for the menu.
+
+| Key | Action |
+|---|---|
+| `Cmd+Shift+1` | Copy a region, with no toolbar |
+| `Cmd+Shift+2` | Open the full capture bar, or stop a recording |
+| `Cmd+C`, `Cmd+S`, `Cmd+Z` | Copy, save, undo |
+
+Shortcuts can use Command, Option, Control and Shift.
+
+- **Files.** Screenshots go to `Pictures/Screenshots`, recordings to `Movies/Screen Recordings`, and settings to `~/Library/Application Support/Bloodsnap`.
+- **Microphone.** The first time you turn it on, macOS asks. The recording goes on, and the microphone joins in once you choose **Allow**.
+- **HDR.** Screens are always captured in normal colors.
 
 ## Settings
 
@@ -113,27 +146,34 @@ Recording and trimming run in a second process that exits when the clip closes, 
 
 ## Build
 
-You need [Blood](https://github.com/anomalyco/blood) `0.0.23`, Clang 16 or newer with `llvm-rc`, the MSVC build tools and the Windows SDK. If Blood can't find Clang, set `BLOOD_CC` to the full path of `clang.exe`.
+You need [Blood](https://github.com/anomalyco/blood) `0.0.24`, Clang 16 or newer with `llvm-rc`, the MSVC build tools and the Windows SDK. If Blood can't find Clang, set `BLOOD_CC` to the full path of `clang.exe`.
 
 ```powershell
 blood check
-blood test --skip-tag gpu --skip-tag linux
+blood test --skip-tag gpu --skip-tag linux --skip-tag macos
 powershell -ExecutionPolicy Bypass -File tools\build.ps1
 ```
 
 Tests tagged `gpu` make real videos, so they need a graphics card. Plain `blood test` runs them too, and it replaces what is on your clipboard.
 
-To publish a release, set the version in `src/version.blood` and push the matching tag, such as `v1.0.1`. CI builds the installer and the zip, installs and removes the result once, and attaches both files to a new GitHub release.
+On a Mac you need Blood and the Xcode command line tools. This builds `dist/Bloodsnap.app` and its zip:
+
+```sh
+blood test --skip-tag gpu --skip-tag windows --skip-tag linux --skip-tag displays
+bash tools/macos/package.sh
+```
 
 On Linux you need Blood, Clang 16 or newer, and these packages on Debian and Ubuntu:
 
 ```sh
 sudo apt install clang lld libx11-dev libx11-xcb-dev libxext-dev libxrandr-dev libxfixes-dev libxcomposite-dev libxi-dev libcairo2-dev libpango1.0-dev libdbus-1-dev libpulse-dev ffmpeg
-blood test --skip-tag gpu --skip-tag windows
+blood test --skip-tag gpu --skip-tag windows --skip-tag macos
 bash tools/linux/package.sh
 ```
 
-`tools/linux/smoke.sh` drives the finished app on virtual desktops, so it never touches your own screen.
+## Contribute
+
+Found a bug or have an idea? [Open an issue](https://github.com/navinor/bloodsnap/issues/new/choose). [CONTRIBUTING.md](CONTRIBUTING.md) explains the code, the tests, releases, and how to bring Bloodsnap to another system.
 
 ## License
 

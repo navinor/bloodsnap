@@ -1,0 +1,212 @@
+name: macOS
+
+on:
+  push:
+    branches: [master]
+    paths-ignore: ['**.md', 'docs/**']
+  pull_request:
+    paths-ignore: ['**.md', 'docs/**']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  app:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Read the Blood version
+        id: versions
+        run: |
+          echo "blood=$(sed -n 's/.*toolchain: "\([0-9.]*\)".*/\1/p' package.blood)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Blood
+        id: toolchain
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.blood
+          key: blood-macos-arm64-${{ steps.versions.outputs.blood }}
+
+      - name: Install Blood
+        if: steps.toolchain.outputs.cache-hit != 'true'
+        env:
+          BLOOD_VERSION: ${{ steps.versions.outputs.blood }}
+        run: |
+          curl -fsSL "https://raw.githubusercontent.com/anomalyco/blood/v$BLOOD_VERSION/tools/install/install.sh" -o "$RUNNER_TEMP/install.sh"
+          sh "$RUNNER_TEMP/install.sh" --version "$BLOOD_VERSION"
+
+      # Blood refuses to keep its store inside the checkout.
+      - name: Set up Blood
+        run: |
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+          echo "BLOOD_DB=$HOME/blood-store" >> "$GITHUB_ENV"
+
+      - name: Restore compiled code
+        id: store
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/blood-store
+          key: store-${{ matrix.os }}-${{ steps.versions.outputs.blood }}-${{ github.sha }}
+          restore-keys: store-${{ matrix.os }}-${{ steps.versions.outputs.blood }}-
+
+      - name: Check
+        run: blood check
+
+      - name: Test
+        run: blood test --skip-tag gpu --skip-tag windows --skip-tag linux --skip-tag displays --show-output
+
+      - name: Package the app and build the test tools
+        if: ${{ !cancelled() }}
+        env:
+          MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+        run: |
+          swiftc -O tools/macos/drive.swift -o drive & drive=$!
+          clang -fobjc-arc -framework AppKit tools/macos/retina.m -o retina & retina=$!
+          bash tools/macos/package.sh
+          wait $drive
+          wait $retina
+
+      # Pull requests from forks have no certificate, so their builds are signed ad hoc.
+      - name: Check the signature
+        if: ${{ !cancelled() }}
+        env:
+          SIGNED: ${{ secrets.MACOS_CERTIFICATE != '' }}
+        run: |
+          codesign -d -r- dist/Bloodsnap.app | tee needs.txt
+          [ "$SIGNED" = false ] || grep -qi 'certificate leaf = H"827F92F47C7F9874A0652273A1FE054FA528BAFF"' needs.txt
+          [ ! -e .build/signing.p12 ] && [ ! -e .build/signing.keychain-db ]
+
+      # A loopback sound device, so that a played sound comes in as the microphone.
+      - name: Add a microphone
+        if: ${{ !cancelled() }}
+        run: |
+          brew install --quiet blackhole-2ch
+          sudo killall coreaudiod
+          sleep 3
+          ./drive sound "BlackHole 2ch"
+
+      - name: Take screenshots
+        if: ${{ !cancelled() }}
+        run: bash tools/macos/try-screenshots.sh "$PWD/dist/Bloodsnap.app/Contents/MacOS/bloodsnap" "$PWD/out/screenshots" "$PWD/drive"
+
+      - name: Make a recording
+        if: ${{ !cancelled() }}
+        run: bash tools/macos/try-recording.sh "$PWD/dist/Bloodsnap.app/Contents/MacOS/bloodsnap" "$PWD/out/recording" "$PWD/drive"
+
+      - name: Draw, change settings and edit a clip
+        if: ${{ !cancelled() }}
+        run: bash tools/macos/try-editing.sh "$PWD/dist/Bloodsnap.app/Contents/MacOS/bloodsnap" "$PWD/out/editing" "$PWD/drive"
+
+      - name: Record a window and the full screen, and restart after a crash
+        if: ${{ !cancelled() }}
+        run: bash tools/macos/try-sources.sh "$PWD/dist/Bloodsnap.app/Contents/MacOS/bloodsnap" "$PWD/out/sources" "$PWD/drive"
+
+      - name: Type accents and Chinese
+        if: ${{ !cancelled() }}
+        run: bash tools/macos/try-text.sh "$PWD/dist/Bloodsnap.app/Contents/MacOS/bloodsnap" "$PWD/out/text" "$PWD/drive"
+
+      - name: Try HEVC, 120 fps, a cropped clip, a copied GIF and the microphone
+        if: ${{ !cancelled() }}
+        run: bash tools/macos/try-extras.sh "$PWD/dist/Bloodsnap.app/Contents/MacOS/bloodsnap" "$PWD/out/extras" "$PWD/drive"
+
+      - name: Compare the length of recordings with the clock
+        if: ${{ !cancelled() }}
+        run: bash tools/macos/try-length.sh "$PWD/dist/Bloodsnap.app/Contents/MacOS/bloodsnap" "$PWD/out/length" "$PWD/drive"
+
+      - name: Compare the frame rate with a bare capture
+        if: ${{ !cancelled() }}
+        run: bash tools/macos/try-frame-rate.sh "$PWD/dist/Bloodsnap.app/Contents/MacOS/bloodsnap" "$PWD/out/frame-rate" "$PWD/drive"
+
+      - name: Use Control, a Russian and a French keyboard
+        if: ${{ !cancelled() }}
+        run: bash tools/macos/try-layout.sh "$PWD/dist/Bloodsnap.app/Contents/MacOS/bloodsnap" "$PWD/out/layout" "$PWD/drive"
+
+      - name: Fill the disk during a recording
+        if: ${{ !cancelled() }}
+        run: bash tools/macos/try-full-disk.sh "$PWD/dist/Bloodsnap.app/Contents/MacOS/bloodsnap" "$PWD/out/full-disk" "$PWD/drive"
+
+      - name: Watch the memory
+        if: ${{ !cancelled() }}
+        run: bash tools/macos/try-memory.sh "$PWD/dist/Bloodsnap.app/Contents/MacOS/bloodsnap" "$PWD/out/memory" "$PWD/drive"
+
+      - name: See what Gatekeeper says
+        if: ${{ !cancelled() }}
+        run: bash tools/macos/try-download.sh dist/*.zip "$PWD/out/download" "$PWD/drive"
+
+      - name: Ask for permission, then work after it is given
+        if: ${{ !cancelled() }}
+        run: bash tools/macos/try-permission.sh "$PWD/dist/Bloodsnap.app" "$PWD/out/permission" "$PWD/drive"
+
+      - name: Keep the permission with a certificate
+        if: ${{ !cancelled() }}
+        run: bash tools/macos/try-certificate.sh "$PWD/dist/Bloodsnap.app" "$PWD/out/certificate" "$PWD/drive"
+
+      - name: Use a Retina display and a plain one
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p out
+          failed=0
+          ./retina 300 > out/displays.txt & retina=$!
+          for i in $(seq 30); do grep -q ready out/displays.txt && break; sleep 0.5; done
+          cat out/displays.txt
+          grep -q "scale 2.0" out/displays.txt
+          scenes=()
+          for left in 100 1540; do
+            ./drive scene $left 120 400 300 & scenes+=($!)
+            ./drive scene $left 440 400 60 moving & scenes+=($!)
+          done
+          ./drive move 800 700
+          sleep 1
+          # Blood starts several tests at once, and captures from two of them fail.
+          for test in "a region cut out by macOS" "a recording that ends with a picture"; do
+            BLOOD_NO_VERDICT_CACHE=1 blood test --tag displays -k "$test" | tee tests.txt
+            grep -q "picked=1 .*passed=1 " tests.txt || failed=1
+          done
+          kill "${scenes[@]}"
+          bash tools/macos/try-screenshots.sh "$PWD/dist/Bloodsnap.app/Contents/MacOS/bloodsnap" "$PWD/out/retina" "$PWD/drive" 2 || failed=1
+          bash tools/macos/try-screenshots.sh "$PWD/dist/Bloodsnap.app/Contents/MacOS/bloodsnap" "$PWD/out/plain" "$PWD/drive" 1 1600 100 || failed=1
+          bash tools/macos/try-displays.sh "$PWD/dist/Bloodsnap.app/Contents/MacOS/bloodsnap" "$PWD/out/displays" "$PWD/drive" || failed=1
+          bash tools/macos/try-ended.sh "$PWD/dist/Bloodsnap.app/Contents/MacOS/bloodsnap" "$PWD/out/ended" "$PWD/drive" $retina || failed=1
+          exit $failed
+
+      - name: Look for crashes
+        if: ${{ !cancelled() }}
+        run: |
+          reports=$(ls ~/Library/Logs/DiagnosticReports/bloodsnap* 2> /dev/null) || exit 0
+          cp ~/Library/Logs/DiagnosticReports/bloodsnap* out/
+          echo "$reports"
+          exit 1
+
+      - name: Save compiled code
+        if: github.ref == 'refs/heads/master'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/blood-store
+          key: ${{ steps.store.outputs.cache-primary-key }}
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: bloodsnap-${{ matrix.os }}
+          path: dist/*.zip
+          retention-days: 7
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: out-${{ matrix.os }}
+          path: out
+          retention-days: 7
