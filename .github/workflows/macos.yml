@@ -150,6 +150,10 @@ jobs:
         if: ${{ !cancelled() }}
         run: bash tools/macos/try-permission.sh "$PWD/dist/Bloodsnap.app" "$PWD/out/permission" "$PWD/drive"
 
+      - name: Use bsnap, from Terminal too
+        if: ${{ !cancelled() }}
+        run: bash tools/macos/try-bsnap.sh "$PWD/dist/Bloodsnap.app/Contents/MacOS/bloodsnap" "$PWD/out/bsnap" "$PWD/drive"
+
       - name: Keep the permission with a certificate
         if: ${{ !cancelled() }}
         run: bash tools/macos/try-certificate.sh "$PWD/dist/Bloodsnap.app" "$PWD/out/certificate" "$PWD/drive"
@@ -185,8 +189,8 @@ jobs:
       - name: Look for crashes
         if: ${{ !cancelled() }}
         run: |
-          reports=$(ls ~/Library/Logs/DiagnosticReports/bloodsnap* 2> /dev/null) || exit 0
-          cp ~/Library/Logs/DiagnosticReports/bloodsnap* out/
+          reports=$(ls ~/Library/Logs/DiagnosticReports/ 2> /dev/null | grep -E '^(bloodsnap|bsnap)') || exit 0
+          for report in $reports; do cp ~/Library/Logs/DiagnosticReports/"$report" out/; done
           echo "$reports"
           exit 1
 

@@ -84,7 +84,7 @@ Drag the capture bar or the recording bar to move it out of the way.
 
 ### For agents and scripts
 
-`bsnap` lets an AI agent or a script see the screen: it lists screens and windows, takes a picture of one, and records for a fixed number of seconds. It opens no window, asks nothing, and works whether Bloodsnap runs or not.
+`bsnap` lets an AI agent or a script see the screen: it lists screens and windows, takes a picture of one, and records for a fixed number of seconds. It opens no window and works whether Bloodsnap runs or not.
 
 ```console
 $ bsnap windows
@@ -101,8 +101,8 @@ Tell your agent to run `bsnap --help`. It has everything else: how to pick a scr
 - **Nothing on the screen shows that `bsnap` captures it.** Whoever can run it can see what is on your screen, so only let agents use it that you trust with that.
 - **Recordings have no sound.**
 - **Windows.** The installer adds `bsnap` to your PATH if you leave that box ticked. Open a new terminal afterwards.
-- **Linux.** The `.deb` installs it. From the `.tar.gz`, link it into a folder on your PATH: `ln -s "$PWD/bsnap" ~/.local/bin/`.
-- **macOS.** It is inside the app: `ln -s /Applications/Bloodsnap.app/Contents/MacOS/bsnap ~/.local/bin/`, if that folder is on your PATH. macOS asks for the permission of the app that runs `bsnap`, such as Terminal, not of Bloodsnap.
+- **Linux.** It needs an X11 session, like Bloodsnap. The `.deb` installs it. From the `.tar.gz`, link it into a folder on your PATH: `ln -s "$PWD/bsnap" ~/.local/bin/`.
+- **macOS.** It is inside the app: `ln -s /Applications/Bloodsnap.app/Contents/MacOS/bsnap ~/.local/bin/`, if that folder is on your PATH. The permission to record the screen belongs to the app that runs `bsnap`, such as Terminal, not to Bloodsnap. macOS asks you the first time. Until you allow it, `bsnap` ends with an error.
 
 ### macOS
 

@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [master, bsnap-cli]
+    branches: [master]
     tags: ['v*.*.*']
     paths-ignore: ['**.md', 'docs/**']
   pull_request:
