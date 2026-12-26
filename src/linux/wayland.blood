@@ -20,9 +20,11 @@ const QUICK: str = "quick-copy"
 const PRINT: settings.Shortcut = settings.Shortcut { mods: 0, key: settings.PRINT_SCREEN }
 
 pub fn portal_picture(area: geo.Rect) -> u64 needs { Running, Bus, std.sys.Fs } fails { os.Failed } {
-    let path = if has_answer() { portal_file()? } else { "" }
-    if path.is_empty() { path = portal_file_with_focus()? }
+    let path = if has_answer() { portal_file()? } else { portal_file_with_focus()? }
     if path.is_empty() { fail os.Failed { what: "GNOME didn't allow the picture. Start Bloodsnap from the app menu, turn on Screenshots for it in Settings > Apps, and try again", code: 0 } }
+    let s = Memory.get()
+    s.allowed = true
+    Memory.set(s)
     let at = heap_text(path)
     let whole = Cairo.read_png(at)
     C.free(at)
@@ -34,17 +36,18 @@ pub fn portal_picture(area: geo.Rect) -> u64 needs { Running, Bus, std.sys.Fs } 
     if Cairo.width(whole) != root.w || Cairo.height(whole) != root.h {
         fail os.Failed { what: "Bloodsnap can't take exact pictures while GNOME scales a screen in fractions. In Settings > Displays, set the scale of every screen to 100%, or turn off Fractional Scaling if it is there", code: 0 }
     }
-    if geo.intersect(area, root) != area { fail os.Failed { what: "That screen is gone", code: 0 } }
+    if !monitor_list(d).contains(area) { fail os.Failed { what: "That screen is gone", code: 0 } }
     let out = new_image(area.w, area.h, RGB)?
     copy_part(out, 0, 0, whole, area)
     out
 }
 
-/// Whether the person has answered GNOME's question before. Portals before 1.20 store it without a name.
-priv fn has_answer() -> bool needs { Bus } {
+/// Whether the person has answered GNOME's question before. Portals before 1.20 store the answer under a name that depends on how Bloodsnap was started, so there only a picture tells.
+priv fn has_answer() -> bool needs { Memory, Bus } {
     let c = open_bus()
     if c == 0 { return false }
     defer close_bus(c)
+    if !register(c) { return Memory.get().allowed }
     let m = Dbus.call(c"org.freedesktop.impl.portal.PermissionStore", c"/org/freedesktop/impl/portal/PermissionStore", c"org.freedesktop.impl.portal.PermissionStore", c"Lookup")
     let i = Cursor {}
     Dbus.writer(m, mut i)
@@ -60,8 +63,13 @@ priv fn has_answer() -> bool needs { Bus } {
     while Dbus.arg_type(mut list) == ENTRY {
         let pair = Cursor {}
         Dbus.enter(mut list, mut pair)
-        let name = text_arg(mut pair)
-        if name.is_empty() || name == APP { return true }
+        if text_arg(mut pair) == APP {
+            let _ = Dbus.next(mut pair)
+            let value = Cursor {}
+            Dbus.enter(mut pair, mut value)
+            let stored = text_arg(mut value)
+            return stored == "yes" || stored == "no"
+        }
         let _ = Dbus.next(mut list)
     }
     false
@@ -98,22 +106,34 @@ priv fn portal_file() -> str needs { Bus } fails { os.Failed } {
     path_of(uri)
 }
 
-/// A connection that the portal knows by the name of our launcher file. Portals before 1.20 don't know the call.
 priv fn open_portal() -> u64 needs { Bus } {
     let c = open_bus()
-    if c == 0 { return 0 }
-    let _ = ask_portal(c, c"org.freedesktop.host.portal.Registry", c"Register") { mut i =>
-        put_string(mut i, APP)
-        inside(mut i, ARRAY, "{sv}") { mut _ => {} }
-    }
+    if c != 0 { let _ = register(c) }
     c
 }
 
-priv fn ask_portal(c: u64, interface: std.ffi.CStr, member: std.ffi.CStr, body: (mut Cursor) -> ()) -> u32 needs { Bus } {
+/// Tells the portal the name of our launcher file. Portals before 1.20 don't know the call.
+priv fn register(c: u64) -> bool needs { Bus } {
+    let m = portal_call(c"org.freedesktop.host.portal.Registry", c"Register") { mut i =>
+        put_string(mut i, APP)
+        inside(mut i, ARRAY, "{sv}") { mut _ => {} }
+    }
+    let answer = Dbus.ask(c, m, LOOKUP_MS, 0)
+    Dbus.drop_message(m)
+    if answer != 0 { Dbus.drop_message(answer) }
+    answer != 0
+}
+
+priv fn portal_call(interface: std.ffi.CStr, member: std.ffi.CStr, body: (mut Cursor) -> ()) -> u64 needs { Bus } {
     let m = Dbus.call(c"org.freedesktop.portal.Desktop", c"/org/freedesktop/portal/desktop", interface, member)
     let i = Cursor {}
     Dbus.writer(m, mut i)
     body(mut i)
+    m
+}
+
+priv fn ask_portal(c: u64, interface: std.ffi.CStr, member: std.ffi.CStr, body: (mut Cursor) -> ()) -> u32 needs { Bus } {
+    let m = portal_call(interface, member, body)
     let _ = Dbus.send(c, m, 0)
     Dbus.flush(c)
     let question = Dbus.serial(m)
@@ -245,6 +265,7 @@ pub fn read_portal(c: u64) needs { Eventful } {
     if !refused && !ended { return }
     let s = Memory.get()
     s.portal = 0
+    C.free(s.unasked)
     s.unasked = 0
     Memory.set(s)
     close_bus(c)

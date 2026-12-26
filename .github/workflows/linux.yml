@@ -133,9 +133,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: gnome-46, image: 'ubuntu:24.04', parts: 'question question_alone denied denied_alone gone' }
+          - { name: gnome-46, image: 'ubuntu:24.04', parts: 'question question_alone denied denied_alone gone gone_left' }
           - { name: gnome-46b, image: 'ubuntu:24.04', parts: 'refused screenshots two double custom film' }
-          - { name: gnome-48, image: 'debian:13', parts: 'question question_alone denied denied_alone gone cold' }
+          - { name: gnome-48, image: 'debian:13', parts: 'question question_alone denied denied_alone nameless_alone gone gone_left cold' }
           - { name: gnome-48b, image: 'debian:13', parts: 'refused screenshots two double fraction portal portal_refused film' }
     runs-on: ubuntu-24.04
     timeout-minutes: 25
