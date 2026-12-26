@@ -2,7 +2,7 @@ name: Linux
 
 on:
   push:
-    branches: [master]
+    branches: [master, linux-wayland]
     paths-ignore: ['**.md', 'docs/**']
   pull_request:
     paths-ignore: ['**.md', 'docs/**']
