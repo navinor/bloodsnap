@@ -1,0 +1,66 @@
+namespace bsnap
+
+priv fn refusal(args: Vec<str>) -> str {
+    match try parse(args) {
+        .Ok(_) => ""
+        .Err(e) => e.why.clone()
+    }
+}
+
+test "a full command is read in any order, and negative positions are values" {
+    assert parse(["shot", "--json", "-o", "a.PNG", "--region", "-1920,-10,800,600"])? == Request {
+        action: .Shot, target: .Region(geo.Rect { x: -1920, y: -10, w: 800, h: 600 }), out: "a.PNG", json: true,
+    }
+    assert parse(["record", "--window", "4294967296", "--seconds", "600"])? == Request { action: .Record, target: .Window(4294967296), seconds: 600 }
+    assert parse(["shot"])? == Request { action: .Shot }
+}
+
+test "help wins over everything else on the line" {
+    assert parse(["shot", "--nonsense", "--help"])?.action == .Help
+    assert parse(["-h"])?.action == .Help
+}
+
+test "a command that can't be meant is refused, and the reason names the part that is wrong" {
+    assert refusal([]).contains("command")
+    assert refusal(["snap"]).contains("snap")
+    assert refusal(["shot", "--titel", "x"]).contains("--titel")
+    assert refusal(["shot", "--screen"]).contains("--screen")
+    assert refusal(["shot", "--screen", "0"]).contains("--screen")
+    assert refusal(["shot", "--window", "x"]).contains("--window")
+    assert refusal(["shot", "--screen", "1", "--window", "5"]).contains("one")
+    assert refusal(["windows", "--screen", "1"]).contains("--screen")
+    assert refusal(["shot", "--seconds", "3"]).contains("--seconds")
+    for bad in ["1,2,3", "1,2,3,4,5", "1,2,0,4", "1,2,3,-4", "1,2,3,x", "1,2,3,99999999999", ""] {
+        assert refusal(["shot", "--region", bad.clone()]).contains("--region")
+    }
+}
+
+test "a recording needs a length of 1 to 600 whole seconds and 48 x 48 pixels" {
+    for bad in ["0", "601", "-1", "2.5", ""] { assert refusal(["record", "--seconds", bad.clone()]).contains("600") }
+    assert refusal(["record"]).contains("--seconds")
+    assert refusal(["record", "--seconds", "1", "--region", "0,0,47,48"]).contains("48")
+    assert parse(["record", "--seconds", "1", "--region", "0,0,48,48"])?.seconds == 1
+}
+
+test "the ending of the file has to fit the command" {
+    for bad in ["a", "a.jpg", "a.mp4", ".png", "dir/.png", "--json"] { assert refusal(["shot", "-o", bad.clone()]).contains(".png") }
+    for bad in ["a.png", "mp4", "a.mp4.txt"] { assert refusal(["record", "--seconds", "1", "-o", bad.clone()]).contains(".gif") }
+    for good in ["a.mp4", "a.b.GIF"] { assert parse(["record", "--seconds", "1", "-o", good.clone()])?.out == good }
+}
+
+test "a region belongs to the one screen it lies in, and is refused if it reaches outside" {
+    let main = os.Monitor { handle: 7, area: geo.Rect { x: 0, y: 0, w: 1920, h: 1080 } }
+    let left = os.Monitor { handle: 8, area: geo.Rect { x: -1280, y: 100, w: 1280, h: 720 } }
+    assert holder([main, left], geo.Rect { x: 0, y: 0, w: 1920, h: 1080 }).map({ move m => m.handle }) == .Some(7)
+    assert holder([main, left], geo.Rect { x: -1280, y: 100, w: 1280, h: 720 }).map({ move m => m.handle }) == .Some(8)
+    for r in [
+        geo.Rect { x: -1, y: 200, w: 2, h: 2 },
+        geo.Rect { x: 1900, y: 0, w: 21, h: 10 },
+        geo.Rect { x: -1280, y: 99, w: 10, h: 10 },
+        geo.Rect { x: 2147483647, y: 0, w: 2147483647, h: 1 },
+    ] { assert holder([main, left], r).is_none() }
+}
+
+test "a window title can't break the list into more lines or columns" {
+    assert one_line("a\nb\tc\r\nd") == "a b c  d"
+}

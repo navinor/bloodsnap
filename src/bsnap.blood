@@ -1,0 +1,354 @@
+namespace bsnap
+
+@derive(Copy, Eq, Show)
+pub enum Action { Help, Screens, Windows, Shot, Record }
+
+@derive(Copy, Eq, Show)
+pub enum Target { MainScreen, Screen { n: u64 }, Window { id: u64 }, Region { r: geo.Rect } }
+
+@derive(Eq, Show)
+pub struct Request { action: Action, target: Target = .MainScreen, seconds: i64 = 0, out: str = "", json: bool = false }
+
+@derive(Show)
+pub struct Wrong { why: str }
+
+@derive(std.Json)
+pub struct ScreenLine { screen: u64, x: i32, y: i32, width: i32, height: i32 }
+
+@derive(std.Json)
+pub struct WindowLine { window: u64, title: str, x: i32, y: i32, width: i32, height: i32 }
+
+@derive(std.Json)
+pub struct Picture { path: str, width: i32, height: i32 }
+
+@derive(std.Json)
+pub struct Film { path: str, width: i32, height: i32, seconds: f64 }
+
+const LONGEST: i64 = 600
+const PATIENCE: i64 = 100_000_000
+const HELP: str = r#"bsnap takes screenshots and records the screen without asking anyone. It is the command line of Bloodsnap.
+
+  bsnap screens                      list the screens
+  bsnap windows                      list the open windows, front to back
+  bsnap shot [TARGET] [-o FILE.png]  take a picture
+  bsnap record --seconds N [TARGET] [-o FILE.mp4 | -o FILE.gif]
+                                     record for N seconds, 1 to 600, without sound
+
+TARGET is one of these. Without one, bsnap takes the main screen.
+  --screen N        a screen, by its number in "bsnap screens"
+  --window ID       a window, by its id in "bsnap windows", even if others cover it
+  --region X,Y,W,H  a part of one screen, such as 0,0,800,600
+
+Options
+  -o FILE           where to write. A file that is already there is replaced. Without -o, bsnap picks
+                    a new name in the Screenshots or Screen Recordings folder
+  --json            print JSON
+  -h, --help        print this
+
+Output
+  screens           number, then X,Y,W,H, with a tab between them
+  windows           id, X,Y,W,H, title, with tabs between them
+  shot, record      the full path of the file, once it is complete
+  With --json, screens and windows print a list of objects, shot and record print one object.
+  "seconds" is the real length of a recording. It is shorter than N if the window closed early.
+
+Good to know
+  Positions and sizes are pixels. 0,0 is the top left corner of the main screen, and screens left of
+  it or above it have negative positions. "screens" and "windows" print what --region takes.
+  A region must lie on one screen. A recording is at least 48 x 48 pixels and loses the last
+  row or column of an odd size. It has 60 frames a second. A GIF has 15, is at most 1280 pixels
+  wide or high, and takes extra time after the recording.
+  Minimized windows can't be captured and aren't listed.
+  Nothing on the screen shows that bsnap captures it.
+
+Exit codes
+  0  done
+  1  it didn't work. The reason is on stderr, and no file is left
+  2  the command is wrong. The reason is on stderr
+
+Examples
+  bsnap shot -o screen.png
+  bsnap windows --json
+  bsnap shot --window 65938 -o window.png
+  bsnap record --seconds 5 --region 0,0,800,600 -o demo.gif
+"#
+
+priv fn number(flag: str, value: str) -> u64 fails { Wrong } {
+    let n = std.num.parse_u64(value) ?? 0
+    if n == 0 { fail Wrong { why: "$flag needs a number from 1 up, not \"$value\"" } }
+    n
+}
+
+priv fn region_of(value: str) -> geo.Rect fails { Wrong } {
+    let wrong = "--region needs X,Y,W,H in whole pixels, such as 0,0,800,600, not \"$value\""
+    let n: Vec<i32> = []
+    for part in value.split(",") { n.push(std.num.parse_i32(part) ?? fail Wrong { why: wrong.clone() }) }
+    if n.len() != 4 || n[2] <= 0 || n[3] <= 0 { fail Wrong { why: wrong } }
+    geo.Rect { x: n[0], y: n[1], w: n[2], h: n[3] }
+}
+
+priv fn ends_like(path: str, kind: str) -> bool {
+    let name = std.path.file_name(path) ?? return false
+    let n = name.len()
+    if n <= kind.len() + 1 || name.byte(n - kind.len() - 1) != '.' { return false }
+    for i in 0..kind.len() { if name.byte(n - kind.len() + i) | 0x20 != kind.byte(i) | 0x20 { return false } }
+    true
+}
+
+pub fn parse(args: Vec<str>) -> Request fails { Wrong } {
+    if args.contains("--help") || args.contains("-h") { return Request { action: .Help } }
+    if args.is_empty() { fail Wrong { why: "There is no command" } }
+    let r = Request {
+        action: match args[0] {
+            "screens" => .Screens
+            "windows" => .Windows
+            "shot" => .Shot
+            "record" => .Record
+            _ => fail Wrong { why: "\"${args[0]}\" is not a command" }
+        },
+    }
+    let captures = r.action is .Shot | .Record
+    let i: u64 = 1
+    while i < args.len() {
+        let flag = args[i].clone()
+        i += 1
+        if flag == "--json" {
+            r.json = true
+            continue
+        }
+        let fits = match flag {
+            "--screen" | "--window" | "--region" | "-o" => captures
+            "--seconds" => r.action == .Record
+            _ => fail Wrong { why: "\"$flag\" is not an option" }
+        }
+        if !fits { fail Wrong { why: "\"${args[0]}\" doesn't take $flag" } }
+        if i == args.len() { fail Wrong { why: "$flag needs a value" } }
+        let value = args[i].clone()
+        i += 1
+        if flag == "-o" {
+            r.out = value
+        } else if flag == "--seconds" {
+            r.seconds = std.num.parse_i64(value) ?? 0
+        } else {
+            if r.target != .MainScreen { fail Wrong { why: "Choose only one of --screen, --window and --region" } }
+            r.target = match flag {
+                "--screen" => .Screen(number(flag, value)?)
+                "--window" => .Window(number(flag, value)?)
+                _ => .Region(region_of(value)?)
+            }
+        }
+    }
+    if r.action == .Record {
+        if r.seconds < 1 || r.seconds > LONGEST { fail Wrong { why: "\"record\" needs --seconds with a whole number from 1 to $LONGEST" } }
+        if r.target is .Region(area) && (area.w < video.MIN_W || area.h < video.MIN_H) { fail Wrong { why: "A recording is at least ${video.MIN_W} x ${video.MIN_H} pixels" } }
+        if !r.out.is_empty() && !ends_like(r.out, "mp4") && !ends_like(r.out, "gif") { fail Wrong { why: "-o needs a file that ends in .mp4 or .gif" } }
+    }
+    if r.action == .Shot && !r.out.is_empty() && !ends_like(r.out, "png") { fail Wrong { why: "-o needs a file that ends in .png" } }
+    r
+}
+
+/// The screen that `r` lies in completely.
+pub fn holder(screens: Vec<os.Monitor>, r: geo.Rect) -> Option<os.Monitor> {
+    for m in screens {
+        let a = m.area
+        let fits_x = r.x >= a.x && r.x.to_i64() + r.w.to_i64() <= a.right().to_i64()
+        let fits_y = r.y >= a.y && r.y.to_i64() + r.h.to_i64() <= a.bottom().to_i64()
+        if fits_x && fits_y { return .Some(m) }
+    }
+    .None
+}
+
+pub fn one_line(title: str) -> str { title.replace("\n", " ").replace("\r", " ").replace("\t", " ") }
+
+priv fn refuse(what: str) -> os.Failed { os.Failed { what: what.clone(), code: 0 } }
+
+priv fn show_rect(r: geo.Rect) -> str { "${r.x},${r.y},${r.w},${r.h}" }
+
+priv fn print(text: str) needs { std.sys.Stdio } fails { std.sys.IoError } { std.sys.Stdio.write_out(std.bytes.of_str("$text\n"))? }
+
+priv fn list_screens(json: bool) needs { os.Screen, std.sys.Stdio } fails { std.sys.IoError } {
+    let lines: Vec<ScreenLine> = []
+    let text: Vec<str> = []
+    for m in os.Screen.monitors() {
+        let n = lines.len() + 1
+        lines.push(ScreenLine { screen: n, x: m.area.x, y: m.area.y, width: m.area.w, height: m.area.h })
+        text.push("$n\t${show_rect(m.area)}")
+    }
+    print(if json { std.json.encode(lines) } else { std.text.join(text, "\n") })?
+}
+
+priv fn list_windows(json: bool) needs { os.Screen, std.sys.Stdio } fails { std.sys.IoError } {
+    let lines: Vec<WindowLine> = []
+    let text: Vec<str> = []
+    let seen: Vec<u64> = []
+    for m in os.Screen.monitors() {
+        for w in os.Screen.windows(m.area) {
+            if seen.contains(w.handle) { continue }
+            seen.push(w.handle)
+            let r = os.Screen.window_frame(w.handle)
+            let title = os.Screen.title(w.handle)
+            text.push("${w.handle}\t${show_rect(r)}\t${one_line(title)}")
+            lines.push(WindowLine { window: w.handle, title, x: r.x, y: r.y, width: r.w, height: r.h })
+        }
+    }
+    if json { print(std.json.encode(lines))? } else if !text.is_empty() { print(std.text.join(text, "\n"))? }
+}
+
+@derive(Copy)
+struct Place { source: os.Source, area: geo.Rect }
+
+/// What to capture, and which part of it.
+priv fn find(t: Target) -> Place needs { os.Screen } fails { os.Failed } {
+    if t is .Window(id) {
+        if !os.Screen.is_open(id) { fail refuse("There is no window $id. \"bsnap windows\" lists them") }
+        if os.Screen.is_minimized(id) { fail refuse("Window $id is minimized, so there is nothing to capture") }
+        return Place { source: .Window(id), area: os.Screen.window_frame(id) }
+    }
+    let screens = os.Screen.monitors()
+    if t is .Region(r) {
+        let m = holder(screens, r) ?? fail refuse("${show_rect(r)} doesn't lie on one screen. \"bsnap screens\" lists them")
+        return Place { source: .Monitor(m.handle), area: r.offset(-m.area.x, -m.area.y) }
+    }
+    let n = if t is .Screen(n) { n } else { 1 }
+    let m = screens.get_cloned(n - 1) ?? fail refuse("There is no screen $n. \"bsnap screens\" lists them")
+    Place { source: .Monitor(m.handle), area: geo.Rect { x: 0, y: 0, ..m.area } }
+}
+
+priv fn full_path(out: str) -> str needs { std.sys.Fs } fails { os.Failed } {
+    let parent = std.path.parent(out) ?? "."
+    let dir = std.path.resolve(if parent.is_empty() { "." } else { parent }) ?? fail refuse("There is no folder $parent")
+    os.join(dir, std.path.file_name(out) ?? fail refuse("$out is not a file name"))
+}
+
+priv fn window_picture(g: os.Device, source: os.Source) -> output.Image needs { app.Running } fails { os.Failed } {
+    let session = os.Screen.start(g, source, false)?
+    defer os.Screen.stop(session)
+    os.Desktop.settle()
+    let whole = geo.Rect { x: 0, y: 0, w: session.w, h: session.h }
+    let started = os.Clock.now()
+    while os.Clock.now() - started < PATIENCE {
+        if os.Screen.newest(session, g, whole)? is .Some(texture) {
+            defer os.Gpu.release(texture)
+            return output.Image { pixels: os.Gpu.read(g, texture, whole.w, whole.h)?, w: whole.w, h: whole.h }
+        }
+        os.Clock.sleep(5)
+    }
+    fail refuse("The window gave no picture")
+}
+
+priv fn screen_picture(g: os.Device, monitor: u64, area: geo.Rect) -> output.Image needs { app.Running } fails { os.Failed } {
+    let still = os.Screen.still(g, monitor, false)?
+    defer os.Gpu.release(still.texture)
+    let picture = os.Gpu.picture(g, still.texture)?
+    defer os.Gpu.release(picture)
+    output.render(g, picture, area, [], 1.0)?
+}
+
+priv fn shoot(r: Request) needs { app.Running, std.sys.Stdio } fails { os.Failed, std.sys.IoError } {
+    let place = find(r.target)?
+    let path = if r.out.is_empty() { output.new_path(false)? } else { full_path(r.out)? }
+    let g = os.Gpu.open()?
+    let image = match place.source {
+        .Window(_) => window_picture(g, place.source)?
+        .Monitor(handle) => screen_picture(g, handle, place.area)?
+    }
+    write_whole(path, output.png(image)?)?
+    print(if r.json { std.json.encode(Picture { path: path.clone(), width: image.w, height: image.h }) } else { path })?
+}
+
+priv fn part_of(path: str, kind: str) -> str { "$path.${std.os.current_pid()}.part.$kind" }
+
+priv fn remove_quiet(path: str) needs { std.sys.Fs } { let _ = try std.sys.Fs.remove(path) }
+
+priv fn write_whole(path: str, bytes: Vec<u8>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let part = part_of(path, "tmp")
+    errdefer remove_quiet(part)
+    std.sys.Fs.write(part, bytes)?
+    std.sys.Fs.rename(part, path)?
+}
+
+priv fn film(mut f: record.Recorder, g: os.Device, seconds: i64) needs { app.Running } fails { os.Failed } {
+    let started = os.Clock.now()
+    while f.frames < seconds * f.fps && !f.is_gone() {
+        while os.Desktop.next_event(false).is_some() {}
+        f.step(g)?
+        if f.frames == 0 && os.Clock.now() - started > PATIENCE { break }
+        os.Desktop.wait(std.num.min(f.wait(), 50))
+    }
+    if f.frames == 0 { fail refuse("There was no picture to record") }
+}
+
+priv fn make_film(r: Request) needs { app.Running, std.sys.Stdio } fails { os.Failed, std.sys.IoError } {
+    let place = find(r.target)?
+    let path = if r.out.is_empty() { output.new_path(true)? } else { full_path(r.out)? }
+    let part = part_of(path, "mp4")
+    defer remove_quiet(part)
+    let g = os.Gpu.open()?
+    let f = record.start(g, place.source, place.area, part, settings.Values { system_sound: false })?
+    let filmed = try film(mut f, g, r.seconds)
+    if filmed.is_err() { f.abandon() }
+    os.pass(filmed)?
+    let done = f.finish(g)?
+    let seconds = done.frames.to_f64() / done.fps.to_f64()
+    if done.frames < r.seconds * done.fps { std.sys.Stdio.eprintln("bsnap: The recording ended after $seconds seconds, because its window or screen is gone") }
+    let size = gif.Size { w: done.w, h: done.h }
+    if ends_like(path, "gif") {
+        let prefs = settings.Values {}
+        let whole = geo.Rect { x: 0, y: 0, w: done.w, h: done.h }
+        write_whole(path, clip.make_gif(g, part, clip.Range { start: 0, end: done.frames, count: done.frames }, done.fps, whole, [], 1.0, prefs)?)?
+        size = gif.size_for(done.w, done.h, prefs.gif_max_dim)
+    } else {
+        std.sys.Fs.rename(part, path)?
+    }
+    print(if r.json { std.json.encode(Film { path: path.clone(), width: size.w, height: size.h, seconds }) } else { path })?
+}
+
+priv fn act(r: Request) needs { app.Running, std.sys.Stdio } fails { os.Failed, std.sys.IoError } {
+    let _ = os.Desktop.start(true)?
+    match r.action {
+        .Screens => list_screens(r.json)?
+        .Windows => list_windows(r.json)?
+        .Shot => shoot(r)?
+        _ => make_film(r)?
+    }
+}
+
+priv fn launch(r: Request) -> u8 needs { app.Running, std.sys.Stdio } {
+    let why = try {
+        act(r)?
+        return 0
+    } catch {
+        os.Failed { what, code } => if what == macos.NEEDS_PERMISSION {
+            "macOS doesn't let the app that runs bsnap, such as Terminal, record the screen. Turn that app on in System Settings, under Privacy & Security, Screen & System Audio Recording, and start it again"
+        } else {
+            os.reason(what, code)
+        }
+        std.sys.IoError { path, .. } => "Could not write $path"
+    }
+    std.sys.Stdio.eprintln("bsnap: $why")
+    1
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.Unsafe } {
+        let r = try { parse(std.os.args())? } catch {
+            Wrong { why } => {
+                std.sys.Stdio.eprintln("bsnap: $why. See bsnap --help")
+                return 2
+            }
+        }
+        if r.action == .Help {
+            let _ = try std.sys.Stdio.write_out(std.bytes.of_str(HELP))
+            return 0
+        }
+        match std.os.target() {
+            .Windows => provide { win.Backend } { launch(r) }
+            .Linux => provide { linux.Backend } { launch(r) }
+            .MacOs => provide { macos.Backend } { launch(r) }
+            _ => {
+                std.sys.Stdio.eprintln("bsnap does not run on this system yet")
+                1
+            }
+        }
+    }
+}
