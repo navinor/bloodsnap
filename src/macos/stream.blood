@@ -21,6 +21,9 @@ pub extern service Samples {
     @target(os: "macos")
     @c_symbol("bloodsnap_stream_ended")
     fn ended() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> ()>
+    @target(os: "macos")
+    @c_symbol("bloodsnap_stream_started")
+    fn started() -> std.ffi.CFn<fn(u64, u64) -> ()>
     fn make_object(class: Id, extra: u64) -> u64 = "class_createInstance"
     fn extra(object: u64) -> u64 = "object_getIndexedIvars"
     fn lock(at: u64) = "os_unfair_lock_lock"
@@ -148,9 +151,6 @@ priv fn close_sink(sink: u64, how: u64) needs { Streaming } {
     for s in take_samples(sink) { release(s) }
 }
 
-// The stream can still answer late. Its first sample then stops it.
-priv fn abandon(sink: u64) needs { Streaming } { close_sink(sink, ABANDONED) }
-
 priv fn has_stopped(sink: u64) -> bool needs { Streaming } {
     let at = Samples.extra(sink)
     Samples.lock(at)
@@ -173,25 +173,63 @@ priv fn start_stream(filter: u64, look: Id, kind: i64) -> (u64, u64) needs { Str
     (stream, sink)
 }
 
-// A stream that starts too late still needs all three, so each gets an owner that never lets go.
-priv fn begin_stream(stream: u64, sink: u64, look: u64) needs { Streaming } fails { os.Failed } {
-    let r = new_failure()
-    Samples.start(id(stream), r.block)
-    if (try r.result("screen capture", 10)) is .Err(e) {
-        if e.code == TIMED_OUT {
-            for part in [stream, sink, look] { let _ = Runtime.retain(part) }
-            abandon(sink)
-        }
-        fail os.Failed { what: e.what.clone(), code: e.code }
+// What the answer to a start holds after the words of every reply: the stream, a lock, and whether the wait gave up.
+const STARTING: u64 = 7
+const GUARD: u64 = 8
+const GAVE_UP: u64 = 9
+
+// A stream without sound sends no samples, so a start that comes after the wait gave up is stopped right here.
+@target(os = "macos")
+@c_fn("bloodsnap_stream_started")
+pub fn stream_started(me: u64, error: u64) {
+    provide { std.Unsafe, Samples } {
+        let word = std.ffi.Ptr.from_raw<u64>(me)
+        Samples.lock(me + GUARD * 8)
+        let is_late = word.read_at(GAVE_UP) != 0
+        if !is_late { block_done(me, 0, error) }
+        Samples.unlock(me + GUARD * 8)
+        if is_late && error == 0 { Samples.stop(id(word.read_at(STARTING)), 0) }
     }
 }
 
-// Without an answer the stream can still send samples to the sink, so both stay.
+priv fn new_start(stream: u64) -> Reply needs { Streaming } {
+    let block = new_block(Samples.started().raw(), 6)
+    let word = std.ffi.MutPtr.from_raw<u64>(block)
+    word.write_at(4, Blocks.semaphore(0))
+    word.write_at(STARTING, stream)
+    Reply { block }
+}
+
+// Afterwards the answer is either there, or the block deals with it.
+pub fn Reply.gives_up(r: Reply, seconds: i64) -> bool needs { Streaming } {
+    let done = std.ffi.Ptr.from_raw<u64>(r.block).read_at(4)
+    if Blocks.wait(done, Blocks.deadline(0, seconds * 1_000_000_000)) == 0 { let _ = Blocks.signal(done) }
+    Samples.lock(r.block + GUARD * 8)
+    let is_late = Blocks.wait(done, 0) != 0
+    if is_late { std.ffi.MutPtr.from_raw<u64>(r.block).write_at(GAVE_UP, 1) } else { let _ = Blocks.signal(done) }
+    Samples.unlock(r.block + GUARD * 8)
+    is_late
+}
+
+// A stream that starts too late still needs all three, so each gets an owner that never lets go.
+priv fn begin_stream(stream: u64, sink: u64, look: u64) needs { Streaming } fails { os.Failed } {
+    let r = new_start(stream)
+    Samples.start(id(stream), r.block)
+    if r.gives_up(10) {
+        for part in [stream, sink, look] { let _ = Runtime.retain(part) }
+        close_sink(sink, 1)
+        Blocks.let_go(r.block)
+        fail os.Failed { what: "screen capture timed out", code: TIMED_OUT }
+    }
+    let _ = r.result("screen capture", 0)?
+}
+
+// Without an answer the stream can still send samples to the sink, so both stay, and its next sample tries to stop it again.
 priv fn stop_stream(stream: u64, sink: u64, look: u64) needs { Streaming } {
     let r = new_failure()
     Samples.stop(id(stream), r.block)
     if (try r.result("screen capture", 5)) is .Err(e) && e.code == TIMED_OUT {
-        abandon(sink)
+        close_sink(sink, ABANDONED)
         return
     }
     close_sink(sink, 1)

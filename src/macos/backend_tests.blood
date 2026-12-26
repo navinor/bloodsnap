@@ -432,6 +432,37 @@ test "finishing a video that already failed is an error, not a crash" {
 }
 
 @tag("macos")
+test "a start that answers after the wait gave up is stopped once, and one that answers in time or fails is not" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { Backend, Counting } {
+            let class = id(Windows.allocate_class(Windows.object_class(), c"BloodsnapLateStream", 0))
+            let _ = Windows.add_method(class, Windows.selector(c"stopCaptureWithCompletionHandler:"), Samples.ended().raw(), c"v@:@")
+            Windows.register_class(class)
+            let stream = Samples.make_object(class, 64)
+            let stops = std.ffi.MutPtr.from_raw<u64>(Samples.extra(stream))
+            let is_stopped = std.ffi.Ptr.from_raw<u64>(Samples.extra(stream))
+            let late = new_start(stream)
+            assert late.gives_up(0)
+            assert is_stopped.read_at(ENDED) == 0
+            stream_started(late.block, 0)
+            assert is_stopped.read_at(ENDED) == 1
+            Blocks.let_go(late.block)
+            stops.write_at(ENDED, 0)
+            let broken = new_start(stream)
+            assert broken.gives_up(0)
+            stream_started(broken.block, stream)
+            Blocks.let_go(broken.block)
+            let ready = new_start(stream)
+            stream_started(ready.block, 0)
+            assert !ready.gives_up(0)
+            let _ = ready.result("answer", 0)?
+            assert is_stopped.read_at(ENDED) == 0 && Counting.owners(stream) == 1
+            release(stream)
+        }
+    }
+}
+
+@tag("macos")
 test "a stream that never says it started or stopped keeps its memory, and an answered block is freed" {
     provide { std.sys.Host, std.Unsafe } {
         provide { Backend, Counting } {
@@ -448,6 +479,7 @@ test "a stream that never says it started or stopped keeps its memory, and an an
             assert (try begin_stream(stream, sink, stream)) is .Err(_)
             assert Counting.owners(stream) == 5 && Counting.owners(sink) == 3
             let stops = std.ffi.MutPtr.from_raw<u64>(Samples.extra(stream))
+            close_sink(sink, ABANDONED)
             for want in [1u64, 0] {
                 stops.write_at(ENDED, 0)
                 sample_arrived(sink, 0, stream, stream, MICROPHONE)
@@ -456,7 +488,7 @@ test "a stream that never says it started or stopped keeps its memory, and an an
             let idle: u64 = 0
             assert Counting.empty_sample(0, 0, 0, 0, 0, 0, 0, 0, mut idle) == 0
             stops.write_at(ENDED, 0)
-            abandon(sink)
+            close_sink(sink, ABANDONED)
             sample_arrived(sink, 0, stream, idle, SCREEN)
             assert std.ffi.Ptr.from_raw<u64>(Samples.extra(stream)).read_at(ENDED) == 1 && Counting.owners(idle) == 1
             sample_arrived(sink, 0, stream, idle, MICROPHONE)
