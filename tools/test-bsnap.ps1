@@ -65,11 +65,6 @@ $seen = if ($r.Code -eq 0) { Read-Pixels "$out\window.png" @(@(0, 0), @(200, 150
 Check 'a covered window comes out whole' ($seen -eq '400x300 ffff0000 ffff0000 ffff0000') "$seen $($r.Errors)"
 $cover.Close()
 
-# The runner has no Pictures folder.
-$pictures = [Environment]::GetFolderPath('MyPictures', 'Create')
-"pictures: '$pictures' $(Test-Path $pictures)"
-(Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders') | Format-List | Out-String
-Get-ChildItem $HOME | ForEach-Object Name
 $many = 1..4 | ForEach-Object {
     $start = [System.Diagnostics.ProcessStartInfo]::new($bsnap, 'shot')
     $start.RedirectStandardOutput = $true
@@ -77,7 +72,8 @@ $many = 1..4 | ForEach-Object {
 }
 $paths = @($many | ForEach-Object { $_.StandardOutput.ReadToEnd().Trim() } | Sort-Object -Unique)
 $sizes = @($paths | Where-Object { $_ } | ForEach-Object { (Get-Item -LiteralPath $_).Length } | Where-Object { $_ -gt 0 })
-Check 'four shots at once make four files' ($paths.Count -eq 4 -and $sizes.Count -eq 4) ($paths -join ', ')
+$folder = Join-Path ([Environment]::GetFolderPath('MyPictures')) 'Screenshots'
+Check 'four shots at once make four files in Pictures\Screenshots' ($paths.Count -eq 4 -and $sizes.Count -eq 4 -and -not ($paths | Where-Object { (Split-Path $_) -ne $folder })) ($paths -join ', ')
 
 $before = (Invoke-Bsnap 'windows').Said
 $files = (Get-ChildItem $out | ForEach-Object { "$($_.Name) $($_.Length)" }) -join ', '

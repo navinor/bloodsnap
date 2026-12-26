@@ -1,0 +1,85 @@
+#!/bin/bash
+# Uses the command line the way an agent does, then from Terminal without permission and with it.
+source "$(dirname "$0")/checks.sh"
+bsnap=$(dirname "$app")/bsnap
+made=$out/made
+mkdir -p "$made"
+run() { said=$("$bsnap" "$@" 2> "$out/errors.txt"); code=$?; errors=$(cat "$out/errors.txt"); }
+refused() { local want=$1 reason=$2; shift 2; run "$@"; same "the code of bsnap $*" "$code" "$want"; same "its output" "$said" ""; [[ $errors == "bsnap: "*"$reason"* ]] && echo "ok: $errors" || fail "bsnap $* said '$errors'"; }
+colors() { drive pixels "$1" "${@:2}" | sed 's/.*: //' | tr '\n' ','; }
+four="255 0 0,0 255 0,0 0 255,255 255 255,"
+
+"$driver" scene 100 120 400 300 & scene=$!
+drive move 900 700
+sleep 2
+run screens
+same "screens" "$said" $'1\t0,0,1024,768'
+run windows
+window=$(echo "$said" | awk -F'\t' '$2 == "100,120,400,300" { print $1; exit }')
+echo "$said"
+[ -n "$window" ] || fail "the test window is not in the list"
+same "the test window's name" "$("$bsnap" windows --json | plutil -convert json -o - - | grep -c '"title"')" 1
+
+run shot -o "$made/screen.png"
+same "the path of the picture" "$said" "$made/screen.png"
+same "the four colors on the screen" "$(colors "$made/screen.png" 299 269 300 269 299 270 300 270)" "$four"
+run shot --region 200,200,200,150 -o "$made/region.png" --json
+same "what --json says" "$said" "{\"path\":\"$made/region.png\",\"width\":200,\"height\":150}"
+same "the four colors in the region" "$(colors "$made/region.png" 99 69 100 69 99 70 100 70)" "$four"
+"$driver" scene 50 80 500 400 moving & cover=$!
+sleep 1
+run shot --window "$window" -o "$made/window.png" --json
+same "the size of a covered window" "${said#*,}" '"width":400,"height":300}'
+same "the four colors of a covered window" "$(colors "$made/window.png" 199 149 200 149 199 150 200 150)" "$four"
+kill $cover
+
+refused 1 "no screen 9" shot --screen 9 -o "$made/a.png"
+refused 1 "no window" shot --window 999999 -o "$made/a.png"
+refused 1 "one screen" shot --region 1000,0,100,10 -o "$made/a.png"
+refused 1 "no folder" shot -o "$made/none/a.png"
+refused 2 "--seconds" record
+
+"$driver" scene 520 120 400 300 moving & moving=$!
+sleep 1
+run record --seconds 3 --region 520,120,400,300 -o "$made/film.mp4" --json
+echo "$said $errors"
+film "the recording" "$made/film.mp4" 400x300 2.9 3.4
+run record --seconds 2 --region 520,120,400,300 -o "$made/film.gif"
+same "the path of the GIF" "$said" "$made/film.gif"
+drive gif "$made/film.gif" "$made/gif"
+busy=$("$bsnap" windows | awk -F'\t' '$2 == "520,120,400,300" { print $1; exit }')
+"$bsnap" record --seconds 30 --window "$busy" -o "$made/ended.mp4" --json > "$out/ended.txt" 2> "$out/ended-errors.txt" & recording=$!
+sleep 4
+kill $moving
+wait $recording
+same "the code after the window closed" $? 0
+cat "$out/ended.txt" "$out/ended-errors.txt"
+within "the length after the window closed" "$(sed 's/.*"seconds":\([0-9.]*\)}/\1/' "$out/ended.txt")" 1 6
+same "parts left" "$(ls "$made" | grep -c part)" 0
+same "processes left" "$(pgrep -x bsnap | wc -l | tr -d ' ')" 0
+
+# macOS asks for the permission of the app that started bsnap, which is Terminal here.
+terminal() {
+  rm -f "$out/$1.txt"
+  printf '#!/bin/bash\n"%s" shot -o "%s" > "%s" 2>&1\necho "code $?" >> "%s"\n' "$bsnap" "$made/$1.png" "$out/$1.txt" "$out/$1.txt" > "$out/$1.command"
+  chmod +x "$out/$1.command"
+  open -a Terminal "$out/$1.command"
+  for i in $(seq 40); do grep -q "^code" "$out/$1.txt" 2> /dev/null && break; sleep 0.5; done
+  screencapture -x "$out/$1-screen.png"
+  cat "$out/$1.txt"
+}
+codesign -d -r- /System/Applications/Utilities/Terminal.app 2> /dev/null | sed -n 's/^.*designated => //p' | csreq -r- -b "$out/requirement.bin"
+allow() { sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" "INSERT OR REPLACE INTO access (service,client,client_type,auth_value,auth_reason,auth_version,csreq,flags) VALUES ('kTCCServiceScreenCapture','com.apple.Terminal',0,$1,4,1,X'$(xxd -p "$out/requirement.bin" | tr -d '\n')',0)"; }
+allow 0
+terminal refused
+grep -q "the app that runs bsnap" "$out/refused.txt" && grep -q "code 1" "$out/refused.txt" || fail "Terminal without permission"
+[ ! -e "$made/refused.png" ] || fail "a picture without permission"
+killall Terminal
+sleep 1
+allow 2
+terminal allowed
+grep -q "code 0" "$out/allowed.txt" || fail "Terminal with permission"
+same "the four colors in Terminal's picture" "$(colors "$made/allowed.png" 299 269 300 269 299 270 300 270)" "$four"
+killall Terminal
+kill $scene
+[ ! -e "$out/failed.txt" ]
