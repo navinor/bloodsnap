@@ -43,7 +43,7 @@ if [ -n "${MACOS_CERTIFICATE:-}" ]; then
   keychain=$PWD/.build/signing.keychain-db
   security delete-keychain "$keychain" 2> /dev/null || true
   security create-keychain -p "" "$keychain"
-  trap 'security delete-keychain "$keychain"; rm -f .build/signing.p12' EXIT
+  trap 'rm -f .build/signing.p12; security delete-keychain "$keychain"' EXIT
   security unlock-keychain -p "" "$keychain"
   echo "$MACOS_CERTIFICATE" | base64 -D > .build/signing.p12
   security import .build/signing.p12 -k "$keychain" -P "$MACOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign > /dev/null
