@@ -557,8 +557,10 @@ def window():
     check("it goes on after the window was minimized", score < 0.06, f"difference {score:.3f}")
     check("it has the size of the window", (streams["video"]["width"], streams["video"]["height"]) == (w - w % 2, h - h % 2), f"{streams['video']['width']}x{streams['video']['height']}")
     frame(path, 1.5, "21-window-frame")
-    worst = min(likeness(path, crop(before, x, y, w - w % 2, h - h % 2)))
-    check("every frame shows the whole window while it moves", worst > 18, f"worst {worst:.1f} dB")
+    alike = likeness(path, crop(before, x, y, w - w % 2, h - h % 2))
+    check("every frame shows the whole window while it moves", min(alike[:120]) > 18, f"worst {min(alike[:120]):.1f} dB")
+    # A restored window is on the screen a moment before its app has drawn it again.
+    check("no frame is black while it is minimized", min(alike) > 10, f"worst {min(alike):.1f} dB")
 
 
 def trim():
