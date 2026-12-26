@@ -26,6 +26,7 @@ jobs:
           .\tools\build.ps1
           Copy-Item bloodsnap.exe $env:RUNNER_TEMP\new.exe
           git worktree add $env:RUNNER_TEMP\old b955fdb
+          $env:BLOOD_DB = "$HOME\blood-store-old"
           & $env:RUNNER_TEMP\old\tools\build.ps1
           Copy-Item $env:RUNNER_TEMP\old\bloodsnap.exe $env:RUNNER_TEMP\old.exe
       - name: Old version deletes the copied recording
