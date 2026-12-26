@@ -317,6 +317,95 @@ def follows():
     check("it opens on the screen with the pointer", all(found == [places[screen]] for screen, found in seen), seen)
 
 
+def asks_for_screen():
+    return shell("global.get_window_actors().some(a => a.meta_window.get_title() === 'Share Screen')")
+
+
+def bar():
+    return next((w for w in windows() if 200 < w[0] < 400 and w[1] < 100), None)
+
+
+def videos():
+    return sorted((HOME / ".local/share/Bloodsnap/temp").glob("*.mp4"))
+
+
+def likeness(video, second, picture, name):
+    """The mean difference between a picture and a frame of the video, from 0 to 1."""
+    out = HOME / f"{name}.png"
+    sh("ffmpeg", "-loglevel", "error", "-y", *second, "-i", video, "-update", "1", "-frames:v", "1", out)
+    shutil.copy(out, OUT / f"{PART}-{name}.png")
+    found = subprocess.run(["compare", "-metric", "MAE", str(out), str(picture), "null:"], capture_output=True, text=True).stderr
+    return float(re.search(r"\((.*)\)", found)[1])
+
+
+def record_region():
+    again("--record")
+    wait_until(overlay)
+    time.sleep(0.5)
+    drag(200, 80, 799, 479)
+    return wait_until(asks_for_screen)
+
+
+def region():
+    """A region is recorded out of the stream of its screen."""
+    allow("yes")
+    start_quietly()
+    move(1000, 700)
+    time.sleep(0.5)
+    before = crop(shot("before"), 200, 80, 600, 400, "before")
+    check("GNOME asks for the screen", record_region())
+    time.sleep(1.5)
+    shot("asked")
+    check("and our windows make room", not windows(), windows())
+    click(925, 189)
+    check("the bar comes back for the countdown", wait_until(bar), windows())
+    move(1000, 700)
+    time.sleep(1)
+    shot("countdown")
+    time.sleep(2.6)
+    shot("recording")
+    began = time.time() - 0.6
+    time.sleep(3)
+    for i in range(20):
+        move(300 + i * 15, 300)
+        time.sleep(0.1)
+    move(1000, 700)
+    time.sleep(1)
+    again("--copy")
+    took = time.time() - began - 0.4
+    check("the shortcut stops it and opens the trim window", wait_until(overlay), windows())
+    time.sleep(1)
+    shot("trim")
+    video = videos()[-1]
+    about = json.loads(text("ffprobe", "-v", "error", "-count_frames", "-select_streams", "v", "-show_entries", "stream=width,height,nb_read_frames,r_frame_rate:format=duration", "-of", "json", video))
+    stream, length = about["streams"][0], float(about["format"]["duration"])
+    check("it has the region's size", (stream["width"], stream["height"]) == (600, 400), stream)
+    check("and the right length", abs(length - took) < 1, f"{length:.2f} s, about {took:.2f} s went by")
+    check("and every frame", abs(int(stream["nb_read_frames"]) - length * 60) < 6, stream)
+    first, last = likeness(video, ["-ss", "0"], before, "first"), likeness(video, ["-sseof", "-0.3"], before, "last")
+    check("the first and the last frame show the region", first < 0.02 and last < 0.02, f"{first:.4f} {last:.4f}")
+    moved = likeness(video, ["-ss", str(length - 2)], before, "moved")
+    print("DIAG pointer", moved, flush=True)
+    keys("Escape")
+    keys("Escape")
+    check("one Bloodsnap is left", wait_until(lambda: processes() == 1), processes())
+
+
+def cancelled():
+    """Cancel in GNOME's question is not an error."""
+    allow("yes")
+    start_quietly()
+    record_region()
+    time.sleep(1.5)
+    click(357, 189)
+    check("Cancel closes everything without a message", wait_until(lambda: processes() == 1) and not windows(), f"{windows()} {processes()}")
+    check("and leaves no video", not videos(), videos())
+    check("the next recording asks again", record_region())
+    time.sleep(1.5)
+    keys("Escape")
+    check("Escape does the same", wait_until(lambda: processes() == 1) and not windows(), f"{windows()} {processes()}")
+
+
 def cold():
     """The launcher's menu or a custom shortcut starts Bloodsnap for the first time."""
     allow("yes")
@@ -528,6 +617,7 @@ def portal_refused():
 
 
 ALL = {
+    "region": region, "cancelled": cancelled,
     "question": question, "question_alone": question, "denied": denied, "denied_alone": denied, "gone": lambda: gone(1), "gone_left": lambda: gone(0), "follows": follows, "nameless_alone": nameless, "cold": cold, "refused": refused, "screenshots": screenshots, "two": lambda: screenshots((1600, 900, 1280, 0)),
     "double": lambda: scaled(2.0, True), "fraction": lambda: scaled(1.25, False), "custom": custom, "portal": portal, "portal_refused": portal_refused,
 }

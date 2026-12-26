@@ -4,7 +4,9 @@ const ALERT_W: i32 = 440
 const STDERR: i32 = 2
 
 /// A message in a window of its own, because the overlay covers every notification.
+/// It has nothing to say when the person cancelled something.
 pub fn alert(message: str) needs { Eventful } {
+    if message.is_empty() { return }
     let s = Memory.get()
     if s.x.raw == 0 {
         let line = std.bytes.of_str("Bloodsnap: $message\n")

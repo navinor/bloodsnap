@@ -2,7 +2,10 @@ namespace linux
 
 /// Recording on Wayland: the desktop's ScreenCast portal gives a PipeWire stream. PipeWire is loaded when a recording starts, so screenshots don't need it.
 @derive(Copy)
-pub struct Cast { bus: u64 = 0, library: u64 = 0, runner: u64 = 0, stream: u64 = 0, node: u32 = 0 }
+pub struct Cast { bus: u64 = 0, library: u64 = 0, runner: u64 = 0, context: u64 = 0, stream: u64 = 0 }
+
+@derive(Copy)
+pub struct Source { node: u32 = 0, area: geo.Rect = geo.Rect { x: 0, y: 0, w: 0, h: 0 } }
 
 @derive(Copy)
 pub struct CastFrame { pixels: u64, w: i32, h: i32, stride: i32, buffer: u64 }
@@ -26,18 +29,46 @@ const INPUT_SIDE: i32 = 0
 const CONNECT_AND_MAP: u32 = 5
 const CORRUPTED: i32 = 1
 const POINTER_IN_PICTURE: i64 = 2
+const CANCELLED: u64 = 1
 
 /// A `spa_pod` that asks for raw video as BGRx: https://docs.pipewire.org/page_spa_pod.html
 const WANTED_FORMAT: [u32; 22] = [80, 15, 0x4_0003, 3, 1, 0, 4, 3, 2, 0, 2, 0, 4, 3, 1, 0, 0x2_0001, 0, 4, 3, 8, 0]
 
-pub bundle Casting = { Memory, Bus, Pipe }
+pub bundle Casting = { Eventful, Pipe }
 
 priv fn part(c: Cast, name: std.ffi.CStr) -> u64 needs { C } { C.symbol(c.library, name) }
 
-/// Asks for a screen. The desktop shows its own dialog, so this can take a while.
-pub fn open_cast() -> Cast needs { Casting } fails { os.Failed } {
+/// Asks for the screen at `area`. The desktop shows its own dialog, so our windows make room, and this can take a while.
+pub fn share_screen(area: geo.Rect) -> Cast needs { Casting } fails { os.Failed } {
     let library = C.load(c"libpipewire-0.3.so.0", LOAD_NOW)
     if library == 0 { fail os.Failed { what: "Recording on Wayland needs PipeWire. Install libpipewire-0.3", code: 0 } }
+    let s = Memory.get()
+    for p in s.shown { if p.window != 0 { let _ = X.unmap(s.x.raw, p.window) } }
+    let _ = X.sync(s.x.raw, 0)
+    if try_share(library, area)? is .Some(c) { return shown_again(c) }
+    alert("Choose the other screen, please. The recording needs ${name_of(area)}")
+    if try_share(library, area)? is .Some(c) { return shown_again(c) }
+    fail os.Failed { what: "Nothing was recorded, because the recording needs ${name_of(area)}", code: 0 }
+}
+
+priv fn shown_again(c: Cast) -> Cast needs { Running } {
+    let s = Memory.get()
+    for p in s.shown {
+        if p.window == 0 { continue }
+        let _ = X.map_raised(s.x.raw, p.window)
+        put_pane(p)
+    }
+    c
+}
+
+priv fn name_of(area: geo.Rect) -> str needs { Memory, Xlib } {
+    let n: i32 = 1
+    for m in monitor_list(Memory.get().x) { if m.x < area.x { n += 1 } }
+    "screen $n from the left, with ${area.w} x ${area.h} pixels"
+}
+
+/// Nothing if the person chose another screen.
+priv fn try_share(library: u64, area: geo.Rect) -> Option<Cast> needs { Casting } fails { os.Failed } {
     let c = open_portal()
     if c == 0 { fail os.Failed { what: "D-Bus session", code: 0 } }
     errdefer close_bus(c)
@@ -58,15 +89,24 @@ pub fn open_cast() -> Cast needs { Casting } fails { os.Failed } {
         inside(mut i, ARRAY, "{sv}") { mut _ => {} }
     }
     let streams = cast_answer(c, started, START_MS)?
-    let node = first_node(streams)
+    let source = first_source(streams)
+    let code = result_of(streams)
     Dbus.drop_message(streams)
-    if node == 0 { fail os.Failed { what: "GNOME didn't allow the recording", code: 0 } }
-    let fd = open_remote(c, session)?
-    let out = Cast { bus: c, library, node }
+    if code == CANCELLED { fail os.Failed { what: "", code: 0 } }
+    if source.node == 0 { fail os.Failed { what: "GNOME didn't allow the recording", code: 0 } }
+    if source.area != area {
+        close_bus(c)
+        return .None
+    }
+    .Some(open_stream(library, c, source.node, open_remote(c, session)?)?)
+}
+
+priv fn open_stream(library: u64, c: u64, node: u32, fd: i32) -> Cast needs { Casting } fails { os.Failed } {
+    let out = Cast { bus: c, library }
     let _ = Pipe.r2(part(out, c"pw_init"), 0, 0)
     out.runner = Pipe.named(part(out, c"pw_thread_loop_new"), c"bloodsnap", 0)
-    let context = Pipe.r3(part(out, c"pw_context_new"), Pipe.r1(part(out, c"pw_thread_loop_get_loop"), out.runner), 0, 0)
-    let core = Pipe.remote(part(out, c"pw_context_connect_fd"), context, fd, 0, 0)
+    out.context = Pipe.r3(part(out, c"pw_context_new"), Pipe.r1(part(out, c"pw_thread_loop_get_loop"), out.runner), 0, 0)
+    let core = Pipe.remote(part(out, c"pw_context_connect_fd"), out.context, fd, 0, 0)
     if core == 0 { fail os.Failed { what: "PipeWire connection", code: 0 } }
     out.stream = Pipe.stream(part(out, c"pw_stream_new"), core, c"Bloodsnap", 0)
     let format = C.allocate(22, 4)
@@ -96,16 +136,37 @@ priv fn put_named_number(mut list: Cursor, name: str, v: i64) needs { Bus } {
     }
 }
 
-priv fn first_node(answer: u64) -> u32 needs { Bus } {
-    let list = value_in(answer, "streams") ?? return 0
+/// 0 for success, 1 if the person cancelled.
+priv fn result_of(answer: u64) -> u64 needs { Bus } {
+    let i = Cursor {}
+    let _ = Dbus.reader(answer, mut i)
+    let code: u64 = 0
+    Dbus.get(mut i, mut code)
+    code & 0xffff_ffff
+}
+
+priv fn first_source(answer: u64) -> Source needs { Bus } {
+    let list = value_in(answer, "streams") ?? return Source {}
     let one = Cursor {}
     Dbus.enter(mut list, mut one)
-    if Dbus.arg_type(mut one) != STRUCT { return 0 }
+    if Dbus.arg_type(mut one) != STRUCT { return Source {} }
     let fields = Cursor {}
     Dbus.enter(mut one, mut fields)
     let node: u64 = 0
     Dbus.get(mut fields, mut node)
-    (node & 0xffff_ffff).to_u32()
+    let _ = Dbus.next(mut fields)
+    let at = pair_of(named_value(fields, "position"))
+    let size = pair_of(named_value(fields, "size"))
+    Source { node: (node & 0xffff_ffff).to_u32(), area: geo.Rect { x: at.x, y: at.y, w: size.x, h: size.y } }
+}
+
+priv fn pair_of(value: Option<Cursor>) -> geo.Point needs { Bus } {
+    let from = value ?? return geo.Point { x: 0, y: 0 }
+    let i = Cursor {}
+    Dbus.enter(mut from, mut i)
+    let x = number_arg(mut i)
+    let _ = Dbus.next(mut i)
+    geo.Point { x, y: number_arg(mut i) }
 }
 
 priv fn open_remote(c: u64, session: str) -> i32 needs { Bus } fails { os.Failed } {
@@ -161,8 +222,35 @@ priv fn frame_in(buffer: u64) -> Option<CastFrame> needs { std.Unsafe } {
     .Some(CastFrame { pixels: pixels + chunk.read_at(0).to_u64(), w: stride / 4, h: size / stride, stride, buffer })
 }
 
+/// The part `area` of the newest frame, or nothing if the screen hasn't changed.
+pub fn newest_shared(live: Live, area: geo.Rect) -> Option<u64> needs { Casting } fails { os.Failed } {
+    let f = take_frame(live.cast) ?? return .None
+    defer give_back(live.cast, f)
+    if f.w != live.area.w || f.h != live.area.h { return .None }
+    let out = new_image(area.w, area.h, RGB)?
+    let whole = Cairo.image_over(f.pixels, RGB, f.w, f.h, f.stride)
+    copy_part(out, 0, 0, whole, area)
+    Cairo.drop_surface(whole)
+    .Some(out)
+}
+
+/// GNOME closes the session when the person stops sharing in its top bar.
+pub fn is_cast_over(c: Cast) -> bool needs { Bus } {
+    if c.bus == 0 { return false }
+    let over = Dbus.read_write(c.bus, 0) == 0
+    while true {
+        let m = Dbus.pop(c.bus)
+        if m == 0 { break }
+        over = over || is_signal(m, "Closed")
+        Dbus.drop_message(m)
+    }
+    over
+}
+
 pub fn close_cast(c: Cast) needs { Casting } {
     let _ = Pipe.r1(part(c, c"pw_thread_loop_stop"), c.runner)
     let _ = Pipe.r1(part(c, c"pw_stream_destroy"), c.stream)
+    let _ = Pipe.r1(part(c, c"pw_context_destroy"), c.context)
+    let _ = Pipe.r1(part(c, c"pw_thread_loop_destroy"), c.runner)
     close_bus(c.bus)
 }

@@ -161,6 +161,11 @@ priv fn value_in(answer: u64, wanted: str) -> Option<Cursor> needs { Bus } {
     let i = Cursor {}
     let _ = Dbus.reader(answer, mut i)
     let _ = Dbus.next(mut i)
+    named_value(i, wanted)
+}
+
+pub fn named_value(from: Cursor, wanted: str) -> Option<Cursor> needs { Bus } {
+    let i = from
     if Dbus.arg_type(mut i) != ARRAY { return .None }
     let list = Cursor {}
     Dbus.enter(mut i, mut list)
