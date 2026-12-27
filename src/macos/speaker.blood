@@ -1,0 +1,79 @@
+namespace macos
+
+/// `sent` counts the samples since `began`, so it tells how many still wait.
+@derive(Copy)
+pub struct Output { engine: u64 = 0, player: u64 = 0, format: u64 = 0, began: i64 = 0, sent: i64 = 0 }
+
+pub extern service Speaking {
+    @objc_class("AVAudioEngine") fn engine_class() -> Id
+    @objc_class("AVAudioPlayerNode") fn node_class() -> Id
+    @objc_class("AVAudioFormat") fn format_class() -> Id
+    @objc_class("AVAudioPCMBuffer") fn buffer_class() -> Id
+    @objc("initStandardFormatWithSampleRate:channels:") fn init_format(o: Id, rate: f64, channels: u32) -> u64
+    @objc("attachNode:") fn attach(o: Id, node: u64)
+    @objc("mainMixerNode") fn mixer(o: Id) -> u64
+    @objc("connect:to:format:") fn connect(o: Id, from: u64, to: u64, format: u64)
+    @objc("startAndReturnError:") fn start(o: Id, mut error: u64) -> u8
+    @objc("stop") fn stop(o: Id)
+    @objc("play") fn begin(o: Id)
+    @objc("initWithPCMFormat:frameCapacity:") fn init_buffer(o: Id, format: u64, frames: u32) -> u64
+    @objc("setFrameLength:") fn set_length(o: Id, frames: u32)
+    @objc("floatChannelData") fn channels(o: Id) -> u64
+    @objc("scheduleBuffer:completionHandler:") fn schedule(o: Id, buffer: u64, done: u64)
+}
+
+const LEAD: i64 = 1920
+const MOST_WAITING: i64 = 7200
+
+pub fn open_output() -> os.Output needs { Streaming, Speaking } fails { os.Failed } {
+    let pool = Runtime.pool_push()
+    defer Runtime.pool_pop(pool)
+    let engine = Sharing.make(Speaking.engine_class()).raw()
+    errdefer release(engine)
+    let player = Sharing.make(Speaking.node_class()).raw()
+    errdefer release(player)
+    let format = Speaking.init_format(Sharing.alloc(Speaking.format_class()), video.RATE.to_f64(), 2)
+    errdefer release(format)
+    Speaking.attach(id(engine), player)
+    Speaking.connect(id(engine), player, Speaking.mixer(id(engine)), format)
+    let error: u64 = 0
+    if Speaking.start(id(engine), mut error) == 0 { fail os.Failed { what: "speakers", code: if error != 0 { Errors.code(id(error)).to_i32() } else { 0 } } }
+    Speaking.begin(id(player))
+    os.Output { macos: Output { engine, player, format } }
+}
+
+pub fn Output.play(mut o: Output, samples: Vec<i16>) needs { Streaming, Speaking, os.Clock } {
+    let pool = Runtime.pool_push()
+    defer Runtime.pool_pop(pool)
+    let now = os.Clock.now()
+    let waiting = o.sent - (now - o.began) * video.RATE / SECOND
+    // A little silence first, so that the next piece isn't late.
+    let lead: i64 = if waiting <= 0 { LEAD } else { 0 }
+    let n = std.num.min((samples.len() / 2).to_i64(), MOST_WAITING - std.num.max(waiting, 0) - lead)
+    if n <= 0 { return }
+    if lead > 0 {
+        o.began = now
+        o.sent = 0
+    }
+    let frames = lead + n
+    let buffer = Speaking.init_buffer(Sharing.alloc(Speaking.buffer_class()), o.format, frames.to_u32())
+    if buffer == 0 { return }
+    Speaking.set_length(id(buffer), frames.to_u32())
+    let sides = std.ffi.Ptr.from_raw<u64>(Speaking.channels(id(buffer)))
+    for side in 0u64..2 {
+        let to = std.ffi.MutPtr.from_raw<f32>(sides.read_at(side))
+        for i in 0..lead { to.write_at(i.to_u64(), 0.0) }
+        for i in 0..n { to.write_at((lead + i).to_u64(), samples[i.to_u64() * 2 + side].to_f32() / 32768.0) }
+    }
+    Speaking.schedule(id(o.player), buffer, 0)
+    release(buffer)
+    o.sent += frames
+}
+
+pub fn Output.close(o: Output) needs { Streaming, Speaking } {
+    Speaking.stop(id(o.player))
+    Speaking.stop(id(o.engine))
+    release(o.player)
+    release(o.engine)
+    release(o.format)
+}

@@ -92,8 +92,7 @@ pub fn change_setting(mut a: App, action: ui.Action) needs { Running } {
         .Hdr => v.hdr = !v.hdr
         .SystemSound => v.system_sound = !v.system_sound
         .Microphone => v.microphone = !v.microphone
-        .Device { index } => v.microphone_id = if index == 0 { "" } else { (a.microphones ?? return)[index - 1].id.clone() }
-        .Gain { decibels } => v.microphone_gain = decibels
+        .Device { index } => v.microphone_id = if index == 0 { "" } else { (a.page ?? return).list[index - 1].id.clone() }
         .AutoCopy => v.copy_video = !v.copy_video
         .CopyShot => v.copy_shot = !v.copy_shot
         .AgentCapture => v.agent_capture = !v.agent_capture

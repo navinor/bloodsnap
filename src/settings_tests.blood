@@ -29,7 +29,7 @@ test "all recording choices survive saving and reopening" {
             system_sound: false,
             microphone: true,
             microphone_id: "{0.0.1.00000000}.{a=b c}",
-            microphone_gain: -20,
+            microphone_volume: 250,
             copy_video: true,
             copy_shot: false,
             agent_capture: true,
@@ -97,9 +97,9 @@ test "choosing the other action's shortcut swaps the two" {
 }
 
 test "invalid values for every field fall back to defaults" {
-    let v = parse("quality=Ultra\nfps=0\ncodec=hevc\ngif_fps=-5\ngif_max_dim=4096\nhdr=true\nsystem_sound=0\nmicrophone=1\ncopy_video=yes\ncopy_shot=no\nagent_capture=yes\nmicrophone_gain=loud\n")
+    let v = parse("quality=Ultra\nfps=0\ncodec=hevc\ngif_fps=-5\ngif_max_dim=4096\nhdr=true\nsystem_sound=0\nmicrophone=1\ncopy_video=yes\ncopy_shot=no\nagent_capture=yes\nmicrophone_volume=loud\n")
     assert v == Values {}
-    assert parse("microphone_gain=99\n").microphone_gain == MAX_GAIN
+    assert parse("microphone_volume=999\n").microphone_volume == MAX_VOLUME
 }
 
 test "settings accept Windows-style paths" {

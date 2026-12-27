@@ -46,7 +46,8 @@ pub enum Action {
     MicrophonePage
     Back
     Device { index: u64 }
-    Gain { decibels: i32 }
+    Volume
+    Listen
 }
 
 @derive(Copy)
@@ -58,7 +59,7 @@ pub struct Look { active: Vec<Action>, off: Vec<Action>, hover: Option<Action>, 
 
 pub const INKS: [u32; 6] = [0xff5140, 0xffb900, 0x3fd07f, 0x4cc2ff, 0xffffff, 0x111111]
 pub const SURFACE: u32 = 0x1c1115
-const RED: u32 = 0xff6b5e
+pub const RED: u32 = 0xff6b5e
 const PAD: i32 = 4
 const EXAMPLE: settings.Shortcut = settings.Shortcut { mods: settings.CTRL | settings.SHIFT, key: 0x53 }
 
@@ -79,7 +80,7 @@ pub fn icon(a: Action) -> u32 {
         .Crop => 0xe7a8
         .Settings => 0xe713
         .Hdr => 0xe706
-        .SystemSound => 0xe767
+        .SystemSound | .Listen => 0xe767
         .Microphone | .MicrophonePage => 0xe720
         .CopyVideo => 0xe16b
         .CopyGif => 0xe7c4
@@ -124,7 +125,7 @@ pub fn label(a: Action) -> str {
         .CopyShot => "Copy screenshots automatically"
         .AgentCapture => "Let agents capture screen and sound"
         .MicrophonePage => "Microphone"
-        .Gain { decibels } => if decibels > 0 { "+$decibels dB" } else { "$decibels dB" }
+        .Listen => "Listen to it (use headphones)"
         .Shortcut { keys, .. } => if keys.key == 0 { "Set in your desktop's settings" } else { settings.shortcut_name(keys) }
         _ => ""
     }
@@ -267,7 +268,7 @@ priv fn button(g: os.Device, b: Button, column: bool, look: Look) needs { os.Dra
             return
         }
         .Strip => return
-        .Preset { .. } | .Fps { .. } | .Codec { .. } | .GifFps { .. } | .GifSize { .. } | .Gain { .. } => {
+        .Preset { .. } | .Fps { .. } | .Codec { .. } | .GifFps { .. } | .GifSize { .. } => {
             let bg = if active { g.accent } else { 0xffffff }
             os.Draw.fill_round(g, r, radius, bg, if active { 1.0 } else if hover { 0.14 } else { 0.065 })
             os.Draw.label(g, label(b.action), r, 13.0 * s, 600, if active { 0x101820 } else { 0xf2f2f2 })?
@@ -276,7 +277,8 @@ priv fn button(g: os.Device, b: Button, column: bool, look: Look) needs { os.Dra
             os.Draw.fill_round(g, r, radius, if active { g.accent } else { 0xffffff }, if active { 1.0 } else if hover { 0.14 } else { 0.065 })
             os.Draw.label(g, if active { "Press keys, like ${settings.shortcut_name(EXAMPLE)}" } else { label(b.action) }, r, 13.0 * s, 600, if active { 0x101820 } else { 0xf2f2f2 })?
         }
-        .Hdr | .SystemSound | .Microphone | .CopyShot | .AutoCopy | .AgentCapture => {
+        .Volume => {}
+        .Hdr | .SystemSound | .Microphone | .Listen | .CopyShot | .AutoCopy | .AgentCapture => {
             if hover { os.Draw.fill_round(g, r, radius, 0xffffff, 0.06) }
             os.Draw.icon(g, icon(b.action), geo.Rect { w: px(38, s), ..r }, 16.0 * s, 0xdedede)?
             let text = geo.Rect { x: r.x + px(42, s), w: r.w - px(110, s), ..r }

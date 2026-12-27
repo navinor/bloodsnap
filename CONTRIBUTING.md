@@ -239,6 +239,9 @@ Plays a clip with sound in the trim window.
 | `open(from) -> Input` | `.Speakers` is what the speakers play. `.Microphone` has an id from `microphones`, or an empty text for the system's own choice. |
 | `microphones() -> Vec<Microphone>` | Every connected microphone. `id` stays the same after a restart, and `name` is what the system shows people. |
 | `is_asking(i) -> bool` | True while the system asks the person whether we may use the microphone. The default body returns false. |
+| `open_output() -> Output` | The speakers, for sound that plays at once. |
+| `play(mut o, samples)` | Never waits. Drops what would come more than about 150 ms late, so what people hear stays close to the microphone. |
+| `close_output(o)` | |
 | `drain(mut i, mut m, origin, keep) -> bool` | Never waits. Takes all sound captured so far. With `keep`, adds it to `m` at `mixer.position(time - origin, next)`, where `next` follows the previous piece. Without `keep`, drops it. Returns false if the device is gone, and the caller opens it again. |
 | `close(i)` | |
 

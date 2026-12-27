@@ -419,9 +419,12 @@ priv fn read_sound(sample: u64) -> Vec<i16> needs { Streaming } {
     to_stereo(raw, frames, f.channels.to_u64(), f.flags & PLANAR != 0, f.rate.round().to_i64())
 }
 
-pub layer os.Audio.MacOs: os.Audio needs { Streaming, Session } {
+pub layer os.Audio.MacOs: os.Audio needs { Streaming, Session, Speaking, os.Clock } {
     fn open(from: os.Ear) -> os.Input fails { os.Failed } { open_input(from)? }
     fn microphones() -> Vec<os.Microphone> { microphone_list() }
+    fn open_output() -> os.Output fails { os.Failed } { open_output()? }
+    fn play(mut o: os.Output, samples: Vec<i16>) { o.macos.play(samples) }
+    fn close_output(o: os.Output) { o.macos.close() }
     fn is_asking(i: os.Input) -> bool { i.macos.question is .Some(r) && !r.has_answer() }
 
     // After an answer the shared code opens the input again: with Allow that works, and without it the microphone is off.

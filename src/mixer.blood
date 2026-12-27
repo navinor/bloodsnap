@@ -10,8 +10,6 @@ pub fn position(clock: i64, next: i64) -> i64 {
     if (at - next).abs() < JITTER { next } else { at }
 }
 
-pub fn factor(decibels: i32) -> f32 { std.f64.pow(10.0, decibels.to_f64() / 20.0).to_f32() }
-
 pub fn Mixer.add(mut m: Mixer, at: i64, samples: Vec<i16>) {
     let start = (at - m.base) * 2
     for i in 0..samples.len() {

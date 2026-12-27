@@ -8,13 +8,13 @@ test "two sources add up and loud peaks clip instead of wrapping" {
 }
 
 test "gain changes only what is added with it" {
-    let m = Mixer { gain: factor(20) }
+    let m = Mixer { gain: 4.0 }
     m.add(0, [100, -100])
-    m.gain = factor(-6)
+    m.gain = 0.5
     m.add(0, [1000, 1000])
-    m.gain = factor(0)
+    m.gain = 1.0
     m.add(0, [5, 5])
-    assert m.take(1) == [1506, -494]
+    assert m.take(1) == [905, 105]
 }
 
 test "gaps become silence and the clock never slips" {

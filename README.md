@@ -152,7 +152,7 @@ $ bsnap record --seconds 4 --window 4194327 -o calculator.gif --json
 `bsnap --help` is the full reference, for you and for your agent: how to pick a screen, GIFs, the output format and the exit codes. Tell your agent to run it first.
 
 - **Nothing on the screen shows that `bsnap` captures it.** Whoever can run it can see what is on your screen, so only let agents use it that you trust with that.
-- **Recordings are silent unless you ask for sound.** `--sound` adds what the speakers play, from every app. `--microphone NAME` adds a microphone from `bsnap microphones`, or `default` for the one in the settings, and `--gain` makes it louder or quieter.
+- **Recordings are silent unless you ask for sound.** `--sound` adds what the speakers play, from every app. `--microphone NAME` adds a microphone from `bsnap microphones`, or `default` for the one in the settings, and `--volume` makes it louder or quieter, in percent.
 - **Servers.** If you set up a machine where nobody can click, put the line `agent_capture=on` into the file `settings.ini`. It is in `%LOCALAPPDATA%\Bloodsnap` on Windows, `~/.local/share/Bloodsnap` on Linux and `~/Library/Application Support/Bloodsnap` on macOS.
 - **Windows.** The installer adds `bsnap` to your PATH if you leave that box ticked. Open a new terminal afterwards.
 - **Linux.** On an X11 session everything works. On GNOME with Wayland, only `bsnap screens` and `bsnap shot` with `--screen` or `--region` do, and GNOME asks you once before the first picture. On GNOME 46, `bsnap` also takes the keyboard for a moment with each picture. The `.deb` installs it. From the `.tar.gz`, link it into a folder on your PATH: `ln -s "$PWD/bsnap" ~/.local/bin/`.
@@ -169,7 +169,7 @@ Open them from the gear button or the tray menu. Highlights use the accent color
 - **GIF size:** 1280 pixels on the longest side by default, which keeps files small enough to share.
 - **Shortcuts:** click one, then press the new keys. Letters, numbers and most other keys need `Ctrl` or `Alt`. Function keys and `PrtSc` work alone. Picking the other action's shortcut swaps the two.
 - **HDR:** only on Windows, and off by default. HDR screens are converted to normal colors unless you turn it on.
-- **Microphone:** opens a page of its own. Choose the microphone and its gain, and whether recordings start with it on. Bloodsnap uses the system's choice while yours isn't connected. A high gain makes loud sounds crackle.
+- **Microphone:** opens a page of its own. Choose the microphone, set its volume with the slider, and choose whether recordings start with it on. The level shows what a recording hears, and turns red when that is too loud. **Listen to it** plays the microphone while the page is open; use headphones, or it hears itself. Bloodsnap uses the system's choice while yours isn't connected.
 - **Let agents capture screen and sound:** off by default. It lets [`bsnap`](#command-line) take pictures and record, for you and for agents, with sound and the microphone if the command asks for them.
 
 Bloodsnap keeps your choices in `settings.ini`: in `%LOCALAPPDATA%\Bloodsnap` on Windows, `~/Library/Application Support/Bloodsnap` on macOS and `~/.local/share/Bloodsnap` on Linux.

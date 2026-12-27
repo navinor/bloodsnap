@@ -7,7 +7,7 @@ pub enum Action { Help, Screens, Windows, Microphones, Shot, Record }
 pub enum Target { MainScreen, Screen { n: u64 }, Window { id: u64 }, Region { r: geo.Rect } }
 
 @derive(Eq, Show)
-pub struct Request { action: Action, target: Target = .MainScreen, seconds: i64 = 0, sound: bool = false, microphone: str = "", gain: Option<i32> = .None, out: str = "", json: bool = false }
+pub struct Request { action: Action, target: Target = .MainScreen, seconds: i64 = 0, sound: bool = false, microphone: str = "", volume: Option<i32> = .None, out: str = "", json: bool = false }
 
 @derive(Show)
 pub struct Wrong { why: str }
@@ -30,6 +30,7 @@ pub struct Film { path: str, width: i32, height: i32, seconds: f64 }
 const LONGEST: i64 = 600
 const PATIENCE: i64 = 100_000_000
 const ANSWER_TIME: i64 = 1_200_000_000
+const SOUND_SETTLES: i64 = 10_000_000
 const HELP: str = r#"bsnap takes screenshots and records the screen from a terminal or a script.
 It is the command line of Bloodsnap, for people and agents.
 
@@ -45,12 +46,13 @@ TARGET is one of these. Without one, bsnap takes the main screen.
   --window ID       a window, by its id in "bsnap windows", even if others cover it
   --region X,Y,W,H  a part of one screen, such as 0,0,800,600
 
-SOUND is any of these. Without them, a recording is silent. A GIF has no sound.
+SOUND is any of these. Without them, a recording is silent. With them, it starts a
+second later. A GIF has no sound.
   --sound           record what the speakers play, from every app
   --microphone NAME record a microphone, by its name in "bsnap microphones", or "default" for the one
                     that is chosen in Bloodsnap's settings
-  --gain DB         make the microphone louder or quieter, -20 to 30 decibels. Without it, bsnap takes
-                    the gain from Bloodsnap's settings
+  --volume PERCENT  make the microphone louder or quieter, 0 to 400. Without it, bsnap takes the
+                    volume from Bloodsnap's settings
 
 Options
   -o FILE           where to write. A file that is already there is replaced. Without -o, bsnap picks
@@ -145,7 +147,7 @@ pub fn parse(args: Vec<str>) -> Request fails { Wrong } {
         }
         let fits = match flag {
             "--screen" | "--window" | "--region" | "-o" => captures
-            "--seconds" | "--sound" | "--microphone" | "--gain" => hears
+            "--seconds" | "--sound" | "--microphone" | "--volume" => hears
             _ => fail Wrong { why: "\"$flag\" is not an option" }
         }
         if !fits { fail Wrong { why: "\"${args[0]}\" doesn't take $flag" } }
@@ -160,10 +162,10 @@ pub fn parse(args: Vec<str>) -> Request fails { Wrong } {
         } else if flag == "--microphone" {
             if value.is_empty() { fail Wrong { why: "--microphone needs a name, or \"default\"" } }
             r.microphone = value
-        } else if flag == "--gain" {
-            let db = std.num.parse_i32(value) ?? settings.MAX_GAIN + 1
-            if db < settings.MIN_GAIN || db > settings.MAX_GAIN { fail Wrong { why: "--gain needs a whole number of decibels from ${settings.MIN_GAIN} to ${settings.MAX_GAIN}" } }
-            r.gain = .Some(db)
+        } else if flag == "--volume" {
+            let v = std.num.parse_i32(value) ?? -1
+            if v < 0 || v > settings.MAX_VOLUME { fail Wrong { why: "--volume needs a whole number from 0 to ${settings.MAX_VOLUME}" } }
+            r.volume = .Some(v)
         } else {
             if r.target != .MainScreen { fail Wrong { why: "Choose only one of --screen, --window and --region" } }
             r.target = match flag {
@@ -178,7 +180,7 @@ pub fn parse(args: Vec<str>) -> Request fails { Wrong } {
         if r.target is .Region(area) && (area.w < video.MIN_W || area.h < video.MIN_H) { fail Wrong { why: "A recording is at least ${video.MIN_W} x ${video.MIN_H} pixels" } }
         if !r.out.is_empty() && !ends_like(r.out, "mp4") && !ends_like(r.out, "gif") { fail Wrong { why: "-o needs a file that ends in .mp4 or .gif" } }
         if ends_like(r.out, "gif") && (r.sound || !r.microphone.is_empty()) { fail Wrong { why: "A GIF has no sound. Leave out --sound and --microphone, or use a file that ends in .mp4" } }
-        if r.gain.is_some() && r.microphone.is_empty() { fail Wrong { why: "--gain needs --microphone" } }
+        if r.volume.is_some() && r.microphone.is_empty() { fail Wrong { why: "--volume needs --microphone" } }
     }
     if r.action == .Shot && !r.out.is_empty() && !ends_like(r.out, "png") { fail Wrong { why: "-o needs a file that ends in .png" } }
     r
@@ -244,7 +246,7 @@ priv fn heard(r: Request, chosen: settings.Values) -> settings.Values needs { os
         for m in os.Audio.microphones() { if m.name == r.microphone { id = m.id.clone() } }
         if id.is_empty() { fail refuse("There is no microphone \"${r.microphone}\". \"bsnap microphones\" lists them") }
     }
-    settings.Values { system_sound: r.sound, microphone: !r.microphone.is_empty(), microphone_id: id, microphone_gain: r.gain ?? chosen.microphone_gain }
+    settings.Values { system_sound: r.sound, microphone: !r.microphone.is_empty(), microphone_id: id, microphone_volume: r.volume ?? chosen.microphone_volume }
 }
 
 /// Someone who asks for sound must not get a silent file.
@@ -257,7 +259,14 @@ priv fn wait_for_sound(mut f: record.Recorder, g: os.Device, r: Request, w: std.
         f.warmup(g)?
         os.Desktop.wait(50)
     }
-    f.warmup(g)?
+    if !r.sound && r.microphone.is_empty() { return }
+    // The first moments of a new sound stream come in uneven pieces.
+    let opened = os.Clock.now()
+    while os.Clock.now() - opened < SOUND_SETTLES {
+        go_on(w)?
+        f.warmup(g)?
+        os.Desktop.wait(5)
+    }
     if !r.microphone.is_empty() && f.microphone.is_none() { fail refuse("That microphone gives no sound. Check that it is connected, and that the system lets the app that runs bsnap use it") }
 }
 

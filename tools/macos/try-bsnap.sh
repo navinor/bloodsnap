@@ -57,10 +57,10 @@ refused 1 "no microphone" record --seconds 1 --microphone "Nobody" -o "$made/a.m
 hear() { run record --seconds 3 --region 520,120,400,300 -o "$made/$1.mp4" "${@:4}"; film "$1" "$made/$1.mp4" 400x300 2.95 3.05; within "the loudest sound of $1" "$peak" "$2" "$3"; }
 hear silent 0 0
 hear speakers 3000 32768 --sound
-hear microphone 3000 32768 --microphone "BlackHole 2ch" --gain 0
+hear microphone 3000 32768 --microphone "BlackHole 2ch" --volume 100
 loud=$peak
-hear quieter 1 32768 --microphone "BlackHole 2ch" --gain -20
-within "the part that -20 dB leaves" "$(echo "scale=3; $peak / $loud" | bc)" 0.07 0.14
+hear quieter 1 32768 --microphone "BlackHole 2ch" --volume 10
+within "the part that 10 % leaves" "$(echo "scale=3; $peak / $loud" | bc)" 0.07 0.14
 hear the-other-one 0 10 --microphone "BlackHole 16ch"
 hear default 3000 32768 --microphone default
 kill $playing

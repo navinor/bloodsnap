@@ -71,7 +71,7 @@ priv fn turn(mut a: app.App, mut child: Option<worker.Child>) -> bool needs { ap
         }
     } else if a.dirty && a.mode != .Idle {
         app.paint(mut a)?
-    } else if a.mode is .Countdown | .Record | .Trim {
+    } else if a.mode is .Countdown | .Record | .Trim || a.page.is_some() {
         os.Desktop.wait(wait)
     } else if a.mode == .Idle {
         os.Desktop.rest(a.g, if child is .Some(c) { .Some(c.process) } else { .None })

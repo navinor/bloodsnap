@@ -710,6 +710,16 @@ def heard(path):
     return [loudness(path, hz) for hz in (440, 1000, 2500)]
 
 
+def level(picture):
+    """How much of the level's bar is lit, which is 440 pixels wide."""
+    bright = text("convert", crop(picture, 420, 394, 440, 1), "-colorspace", "gray", "-threshold", "35%", "-format", "%[fx:mean]", "info:")
+    return float(bright)
+
+
+def red(picture):
+    return int(float(text("convert", crop(picture, 420, 390, 440, 8), "-fuzz", "6%", "-fill", "black", "+opaque", "#ff6b5e", "-fill", "white", "-opaque", "#ff6b5e", "-format", "%[fx:mean*w*h]", "info:")))
+
+
 def only(levels, *wanted):
     """The filter lets 3 % of a neighbour through, so a tone that isn't there is 25 dB below the others."""
     there = [levels[i] for i in wanted]
@@ -723,7 +733,8 @@ def silence(path):
 
 
 def microphone():
-    """The microphone page, and what the app and bsnap record with its choice. The speakers play 440 Hz, Desk hears 1000 and Headset 2500."""
+    """The microphone page, and what the app and bsnap record with its choice. The speakers play 440 Hz, Desk hears 1000 and Headset 2500.
+    The slider is 440 pixels wide from x 420, for 0 to 400 %. Below 100 % it rests at 110 pixels."""
     if not sound_on():
         check("there is a sound server", False)
         return
@@ -734,11 +745,38 @@ def microphone():
     shot("30-microphones")
     click(640, 135)
     click(640, 276)
-    click(728, 354)
-    shot("31-headset")
+    drag(530, 340, 750, 380)
     kept = file.read_text()
-    check("clicks choose the start, the device and the gain", all(line in kept for line in ("microphone=on\n", "microphone_id=headset\n", "microphone_gain=12\n")), kept)
+    check("clicks choose the start and the device, and a drag the volume", all(line in kept for line in ("microphone=on\n", "microphone_id=headset\n", "microphone_volume=300\n")), kept)
+    time.sleep(0.5)
+    lit = level(shot("31-headset"))
+    check("the level shows the tone, 11.7 dB below the loudest", abs(lit - 0.81) < 0.04, f"{lit:.2f} of the bar")
+    click(420, 340)
+    time.sleep(2)
+    check("without volume the level falls to nothing", level(shot("33-no-volume")) < 0.02, level(OUT / "33-no-volume.png"))
+    click(858, 340)
+    start("ffmpeg", "-loglevel", "quiet", "-re", "-f", "lavfi", "-i", "sine=frequency=2500:duration=300,volume=4", "-ac", "2", "-f", "pulse", "-device", "attic", "loud")
+    time.sleep(1.5)
+    check("a very high volume is called too loud, in red", red(shot("34-too-loud")) > 1000, red(OUT / "34-too-loud.png"))
+    running.pop().kill()
+    click(750, 340)
+    room = RUN / "speakers.wav"
+    click(640, 431)
+    time.sleep(1)
+    def listen():
+        sh("ffmpeg", "-loglevel", "error", "-y", "-f", "pulse", "-i", "speakers.monitor", "-t", "2", room)
+    listen()
+    shot("35-listening")
+    check("Listen plays the chosen microphone through the speakers, without gaps", only(heard(room), 0, 2) and not silence(room), f"{heard(room)} dB, silent {silence(room)}")
+    click(640, 431)
+    time.sleep(0.5)
+    listen()
+    check("and stops", only(heard(room), 0), f"{heard(room)} dB")
+    click(640, 431)
     keys("Escape")
+    time.sleep(0.5)
+    listen()
+    check("leaving the page stops it too, and nothing hears the microphone any more", only(heard(room), 0) and "Bloodsnap" not in text("pactl", "list", "source-outputs"), f"{heard(room)} dB {text('pactl', 'list', 'source-outputs')[-300:]}")
     back = shot("32-settings-again")
     check("Esc goes back to the settings, then to the capture bar", viewable() and difference(back, OUT / "31-headset.png") > 1000)
     click(640, 443)
@@ -764,12 +802,12 @@ def microphone():
     def record(*args):
         return bsnap("record", "--seconds", "2", "--region", "0,0,100,100", "-o", film, *args)
     check("--sound records the speakers only", record("--sound")[0] == 0 and only(heard(film), 0), f"{heard(film)} dB, silent {silence(film)}")
-    check("--microphone records that one only", record("--microphone", "Desk", "--gain", "0")[0] == 0 and only(heard(film), 1), f"{heard(film)} dB, silent {silence(film)}")
+    check("--microphone records that one only", record("--microphone", "Desk", "--volume", "100")[0] == 0 and only(heard(film), 1), f"{heard(film)} dB, silent {silence(film)}")
     plain = heard(film)[1]
-    record("--microphone", "Desk", "--gain", "-20")
-    check("--gain -20 makes it 20 dB quieter", abs(plain - heard(film)[1] - 20) < 1, f"{plain} {heard(film)[1]} dB, silent {silence(film)}")
+    record("--microphone", "Desk", "--volume", "10")
+    check("--volume 10 makes it 20 dB quieter", abs(plain - heard(film)[1] - 20) < 1, f"{plain} {heard(film)[1]} dB, silent {silence(film)}")
     record("--microphone", "default", "--sound")
-    check("\"default\" is the one from the settings, with its gain", only(heard(film), 0, 2) and abs(heard(film)[2] - loud) < 1.5, f"{heard(film)} dB, the app {loud} dB, silent {silence(film)}")
+    check("\"default\" is the one from the settings, with its volume", only(heard(film), 0, 2) and abs(heard(film)[2] - loud) < 1.5, f"{heard(film)} dB, the app {loud} dB, silent {silence(film)}")
     check("a recording with sound has the asked length", abs(probe(film)[1] - 2) < 0.05, probe(film)[1])
     film.unlink()
     code, said, errors = record("--microphone", "Attic")

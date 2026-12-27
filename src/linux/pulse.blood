@@ -152,6 +152,19 @@ pub fn speak() -> Stream needs { Sounding } fails { os.Failed } {
     s
 }
 
+pub fn play_now(s: Stream, samples: Vec<i16>) needs { Sounding } {
+    while Pulse.step(s.loop_at, 0, 0) > 0 {}
+    if Pulse.stream_state(s.stream) != STREAM_READY { return }
+    let n = std.num.min(Pulse.room(s.stream) / 4 * 2, samples.len())
+    let bytes: Vec<u8> = []
+    for i in 0..n {
+        let v = samples[i].to_i32()
+        bytes.push((v & 0xff).to_u8())
+        bytes.push((v >> 8 & 0xff).to_u8())
+    }
+    if n > 0 { let _ = Pulse.write(s.stream, bytes, n * 2, 0, 0, 0) }
+}
+
 pub fn close_sound(s: Stream) needs { Sounding } {
     if s.stream != 0 {
         let _ = Pulse.end_stream(s.stream)

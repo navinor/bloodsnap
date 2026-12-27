@@ -1,8 +1,128 @@
 namespace app
 
+/// The microphone page in the settings. It hears the microphone while it is open.
+pub struct MicrophonePage {
+    list: Vec<os.Microphone>
+    input: Option<os.Input> = .None
+    speakers: Option<os.Output> = .None
+    sound: mixer.Mixer = mixer.Mixer {}
+    opened: i64 = 0
+    heard_at: i64 = 0
+    painted_at: i64 = 0
+    level: f32 = QUIETEST
+    too_loud_until: i64 = 0
+    is_asking: bool = false
+}
+
 const DEVICES_Y: i32 = 122
 const DEVICES: u64 = 10
 const DEVICE_H: i32 = 36
+const HEAR_EVERY: u32 = 10
+const PAINT_EVERY: i64 = 400_000
+/// The level is in decibels below the loudest possible sound.
+const QUIETEST: f32 = -60.0
+const FALL_A_SECOND: f32 = 40.0
+const LOUDEST: i32 = 32767
+
+pub fn open_page(mut a: App) needs { Running } {
+    a.page = .Some(MicrophonePage { list: os.Audio.microphones() })
+    a.focus = .None
+    hear_choice(mut a)
+    layout(mut a)
+}
+
+pub fn close_page(mut a: App) needs { Running } {
+    let .Some(p) = a.page.take() else { return }
+    a.focus = .None
+    a.sliding = false
+    if p.input is .Some(i) { os.Audio.close(i) }
+    if p.speakers is .Some(o) { os.Audio.close_output(o) }
+}
+
+/// Starts to hear the chosen microphone, instead of another one.
+pub fn hear_choice(mut a: App) needs { Running } {
+    let .Some(held) = a.page.take() else { return }
+    let p = held
+    if p.input is .Some(i) { os.Audio.close(i) }
+    p.input = (try os.Audio.open(record.chosen(a.settings.microphone_id))).ok()
+    p.sound = mixer.Mixer {}
+    p.opened = os.Clock.now()
+    a.page = .Some(p)
+}
+
+pub fn switch_listening(mut a: App) needs { Running } {
+    let .Some(held) = a.page.take() else { return }
+    let p = held
+    if p.speakers is .Some(o) {
+        os.Audio.close_output(o)
+        p.speakers = .None
+    } else {
+        p.speakers = (try os.Audio.open_output()).ok()
+        if p.speakers.is_none() { complain(a, "There are no speakers or headphones to play the microphone") }
+    }
+    a.page = .Some(p)
+}
+
+/// Moves sound from the microphone to the level and the speakers. Gives the time until the next call.
+pub fn page_tick(mut a: App) -> u32 needs { Running } {
+    let .Some(held) = a.page.take() else { return 0 }
+    let p = held
+    if p.input is .Some(i) {
+        let input = i
+        p.sound.gain = a.settings.microphone_volume.to_f32() / 100.0
+        let is_there = os.Audio.drain(mut input, mut p.sound, p.opened, true)
+        p.input = if is_there { .Some(input) } else {
+            os.Audio.close(input)
+            (try os.Audio.open(record.chosen(a.settings.microphone_id))).ok()
+        }
+    }
+    // Our overlay would cover the system's question.
+    let asks = p.input is .Some(i) && os.Audio.is_asking(i)
+    if asks != p.is_asking {
+        p.is_asking = asks
+        if a.overlay is .Some(s) { if asks { os.Overlay.hide(s) } else { os.Overlay.show(s) } }
+    }
+    let samples = p.sound.take(p.sound.base + (p.sound.sum.len() / 2).to_i64())
+    if p.speakers is .Some(o) {
+        let out = o
+        os.Audio.play(mut out, samples)
+        p.speakers = .Some(out)
+    }
+    let peak: i32 = 0
+    for v in samples { peak = std.num.max(peak, v.to_i32().abs()) }
+    let now = os.Clock.now()
+    let fallen = p.level - FALL_A_SECOND * (now - p.heard_at).to_f32() / 10_000_000.0
+    p.level = std.num.max(level_of(peak), fallen)
+    p.heard_at = now
+    if peak >= LOUDEST { p.too_loud_until = now + 10_000_000 }
+    if now - p.painted_at > PAINT_EVERY {
+        p.painted_at = now
+        a.dirty = true
+    }
+    a.page = .Some(p)
+    HEAR_EVERY
+}
+
+pub fn level_of(peak: i32) -> f32 {
+    if peak <= 0 { return QUIETEST }
+    std.num.max((20.0 * std.f64.log10(peak.to_f64() / LOUDEST.to_f64())).to_f32(), QUIETEST)
+}
+
+/// The volume at a place on the slider, in steps of 5. It rests at 100 %.
+pub fn volume_at(x: i32, slider: geo.Rect) -> i32 {
+    let v = std.num.clamp((x - slider.x) * settings.MAX_VOLUME / slider.w, 0, settings.MAX_VOLUME)
+    if (v - 100).abs() < 10 { 100 } else { (v + 2) / 5 * 5 }
+}
+
+pub fn slide(mut a: App) {
+    let .Some(r) = ui.rect_of(a.panels, .Volume) else { return }
+    set_volume(mut a, volume_at(a.pointer.x, r))
+}
+
+pub fn set_volume(mut a: App, percent: i32) {
+    a.settings.microphone_volume = std.num.clamp(percent, 0, settings.MAX_VOLUME)
+    a.dirty = true
+}
 
 /// 0 is the system's own choice, which also stands in for a microphone that isn't connected.
 priv fn device_index(list: Vec<os.Microphone>, id: str) -> u64 {
@@ -18,37 +138,61 @@ pub fn microphone_panel(a: App, list: Vec<os.Microphone>) -> ui.Panel {
     let s = a.scale
     let w = ui.px(PANEL_W, s)
     let end = devices_end(list)
-    let h = ui.px(end + 96, s)
+    let h = ui.px(end + 162, s)
     let left = ui.px(20, s)
     let inner_w = w - ui.px(40, s)
     let row_h = ui.px(32, s)
+    let wide = geo.Rect { x: ui.px(10, s), y: ui.px(54, s), w: w - ui.px(20, s), h: ui.px(30, s) }
     let buttons: Vec<ui.Button> = [
         ui.Button { action: .Back, rect: geo.Rect { x: ui.px(12, s), y: ui.px(13, s), w: ui.px(32, s), h: row_h } },
-        ui.Button { action: .Microphone, rect: geo.Rect { x: ui.px(10, s), y: ui.px(54, s), w: w - ui.px(20, s), h: ui.px(30, s) } },
+        ui.Button { action: .Microphone, rect: wide },
     ]
     for i in 0..device_rows(list) {
         buttons.push(ui.Button { action: .Device { index: i }, rect: geo.Rect { x: left, y: ui.px(DEVICES_Y + DEVICE_H * i.to_i32(), s), w: inner_w, h: row_h } })
     }
-    let gains: Vec<ui.Action> = [.Gain { decibels: d } for d in [-6i32, 0, 6, 12, 18]]
-    push_segment(mut buttons, gains, left, ui.px(end + 42, s), inner_w, row_h, ui.px(4, s))
+    buttons.push(ui.Button { action: .Volume, rect: geo.Rect { x: left, y: ui.px(end + 32, s), w: inner_w, h: ui.px(24, s) } })
+    buttons.push(ui.Button { action: .Listen, rect: geo.Rect { y: ui.px(end + 120, s), ..wide } })
     let y = if a.picture == 0 { (a.area.h - h) / 2 } else { ui.px(66, s) }
     ui.Panel { rect: geo.Rect { x: 0, y: 0, w, h }, buttons, column: false }.at((a.area.w - w) / 2, y)
 }
 
-pub fn paint_microphones(a: App, list: Vec<os.Microphone>) needs { Running } fails { os.Failed } {
+pub fn paint_microphones(a: App, p: MicrophonePage) needs { Running } fails { os.Failed } {
+    let g = a.g
     let s = a.scale
     let r = a.panels[a.panels.len() - 1].rect
     let left = r.x + ui.px(20, s)
     let inner_w = r.w - ui.px(40, s)
-    os.Draw.caption(a.g, "Microphone", geo.Rect { x: r.x + ui.px(52, s), y: r.y + ui.px(14, s), w: inner_w, h: ui.px(30, s) }, 19.0 * s, 650, 0xffffff)?
-    os.Draw.caption(a.g, "Device", geo.Rect { x: left, y: r.y + ui.px(96, s), w: inner_w, h: ui.px(20, s) }, 13.0 * s, 600, 0xbcbcbc)?
-    os.Draw.caption(a.g, "Gain", geo.Rect { x: left, y: r.y + ui.px(devices_end(list) + 14, s), w: inner_w, h: ui.px(20, s) }, 13.0 * s, 600, 0xbcbcbc)?
-    let used = device_index(list, a.settings.microphone_id)
-    for i in 0..device_rows(list) {
-        let name = if i == 0 { "The system's choice" } else { list[i - 1].name.clone() }
-        let row = geo.Rect { x: left + ui.px(12, s), y: r.y + ui.px(DEVICES_Y + DEVICE_H * i.to_i32(), s), w: inner_w - ui.px(24, s), h: ui.px(32, s) }
-        os.Draw.caption(a.g, shortened(a.g, name, 13.0 * s, row.w.to_f32())?, row, 13.0 * s, 600, if i == used { 0x101820 } else { 0xf2f2f2 })?
+    let end = r.y + ui.px(devices_end(p.list), s)
+    os.Draw.caption(g, "Microphone", geo.Rect { x: r.x + ui.px(52, s), y: r.y + ui.px(14, s), w: inner_w, h: ui.px(30, s) }, 19.0 * s, 650, 0xffffff)?
+    for (name, y) in [("Device", r.y + ui.px(96, s)), ("Volume", end + ui.px(10, s)), ("Level", end + ui.px(66, s))] {
+        os.Draw.caption(g, name, geo.Rect { x: left, y, w: inner_w, h: ui.px(20, s) }, 13.0 * s, 600, 0xbcbcbc)?
     }
+    let used = device_index(p.list, a.settings.microphone_id)
+    for i in 0..device_rows(p.list) {
+        let name = if i == 0 { "The system's choice" } else { p.list[i - 1].name.clone() }
+        let row = geo.Rect { x: left + ui.px(12, s), y: r.y + ui.px(DEVICES_Y + DEVICE_H * i.to_i32(), s), w: inner_w - ui.px(24, s), h: ui.px(32, s) }
+        os.Draw.caption(g, shortened(g, name, 13.0 * s, row.w.to_f32())?, row, 13.0 * s, 600, if i == used { 0x101820 } else { 0xf2f2f2 })?
+    }
+
+    let volume = a.settings.microphone_volume
+    os.Draw.label(g, "$volume %", geo.Rect { x: left + inner_w - ui.px(60, s), y: end + ui.px(10, s), w: ui.px(60, s), h: ui.px(20, s) }, 13.0 * s, 600, 0xf2f2f2)?
+    let track = geo.Rect { x: left, y: end + ui.px(42, s), w: inner_w, h: ui.px(4, s) }
+    let knob = inner_w * volume / settings.MAX_VOLUME
+    os.Draw.fill_round(g, track, 2.0 * s, 0xffffff, 0.16)
+    os.Draw.fill_round(g, geo.Rect { w: knob, ..track }, 2.0 * s, g.accent, 1.0)
+    os.Draw.fill(g, geo.Rect { x: left + inner_w * 100 / settings.MAX_VOLUME, y: track.y - ui.px(4, s), w: ui.px(1, s), h: ui.px(12, s) }, 0xffffff, 0.4)
+    os.Draw.dot(g, draw.PointF { x: (left + knob).to_f32(), y: track.y.to_f32() + track.h.to_f32() / 2.0 }, 7.0 * s, 0xffffff, 1.0)
+
+    let is_loud = os.Clock.now() < p.too_loud_until
+    let note = if p.input.is_none() { "This microphone gives no sound" } else if is_loud { "Too loud, turn the volume down" } else { "" }
+    if !note.is_empty() {
+        let w = os.Draw.measure(g, note, 13.0 * s, 600)?.x.ceil().to_i32()
+        os.Draw.caption(g, note, geo.Rect { x: left + inner_w - w, y: end + ui.px(66, s), w, h: ui.px(20, s) }, 13.0 * s, 600, ui.RED)?
+    }
+    let bar = geo.Rect { x: left, y: end + ui.px(94, s), w: inner_w, h: ui.px(8, s) }
+    os.Draw.fill_round(g, bar, 4.0 * s, 0xffffff, 0.16)
+    let lit = (inner_w.to_f32() * (1.0 - p.level / QUIETEST)).to_i32()
+    if lit > 0 { os.Draw.fill_round(g, geo.Rect { w: lit, ..bar }, 4.0 * s, if is_loud { ui.RED } else { g.accent }, 1.0) }
 }
 
 priv fn shortened(g: os.Device, name: str, size: f32, w: f32) -> str needs { os.Draw } fails { os.Failed } {

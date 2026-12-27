@@ -19,7 +19,7 @@ pub struct Recorder {
     system: Option<os.Input> = .None
     microphone: Option<os.Input> = .None
     microphone_id: str = ""
-    microphone_gain: i32 = 0
+    microphone_volume: i32 = 100
     sound_on: bool = true
     fps: i64 = video.FPS
     hdr: bool = false
@@ -71,7 +71,7 @@ pub fn start(g: os.Device, source: os.Source, wanted: geo.Rect, path: str, prefs
     let mic: Option<os.Input> = if prefs.microphone { (try os.Audio.open(chosen(prefs.microphone_id))).ok() } else { .None }
     Recorder {
         session, source, area, writer, path: path.clone(), thumb_buf, system,
-        sound_on: prefs.system_sound, microphone: mic, microphone_id: prefs.microphone_id.clone(), microphone_gain: prefs.microphone_gain, fps: writer.fps, hdr: session.hdr,
+        sound_on: prefs.system_sound, microphone: mic, microphone_id: prefs.microphone_id.clone(), microphone_volume: prefs.microphone_volume, fps: writer.fps, hdr: session.hdr,
     }
 }
 
@@ -90,14 +90,14 @@ pub fn Recorder.warmup(mut r: Recorder, g: os.Device) needs { Recording } fails 
 
 priv fn hear_microphone(mut r: Recorder, keep: bool) needs { Recording } {
     let input = r.microphone ?? return
-    r.mixer.gain = mixer.factor(r.microphone_gain)
+    r.mixer.gain = r.microphone_volume.to_f32() / 100.0
     let heard = os.Audio.drain(mut input, mut r.mixer, r.clock.origin, keep)
     r.mixer.gain = 1.0
     r.microphone = if heard { .Some(input) } else { reopen(input, chosen(r.microphone_id)) }
 }
 
 /// The system's own choice, if that microphone isn't connected.
-priv fn chosen(id: str) -> os.Ear needs { os.Audio } {
+pub fn chosen(id: str) -> os.Ear needs { os.Audio } {
     let is_here = !id.is_empty() && os.Audio.microphones().any { m => m.id == id }
     .Microphone { id: if is_here { id.clone() } else { "" } }
 }

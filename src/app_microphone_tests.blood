@@ -1,0 +1,14 @@
+namespace app
+
+test "the slider reaches both ends, and rests at 100 %" {
+    let r = geo.Rect { x: 20, y: 0, w: 440, h: 24 }
+    assert volume_at(-50, r) == 0 && volume_at(20, r) == 0
+    assert volume_at(460, r) == settings.MAX_VOLUME && volume_at(9000, r) == settings.MAX_VOLUME
+    for x in 122i32..138 { assert volume_at(x, r) == 100 }
+    for x in 20i32..460 { assert volume_at(x, r) % 5 == 0 && volume_at(x + 1, r) >= volume_at(x, r) }
+}
+
+test "the level is 0 for the loudest sound, about 6 lower for half of it, and ends at the quietest" {
+    assert level_of(LOUDEST) == 0.0 && level_of(0) == QUIETEST && level_of(1) == QUIETEST
+    assert (level_of(LOUDEST / 2) + 6.02).abs() < 0.01
+}

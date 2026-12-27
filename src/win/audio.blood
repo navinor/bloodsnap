@@ -16,6 +16,9 @@ pub struct Property { kind: u64 = 0, text: u64 = 0, more: u64 = 0 }
 @derive(Copy)
 pub struct Input { client: u64 = 0, capture: u64 = 0, next: i64 = 0 }
 
+@derive(Copy)
+pub struct Output { client: u64 = 0, render: u64 = 0, room: i64 = 0 }
+
 pub extern service Wasapi {
     @indirect fn activate(f: u64, me: u64, id: com.Guid, ctx: u32, params: u64, mut out: u64) -> i32
     @indirect fn named(f: u64, me: u64, @ptr id: [u16], mut out: u64) -> i32
@@ -30,6 +33,9 @@ const SHARED_CONVERT: u32 = 0x88000000
 const LOOPBACK: u32 = 0x20000
 const SILENT: u32 = 2
 const MICROPHONES: u64 = 1
+const LEAD: i64 = 1920
+const MOST_WAITING: i64 = 7200
+const CLIENT: com.Guid = com.Guid { a: 0x1cb9ad4c, b: 0xdbfa, c: 0x4c32, d: [0xb1, 0x78, 0xc2, 0xf5, 0x68, 0xa7, 0x03, 0xb2] }
 const CONNECTED: u64 = 1
 const WIDE_TEXT: u64 = 31
 const FRIENDLY_NAME: PropertyKey = PropertyKey { group: com.Guid { a: 0xa45c254e, b: 0xdf1c, c: 0x4efd, d: [0x80, 0x20, 0x67, 0xd1, 0x46, 0xa8, 0x50, 0xe0] }, id: 14 }
@@ -86,7 +92,7 @@ pub fn open(from: os.Ear) -> Input needs { Listening } fails { os.Failed } {
     }, "sound device")?
     defer com.release(device)
     let client: u64 = 0
-    com.ok(Wasapi.activate(com.method(device, 3), device, com.guid(0x1cb9ad4c, 0xdbfa, 0x4c32, [0xb1, 0x78, 0xc2, 0xf5, 0x68, 0xa7, 0x03, 0xb2]), 1, 0, mut client), "sound client")?
+    com.ok(Wasapi.activate(com.method(device, 3), device, CLIENT, 1, 0, mut client), "sound client")?
     errdefer com.release(client)
     let flags = if from is .Speakers { SHARED_CONVERT | LOOPBACK } else { SHARED_CONVERT }
     com.ok(Wasapi.initialize(com.method(client, 3), client, 0, flags, 5_000_000, 0, WaveFormat {}, 0), "sound format")?
@@ -95,6 +101,46 @@ pub fn open(from: os.Ear) -> Input needs { Listening } fails { os.Failed } {
     errdefer com.release(capture)
     com.ok(com.Call.r0(com.method(client, 10), client), "sound start")?
     Input { client, capture, next: 0 }
+}
+
+pub fn open_output() -> Output needs { Listening } fails { os.Failed } {
+    let devices = all_devices()?
+    defer com.release(devices)
+    let device: u64 = 0
+    com.ok(com.Call.o2(com.method(devices, 4), devices, 0, 0, mut device), "speakers")?
+    defer com.release(device)
+    let client: u64 = 0
+    com.ok(Wasapi.activate(com.method(device, 3), device, CLIENT, 1, 0, mut client), "speakers")?
+    errdefer com.release(client)
+    com.ok(Wasapi.initialize(com.method(client, 3), client, 0, SHARED_CONVERT, 2_000_000, 0, WaveFormat {}, 0), "sound format")?
+    let room: u64 = 0
+    com.ok(com.Call.o0(com.method(client, 4), client, mut room), "sound buffer")?
+    let render: u64 = 0
+    com.ok(com.Call.g0(com.method(client, 14), client, com.guid(0xf294acfc, 0x3146, 0x4483, [0xa7, 0xbf, 0xad, 0xdc, 0xa7, 0xc2, 0x60, 0xe2]), mut render), "speakers")?
+    errdefer com.release(render)
+    com.ok(com.Call.r0(com.method(client, 10), client), "speakers")?
+    Output { client, render, room: room.to_i64() }
+}
+
+pub fn Output.play(o: Output, samples: Vec<i16>) needs { Listening } {
+    let waiting: u64 = 0
+    if com.Call.o0(com.method(o.client, 6), o.client, mut waiting) < 0 { return }
+    // A little silence first, so that the next piece isn't late.
+    let lead: i64 = if waiting == 0 { LEAD } else { 0 }
+    let n = std.num.min((samples.len() / 2).to_i64(), std.num.min(o.room, MOST_WAITING) - waiting.to_i64() - lead)
+    if n <= 0 { return }
+    let at: u64 = 0
+    if com.Call.o1(com.method(o.render, 3), o.render, (lead + n).to_u64(), mut at) < 0 { return }
+    let to = std.ffi.MutPtr.from_raw<i16>(at)
+    for i in 0..lead * 2 { to.write_at(i.to_u64(), 0) }
+    for i in 0..n * 2 { to.write_at((lead * 2 + i).to_u64(), samples[i.to_u64()]) }
+    let _ = com.Call.r2(com.method(o.render, 4), o.render, (lead + n).to_u64(), 0)
+}
+
+pub fn Output.close(o: Output) needs { Listening } {
+    let _ = com.Call.r0(com.method(o.client, 11), o.client)
+    com.release(o.render)
+    com.release(o.client)
 }
 
 pub fn Input.close(i: Input) needs { Listening } {

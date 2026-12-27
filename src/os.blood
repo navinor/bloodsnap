@@ -31,6 +31,10 @@ pub struct Player { win: player.Player = player.Player {}, linux: u64 = 0, macos
 @derive(Copy)
 pub struct Input { win: audio.Input = audio.Input {}, linux: linux.Stream = linux.Stream {}, macos: macos.Input = macos.Input {} }
 
+/// Plays sound at once, unlike a `Player`.
+@derive(Copy)
+pub struct Output { win: audio.Output = audio.Output {}, linux: linux.Stream = linux.Stream {}, macos: macos.Output = macos.Output {} }
+
 @derive(Copy)
 pub struct Tray { win: win.Tray = win.Tray {}, macos: macos.Tray = macos.Tray {} }
 
@@ -192,6 +196,10 @@ pub service Audio {
     fn microphones() -> Vec<Microphone>
     /// True while the system asks the person whether we may use the microphone.
     fn is_asking(i: Input) -> bool { false }
+    fn open_output() -> Output fails { Failed }
+    /// Never waits. Sound that would come too late is dropped.
+    fn play(mut o: Output, samples: Vec<i16>)
+    fn close_output(o: Output)
     fn drain(mut i: Input, mut m: mixer.Mixer, origin: i64, keep: bool) -> bool
     fn close(i: Input)
 }
