@@ -1,0 +1,63 @@
+namespace app
+
+const DEVICES_Y: i32 = 122
+const DEVICES: u64 = 10
+const DEVICE_H: i32 = 36
+
+/// 0 is the system's own choice, which also stands in for a microphone that isn't connected.
+priv fn device_index(list: Vec<os.Microphone>, id: str) -> u64 {
+    for i in 0..list.len() { if list[i].id == id { return i + 1 } }
+    0
+}
+
+priv fn device_rows(list: Vec<os.Microphone>) -> u64 { std.num.min(list.len() + 1, DEVICES) }
+
+priv fn devices_end(list: Vec<os.Microphone>) -> i32 { DEVICES_Y + DEVICE_H * device_rows(list).to_i32() }
+
+pub fn microphone_panel(a: App, list: Vec<os.Microphone>) -> ui.Panel {
+    let s = a.scale
+    let w = ui.px(PANEL_W, s)
+    let end = devices_end(list)
+    let h = ui.px(end + 96, s)
+    let left = ui.px(20, s)
+    let inner_w = w - ui.px(40, s)
+    let row_h = ui.px(32, s)
+    let buttons: Vec<ui.Button> = [
+        ui.Button { action: .Back, rect: geo.Rect { x: ui.px(12, s), y: ui.px(13, s), w: ui.px(32, s), h: row_h } },
+        ui.Button { action: .Microphone, rect: geo.Rect { x: ui.px(10, s), y: ui.px(54, s), w: w - ui.px(20, s), h: ui.px(30, s) } },
+    ]
+    for i in 0..device_rows(list) {
+        buttons.push(ui.Button { action: .Device { index: i }, rect: geo.Rect { x: left, y: ui.px(DEVICES_Y + DEVICE_H * i.to_i32(), s), w: inner_w, h: row_h } })
+    }
+    let gains: Vec<ui.Action> = [.Gain { decibels: d } for d in [-6i32, 0, 6, 12, 18]]
+    push_segment(mut buttons, gains, left, ui.px(end + 42, s), inner_w, row_h, ui.px(4, s))
+    let y = if a.picture == 0 { (a.area.h - h) / 2 } else { ui.px(66, s) }
+    ui.Panel { rect: geo.Rect { x: 0, y: 0, w, h }, buttons, column: false }.at((a.area.w - w) / 2, y)
+}
+
+pub fn paint_microphones(a: App, list: Vec<os.Microphone>) needs { Running } fails { os.Failed } {
+    let s = a.scale
+    let r = a.panels[a.panels.len() - 1].rect
+    let left = r.x + ui.px(20, s)
+    let inner_w = r.w - ui.px(40, s)
+    os.Draw.caption(a.g, "Microphone", geo.Rect { x: r.x + ui.px(52, s), y: r.y + ui.px(14, s), w: inner_w, h: ui.px(30, s) }, 19.0 * s, 650, 0xffffff)?
+    os.Draw.caption(a.g, "Device", geo.Rect { x: left, y: r.y + ui.px(96, s), w: inner_w, h: ui.px(20, s) }, 13.0 * s, 600, 0xbcbcbc)?
+    os.Draw.caption(a.g, "Gain", geo.Rect { x: left, y: r.y + ui.px(devices_end(list) + 14, s), w: inner_w, h: ui.px(20, s) }, 13.0 * s, 600, 0xbcbcbc)?
+    let used = device_index(list, a.settings.microphone_id)
+    for i in 0..device_rows(list) {
+        let name = if i == 0 { "The system's choice" } else { list[i - 1].name.clone() }
+        let row = geo.Rect { x: left + ui.px(12, s), y: r.y + ui.px(DEVICES_Y + DEVICE_H * i.to_i32(), s), w: inner_w - ui.px(24, s), h: ui.px(32, s) }
+        os.Draw.caption(a.g, shortened(a.g, name, 13.0 * s, row.w.to_f32())?, row, 13.0 * s, 600, if i == used { 0x101820 } else { 0xf2f2f2 })?
+    }
+}
+
+priv fn shortened(g: os.Device, name: str, size: f32, w: f32) -> str needs { os.Draw } fails { os.Failed } {
+    if os.Draw.measure(g, name, size, 600)?.x <= w { return name.clone() }
+    let kept = ""
+    for c in name.chars() {
+        let letter = std.text.from_scalar(c)
+        if os.Draw.measure(g, "$kept$letter…", size, 600)?.x > w { break }
+        kept.push(letter)
+    }
+    "$kept…"
+}

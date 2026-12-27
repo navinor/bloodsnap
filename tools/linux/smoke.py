@@ -706,6 +706,67 @@ def permission():
     move(10, H - 10)
 
 
+def heard(path):
+    return [loudness(path, hz) for hz in (440, 1000, 2500)]
+
+
+def microphone():
+    """The microphone page, and what the app and bsnap record with its choice. The speakers play 440 Hz, Desk hears 1000 and Headset 2500."""
+    if not sound_on():
+        check("there is a sound server", False)
+        return
+    file, film = APP_DIR / "settings.ini", RUN / "film.mp4"
+    keys("ctrl+Print")
+    click(700, 34)
+    click(640, 443)
+    shot("30-microphones")
+    click(640, 135)
+    click(640, 276)
+    click(728, 354)
+    shot("31-headset")
+    kept = file.read_text()
+    check("clicks choose the start, the device and the gain", all(line in kept for line in ("microphone=on\n", "microphone_id=headset\n", "microphone_gain=12\n")), kept)
+    keys("Escape")
+    back = shot("32-settings-again")
+    check("Esc goes back to the settings, then to the capture bar", viewable() and difference(back, OUT / "31-headset.png") > 1000)
+    keys("Escape")
+    keys("Escape")
+    check("and then closes", not viewable())
+    file.write_text(kept + "copy_video=on\nagent_capture=on\n")
+    again("--quit")
+    launch()
+    begin((300, 200, 899, 599))
+    wait_until(recording, 15)
+    time.sleep(2)
+    keys("ctrl+Print")
+    wait_until(viewable, 10)
+    speakers, desk, loud = heard(copied_file())
+    check("the app records the speakers and the chosen microphone only", speakers > -40 and desk < -60 and loud > -40, f"{speakers} {desk} {loud} dB")
+    keys("Escape")
+    keys("Escape")
+
+    check("bsnap lists the microphones, without the monitors of the speakers", bsnap("microphones") == (0, "Desk\nHeadset\n", ""), bsnap("microphones"))
+    check("also as JSON", json.loads(bsnap("microphones", "--json")[1]) == [{"microphone": "Desk"}, {"microphone": "Headset"}])
+    def record(*args):
+        return bsnap("record", "--seconds", "2", "--region", "0,0,100,100", "-o", film, *args)
+    check("--sound records the speakers only", record("--sound")[0] == 0 and heard(film)[0] > -40 and max(heard(film)[1:]) < -60, f"{heard(film)} dB")
+    check("--microphone records that one only", record("--microphone", "Desk", "--gain", "0")[0] == 0 and heard(film)[1] > -40 and max(heard(film)[::2]) < -60, f"{heard(film)} dB")
+    plain = heard(film)[1]
+    record("--microphone", "Desk", "--gain", "-20")
+    check("--gain -20 makes it 20 dB quieter", abs(plain - heard(film)[1] - 20) < 1, f"{plain} {heard(film)[1]} dB")
+    record("--microphone", "default", "--sound")
+    check("\"default\" is the one from the settings, with its gain", heard(film)[0] > -40 and heard(film)[1] < -60 and abs(heard(film)[2] - loud) < 1.5, f"{heard(film)} dB, the app {loud} dB")
+    check("a recording with sound has the asked length", abs(probe(film)[1] - 2) < 0.05, probe(film)[1])
+    film.unlink()
+    code, said, errors = record("--microphone", "Attic")
+    check("an unknown microphone is refused", code == 1 and said == "" and "microphones" in errors and not film.exists(), errors)
+    for option in (["--sound"], ["--microphone", "default"]):
+        p = sh(EXE.with_name("bsnap"), "record", "--seconds", "1", "-o", film, *option, env={**os.environ, "PULSE_SERVER": "unix:/nowhere"})
+        check(f"{option[0]} without a sound server is refused and leaves no file", p.returncode == 1 and p.stderr.startswith(b"bsnap: ") and not list(RUN.glob("film.mp4*")), p.stderr.decode())
+    file.write_text("microphone_id=gone\nagent_capture=on\n")
+    check("a chosen microphone that is gone makes room for the system's", record("--microphone", "default")[0] == 0 and heard(film)[1] > -40, f"{heard(film)} dB")
+
+
 def command_line():
     """bsnap, next to the running app."""
     permission()
@@ -852,7 +913,7 @@ def command_line():
     check("a region across two screens is refused", bsnap("shot", "--region", "600,0,100,100", "-o", out)[0] == 1)
 
 
-ALL = {"quick": quick, "editor": editor, "preferences": preferences, "tray": tray, "record": record, "full_screen": full_screen, "window": window, "trim": trim, "gif": gif, "command_line": command_line}
+ALL = {"quick": quick, "editor": editor, "preferences": preferences, "tray": tray, "record": record, "full_screen": full_screen, "window": window, "trim": trim, "gif": gif, "command_line": command_line, "microphone": microphone}
 
 
 def main():
@@ -863,6 +924,7 @@ def main():
     if sound_on():
         tone(440, "speakers")
         tone(1000, "room")
+        tone(2500, "attic")
     launch()
     try:
         print(f"-- {PART}", flush=True)

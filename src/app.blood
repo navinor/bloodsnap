@@ -69,6 +69,7 @@ pub struct App {
     settings_path: str = ""
     tray: os.Tray = os.Tray {}
     listening: Option<ui.Action> = .None
+    microphones: Option<Vec<os.Microphone>> = .None
     desktop_sets_keys: bool = false
 }
 
@@ -183,7 +184,7 @@ pub fn layout(mut a: App) {
                 let x = (a.area.w - p.rect.w) / 2
                 a.panels.push(p.at(x + a.bar.x, ui.px(12, s) + a.bar.y))
             }
-            if a.mode == .Settings { a.panels.push(settings_panel(a)) }
+            if a.mode == .Settings { a.panels.push(if a.microphones is .Some(list) { microphone_panel(a, list) } else { settings_panel(a) }) }
         }
         .Edit => {
             let bottom = ui.row([.Save, .Copy], s)
@@ -451,10 +452,16 @@ pub fn act(mut a: App, action: ui.Action) needs { Running } fails { os.Failed, s
         }
         .Settings => {
             a.mode = if a.mode == .Settings { .Pick } else { .Settings }
+            a.microphones = .None
             a.settings.agent_capture = settings.load(a.settings_path).agent_capture
             layout(mut a)
         }
-        .Preset { .. } | .Fps { .. } | .Codec { .. } | .GifFps { .. } | .GifSize { .. } | .Hdr | .SystemSound | .Microphone | .AutoCopy | .CopyShot | .AgentCapture => change_setting(mut a, action)
+        .Preset { .. } | .Fps { .. } | .Codec { .. } | .GifFps { .. } | .GifSize { .. } | .Hdr | .SystemSound | .Microphone | .AutoCopy | .CopyShot | .AgentCapture | .Device { .. } | .Gain { .. } => change_setting(mut a, action)
+        .MicrophonePage | .Back => {
+            a.microphones = if action == .Back { .None } else { .Some(os.Audio.microphones()) }
+            a.focus = .None
+            layout(mut a)
+        }
         .Shortcut { .. } => if a.desktop_sets_keys { complain(a, os.Desktop.shortcut_help()) } else { a.listening = .Some(action) }
         .Full => if a.recording {
             let mon = a.monitor
@@ -579,7 +586,9 @@ pub fn key(mut a: App, code: u32, mods: u32) needs { Running } fails { os.Failed
     let ctrl = mods & (settings.CTRL | settings.ALT) == settings.CTRL
     a.dirty = true
     if code == 27 {
-        if typing { finish_draft(mut a) } else if a.mode == .Settings && a.picture != 0 {
+        if typing { finish_draft(mut a) } else if a.microphones.is_some() {
+            act(mut a, .Back)?
+        } else if a.mode == .Settings && a.picture != 0 {
             act(mut a, .Settings)?
         } else { close(mut a) }
     } else if code == 9 {

@@ -1,13 +1,13 @@
 namespace bsnap
 
 @derive(Copy, Eq, Show)
-pub enum Action { Help, Screens, Windows, Shot, Record }
+pub enum Action { Help, Screens, Windows, Microphones, Shot, Record }
 
 @derive(Copy, Eq, Show)
 pub enum Target { MainScreen, Screen { n: u64 }, Window { id: u64 }, Region { r: geo.Rect } }
 
 @derive(Eq, Show)
-pub struct Request { action: Action, target: Target = .MainScreen, seconds: i64 = 0, out: str = "", json: bool = false }
+pub struct Request { action: Action, target: Target = .MainScreen, seconds: i64 = 0, sound: bool = false, microphone: str = "", gain: Option<i32> = .None, out: str = "", json: bool = false }
 
 @derive(Show)
 pub struct Wrong { why: str }
@@ -17,6 +17,9 @@ pub struct ScreenLine { screen: u64, x: i32, y: i32, width: i32, height: i32 }
 
 @derive(std.Json)
 pub struct WindowLine { window: u64, title: str, x: i32, y: i32, width: i32, height: i32 }
+
+@derive(std.Json)
+pub struct MicrophoneLine { microphone: str }
 
 @derive(std.Json)
 pub struct Picture { path: str, width: i32, height: i32 }
@@ -31,14 +34,22 @@ It is the command line of Bloodsnap, for people and agents.
 
   bsnap screens                      list the screens
   bsnap windows                      list the open windows, front to back on each screen
+  bsnap microphones                  list the microphones
   bsnap shot [TARGET] [-o FILE.png]  take a picture
-  bsnap record --seconds N [TARGET] [-o FILE.mp4 | -o FILE.gif]
-                                     record for N seconds, 1 to 600, without sound
+  bsnap record --seconds N [TARGET] [SOUND] [-o FILE.mp4 | -o FILE.gif]
+                                     record for N seconds, 1 to 600
 
 TARGET is one of these. Without one, bsnap takes the main screen.
   --screen N        a screen, by its number in "bsnap screens"
   --window ID       a window, by its id in "bsnap windows", even if others cover it
   --region X,Y,W,H  a part of one screen, such as 0,0,800,600
+
+SOUND is any of these. Without them, a recording is silent. A GIF has no sound.
+  --sound           record what the speakers play, from every app
+  --microphone NAME record a microphone, by its name in "bsnap microphones", or "default" for the one
+                    that is chosen in Bloodsnap's settings
+  --gain DB         make the microphone louder or quieter, -20 to 30 decibels. Without it, bsnap takes
+                    the gain from Bloodsnap's settings
 
 Options
   -o FILE           where to write. A file that is already there is replaced. Without -o, bsnap picks
@@ -49,12 +60,13 @@ Options
 Output
   screens           number, then X,Y,W,H, with a tab between them
   windows           id, X,Y,W,H, title, with tabs between them
+  microphones       one name on each line
   shot, record      the full path of the file, once it is complete
-  With --json, screens and windows print a list of objects, shot and record print one object.
+  With --json, screens, windows and microphones print a list of objects, shot and record print one object.
   "seconds" is the real length of a recording. It is shorter than N if the window closed early.
 
 Good to know
-  Captures have to be allowed once, for people and agents alike: "Let agents capture the screen"
+  Captures have to be allowed once, for people and agents alike: "Let agents capture screen and sound"
   in Bloodsnap's settings. Until then, windows, shot and record end with exit code 1.
   If you are an agent, ask your user to turn it on.
   Positions and sizes are pixels. On Windows and macOS, 0,0 is the top left corner of the main screen,
@@ -78,6 +90,7 @@ Examples
   bsnap windows --json
   bsnap shot --window 65938 -o window.png
   bsnap record --seconds 5 --region 0,0,800,600 -o demo.gif
+  bsnap record --seconds 30 --sound --microphone default -o talk.mp4
 "#
 
 priv fn number(flag: str, value: str) -> u64 fails { Wrong } {
@@ -109,12 +122,14 @@ pub fn parse(args: Vec<str>) -> Request fails { Wrong } {
         action: match args[0] {
             "screens" => .Screens
             "windows" => .Windows
+            "microphones" => .Microphones
             "shot" => .Shot
             "record" => .Record
             _ => fail Wrong { why: "\"${args[0]}\" is not a command" }
         },
     }
     let captures = r.action is .Shot | .Record
+    let hears = r.action == .Record
     let i: u64 = 1
     while i < args.len() {
         let flag = args[i].clone()
@@ -123,9 +138,13 @@ pub fn parse(args: Vec<str>) -> Request fails { Wrong } {
             r.json = true
             continue
         }
+        if flag == "--sound" && hears {
+            r.sound = true
+            continue
+        }
         let fits = match flag {
             "--screen" | "--window" | "--region" | "-o" => captures
-            "--seconds" => r.action == .Record
+            "--seconds" | "--sound" | "--microphone" | "--gain" => hears
             _ => fail Wrong { why: "\"$flag\" is not an option" }
         }
         if !fits { fail Wrong { why: "\"${args[0]}\" doesn't take $flag" } }
@@ -137,6 +156,13 @@ pub fn parse(args: Vec<str>) -> Request fails { Wrong } {
             r.out = value
         } else if flag == "--seconds" {
             r.seconds = std.num.parse_i64(value) ?? 0
+        } else if flag == "--microphone" {
+            if value.is_empty() { fail Wrong { why: "--microphone needs a name, or \"default\"" } }
+            r.microphone = value
+        } else if flag == "--gain" {
+            let db = std.num.parse_i32(value) ?? settings.MAX_GAIN + 1
+            if db < settings.MIN_GAIN || db > settings.MAX_GAIN { fail Wrong { why: "--gain needs a whole number of decibels from ${settings.MIN_GAIN} to ${settings.MAX_GAIN}" } }
+            r.gain = .Some(db)
         } else {
             if r.target != .MainScreen { fail Wrong { why: "Choose only one of --screen, --window and --region" } }
             r.target = match flag {
@@ -150,6 +176,8 @@ pub fn parse(args: Vec<str>) -> Request fails { Wrong } {
         if r.seconds < 1 || r.seconds > LONGEST { fail Wrong { why: "\"record\" needs --seconds with a whole number from 1 to $LONGEST" } }
         if r.target is .Region(area) && (area.w < video.MIN_W || area.h < video.MIN_H) { fail Wrong { why: "A recording is at least ${video.MIN_W} x ${video.MIN_H} pixels" } }
         if !r.out.is_empty() && !ends_like(r.out, "mp4") && !ends_like(r.out, "gif") { fail Wrong { why: "-o needs a file that ends in .mp4 or .gif" } }
+        if ends_like(r.out, "gif") && (r.sound || !r.microphone.is_empty()) { fail Wrong { why: "A GIF has no sound. Leave out --sound and --microphone, or use a file that ends in .mp4" } }
+        if r.gain.is_some() && r.microphone.is_empty() { fail Wrong { why: "--gain needs --microphone" } }
     }
     if r.action == .Shot && !r.out.is_empty() && !ends_like(r.out, "png") { fail Wrong { why: "-o needs a file that ends in .png" } }
     r
@@ -200,6 +228,34 @@ priv fn list_windows(json: bool) needs { os.Screen, std.sys.Stdio } fails { std.
         }
     }
     if json { print(std.json.encode(lines))? } else if !text.is_empty() { print(std.text.join(text, "\n"))? }
+}
+
+priv fn list_microphones(json: bool) needs { os.Audio, std.sys.Stdio } fails { std.sys.IoError } {
+    let names = [m.name.clone() for m in os.Audio.microphones()]
+    if json { print(std.json.encode([MicrophoneLine { microphone: name.clone() } for name in names]))? } else if !names.is_empty() { print(std.text.join(names, "\n"))? }
+}
+
+/// What to record besides the picture, with the person's own choices where the command names none.
+priv fn heard(r: Request, chosen: settings.Values) -> settings.Values needs { os.Audio } fails { os.Failed } {
+    let id = chosen.microphone_id.clone()
+    if !r.microphone.is_empty() && r.microphone != "default" {
+        id = ""
+        for m in os.Audio.microphones() { if m.name == r.microphone { id = m.id.clone() } }
+        if id.is_empty() { fail refuse("There is no microphone \"${r.microphone}\". \"bsnap microphones\" lists them") }
+    }
+    settings.Values { system_sound: r.sound, microphone: !r.microphone.is_empty(), microphone_id: id, microphone_gain: r.gain ?? chosen.microphone_gain }
+}
+
+/// Someone who asks for sound must not get a silent file.
+priv fn wait_for_sound(mut f: record.Recorder, g: os.Device, r: Request, w: std.sys.SignalWatcher) needs { app.Running, std.sys.Signals } fails { os.Failed } {
+    if r.sound && f.system.is_none() { fail refuse("There is no sound output to record. Leave out --sound to record without it") }
+    while f.microphone is .Some(i) && os.Audio.is_asking(i) {
+        go_on(w)?
+        f.warmup(g)?
+        os.Desktop.wait(50)
+    }
+    f.warmup(g)?
+    if !r.microphone.is_empty() && f.microphone.is_none() { fail refuse("That microphone gives no sound. Check that it is connected, and that the system lets the app that runs bsnap use it") }
 }
 
 @derive(Copy)
@@ -309,14 +365,18 @@ priv fn film(mut f: record.Recorder, g: os.Device, seconds: i64, w: std.sys.Sign
 
 priv fn make_film(r: Request) needs { app.Running, std.sys.Signals, std.sys.Stdio } fails { os.Failed, std.sys.IoError } {
     let place = find(r.target)?
+    let prefs = heard(r, settings.load(output.app_dir("settings.ini")?))?
     let path = if r.out.is_empty() { output.new_path(true)? } else { full_path(r.out)? }
     let part = part_of(path, "mp4")
     let w = std.sys.Signals.open([.Int, .Term, .Hup, .Quit])?
     defer { std.sys.Signals.close(move w) ?? () }
     defer remove_quiet(part)
     let g = os.Gpu.open()?
-    let f = record.start(g, place.source, place.area, part, settings.Values { system_sound: false })?
-    let filmed = try film(mut f, g, r.seconds, w)
+    let f = record.start(g, place.source, place.area, part, prefs)?
+    let filmed = try {
+        wait_for_sound(mut f, g, r, w)?
+        film(mut f, g, r.seconds, w)?
+    }
     if filmed.is_err() { f.abandon() }
     os.pass(filmed)?
     let done = f.finish(g)?
@@ -338,7 +398,7 @@ priv fn make_film(r: Request) needs { app.Running, std.sys.Signals, std.sys.Stdi
 }
 
 priv fn act(r: Request) needs { app.Running, std.sys.Env, std.sys.Signals, std.sys.Stdio } fails { os.Failed, std.sys.IoError } {
-    if r.action != .Screens && !settings.load(output.app_dir("settings.ini")?).agent_capture {
+    if !(r.action is .Screens | .Microphones) && !settings.load(output.app_dir("settings.ini")?).agent_capture {
         let click = if std.os.target() is .MacOs { "click the Bloodsnap icon in the menu bar" } else { "right-click the Bloodsnap icon" }
         fail refuse("Captures from the command line are off. To allow them, $click, open Settings and turn on \"${ui.label(.AgentCapture)}\". If you are an agent, ask your user to do it")
     }
@@ -350,6 +410,7 @@ priv fn act(r: Request) needs { app.Running, std.sys.Env, std.sys.Signals, std.s
     match r.action {
         .Screens => list_screens(r.json)?
         .Windows => list_windows(r.json)?
+        .Microphones => list_microphones(r.json)?
         .Shot => shoot(r)?
         _ => make_film(r)?
     }

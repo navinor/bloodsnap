@@ -7,7 +7,7 @@ exe=$(realpath "$1")
 out=$(realpath -m "$2")
 shift 2
 parts=("$@")
-[ ${#parts[@]} -gt 0 ] || parts=(quick editor preferences tray record full_screen window trim gif command_line)
+[ ${#parts[@]} -gt 0 ] || parts=(quick editor preferences tray record full_screen window trim gif command_line microphone)
 
 desktop() {
     local part=$1 dir

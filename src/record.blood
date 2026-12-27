@@ -18,6 +18,8 @@ pub struct Recorder {
     mixer: mixer.Mixer = mixer.Mixer {}
     system: Option<os.Input> = .None
     microphone: Option<os.Input> = .None
+    microphone_id: str = ""
+    microphone_gain: i32 = 0
     sound_on: bool = true
     fps: i64 = video.FPS
     hdr: bool = false
@@ -60,16 +62,16 @@ pub fn start(g: os.Device, source: os.Source, wanted: geo.Rect, path: str, prefs
     let whole = geo.Rect { x: 0, y: 0, w: session.w, h: session.h }
     let area = geo.even(if source is .Window(_) { whole } else { geo.intersect(wanted, whole) })
     if area.w < video.MIN_W || area.h < video.MIN_H { fail os.Failed { what: "That window is too small to record", code: 0 } }
-    let actual_prefs = settings.Values { hdr: session.hdr, fps: video.fps_for(prefs.fps, area.w, area.h), ..prefs }
+    let actual_prefs = settings.Values { hdr: session.hdr, fps: video.fps_for(prefs.fps, area.w, area.h), ..prefs.clone() }
     os.Screen.pace(session, actual_prefs.fps)
     let writer = os.Video.create(g, path, area.w, area.h, actual_prefs)?
     errdefer os.Video.abandon(writer)
     let thumb_buf = os.Gpu.texture(g, clip.THUMB_W * THUMB_SLOTS, clip.THUMB_H)?
-    let system: Option<os.Input> = if prefs.system_sound { (try os.Audio.open(false)).ok() } else { .None }
-    let mic: Option<os.Input> = if prefs.microphone { (try os.Audio.open(true)).ok() } else { .None }
+    let system: Option<os.Input> = if prefs.system_sound { (try os.Audio.open(.Speakers)).ok() } else { .None }
+    let mic: Option<os.Input> = if prefs.microphone { (try os.Audio.open(chosen(prefs.microphone_id))).ok() } else { .None }
     Recorder {
         session, source, area, writer, path: path.clone(), thumb_buf, system,
-        sound_on: prefs.system_sound, microphone: mic, fps: writer.fps, hdr: session.hdr,
+        sound_on: prefs.system_sound, microphone: mic, microphone_id: prefs.microphone_id.clone(), microphone_gain: prefs.microphone_gain, fps: writer.fps, hdr: session.hdr,
     }
 }
 
@@ -81,13 +83,23 @@ pub fn Recorder.warmup(mut r: Recorder, g: os.Device) needs { Recording } fails 
     if r.system is .Some(i) {
         let input = i
         let heard = os.Audio.drain(mut input, mut r.mixer, 0, false)
-        r.system = if heard { .Some(input) } else { reopen(input, false) }
+        r.system = if heard { .Some(input) } else { reopen(input, .Speakers) }
     }
-    if r.microphone is .Some(i) {
-        let input = i
-        let heard = os.Audio.drain(mut input, mut r.mixer, 0, false)
-        r.microphone = if heard { .Some(input) } else { reopen(input, true) }
-    }
+    hear_microphone(mut r, false)
+}
+
+priv fn hear_microphone(mut r: Recorder, keep: bool) needs { Recording } {
+    let input = r.microphone ?? return
+    r.mixer.gain = mixer.factor(r.microphone_gain)
+    let heard = os.Audio.drain(mut input, mut r.mixer, r.clock.origin, keep)
+    r.mixer.gain = 1.0
+    r.microphone = if heard { .Some(input) } else { reopen(input, chosen(r.microphone_id)) }
+}
+
+/// The system's own choice, if that microphone isn't connected.
+priv fn chosen(id: str) -> os.Ear needs { os.Audio } {
+    let is_here = !id.is_empty() && os.Audio.microphones().any { m => m.id == id }
+    .Microphone { id: if is_here { id.clone() } else { "" } }
 }
 
 pub fn Recorder.step(mut r: Recorder, g: os.Device) needs { Recording } fails { os.Failed } {
@@ -103,13 +115,9 @@ pub fn Recorder.step(mut r: Recorder, g: os.Device) needs { Recording } fails { 
     if r.system is .Some(i) {
         let input = i
         let heard = os.Audio.drain(mut input, mut r.mixer, r.clock.origin, live && r.sound_on)
-        r.system = if heard { .Some(input) } else { reopen(input, false) }
+        r.system = if heard { .Some(input) } else { reopen(input, .Speakers) }
     }
-    if r.microphone is .Some(i) {
-        let input = i
-        let heard = os.Audio.drain(mut input, mut r.mixer, r.clock.origin, live)
-        r.microphone = if heard { .Some(input) } else { reopen(input, true) }
-    }
+    hear_microphone(mut r, live)
     if !live { return }
     if r.first_frame == 0 {
         r.first_frame = if r.hdr {
@@ -173,9 +181,9 @@ priv fn build_strip(r: Recorder, g: os.Device) -> u64 needs { Recording } fails 
     strip
 }
 
-priv fn reopen(i: os.Input, microphone: bool) -> Option<os.Input> needs { Recording } {
+priv fn reopen(i: os.Input, from: os.Ear) -> Option<os.Input> needs { Recording } {
     os.Audio.close(i)
-    (try os.Audio.open(microphone)).ok()
+    (try os.Audio.open(from)).ok()
 }
 
 priv fn sound(mut r: Recorder, until: i64) needs { Recording } fails { os.Failed } {
@@ -200,7 +208,7 @@ pub fn Recorder.toggle_microphone(mut r: Recorder) needs { Recording } fails { o
         os.Audio.close(i)
         r.microphone = .None
     } else {
-        r.microphone = .Some(os.Audio.open(true)?)
+        r.microphone = .Some(os.Audio.open(chosen(r.microphone_id))?)
     }
 }
 

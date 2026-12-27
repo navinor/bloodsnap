@@ -37,6 +37,11 @@ pub struct Tray { win: win.Tray = win.Tray {}, macos: macos.Tray = macos.Tray {}
 @derive(Copy)
 pub struct Child { win: win.Child = win.Child {}, linux: linux.Recorder = linux.Recorder {}, macos: macos.Child = macos.Child {} }
 
+/// A microphone without an id is the one the system would choose.
+pub enum Ear { Speakers, Microphone { id: str } }
+
+pub struct Microphone { id: str, name: str }
+
 @derive(Copy)
 pub struct Monitor { handle: u64, area: geo.Rect }
 
@@ -183,7 +188,10 @@ pub service Playback {
 }
 
 pub service Audio {
-    fn open(microphone: bool) -> Input fails { Failed }
+    fn open(from: Ear) -> Input fails { Failed }
+    fn microphones() -> Vec<Microphone>
+    /// True while the system asks the person whether we may use the microphone.
+    fn is_asking(i: Input) -> bool { false }
     fn drain(mut i: Input, mut m: mixer.Mixer, origin: i64, keep: bool) -> bool
     fn close(i: Input)
 }

@@ -7,6 +7,16 @@ test "two sources add up and loud peaks clip instead of wrapping" {
     assert m.take(2) == [105, -95, 32767, -32768]
 }
 
+test "gain changes only what is added with it" {
+    let m = Mixer { gain: factor(20) }
+    m.add(0, [100, -100])
+    m.gain = factor(-6)
+    m.add(0, [1000, 1000])
+    m.gain = factor(0)
+    m.add(0, [5, 5])
+    assert m.take(1) == [1506, -494]
+}
+
 test "gaps become silence and the clock never slips" {
     let m = Mixer {}
     m.add(3, [7, 8])

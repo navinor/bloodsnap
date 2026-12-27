@@ -23,8 +23,12 @@ pub extern service Pulse {
     fn context_state(c: u64) -> i32 = "pa_context_get_state"
     fn disconnect(c: u64) = "pa_context_disconnect"
     fn drop_context(c: u64) = "pa_context_unref"
+    fn sources(c: u64, each: std.ffi.CFn<fn(u64, u64, i32, u64) -> ()>, list: u64) -> u64 = "pa_context_get_source_info_list"
+    fn question_state(q: u64) -> i32 = "pa_operation_get_state"
+    fn cancel(q: u64) = "pa_operation_cancel"
+    fn drop_question(q: u64) = "pa_operation_unref"
     fn stream(c: u64, name: std.ffi.CStr, spec: SampleSpec, map: u64) -> u64 = "pa_stream_new"
-    fn record(s: u64, device: Option<std.ffi.CStr>, sizes: BufferSizes, flags: i32) -> i32 = "pa_stream_connect_record"
+    fn record(s: u64, device: u64, sizes: BufferSizes, flags: i32) -> i32 = "pa_stream_connect_record"
     fn play(s: u64, device: u64, sizes: BufferSizes, flags: i32, volume: u64, with: u64) -> i32 = "pa_stream_connect_playback"
     fn stream_state(s: u64) -> i32 = "pa_stream_get_state"
     fn device(s: u64) -> u64 = "pa_stream_get_device_name"
@@ -36,7 +40,55 @@ pub extern service Pulse {
     fn drop_stream(s: u64) = "pa_stream_unref"
 }
 
-pub bundle Sounding = { Pulse, C, std.Unsafe }
+pub extern service PulseCallbacks {
+    @c_symbol("bloodsnap_pulse_source")
+    fn source() -> std.ffi.CFn<fn(u64, u64, i32, u64) -> ()>
+}
+
+pub bundle Sounding = { Pulse, PulseCallbacks, C, std.Unsafe }
+
+const SOURCES: u64 = 64
+const ASKING: i32 = 0
+
+/// `list` holds a count, then the name and the description of each source.
+@target(os = "linux")
+@c_fn("bloodsnap_pulse_source")
+pub fn source_found(c: u64, source: u64, end: i32, list: u64) {
+    provide { C, std.Unsafe } {
+        let n = std.ffi.Ptr.from_raw<u64>(list).read()
+        if end != 0 || n == SOURCES { return }
+        let from = std.ffi.Ptr.from_raw<u64>(source)
+        let to = std.ffi.MutPtr.from_raw<u64>(list)
+        to.write_at(1 + n * 2, C.copy_text(from.read()))
+        to.write_at(2 + n * 2, C.copy_text(from.read_at(2)))
+        to.write(n + 1)
+    }
+}
+
+/// Every source except the monitors, which are what the speakers play.
+pub fn microphone_list() -> Vec<os.Microphone> needs { Sounding } {
+    let out: Vec<os.Microphone> = []
+    let s = connect() ?? return out
+    let list = C.allocate(1 + SOURCES * 2, 8)
+    let question = Pulse.sources(s.context, PulseCallbacks.source(), list)
+    for _ in 0..READY_TRIES {
+        let _ = Pulse.step(s.loop_at, 0, 0)
+        if Pulse.question_state(question) != ASKING { break }
+        let _ = C.sleep(1000)
+    }
+    Pulse.cancel(question)
+    Pulse.drop_question(question)
+    close_sound(s)
+    let at = std.ffi.Ptr.from_raw<u64>(list)
+    for i in 0..at.read() {
+        let id = text_at(at.read_at(1 + i * 2))
+        if !id.ends_with(".monitor") { out.push(os.Microphone { id, name: text_at(at.read_at(2 + i * 2)) }) }
+        C.free(at.read_at(1 + i * 2))
+        C.free(at.read_at(2 + i * 2))
+    }
+    C.free(list)
+    out
+}
 
 const ANY_SIZE: u32 = 0xffff_ffff
 const CONTEXT_READY: i32 = 4
@@ -76,14 +128,18 @@ priv fn settle_stream(s: Stream) needs { Sounding } fails { os.Failed } {
     fail os.Failed { what: "sound device", code: 0 }
 }
 
-pub fn listen(microphone: bool) -> Stream needs { Sounding } fails { os.Failed } {
+pub fn listen(from: os.Ear) -> Stream needs { Sounding } fails { os.Failed } {
     let s = connect()?
     errdefer close_sound(s)
-    let device: Option<std.ffi.CStr> = if microphone { .None } else { .Some(c"@DEFAULT_MONITOR@") }
+    let device = match from {
+        .Speakers => heap_text("@DEFAULT_MONITOR@")
+        .Microphone { id } => if id.is_empty() { 0 } else { heap_text(id) }
+    }
     let code = Pulse.record(s.stream, device, BufferSizes { piece: TEN_MS }, ADJUST_LATENCY)
+    C.free(device)
     if code < 0 { fail os.Failed { what: "sound device", code } }
     settle_stream(s)?
-    if microphone && text_at(Pulse.device(s.stream)).ends_with(".monitor") { fail os.Failed { what: "No microphone is connected", code: 0 } }
+    if from is .Microphone { .. } && text_at(Pulse.device(s.stream)).ends_with(".monitor") { fail os.Failed { what: "No microphone is connected", code: 0 } }
     s
 }
 

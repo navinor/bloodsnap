@@ -58,6 +58,10 @@ pub extern service Samples {
     @objc("setExcludesCurrentProcessAudio:") fn skip_own_sound(o: Id, on: u8)
     @objc("setSampleRate:") fn set_rate(o: Id, n: i64)
     @objc("setChannelCount:") fn set_channels(o: Id, n: i64)
+    @objc("setMicrophoneCaptureDeviceID:") fn use_microphone(o: Id, id: u64)
+    @objc("devicesWithMediaType:") fn devices(c: Id, kind: u64) -> Id
+    @objc("uniqueID") fn device_id(o: Id) -> u64
+    @objc("localizedName") fn device_name(o: Id) -> u64
     @objc("authorizationStatusForMediaType:") fn may_hear(c: Id, kind: u64) -> i64
     @objc("requestAccessForMediaType:completionHandler:") fn ask_to_hear(c: Id, kind: u64, done: u64)
 }
@@ -332,10 +336,27 @@ priv fn ask_microphone() -> Option<Reply> needs { Streaming } fails { os.Failed 
     .Some(r)
 }
 
-pub fn open_input(microphone: bool) -> os.Input needs { Streaming } fails { os.Failed } {
+priv fn text_of(o: u64) -> str needs { Session } {
+    if o == 0 { return "" }
+    if Session.utf8(id(o)) is .Some(s) { s.clone() } else { "" }
+}
+
+pub fn microphone_list() -> Vec<os.Microphone> needs { Streaming, Session } {
     let pool = Runtime.pool_push()
     defer Runtime.pool_pop(pool)
-    if microphone && ask_microphone()? is .Some(question) { return os.Input { macos: Input { question: .Some(question) } } }
+    let list = Samples.devices(Samples.device_class(), text("soun"))
+    let out: Vec<os.Microphone> = []
+    for i in 0..Sharing.count(list) {
+        let d = Sharing.at(list, i)
+        out.push(os.Microphone { id: text_of(Samples.device_id(d)), name: text_of(Samples.device_name(d)) })
+    }
+    out
+}
+
+pub fn open_input(from: os.Ear) -> os.Input needs { Streaming } fails { os.Failed } {
+    let pool = Runtime.pool_push()
+    defer Runtime.pool_pop(pool)
+    if from is .Microphone { .. } && ask_microphone()? is .Some(question) { return os.Input { macos: Input { question: .Some(question) } } }
     let shared = content(true)?
     defer release(shared)
     let filter = display_filter(shared, Displays.main())?
@@ -345,13 +366,19 @@ pub fn open_input(microphone: bool) -> os.Input needs { Streaming } fails { os.F
     Sharing.set_width(look, 2)
     Sharing.set_height(look, 2)
     Samples.set_pace(look, MediaTime { value: 1, scale: 1 })
-    if microphone { Samples.hear_microphone(look, 1) } else {
-        Samples.hear_system(look, 1)
-        Samples.skip_own_sound(look, 1)
-        Samples.set_rate(look, video.RATE)
-        Samples.set_channels(look, 2)
+    match from {
+        .Microphone { id } => {
+            Samples.hear_microphone(look, 1)
+            if !id.is_empty() { Samples.use_microphone(look, text(id)) }
+        }
+        .Speakers => {
+            Samples.hear_system(look, 1)
+            Samples.skip_own_sound(look, 1)
+            Samples.set_rate(look, video.RATE)
+            Samples.set_channels(look, 2)
+        }
     }
-    let started = start_stream(filter, look, if microphone { MICROPHONE } else { SYSTEM_SOUND })?
+    let started = start_stream(filter, look, if from is .Speakers { SYSTEM_SOUND } else { MICROPHONE })?
     os.Input { macos: Input { stream: started.0, sink: started.1, look: look.raw() } }
 }
 
@@ -392,8 +419,10 @@ priv fn read_sound(sample: u64) -> Vec<i16> needs { Streaming } {
     to_stereo(raw, frames, f.channels.to_u64(), f.flags & PLANAR != 0, f.rate.round().to_i64())
 }
 
-pub layer os.Audio.MacOs: os.Audio needs { Streaming } {
-    fn open(microphone: bool) -> os.Input fails { os.Failed } { open_input(microphone)? }
+pub layer os.Audio.MacOs: os.Audio needs { Streaming, Session } {
+    fn open(from: os.Ear) -> os.Input fails { os.Failed } { open_input(from)? }
+    fn microphones() -> Vec<os.Microphone> { microphone_list() }
+    fn is_asking(i: os.Input) -> bool { i.macos.question is .Some(r) && !r.has_answer() }
 
     // After an answer the shared code opens the input again: with Allow that works, and without it the microphone is off.
     fn drain(mut i: os.Input, mut m: mixer.Mixer, origin: i64, keep: bool) -> bool {

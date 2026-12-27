@@ -89,11 +89,11 @@ jobs:
           [ "$SIGNED" = false ] || grep -qi 'certificate leaf = H"827F92F47C7F9874A0652273A1FE054FA528BAFF"' needs.txt
           [ ! -e .build/signing.p12 ] && [ ! -e .build/signing.keychain-db ]
 
-      # A loopback sound device, so that a played sound comes in as the microphone.
-      - name: Add a microphone
+      # Loopback sound devices, so that a played sound comes in as the microphone.
+      - name: Add two microphones
         if: ${{ !cancelled() }}
         run: |
-          brew install --quiet blackhole-2ch
+          brew install --quiet blackhole-2ch blackhole-16ch
           sudo killall coreaudiod
           sleep 3
           ./drive sound "BlackHole 2ch"

@@ -68,6 +68,13 @@ drive key 19 cmd shift
 drive await
 drive click 570 34
 step 5-settings
+drive click 512 443
+step 5-microphones
+drive click 512 276
+step 5-another-microphone
+grep -q "microphone_id=." "$settings" || fail "the chosen microphone was not saved"
+drive key 53
+step 5-settings-again
 drive click 582 614
 step 6-listening 0.3
 drive key 40 control option

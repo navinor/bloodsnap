@@ -49,6 +49,22 @@ sleep 1
 run record --seconds 3 --region 520,120,400,300 -o "$made/film.mp4" --json
 echo "$said $errors"
 film "the recording" "$made/film.mp4" 400x300 2.95 3.05
+run microphones
+echo "$said"
+same "the two test microphones in the list" "$(echo "$said" | grep -c '^BlackHole \(2\|16\)ch$')" 2
+refused 1 "no microphone" record --seconds 1 --microphone "Nobody" -o "$made/a.mp4"
+(while true; do afplay /System/Library/Sounds/Submarine.aiff; done) & playing=$!
+hear() { run record --seconds 3 --region 520,120,400,300 -o "$made/$1.mp4" "${@:4}"; film "$1" "$made/$1.mp4" 400x300 2.95 3.05; within "the loudest sound of $1" "$peak" "$2" "$3"; }
+hear silent 0 0
+hear speakers 3000 32768 --sound
+hear microphone 3000 32768 --microphone "BlackHole 2ch" --gain 0
+loud=$peak
+hear quieter 1 32768 --microphone "BlackHole 2ch" --gain -20
+within "the part that -20 dB leaves" "$(echo "scale=3; $peak / $loud" | bc)" 0.07 0.14
+hear the-other-one 0 10 --microphone "BlackHole 16ch"
+hear default 3000 32768 --microphone default
+kill $playing
+killall afplay
 for how in INT TERM HUP QUIT; do
   "$bsnap" record --seconds 20 -o "$made/stopped.mp4" > "$out/stopped.txt" 2>&1 & recording=$!
   sleep 3

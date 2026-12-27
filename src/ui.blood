@@ -43,6 +43,10 @@ pub enum Action {
     CopyShot
     AgentCapture
     Shortcut { quick: bool, keys: settings.Shortcut }
+    MicrophonePage
+    Back
+    Device { index: u64 }
+    Gain { decibels: i32 }
 }
 
 @derive(Copy)
@@ -76,7 +80,7 @@ pub fn icon(a: Action) -> u32 {
         .Settings => 0xe713
         .Hdr => 0xe706
         .SystemSound => 0xe767
-        .Microphone => 0xe720
+        .Microphone | .MicrophonePage => 0xe720
         .CopyVideo => 0xe16b
         .CopyGif => 0xe7c4
         .AutoCopy => 0xe714
@@ -118,7 +122,9 @@ pub fn label(a: Action) -> str {
         .AutoCopy => "Copy MP4 when recording stops"
         .Gif => "Save GIF"
         .CopyShot => "Copy screenshots automatically"
-        .AgentCapture => "Let agents capture the screen"
+        .AgentCapture => "Let agents capture screen and sound"
+        .MicrophonePage => "Microphone"
+        .Gain { decibels } => if decibels > 0 { "+$decibels dB" } else { "$decibels dB" }
         .Shortcut { keys, .. } => if keys.key == 0 { "Set in your desktop's settings" } else { settings.shortcut_name(keys) }
         _ => ""
     }
@@ -212,6 +218,13 @@ pub fn next_focus(panels: Vec<Panel>, now: Option<Action>, back: bool) -> Option
     .Some(order[0])
 }
 
+priv fn chevron(g: os.Device, tip: draw.PointF, way: f32, s: f32) needs { os.Draw } {
+    let d = 4.5 * s
+    for up in [-1.0f32, 1.0] {
+        os.Draw.line(g, draw.PointF { x: tip.x - way * d / 2.0, y: tip.y + up * d }, draw.PointF { x: tip.x + way * d / 2.0, y: tip.y }, 1.5 * s, 0xdedede, 1.0)
+    }
+}
+
 pub fn two(n: i64) -> str { if n < 10 { "0$n" } else { "$n" } }
 
 pub fn three(n: i64) -> str {
@@ -254,7 +267,7 @@ priv fn button(g: os.Device, b: Button, column: bool, look: Look) needs { os.Dra
             return
         }
         .Strip => return
-        .Preset { .. } | .Fps { .. } | .Codec { .. } | .GifFps { .. } | .GifSize { .. } => {
+        .Preset { .. } | .Fps { .. } | .Codec { .. } | .GifFps { .. } | .GifSize { .. } | .Gain { .. } => {
             let bg = if active { g.accent } else { 0xffffff }
             os.Draw.fill_round(g, r, radius, bg, if active { 1.0 } else if hover { 0.14 } else { 0.065 })
             os.Draw.label(g, label(b.action), r, 13.0 * s, 600, if active { 0x101820 } else { 0xf2f2f2 })?
@@ -276,6 +289,17 @@ priv fn button(g: os.Device, b: Button, column: bool, look: Look) needs { os.Dra
             }
             let knob = draw.PointF { x: (track.x + px(if active { 30 } else { 10 }, s)).to_f32(), y: mid.y }
             os.Draw.dot(g, knob, 6.0 * s, if active { 0x121212 } else { 0xdddddd }, 1.0)
+        }
+        .Device(_) => os.Draw.fill_round(g, r, radius, if active { g.accent } else { 0xffffff }, if active { 1.0 } else if hover { 0.14 } else { 0.065 })
+        .MicrophonePage => {
+            if hover { os.Draw.fill_round(g, r, radius, 0xffffff, 0.06) }
+            os.Draw.icon(g, icon(b.action), geo.Rect { w: px(38, s), ..r }, 16.0 * s, 0xdedede)?
+            os.Draw.caption(g, label(b.action), geo.Rect { x: r.x + px(42, s), w: px(110, s), ..r }, 14.0 * s, 450, 0xffffff)?
+            chevron(g, draw.PointF { x: (r.right() - px(18, s)).to_f32(), y: mid.y }, 1.0, s)
+        }
+        .Back => {
+            if hover { os.Draw.fill_round(g, r, radius, 0xffffff, 0.08) }
+            chevron(g, mid, -1.0, s)
         }
         .Color => {
             if hover || active { os.Draw.fill_round(g, r, radius, 0xffffff, 0.08) }
