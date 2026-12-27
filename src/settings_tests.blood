@@ -30,6 +30,7 @@ test "all recording choices survive saving and reopening" {
             microphone: true,
             copy_video: true,
             copy_shot: false,
+            agent_capture: true,
             quick_key: Shortcut { mods: CTRL | ALT | SHIFT, key: 0x53 },
             full_key: Shortcut { mods: 0, key: 0x78 },
         }
@@ -94,7 +95,7 @@ test "choosing the other action's shortcut swaps the two" {
 }
 
 test "invalid values for every field fall back to defaults" {
-    let v = parse("quality=Ultra\nfps=0\ncodec=hevc\ngif_fps=-5\ngif_max_dim=4096\nhdr=true\nsystem_sound=0\nmicrophone=1\ncopy_video=yes\ncopy_shot=no\n")
+    let v = parse("quality=Ultra\nfps=0\ncodec=hevc\ngif_fps=-5\ngif_max_dim=4096\nhdr=true\nsystem_sound=0\nmicrophone=1\ncopy_video=yes\ncopy_shot=no\nagent_capture=yes\n")
     assert v == Values {}
 }
 

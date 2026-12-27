@@ -2,12 +2,12 @@ namespace app
 
 const PANEL_W: i32 = 480
 const SWITCHES_Y: i32 = 330
-const SWITCH_H: i32 = 36
+const SWITCH_H: i32 = 32
 
 priv fn switches() -> Vec<ui.Action> {
     match std.os.target() {
-        .Windows => [.Hdr, .SystemSound, .Microphone, .AutoCopy, .CopyShot]
-        _ => [.SystemSound, .Microphone, .AutoCopy, .CopyShot]
+        .Windows => [.Hdr, .SystemSound, .Microphone, .AutoCopy, .CopyShot, .AgentCapture]
+        _ => [.SystemSound, .Microphone, .AutoCopy, .CopyShot, .AgentCapture]
     }
 }
 
@@ -43,7 +43,7 @@ pub fn settings_panel(a: App) -> ui.Panel {
     push_segment(mut buttons, [.GifSize { max_dim: 1280 }, .GifSize { max_dim: 1920 }, .GifSize { max_dim: 0 }], ctrl_x, ui.px(276, s), ctrl_w, row_h, gap)
     let rows = switches()
     for i in 0..rows.len() {
-        let rect = geo.Rect { x: ui.px(10, s), y: ui.px(SWITCHES_Y + SWITCH_H * i.to_i32(), s), w: w - ui.px(20, s), h: ui.px(34, s) }
+        let rect = geo.Rect { x: ui.px(10, s), y: ui.px(SWITCHES_Y + SWITCH_H * i.to_i32(), s), w: w - ui.px(20, s), h: ui.px(30, s) }
         buttons.push(ui.Button { action: rows[i], rect })
     }
     let unknown = settings.Shortcut { mods: 0, key: 0 }
@@ -94,6 +94,7 @@ pub fn change_setting(mut a: App, action: ui.Action) needs { Running } {
         .Microphone => v.microphone = !v.microphone
         .AutoCopy => v.copy_video = !v.copy_video
         .CopyShot => v.copy_shot = !v.copy_shot
+        .AgentCapture => v.agent_capture = !v.agent_capture
         _ => return
     }
     let _ = store(mut a, v)

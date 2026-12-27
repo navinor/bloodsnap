@@ -74,6 +74,9 @@ jobs:
       - name: Package
         run: .\tools\release.ps1
 
+      - name: Use bsnap
+        run: .\tools\test-bsnap.ps1
+
       - name: Install and uninstall
         env:
           VERSION: ${{ steps.versions.outputs.app }}

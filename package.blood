@@ -1,6 +1,5 @@
 Package {
     name: "bloodsnap"
-    entry: "bloodsnap.main"
     src: "src"
     toolchain: "0.0.24"
     ffi: Ffi {

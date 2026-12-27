@@ -65,6 +65,7 @@ priv fn active(a: App) -> Vec<ui.Action> {
         if v.microphone { on.push(.Microphone) }
         if v.copy_video { on.push(.AutoCopy) }
         if v.copy_shot { on.push(.CopyShot) }
+        if v.agent_capture { on.push(.AgentCapture) }
         return on
     }
     if a.mode == .Pick { return [if a.recording { .Record } else { .Shot }] }

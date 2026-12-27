@@ -9,10 +9,10 @@
 </p>
 
 <p align="center">
-  <a href="#install">Install</a> · <a href="#use">Use</a> · <a href="#settings">Settings</a> · <a href="#how-it-works">How it works</a> · <a href="#build">Build</a>
+  <a href="#install">Install</a> · <a href="#use">Use</a> · <a href="#command-line">Command line</a> · <a href="#settings">Settings</a> · <a href="#how-it-works">How it works</a> · <a href="#build">Build</a>
 </p>
 
-**Bloodsnap is quick.** It grabs your screen within a few milliseconds of the key press, so you get the moment you meant to catch. The whole app is about 600 KB.
+**Bloodsnap is quick.** It grabs your screen within a few milliseconds of the key press, so you get the moment you meant to catch. The app is about 600 KB.
 
 Press **Print Screen** (`PrtSc`), drag, and the picture is on your clipboard. Press **Ctrl+PrtSc** to mark it up, or to record that part of the screen as an MP4 or GIF.
 
@@ -23,13 +23,14 @@ Press **Print Screen** (`PrtSc`), drag, and the picture is on your clipboard. Pr
 - **Records up to 120 fps**, including at 4K, with system audio and your microphone.
 - **Edits before you share.** Draw, highlight, blur and crop, on screenshots and on recordings. Trim a clip and export it as MP4 or GIF.
 - **Keeps your folders clean.** Nothing lands in Pictures or Videos until you press Save.
-- **Stays out of the way.** It is one small executable in the notification area, and it hands its memory back to Windows after five idle seconds.
+- **Has a command line, for people and agents.** `bsnap` takes screenshots and records from a terminal or a script, once you allow it in the settings.
+- **Stays out of the way.** It is a small icon in the notification area, and it hands its memory back to Windows after five idle seconds.
 
 ## Install
 
 Download `Bloodsnap-Setup` from the [latest release](https://github.com/navinor/bloodsnap/releases/latest) and run it. It installs for your user only, so it needs no administrator rights. To update, quit Bloodsnap from its tray icon and run the newer setup.
 
-If you prefer no installer, take the `.zip` and run `bloodsnap.exe` from anywhere.
+If you prefer no installer, take the `.zip` and run `bloodsnap.exe` from anywhere. `bsnap.exe` next to it is the [command line](#command-line). Its captures have to be turned on in Bloodsnap once.
 
 > [!NOTE]
 > Releases are not code-signed yet, so Windows SmartScreen may warn you the first time. You can check your download against `SHA256SUMS.txt` in the same release.
@@ -88,6 +89,40 @@ Windows blocks shortcuts without `Ctrl` or `Alt`, such as plain `PrtSc`, while a
 
 Drag the capture bar or the recording bar to move it out of the way.
 
+### Command line
+
+`bsnap` is Bloodsnap for the terminal, for people and agents. It lists screens and windows, takes a picture of one, and records for a fixed number of seconds. It opens no window and works whether Bloodsnap runs or not.
+
+**Allow it first.** Open Bloodsnap's settings and turn on **Let agents capture the screen**. It is off by default, and it counts for you too: until you turn it on, your own `bsnap` commands are refused as well, except `bsnap screens` and `bsnap --help`. This is a courtesy lock: it stops an agent that plays by the rules. A program that runs under your account can read your screen or change the setting without asking.
+
+Take a picture in five seconds, with time to open a menu first:
+
+```console
+$ sleep 5; bsnap shot
+/home/runner/Pictures/Screenshots/Screenshot 2026-12-26 205449.png
+```
+
+Or find a window, take its picture and record it, as an agent does:
+
+```console
+$ bsnap windows
+6291468	20,60,888,542	Terminal
+4194327	980,120,262,385	Calculator
+$ bsnap shot --window 4194327 -o calculator.png
+/home/runner/demo/calculator.png
+$ bsnap record --seconds 4 --window 4194327 -o calculator.gif --json
+{"path":"/home/runner/demo/calculator.gif","width":262,"height":384,"seconds":4.0}
+```
+
+`bsnap --help` is the full reference, for you and for your agent: how to pick a screen, GIFs, the output format and the exit codes. Tell your agent to run it first.
+
+- **Nothing on the screen shows that `bsnap` captures it.** Whoever can run it can see what is on your screen, so only let agents use it that you trust with that.
+- **Recordings have no sound.**
+- **Servers.** If you set up a machine where nobody can click, put the line `agent_capture=on` into the file `settings.ini`. It is in `%LOCALAPPDATA%\Bloodsnap` on Windows, `~/.local/share/Bloodsnap` on Linux and `~/Library/Application Support/Bloodsnap` on macOS.
+- **Windows.** The installer adds `bsnap` to your PATH if you leave that box ticked. Open a new terminal afterwards.
+- **Linux.** On an X11 session everything works. On GNOME with Wayland, only `bsnap screens` and `bsnap shot` with `--screen` or `--region` do, and GNOME asks you once before the first picture. On GNOME 46, `bsnap` also takes the keyboard for a moment with each picture. The `.deb` installs it. From the `.tar.gz`, link it into a folder on your PATH: `ln -s "$PWD/bsnap" ~/.local/bin/`.
+- **macOS.** It is inside the app: `ln -s /Applications/Bloodsnap.app/Contents/MacOS/bsnap ~/.local/bin/`, if that folder is on your PATH. The permission to record the screen belongs to the app that runs `bsnap`, such as Terminal, not to Bloodsnap. macOS asks you the first time. Until you allow it, `bsnap` ends with an error.
+
 ### macOS
 
 The app has no paid Apple signature, so macOS blocks a downloaded copy until you allow it:
@@ -125,6 +160,7 @@ Open them from the gear button or the tray menu. Highlights use your Windows acc
 - **GIF size:** 1280 pixels on the longest side by default, which keeps files small enough to share.
 - **Shortcuts:** click one, then press the new keys. Letters, numbers and most other keys need `Ctrl` or `Alt`. Function keys and `PrtSc` work alone. Picking the other action's shortcut swaps the two.
 - **HDR:** off by default. HDR screens are converted to normal colors unless you turn it on.
+- **Let agents capture the screen:** off by default. It lets [`bsnap`](#command-line) take pictures and record, for you and for agents.
 
 Bloodsnap keeps your choices in `%LOCALAPPDATA%\Bloodsnap\settings.ini`.
 

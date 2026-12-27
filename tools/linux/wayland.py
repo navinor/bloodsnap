@@ -452,9 +452,9 @@ def explains_in_settings(name):
     again("--settings")
     wait_until(overlay)
     time.sleep(0.6)
-    lit = int(text("convert", crop(shot(f"{name}-settings"), 550, 588, 300, 20), "-threshold", "60%", "-format", "%[fx:int(mean*w*h)]", "info:"))
+    lit = int(text("convert", crop(shot(f"{name}-settings"), 550, 604, 300, 20), "-threshold", "60%", "-format", "%[fx:int(mean*w*h)]", "info:"))
     check("the settings say that the desktop keeps the shortcuts", lit > 450, f"{lit} lit pixels")
-    click(700, 598)
+    click(700, 614)
     check("a click says how to change them", message_in_front(shot(f"{name}-help")), windows())
     keys("Return")
     while windows():
@@ -527,7 +527,62 @@ def portal_refused():
     keys("Escape")
 
 
+def bsnap(*args):
+    p = sh("/usr/bin/bsnap", *args)
+    return p.returncode, p.stdout.decode(), p.stderr.decode()
+
+
+def command_line():
+    """bsnap, without the app. GNOME asks the person before the first picture."""
+    out = HOME / "made.png"
+    check("screens lists both, the main one first", bsnap("screens") == (0, "1\t0,0,1280,800\n2\t1280,0,1600,900\n", ""), bsnap("screens"))
+    code, said, errors = bsnap("shot", "-o", out)
+    check("without the switch it refuses and GNOME asks nothing", code == 1 and said == "" and "Captures from the command line are off" in errors and not is_asking(), errors)
+    settings = HOME / ".local/share/Bloodsnap/settings.ini"
+    settings.parent.mkdir(parents=True, exist_ok=True)
+    settings.write_text("agent_capture=on\n")
+    first = subprocess.Popen(["/usr/bin/bsnap", "shot", "-o", out], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    check("GNOME asks for the permission", wait_until(is_asking))
+    time.sleep(1)
+    shot("asked")
+    keys("Tab")
+    keys("Return")
+    said, errors = first.communicate(timeout=20)
+    check("the first picture comes after it", first.returncode == 0 and said.decode() == f"{out}\n", errors.decode())
+    front = "global.display.focus_window && global.display.focus_window.get_wm_class()"
+    click(700, 560)
+    owner = shell(front)
+    bsnap("shot", "-o", out)
+    check("the window in front gets the keyboard back", owner and wait_until(lambda: shell(front) == owner, 3), f"{owner} {shell(front)}")
+    # Without it, because before portal 1.20 bsnap takes the focus for a moment, and GNOME draws the window differently then.
+    sh("pkill", "nautilus")
+    move(700, 780)
+    time.sleep(1.5)
+    before = shot("before")
+    asked = False
+    for name, args, area in (("--screen 1", ["--screen", "1"], (0, 0, 1280, 800)), ("--screen 2", ["--screen", "2"], (1280, 0, 1600, 900)), ("--region", ["--region", "1380,100,501,301"], (1380, 100, 501, 301))):
+        p = subprocess.Popen(["/usr/bin/bsnap", "shot", *args, "-o", out], stderr=subprocess.PIPE)
+        while p.poll() is None:
+            asked = asked or is_asking()
+        # The clock in the top bar can change between the two pictures.
+        x, y, w, h = area
+        top = max(40 - y, 0)
+        same = difference(crop(before, x, y + top, w, h - top), crop(out, 0, top, w, h - top, "mine"))
+        check(f"{name} has the exact pixels", p.returncode == 0 and size(out) == f"{w}x{h}" and same == 0, f"{size(out)} {same} {p.stderr.read().decode()}")
+    check("it doesn't ask again", not asked)
+    kept = out.read_bytes()
+    for args in (["windows"], ["shot", "--window", "1", "-o", out], ["record", "--seconds", "1", "-o", HOME / "made.mp4"]):
+        code, said, errors = bsnap(*args)
+        check(f"bsnap {args[0]} {args[1] if len(args) > 1 else ''} is refused", code == 1 and said == "" and errors.startswith("bsnap: On Wayland, bsnap can only"), errors)
+    allow("no")
+    began = time.time()
+    code, said, errors = bsnap("shot", "-o", out)
+    check("a refusal gives a reason", code == 1 and said == "" and "didn't allow" in errors, f"{errors} {time.time() - began:.1f} s")
+    check("no failure left a file or a window", out.read_bytes() == kept and not list(HOME.glob("made.mp4*")) and not list(HOME.glob("made.png.*")) and not windows() and not is_asking())
+
+
 ALL = {
+    "command_line": command_line,
     "question": question, "question_alone": question, "denied": denied, "denied_alone": denied, "gone": lambda: gone(1), "gone_left": lambda: gone(0), "follows": follows, "nameless_alone": nameless, "cold": cold, "refused": refused, "screenshots": screenshots, "two": lambda: screenshots((1600, 900, 1280, 0)),
     "double": lambda: scaled(2.0, True), "fraction": lambda: scaled(1.25, False), "custom": custom, "portal": portal, "portal_refused": portal_refused,
 }

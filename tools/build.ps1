@@ -8,12 +8,16 @@ try {
     New-Item -ItemType Directory -Path .build -Force | Out-Null
     $Version = & .\tools\version.ps1
     $resources = (Get-Content -Raw assets\bloodsnap.rc).Replace('0.0.0.0', "$Version.0").Replace('0,0,0,0', $Version.Replace('.', ',') + ',0')
-    Set-Content -LiteralPath .build\bloodsnap.rc -Value $resources -Encoding ascii
-    & $rc /no-preprocess /fo .build\bloodsnap.res .build\bloodsnap.rc
-    if ($LASTEXITCODE -ne 0) { throw 'Icon compilation failed' }
-    $env:_LINK_ = '/SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup /FORCE:MULTIPLERES .build\bloodsnap.res delayimp.lib /DELAYLOAD:MFPlat.DLL /DELAYLOAD:MFReadWrite.dll'
-    blood build bloodsnap.main --release --opt s --lto full -o bloodsnap.exe
-    if ($LASTEXITCODE -ne 0) { throw 'Bloodsnap build failed' }
+    foreach ($program in 'bloodsnap', 'bsnap') {
+        $own = if ($program -eq 'bsnap') { ($resources -replace '(?m)^101 ICON.*$', '').Replace('bloodsnap', 'bsnap') } else { $resources }
+        Set-Content -LiteralPath ".build\$program.rc" -Value $own -Encoding ascii
+        & $rc /no-preprocess /fo ".build\$program.res" ".build\$program.rc"
+        if ($LASTEXITCODE -ne 0) { throw "Compiling the resources of $program failed" }
+        $env:_LINK_ = "/FORCE:MULTIPLERES .build\$program.res delayimp.lib /DELAYLOAD:MFPlat.DLL /DELAYLOAD:MFReadWrite.dll"
+        if ($program -eq 'bloodsnap') { $env:_LINK_ += ' /SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup' }
+        blood build "$program.main" --release --opt s --lto full -o "$program.exe"
+        if ($LASTEXITCODE -ne 0) { throw "Building $program failed" }
+    }
 } finally {
     $env:BLOOD_CC = $oldCompiler
     $env:_LINK_ = $oldLink
