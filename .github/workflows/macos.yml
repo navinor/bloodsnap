@@ -6,6 +6,7 @@ on:
     paths-ignore: ['**.md', 'docs/**']
   pull_request:
     paths-ignore: ['**.md', 'docs/**']
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -67,6 +68,13 @@ jobs:
       - name: Test
         run: blood test --skip-tag gpu --skip-tag windows --skip-tag linux --skip-tag displays --show-output
 
+      - name: Save compiled code
+        if: github.ref == 'refs/heads/master'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/blood-store
+          key: ${{ steps.store.outputs.cache-primary-key }}
+
       - name: Package the app and build the test tools
         if: ${{ !cancelled() }}
         env:
@@ -106,60 +114,62 @@ jobs:
         if: ${{ !cancelled() }}
         run: bash tools/macos/try-recording.sh "$PWD/dist/Bloodsnap.app/Contents/MacOS/bloodsnap" "$PWD/out/recording" "$PWD/drive"
 
+      # On pull requests, macOS 26 runs the full UI matrix while macOS 15 runs build, unit tests, signing, screenshots, and recording smoke.
+      # Pushes to master and manual runs execute every UI suite on both macOS versions.
       - name: Draw, change settings and edit a clip
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && (matrix.os != 'macos-15' || github.event_name != 'pull_request') }}
         run: bash tools/macos/try-editing.sh "$PWD/dist/Bloodsnap.app/Contents/MacOS/bloodsnap" "$PWD/out/editing" "$PWD/drive"
 
       - name: Record a window and the full screen, and restart after a crash
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && (matrix.os != 'macos-15' || github.event_name != 'pull_request') }}
         run: bash tools/macos/try-sources.sh "$PWD/dist/Bloodsnap.app/Contents/MacOS/bloodsnap" "$PWD/out/sources" "$PWD/drive"
 
       - name: Type accents and Chinese
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && (matrix.os != 'macos-15' || github.event_name != 'pull_request') }}
         run: bash tools/macos/try-text.sh "$PWD/dist/Bloodsnap.app/Contents/MacOS/bloodsnap" "$PWD/out/text" "$PWD/drive"
 
       - name: Try HEVC, 120 fps, a cropped clip, a copied GIF and the microphone
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && (matrix.os != 'macos-15' || github.event_name != 'pull_request') }}
         run: bash tools/macos/try-extras.sh "$PWD/dist/Bloodsnap.app/Contents/MacOS/bloodsnap" "$PWD/out/extras" "$PWD/drive"
 
       - name: Compare the length of recordings with the clock
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && (matrix.os != 'macos-15' || github.event_name != 'pull_request') }}
         run: bash tools/macos/try-length.sh "$PWD/dist/Bloodsnap.app/Contents/MacOS/bloodsnap" "$PWD/out/length" "$PWD/drive"
 
       - name: Compare the frame rate with a bare capture
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && (matrix.os != 'macos-15' || github.event_name != 'pull_request') }}
         run: bash tools/macos/try-frame-rate.sh "$PWD/dist/Bloodsnap.app/Contents/MacOS/bloodsnap" "$PWD/out/frame-rate" "$PWD/drive"
 
       - name: Use Control, a Russian and a French keyboard
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && (matrix.os != 'macos-15' || github.event_name != 'pull_request') }}
         run: bash tools/macos/try-layout.sh "$PWD/dist/Bloodsnap.app/Contents/MacOS/bloodsnap" "$PWD/out/layout" "$PWD/drive"
 
       - name: Fill the disk during a recording
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && (matrix.os != 'macos-15' || github.event_name != 'pull_request') }}
         run: bash tools/macos/try-full-disk.sh "$PWD/dist/Bloodsnap.app/Contents/MacOS/bloodsnap" "$PWD/out/full-disk" "$PWD/drive"
 
       - name: Watch the memory
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && (matrix.os != 'macos-15' || github.event_name != 'pull_request') }}
         run: bash tools/macos/try-memory.sh "$PWD/dist/Bloodsnap.app/Contents/MacOS/bloodsnap" "$PWD/out/memory" "$PWD/drive"
 
       - name: See what Gatekeeper says
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && (matrix.os != 'macos-15' || github.event_name != 'pull_request') }}
         run: bash tools/macos/try-download.sh dist/*.zip "$PWD/out/download" "$PWD/drive"
 
       - name: Ask for permission, then work after it is given
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && (matrix.os != 'macos-15' || github.event_name != 'pull_request') }}
         run: bash tools/macos/try-permission.sh "$PWD/dist/Bloodsnap.app" "$PWD/out/permission" "$PWD/drive"
 
       - name: Use bsnap, from Terminal too
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && (matrix.os != 'macos-15' || github.event_name != 'pull_request') }}
         run: bash tools/macos/try-bsnap.sh "$PWD/dist/Bloodsnap.app/Contents/MacOS/bloodsnap" "$PWD/out/bsnap" "$PWD/drive"
 
       - name: Keep the permission with a certificate
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && (matrix.os != 'macos-15' || github.event_name != 'pull_request') }}
         run: bash tools/macos/try-certificate.sh "$PWD/dist/Bloodsnap.app" "$PWD/out/certificate" "$PWD/drive"
 
       - name: Use a Retina display and a plain one
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && (matrix.os != 'macos-15' || github.event_name != 'pull_request') }}
         run: |
           mkdir -p out
           failed=0
@@ -193,13 +203,6 @@ jobs:
           for report in $reports; do cp ~/Library/Logs/DiagnosticReports/"$report" out/; done
           echo "$reports"
           exit 1
-
-      - name: Save compiled code
-        if: github.ref == 'refs/heads/master'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/blood-store
-          key: ${{ steps.store.outputs.cache-primary-key }}
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
