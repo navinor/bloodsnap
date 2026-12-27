@@ -7,12 +7,13 @@ out=$2
 shift 2
 if command -v apt-get >/dev/null; then
     export DEBIAN_FRONTEND=noninteractive
-    apt-get update -qq
+    rm -f /etc/apt/apt.conf.d/docker-clean
+    apt-get update -qq -o Acquire::Languages=none
     cp "$dist"/bloodsnap_*.deb /tmp/bloodsnap.deb
     apt-get install -y -qq --no-install-recommends /tmp/bloodsnap.deb >/dev/null
     exe=/usr/bin/bloodsnap
 else
-    dnf install -y -q libX11 libX11-xcb libxcb libXext libXrandr libXfixes libXcomposite libXi cairo pango glib2 dbus-libs pulseaudio-libs ffmpeg-free >/dev/null
+    dnf install -y -q --setopt=keepcache=True libX11 libX11-xcb libxcb libXext libXrandr libXfixes libXcomposite libXi cairo pango glib2 dbus-libs pulseaudio-libs ffmpeg-free >/dev/null
     tar -xzf "$dist"/*.tar.gz -C /opt
     exe=$(echo /opt/bloodsnap-*/bloodsnap)
 fi
@@ -23,6 +24,6 @@ echo "ok   every library is there"
 if command -v apt-get >/dev/null; then
     apt-get install -y -qq --no-install-recommends xvfb openbox dbus pulseaudio pulseaudio-utils xdotool xclip x11-utils x11-xserver-utils imagemagick libglib2.0-bin python3 python3-dbus python3-gi procps fonts-dejavu-core ${COMPOSITED:+picom feh} >/dev/null
 else
-    dnf install -y -q xorg-x11-server-Xvfb openbox dbus-daemon pulseaudio pulseaudio-utils xdotool xclip xwininfo xmessage xrandr ImageMagick python3-dbus python3-gobject-base procps-ng dejavu-sans-fonts which --allowerasing >/dev/null
+    dnf install -y -q --setopt=keepcache=True xorg-x11-server-Xvfb openbox dbus-daemon pulseaudio pulseaudio-utils xdotool xclip xwininfo xmessage xrandr ImageMagick python3-dbus python3-gobject-base procps-ng dejavu-sans-fonts which --allowerasing >/dev/null
 fi
 bash "$here/smoke.sh" "$exe" "$out" "$@"

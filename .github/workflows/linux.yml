@@ -35,6 +35,18 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Start installing libraries
+        run: |
+          (
+            set +e
+            sudo apt-get update -qq \
+              -o Acquire::Languages=none \
+              -o Acquire::IndexTargets::deb::DEP-11::DefaultEnabled=false \
+              -o Acquire::IndexTargets::deb::CNF::DefaultEnabled=false &&
+              sudo apt-get install -y -qq --no-install-recommends clang lld libx11-dev libx11-xcb-dev libxext-dev libxrandr-dev libxfixes-dev libxcomposite-dev libxi-dev libcairo2-dev libpango1.0-dev libdbus-1-dev libpulse-dev ffmpeg
+            echo "$?" > "$RUNNER_TEMP/apt-status"
+          ) > "$RUNNER_TEMP/apt.log" 2>&1 < /dev/null &
+
       - name: Read versions
         id: versions
         run: |
@@ -76,10 +88,13 @@ jobs:
           key: store-linux-${{ steps.versions.outputs.blood }}-${{ github.sha }}
           restore-keys: store-linux-${{ steps.versions.outputs.blood }}-
 
-      - name: Install libraries
+      - name: Finish installing libraries
+        timeout-minutes: 5
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends clang lld libx11-dev libx11-xcb-dev libxext-dev libxrandr-dev libxfixes-dev libxcomposite-dev libxi-dev libcairo2-dev libpango1.0-dev libdbus-1-dev libpulse-dev ffmpeg
+          for _ in $(seq 280); do test -s "$RUNNER_TEMP/apt-status" && break; sleep 0.5; done
+          cat "$RUNNER_TEMP/apt.log"
+          test -s "$RUNNER_TEMP/apt-status" || { echo "::error::apt did not finish in time"; exit 1; }
+          exit "$(cat "$RUNNER_TEMP/apt-status")"
 
       - name: Check
         run: blood check
@@ -110,11 +125,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: ubuntu-24.04, image: 'ubuntu:24.04' }
-          - { name: ubuntu-22.04, image: 'ubuntu:22.04' }
-          - { name: debian-12, image: 'debian:12' }
-          - { name: fedora-42, image: 'fedora:42' }
-          - { name: composited, image: 'ubuntu:24.04', composited: '1' }
+          - { name: ubuntu-24.04, image: 'ubuntu:24.04', pkg_dir: '/var/cache/apt/archives' }
+          - { name: ubuntu-22.04, image: 'ubuntu:22.04', pkg_dir: '/var/cache/apt/archives' }
+          - { name: debian-12, image: 'debian:12', pkg_dir: '/var/cache/apt/archives' }
+          - { name: fedora-42, image: 'fedora:42', pkg_dir: '/var/cache/libdnf5' }
+          - { name: composited, image: 'ubuntu:24.04', composited: '1', pkg_dir: '/var/cache/apt/archives' }
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -127,11 +142,34 @@ jobs:
           name: bloodsnap-linux
           path: dist
 
+      - name: Restore package cache
+        id: pkg_cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/pkg-cache
+          key: linux-x11-pkg-v1-${{ matrix.name }}-${{ hashFiles('tools/linux/try-package.sh') }}
+
       - name: Install and use
         env:
           IMAGE: ${{ matrix.image }}
           COMPOSITED: ${{ matrix.composited }}
-        run: docker run --rm --init --shm-size=1g -e COMPOSITED -v "$PWD:/work" "$IMAGE" bash /work/tools/linux/try-package.sh /work/dist /work/screens
+          PKG_DIR: ${{ matrix.pkg_dir }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/pkg-cache"
+          docker run --rm --init --shm-size=1g -e COMPOSITED -v "$PWD:/work" -v "$RUNNER_TEMP/pkg-cache:$PKG_DIR" "$IMAGE" bash /work/tools/linux/try-package.sh /work/dist /work/screens
+
+      - name: Prepare package cache for save
+        if: steps.pkg_cache.outputs.cache-hit != 'true'
+        run: |
+          sudo rm -rf "$RUNNER_TEMP/pkg-cache/partial" "$RUNNER_TEMP/pkg-cache/lock"
+          sudo chown -R "$(id -u):$(id -g)" "$RUNNER_TEMP/pkg-cache"
+
+      - name: Save package cache
+        if: steps.pkg_cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/pkg-cache
+          key: ${{ steps.pkg_cache.outputs.cache-primary-key }}
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
@@ -142,15 +180,22 @@ jobs:
 
   # Drives the installed package on GNOME on Wayland. Every part gets a desktop of its own.
   wayland:
+    name: wayland (${{ matrix.distro }}, shard ${{ matrix.shard }}/4)
     needs: build
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { name: gnome-46, image: 'ubuntu:24.04', parts: 'command_line film_made film_ended film_beside question question_alone denied denied_alone gone gone_left follows refused screenshots region cancelled full again_quietly paused edge other_screen pace sound missing cut blank hint two double fraction_old custom' }
-          - { name: gnome-48, image: 'debian:13', parts: 'command_line film_made film_ended film_beside question question_alone denied denied_alone nameless_alone gone gone_left follows cold refused screenshots region cancelled full again_quietly paused edge other_screen pace sound missing cut blank hint two double fraction fraction_old portal portal_refused' }
+          - { distro: gnome-46, shard: 1, image: 'ubuntu:24.04', parts: 'two again_quietly pace paused edge cut missing refused' }
+          - { distro: gnome-46, shard: 2, image: 'ubuntu:24.04', parts: 'film_beside screenshots region full blank gone gone_left denied' }
+          - { distro: gnome-46, shard: 3, image: 'ubuntu:24.04', parts: 'film_ended double fraction_old sound cancelled follows question denied_alone' }
+          - { distro: gnome-46, shard: 4, image: 'ubuntu:24.04', parts: 'film_made other_screen command_line hint question_alone custom' }
+          - { distro: gnome-48, shard: 1, image: 'debian:13', parts: 'two again_quietly portal pace paused edge cut refused' }
+          - { distro: gnome-48, shard: 2, image: 'debian:13', parts: 'film_beside screenshots fraction region full blank gone gone_left denied' }
+          - { distro: gnome-48, shard: 3, image: 'debian:13', parts: 'film_ended double fraction_old sound cancelled follows question nameless_alone portal_refused' }
+          - { distro: gnome-48, shard: 4, image: 'debian:13', parts: 'film_made other_screen command_line hint cold missing question_alone denied_alone' }
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -161,10 +206,19 @@ jobs:
           name: bloodsnap-linux
           path: dist
 
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+
       - name: Build the desktop
-        env:
-          IMAGE: ${{ matrix.image }}
-        run: docker build -q -t gnome --build-arg IMAGE="$IMAGE" -f tools/linux/wayland.Dockerfile .
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          file: tools/linux/wayland.Dockerfile
+          build-args: IMAGE=${{ matrix.image }}
+          tags: gnome
+          load: true
+          cache-from: type=gha,scope=wayland-${{ matrix.distro }}
+          cache-to: ${{ matrix.shard == 1 && format('type=gha,mode=max,scope=wayland-{0}', matrix.distro) || '' }}
 
       - name: Use
         env:
@@ -174,6 +228,6 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: screens-${{ matrix.name }}
+          name: screens-${{ matrix.distro }}-${{ matrix.shard }}
           path: screens
           retention-days: 7

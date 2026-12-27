@@ -77,9 +77,6 @@ jobs:
       - name: Check
         run: blood check
 
-      - name: Test
-        run: blood test --skip-tag gpu --skip-tag linux --skip-tag macos
-
       - name: Package
         run: .\tools\release.ps1
 
@@ -91,18 +88,66 @@ jobs:
           VERSION: ${{ steps.versions.outputs.app }}
         run: .\tools\test-installer.ps1 -Version $env:VERSION
 
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bloodsnap-windows
+          path: dist
+          retention-days: 7
+
+  windows-test:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    env:
+      BLOOD_CC: C:\Program Files\LLVM\bin\clang.exe
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Read versions
+        id: versions
+        run: |
+          $blood = [regex]::Match((Get-Content -Raw package.blood), 'toolchain: "([\d.]+)"').Groups[1].Value
+          "blood=$blood" >> $env:GITHUB_OUTPUT
+
+      - name: Cache Blood
+        id: toolchain
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~\blood
+          key: blood-windows-x86_64-${{ steps.versions.outputs.blood }}
+
+      - name: Install Blood
+        if: steps.toolchain.outputs.cache-hit != 'true'
+        env:
+          BLOOD_VERSION: ${{ steps.versions.outputs.blood }}
+        run: |
+          Invoke-WebRequest "https://raw.githubusercontent.com/anomalyco/blood/v$env:BLOOD_VERSION/tools/install/install.ps1" -OutFile "$env:RUNNER_TEMP\install.ps1"
+          & "$env:RUNNER_TEMP\install.ps1" -Version $env:BLOOD_VERSION -InstallRoot "$HOME\blood" -NoPathUpdate -SkipDoctor
+
+      - name: Set up Blood
+        run: |
+          Add-Content $env:GITHUB_PATH "$HOME\blood\bin"
+          Add-Content $env:GITHUB_ENV "BLOOD_DB=$HOME\blood-store"
+
+      - name: Restore compiled code
+        id: store
+        if: github.ref_type != 'tag'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~\blood-store
+          key: store-${{ steps.versions.outputs.blood }}-${{ github.sha }}
+          restore-keys: store-${{ steps.versions.outputs.blood }}-
+
+      - name: Test
+        run: blood test --skip-tag gpu --skip-tag linux --skip-tag macos
+
       - name: Save compiled code
         if: github.ref == 'refs/heads/master'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~\blood-store
           key: ${{ steps.store.outputs.cache-primary-key }}
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: bloodsnap-windows
-          path: dist
-          retention-days: 7
 
   linux:
     if: github.ref_type == 'tag'
@@ -118,11 +163,28 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Install Blood
+      - name: Read the Blood version
+        id: versions
         run: |
-          version=$(sed -n 's/.*toolchain: "\([0-9.]*\)".*/\1/p' package.blood)
-          curl -fsSL "https://raw.githubusercontent.com/anomalyco/blood/v$version/tools/install/install.sh" -o "$RUNNER_TEMP/install.sh"
-          sh "$RUNNER_TEMP/install.sh" --version "$version"
+          echo "blood=$(sed -n 's/.*toolchain: "\([0-9.]*\)".*/\1/p' package.blood)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Blood
+        id: toolchain
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.blood
+          key: blood-macos-arm64-${{ steps.versions.outputs.blood }}
+
+      - name: Install Blood
+        if: steps.toolchain.outputs.cache-hit != 'true'
+        env:
+          BLOOD_VERSION: ${{ steps.versions.outputs.blood }}
+        run: |
+          curl -fsSL "https://raw.githubusercontent.com/anomalyco/blood/v$BLOOD_VERSION/tools/install/install.sh" -o "$RUNNER_TEMP/install.sh"
+          sh "$RUNNER_TEMP/install.sh" --version "$BLOOD_VERSION"
+
+      - name: Set up Blood
+        run: |
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
           echo "BLOOD_DB=$HOME/blood-store" >> "$GITHUB_ENV"
 
@@ -146,7 +208,7 @@ jobs:
 
   release:
     if: github.ref_type == 'tag'
-    needs: [windows, linux, macos]
+    needs: [windows, windows-test, linux, macos]
     runs-on: ubuntu-latest
     permissions:
       contents: write
