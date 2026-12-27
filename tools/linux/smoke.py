@@ -719,8 +719,8 @@ def heard(path):
 
 # On a busy machine the sound server stalls now and then, which costs a short recording up to 2 dB.
 def level(picture):
-    """How many of the level's 44 steps are lit. They are 10 pixels apart."""
-    lit = text("convert", crop(picture, 420, 394, 442, 1), "-sample", "44x1!", "-colorspace", "gray", "-threshold", "35%", "-format", "%[fx:mean*44]", "info:")
+    """Count the lit steps on the meter. Step 42 ends at 0 dB."""
+    lit = text("convert", crop(picture, 806, 124, 1, 124), "-sample", "1x48!", "-colorspace", "gray", "-threshold", "35%", "-format", "%[fx:mean*48]", "info:")
     return round(float(lit))
 
 
@@ -738,7 +738,7 @@ def silence(path, hz):
 
 def microphone():
     """The microphone page, and what the app and bsnap record with its choice. The speakers play 440 Hz, Desk hears 1000 and Headset 2500.
-    The slider is 440 pixels wide from x 420, for 0 to 200 %."""
+    The fader goes from 0 % at y 248 to 200 % at y 124."""
     if not sound_on():
         check("there is a sound server", False)
         return
@@ -747,25 +747,25 @@ def microphone():
     click(700, 34)
     click(640, 443)
     shot("30-microphones")
-    click(640, 135)
-    click(640, 276)
-    drag(530, 340, 750, 380)
+    click(560, 277)
+    click(560, 218)
+    drag(762, 217, 762, 155)
     kept = file.read_text()
     check("clicks choose the start and the device, and a drag the volume", all(line in kept for line in ("microphone=on\n", "microphone_id=headset\n", "microphone_volume=150\n")), kept)
-    time.sleep(0.5)
-    lit = level(shot("31-headset"))
-    check("the level shows the tone, 17.7 dB below the loudest", abs(lit - 18) <= 1, f"{lit} of 44 steps")
-    click(420, 340)
+    steady = wait_until(lambda: abs(level(shot("31-headset")) - 25) <= 1, 10)
+    check("the level shows the tone, 17.7 dB below the loudest", steady, f"{level(OUT / '31-headset.png')} of 48 steps")
+    click(762, 248)
     time.sleep(2)
     check("without volume the level falls to nothing", level(shot("33-no-volume")) == 0, level(OUT / "33-no-volume.png"))
-    click(858, 340)
+    click(762, 124)
     quiet = level(shot("33-loud"))
     start("ffmpeg", "-loglevel", "quiet", "-re", "-f", "lavfi", "-i", "sine=frequency=2500:duration=300,volume=8", "-ac", "2", "-f", "pulse", "-device", "attic", "loud")
-    check("the level goes past 0 dB when the volume cuts the sound off", quiet < 40 and wait_until(lambda: level(shot("34-too-loud")) == 44, 10), f"{quiet} and {level(OUT / '34-too-loud.png')} of 44 steps")
+    clipped = wait_until(lambda: level(shot("34-too-loud")) >= 44, 10)
+    check("the level goes past 0 dB when the volume cuts the sound off", quiet < 42 and clipped, f"{quiet} and {level(OUT / '34-too-loud.png')} of 48 steps")
     running.pop().kill()
-    click(750, 340)
+    click(762, 155)
     room = RUN / "speakers.wav"
-    click(849, 95)
+    click(830, 277)
     time.sleep(1)
     def listen():
         sh("ffmpeg", "-loglevel", "error", "-y", "-f", "pulse", "-i", "speakers.monitor", "-t", "2", room)
@@ -778,11 +778,11 @@ def microphone():
     time.sleep(1)
     listen()
     check("it goes on after the speakers went away", len(ours) == 1 and ours[0] not in [line.split()[0] for line in text("pactl", "list", "short", "sink-inputs").splitlines()] and only(heard(room), 0, 2), f"{ours} {heard(room)} dB")
-    click(849, 95)
+    click(830, 277)
     time.sleep(0.5)
     listen()
     check("and stops", only(heard(room), 0), f"{heard(room)} dB")
-    click(849, 95)
+    click(830, 277)
     keys("Escape")
     time.sleep(0.5)
     listen()

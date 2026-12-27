@@ -15,9 +15,8 @@ pub struct MicrophonePage {
     is_asking: bool = false
 }
 
-const DEVICES_Y: i32 = 122
 const DEVICES: u64 = 10
-const DEVICE_H: i32 = 36
+const CHANNEL_X: i32 = 320
 const HEAR_EVERY: u32 = 10
 const PAINT_EVERY: i64 = 400_000
 /// Half a second. Sound that comes later than this, such as after the computer slept, is dropped.
@@ -27,10 +26,9 @@ const SILENT: f32 = -100.0
 const FALL_A_SECOND: f32 = 40.0
 const PEAK_STAYS: i64 = 20_000_000
 const LOUDEST: i32 = 32767
-const STEPS: u64 = 44
-const STEPS_BETWEEN: u64 = 8
-/// The level at the left end, and then at each line.
-const LINES: [f32; 6] = [-60.0, -40.0, -20.0, -10.0, -5.0, 0.0]
+const LINES: [f32; 9] = [-60.0, -48.0, -36.0, -24.0, -18.0, -12.0, -6.0, 0.0, 6.0]
+const STEPS_BETWEEN: u64 = 6
+const STEPS: u64 = (LINES.len() - 1) * STEPS_BETWEEN
 
 pub fn open_page(mut a: App) needs { Running } {
     a.page = .Some(MicrophonePage { list: os.Audio.microphones() })
@@ -169,14 +167,14 @@ priv fn blend(a: u32, b: u32, part: f32) -> u32 {
 }
 
 /// The volume at a place on the slider, in steps of 5. It rests at 100 %.
-pub fn volume_at(x: i32, slider: geo.Rect) -> i32 {
-    let v = std.num.clamp((x - slider.x) * settings.MAX_VOLUME / slider.w, 0, settings.MAX_VOLUME)
+pub fn volume_at(y: i32, slider: geo.Rect) -> i32 {
+    let v = std.num.clamp((slider.bottom() - y) * settings.MAX_VOLUME / slider.h, 0, settings.MAX_VOLUME)
     if (v - 100).abs() < 5 { 100 } else { (v + 2) / 5 * 5 }
 }
 
 pub fn slide(mut a: App) {
     let .Some(r) = ui.rect_of(a.panels, .Volume) else { return }
-    set_volume(mut a, volume_at(a.pointer.x, r))
+    set_volume(mut a, volume_at(a.pointer.y, r.inset(ui.px(12, a.scale))))
 }
 
 pub fn set_volume(mut a: App, percent: i32) {
@@ -190,81 +188,104 @@ priv fn device_index(list: Vec<os.Microphone>, id: str) -> u64 {
     0
 }
 
-priv fn device_rows(list: Vec<os.Microphone>) -> u64 { std.num.min(list.len() + 1, DEVICES) }
-
-priv fn devices_end(list: Vec<os.Microphone>) -> i32 { DEVICES_Y + DEVICE_H * device_rows(list).to_i32() }
-
 pub fn microphone_panel(a: App, list: Vec<os.Microphone>) -> ui.Panel {
     let s = a.scale
     let w = ui.px(PANEL_W, s)
-    let end = devices_end(list)
-    let h = ui.px(end + 144, s)
+    let n = std.num.min(list.len() + 1, DEVICES).to_i32()
+    let top = if a.picture == 0 { 0 } else { ui.px(66, s) }
+    let h = std.num.min(ui.px(std.num.max(224, 120 + 40 * n), s), a.area.h - top - ui.px(8, s))
     let left = ui.px(20, s)
-    let inner_w = w - ui.px(40, s)
-    let row_h = ui.px(32, s)
-    let wide = geo.Rect { x: ui.px(10, s), y: ui.px(54, s), w: w - ui.px(20, s), h: ui.px(30, s) }
+    let split = ui.px(CHANNEL_X, s)
+    let row = std.num.min(ui.px(52, s), (h - ui.px(120, s)) / n)
+    let gap = std.num.min(ui.px(4, s), row / 10)
     let buttons: Vec<ui.Button> = [
-        ui.Button { action: .Back, rect: geo.Rect { x: ui.px(12, s), y: ui.px(13, s), w: ui.px(32, s), h: row_h } },
-        ui.Button { action: .Listen, rect: geo.Rect { x: w - ui.px(50, s), y: ui.px(13, s), w: ui.px(38, s), h: row_h } },
-        ui.Button { action: .Microphone, rect: wide },
+        ui.Button { action: .Back, rect: geo.Rect { x: ui.px(12, s), y: ui.px(13, s), w: ui.px(32, s), h: ui.px(32, s) } },
     ]
-    for i in 0..device_rows(list) {
-        buttons.push(ui.Button { action: .Device { index: i }, rect: geo.Rect { x: left, y: ui.px(DEVICES_Y + DEVICE_H * i.to_i32(), s), w: inner_w, h: row_h } })
+    for i in 0..n {
+        let rect = geo.Rect { x: left, y: ui.px(54, s) + row * i, w: split - 2 * left, h: row - gap }
+        buttons.push(ui.Button { action: .Device { index: i.to_u64() }, rect })
     }
-    buttons.push(ui.Button { action: .Volume, rect: geo.Rect { x: left, y: ui.px(end + 32, s), w: inner_w, h: ui.px(24, s) } })
-    let y = if a.picture == 0 { (a.area.h - h) / 2 } else { ui.px(66, s) }
+    let bottom = h - ui.px(45, s)
+    buttons.push(ui.Button { action: .Microphone, rect: geo.Rect { x: ui.px(10, s), y: bottom, w: split - left, h: ui.px(32, s) } })
+    buttons.push(ui.Button { action: .Volume, rect: geo.Rect { x: ui.px(342, s), y: ui.px(46, s), w: ui.px(40, s), h: h - 2 * ui.px(46, s) } })
+    buttons.push(ui.Button { action: .Listen, rect: geo.Rect { x: ui.px(406, s), y: bottom, w: ui.px(48, s), h: ui.px(32, s) } })
+    let y = if a.picture == 0 { (a.area.h - h) / 2 } else { top }
     ui.Panel { rect: geo.Rect { x: 0, y: 0, w, h }, buttons, column: false }.at((a.area.w - w) / 2, y)
 }
-
-priv fn step_x(bar: geo.Rect, step: u64) -> i32 { bar.x + bar.w * step.to_i32() / STEPS.to_i32() }
 
 pub fn paint_microphones(a: App, p: MicrophonePage) needs { Running } fails { os.Failed } {
     let g = a.g
     let s = a.scale
-    let r = a.panels[a.panels.len() - 1].rect
-    let left = r.x + ui.px(20, s)
-    let inner_w = r.w - ui.px(40, s)
-    let end = r.y + ui.px(devices_end(p.list), s)
-    os.Draw.caption(g, "Microphone", geo.Rect { x: r.x + ui.px(52, s), y: r.y + ui.px(14, s), w: inner_w, h: ui.px(30, s) }, 19.0 * s, 650, 0xffffff)?
-    for (name, y) in [("Device", r.y + ui.px(96, s)), ("Volume", end + ui.px(10, s)), ("Level", end + ui.px(66, s))] {
-        os.Draw.caption(g, name, geo.Rect { x: left, y, w: inner_w, h: ui.px(20, s) }, 13.0 * s, 600, 0xbcbcbc)?
-    }
+    let panel = a.panels[a.panels.len() - 1]
+    let r = panel.rect
+    let pad = ui.px(20, s)
+    let split = r.x + ui.px(CHANNEL_X, s)
+    let title = geo.Rect { x: r.x + ui.px(52, s), y: r.y + ui.px(14, s), w: ui.px(240, s), h: ui.px(30, s) }
+    os.Draw.caption(g, "Microphone", title, 19.0 * s, 650, 0xffffff)?
+    os.Draw.fill(g, geo.Rect { x: split, y: r.y + pad, w: 1, h: r.h - 2 * pad }, 0xffffff, 0.12)
+    os.Draw.fill(g, geo.Rect { x: r.x + pad, y: r.bottom() - ui.px(56, s), w: split - r.x - 2 * pad, h: 1 }, 0xffffff, 0.12)
     let used = device_index(p.list, a.settings.microphone_id)
-    for i in 0..device_rows(p.list) {
-        let name = if i == 0 { "The system's choice" } else { p.list[i - 1].name.clone() }
-        let row = geo.Rect { x: left + ui.px(12, s), y: r.y + ui.px(DEVICES_Y + DEVICE_H * i.to_i32(), s), w: inner_w - ui.px(24, s), h: ui.px(32, s) }
-        os.Draw.caption(g, shortened(g, name, 13.0 * s, row.w.to_f32())?, row, 13.0 * s, 600, if i == used { 0x101820 } else { 0xf2f2f2 })?
+    for b in panel.buttons {
+        if b.action is .Device { index } {
+            let name = if index == 0 { "System default" } else { p.list[index - 1].name.clone() }
+            let row = geo.Rect { x: b.rect.x + ui.px(12, s), w: b.rect.w - ui.px(24, s), ..b.rect }
+            os.Draw.caption(g, shortened(g, name, 13.0 * s, row.w.to_f32())?, row, 13.0 * s, 600, if index == used { 0x101820 } else { 0xf2f2f2 })?
+        }
     }
 
+    let .Some(slider) = ui.rect_of(a.panels, .Volume) else { return }
     let volume = a.settings.microphone_volume
-    caption_at_right(g, "$volume %", left + inner_w, end + ui.px(10, s), s, 0xf2f2f2)?
-    let track = geo.Rect { x: left, y: end + ui.px(42, s), w: inner_w, h: ui.px(4, s) }
-    let knob = inner_w * volume / settings.MAX_VOLUME
-    os.Draw.fill_round(g, track, 2.0 * s, 0xffffff, 0.16)
-    os.Draw.fill_round(g, geo.Rect { w: knob, ..track }, 2.0 * s, g.accent, 1.0)
-    os.Draw.fill(g, geo.Rect { x: left + inner_w * 100 / settings.MAX_VOLUME, y: track.y - ui.px(4, s), w: ui.px(1, s), h: ui.px(12, s) }, 0xffffff, 0.4)
-    os.Draw.dot(g, draw.PointF { x: (left + knob).to_f32(), y: track.y.to_f32() + track.h.to_f32() / 2.0 }, 7.0 * s, 0xffffff, 1.0)
+    let track = slider.inset(ui.px(12, s))
+    paint_fader(g, track, volume, s, a.hover == .Some(.Volume) || a.sliding)
+    os.Draw.label(g, "$volume %", geo.Rect { x: slider.x - ui.px(10, s), y: r.bottom() - ui.px(44, s), w: ui.px(60, s), h: title.h }, 14.0 * s, 600, 0xf2f2f2)?
 
-    let (peak, color) = if p.input.is_none() { ("Not available", ui.RED) } else { (level_text(p.peak), if p.peak < 0.0 { 0xf2f2f2 } else { ui.RED }) }
-    caption_at_right(g, peak, left + inner_w, end + ui.px(66, s), s, color)?
-    let bar = geo.Rect { x: left, y: end + ui.px(92, s), w: inner_w + ui.px(2, s), h: ui.px(12, s) }
-    for i in 0..STEPS {
-        let x = step_x(bar, i)
-        let lit = p.level > level_at(i)
-        os.Draw.fill_round(g, geo.Rect { x, w: step_x(bar, i + 1) - ui.px(2, s) - x, ..bar }, 2.0 * s, if lit { level_color(level_at(i)) } else { 0xffffff }, if lit { 1.0 } else { 0.12 })
+    let readout = geo.Rect { x: split + pad, w: r.right() - split - 2 * pad, ..title }
+    if p.input.is_none() {
+        os.Draw.label(g, "Mic unavailable", readout, 13.0 * s, 600, ui.RED)?
+    } else {
+        os.Draw.caption(g, "Peak", readout, 13.0 * s, 600, 0xbcbcbc)?
+        let peak = level_text(p.peak)
+        let w = os.Draw.measure(g, peak, 14.0 * s, 600)?.x.ceil().to_i32()
+        os.Draw.caption(g, peak, geo.Rect { x: readout.right() - w, w, ..readout }, 14.0 * s, 600, if p.peak < 0.0 { 0xf2f2f2 } else { ui.RED })?
     }
-    for i in 1..LINES.len() {
-        let x = step_x(bar, i * STEPS_BETWEEN) - ui.px(2, s)
-        os.Draw.fill(g, geo.Rect { x, y: bar.y - ui.px(4, s), w: ui.px(2, s), h: bar.h + ui.px(8, s) }, 0xffffff, 0.7)
-        let name = "${LINES[i].to_i32()} dB"
-        let w = os.Draw.measure(g, name, 11.0 * s, 600)?.x.ceil().to_i32()
-        os.Draw.caption(g, name, geo.Rect { x: x + ui.px(1, s) - w / 2, y: bar.bottom() + ui.px(6, s), w, h: ui.px(16, s) }, 11.0 * s, 600, 0xbcbcbc)?
-    }
+    let bar = geo.Rect { x: r.x + ui.px(398, s), w: ui.px(16, s), ..track }
+    paint_meter(g, bar, p.level, p.peak, s)?
 }
 
-priv fn caption_at_right(g: os.Device, text: str, right: i32, y: i32, s: f32, color: u32) needs { os.Draw } fails { os.Failed } {
-    let w = os.Draw.measure(g, text, 13.0 * s, 600)?.x.ceil().to_i32()
-    os.Draw.caption(g, text, geo.Rect { x: right - w, y, w, h: ui.px(20, s) }, 13.0 * s, 600, color)?
+priv fn paint_fader(g: os.Device, track: geo.Rect, volume: i32, s: f32, hover: bool) needs { os.Draw } {
+    let mid = track.x + track.w / 2
+    for i in 0i32..=10 {
+        let half = ui.px(if i == 5 { 14 } else { 9 }, s)
+        let tick = geo.Rect { x: mid - half, y: track.bottom() - track.h * i / 10, w: half * 2, h: ui.px(1, s) }
+        os.Draw.fill(g, tick, 0xffffff, if i == 5 { 0.65 } else { 0.24 })
+    }
+    let y = track.bottom() - track.h * volume / settings.MAX_VOLUME
+    let rail = geo.Rect { x: mid - ui.px(2, s), w: ui.px(4, s), ..track }
+    os.Draw.fill_round(g, rail, 2.0 * s, 0x493f43, 1.0)
+    os.Draw.fill_round(g, geo.Rect { y, h: rail.bottom() - y, ..rail }, 2.0 * s, g.accent, 1.0)
+    let half = ui.px(if hover { 14 } else { 12 }, s)
+    let knob = geo.Rect { x: mid - half, y: y - ui.px(7, s), w: 2 * half, h: ui.px(14, s) }
+    os.Draw.fill_round(g, knob, 4.0 * s, 0xffffff, 1.0)
+    os.Draw.fill(g, geo.Rect { x: knob.x, y, w: knob.w, h: ui.px(1, s) }, 0x101820, 0.5)
+}
+
+priv fn step_y(bar: geo.Rect, step: u64) -> i32 { bar.bottom() - bar.h * step.to_i32() / STEPS.to_i32() }
+
+priv fn paint_meter(g: os.Device, bar: geo.Rect, level: f32, peak: f32, s: f32) needs { os.Draw } fails { os.Failed } {
+    for i in 0..STEPS {
+        let y = step_y(bar, i + 1)
+        let db = level_at(i)
+        let held = peak > db && (i == STEPS - 1 || peak <= level_at(i + 1))
+        os.Draw.fill(g, geo.Rect { y, h: step_y(bar, i) - y, ..bar }, level_color(db), if level > db || held { 1.0 } else { 0.22 })
+    }
+    for i in 0..LINES.len() {
+        let y = step_y(bar, i * STEPS_BETWEEN)
+        let db = LINES[i].to_i32()
+        let color = if db == 0 { 0xffffff } else { 0xbcbcbc }
+        os.Draw.fill(g, geo.Rect { x: bar.right() + ui.px(3, s), y, w: ui.px(7, s), h: ui.px(1, s) }, color, 0.8)
+        let label = geo.Rect { x: bar.right() + ui.px(15, s), y: y - ui.px(8, s), w: ui.px(30, s), h: ui.px(16, s) }
+        os.Draw.caption(g, if db > 0 { "+$db" } else { "$db" }, label, 11.0 * s, 600, color)?
+    }
 }
 
 priv fn shortened(g: os.Device, name: str, size: f32, w: f32) -> str needs { os.Draw } fails { os.Failed } {

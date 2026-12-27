@@ -278,6 +278,17 @@ priv fn button(g: os.Device, b: Button, column: bool, look: Look) needs { os.Dra
             os.Draw.label(g, if active { "Press keys, like ${settings.shortcut_name(EXAMPLE)}" } else { label(b.action) }, r, 13.0 * s, 600, if active { 0x101820 } else { 0xf2f2f2 })?
         }
         .Volume => {}
+        .Listen => {
+            let bg = if active { g.accent } else if hover { 0x403438 } else { 0x2e2428 }
+            let color = if active { 0x101820 } else if hover { 0xffffff } else { 0xbcbcbc }
+            os.Draw.fill_round(g, r, radius, bg, if active && hover { 0.85 } else { 1.0 })
+            os.Draw.icon(g, icon(b.action), r, 18.0 * s, color)?
+            if !active {
+                let mark = geo.Rect { x: r.x + r.w / 2, y: r.y + r.h / 2, w: px(12, s), h: px(12, s) }
+                os.Draw.fill(g, mark, bg, 1.0)
+                os.Draw.icon(g, icon(.Close), mark, 9.0 * s, color)?
+            }
+        }
         .Hdr | .SystemSound | .Microphone | .CopyShot | .AutoCopy | .AgentCapture => {
             if hover { os.Draw.fill_round(g, r, radius, 0xffffff, 0.06) }
             os.Draw.icon(g, icon(b.action), geo.Rect { w: px(38, s), ..r }, 16.0 * s, 0xdedede)?

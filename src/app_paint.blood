@@ -47,7 +47,6 @@ priv fn off(a: App) -> Vec<ui.Action> {
         if !r.sound_on || r.system.is_none() { out.push(.Sound) }
         if r.microphone.is_none() { out.push(.Mic) }
     }
-    if a.page is .Some(p) && p.speakers.is_none() { out.push(.Listen) }
     out
 }
 

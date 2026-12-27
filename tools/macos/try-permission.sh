@@ -89,7 +89,11 @@ same "overlays while macOS asks" "$(windows 1000)" 0
 drive allow
 step 8-page-after-allow 3
 same "overlays after the answer" "$(windows 1000)" 1
-for i in 1 2 3; do drive key 53; done
+drive click 300 95
+drive key 53
+drive key 53
+sleep 0.5
+same "overlays after Back and two Escapes" "$(windows 1000)" 0
 quit
 killall afplay
 rm -f "$settings"
