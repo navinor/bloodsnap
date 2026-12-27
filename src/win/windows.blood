@@ -9,6 +9,12 @@ pub fn frame(hwnd: u64) -> geo.Rect needs { win.Api } {
     geo.Rect { x: b.l, y: b.t, w: b.r - b.l, h: b.b - b.t }
 }
 
+pub fn title(hwnd: u64) -> str needs { win.Api } {
+    let out = Vec.filled<u16>(512, 0)
+    let n = win.Api.window_text(hwnd, mut out, 512)
+    std.sys.utf16_to_utf8(out.slice(0, std.num.max(n, 0).to_u64())) ?? ""
+}
+
 priv fn is_pickable(hwnd: u64) -> bool needs { win.Api } {
     if win.Api.is_visible(hwnd) == 0 || win.Api.is_iconic(hwnd) != 0 { return false }
     if win.Api.window_long(hwnd, -20) & 0x20 != 0 { return false }

@@ -451,9 +451,10 @@ pub fn act(mut a: App, action: ui.Action) needs { Running } fails { os.Failed, s
         }
         .Settings => {
             a.mode = if a.mode == .Settings { .Pick } else { .Settings }
+            a.settings.agent_capture = settings.load(a.settings_path).agent_capture
             layout(mut a)
         }
-        .Preset { .. } | .Fps { .. } | .Codec { .. } | .GifFps { .. } | .GifSize { .. } | .Hdr | .SystemSound | .Microphone | .AutoCopy | .CopyShot => change_setting(mut a, action)
+        .Preset { .. } | .Fps { .. } | .Codec { .. } | .GifFps { .. } | .GifSize { .. } | .Hdr | .SystemSound | .Microphone | .AutoCopy | .CopyShot | .AgentCapture => change_setting(mut a, action)
         .Shortcut { .. } => if a.desktop_sets_keys { complain(a, os.Desktop.shortcut_help()) } else { a.listening = .Some(action) }
         .Full => if a.recording {
             let mon = a.monitor

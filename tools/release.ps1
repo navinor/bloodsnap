@@ -4,6 +4,7 @@ $Version = & (Join-Path $PSScriptRoot 'version.ps1')
 $buildDir = Join-Path $root '.build'
 $distDir = Join-Path $root 'dist'
 $exePath = Join-Path $root 'bloodsnap.exe'
+$cliPath = Join-Path $root 'bsnap.exe'
 $readmePath = Join-Path $root 'README.md'
 $licensePath = Join-Path $root 'LICENSE'
 $zipName = "Bloodsnap-v$Version-win64.zip"
@@ -16,7 +17,7 @@ Push-Location -LiteralPath $root
 try {
     if (-not (Test-Path -LiteralPath $iscc)) { throw 'Inno Setup 6 is required: winget install JRSoftware.InnoSetup' }
 
-    Write-Host 'Building bloodsnap.exe...'
+    Write-Host 'Building bloodsnap.exe and bsnap.exe...'
     & (Join-Path $PSScriptRoot 'build.ps1')
     if ($LASTEXITCODE -ne 0) { throw "tools\build.ps1 failed with exit code $LASTEXITCODE" }
 
@@ -59,7 +60,7 @@ try {
     }
 
     Write-Host "Staging $zipName..."
-    Compress-Archive -LiteralPath @($exePath, $readmePath, $licensePath) -DestinationPath $zipPath -Force
+    Compress-Archive -LiteralPath @($exePath, $cliPath, $readmePath, $licensePath) -DestinationPath $zipPath -Force
 
     Write-Host "Building $setupName..."
     & $iscc /Qp "/DVersion=$Version" (Join-Path $PSScriptRoot 'installer.iss')
