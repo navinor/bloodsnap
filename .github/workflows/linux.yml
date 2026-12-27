@@ -205,9 +205,9 @@ jobs:
           - { distro: gnome-46, shard: 1, image: 'ubuntu:24.04', parts: 'screenshots film_made region paused edge question' }
           - { distro: gnome-46, shard: 2, image: 'ubuntu:24.04', parts: 'command_line film_ended other_screen full pace denied' }
           - { distro: gnome-46, shard: 3, image: 'ubuntu:24.04', parts: 'double gone_left follows cancelled again_quietly refused custom' }
-          - { distro: gnome-48, shard: 1, image: 'debian:13', parts: 'screenshots film_made two cut blank portal' }
-          - { distro: gnome-48, shard: 2, image: 'debian:13', parts: 'command_line film_ended other_screen sound hint portal_refused' }
-          - { distro: gnome-48, shard: 3, image: 'debian:13', parts: 'double gone_left follows cancelled film_beside cold missing' }
+          - { distro: gnome-48, shard: 1, image: 'debian:13', parts: 'screenshots film_beside other_screen gone_left cut portal' }
+          - { distro: gnome-48, shard: 2, image: 'debian:13', parts: 'command_line film_ended two sound hint portal_refused' }
+          - { distro: gnome-48, shard: 3, image: 'debian:13', parts: 'film_made double follows cancelled blank cold missing' }
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:

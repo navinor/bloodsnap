@@ -612,6 +612,7 @@ def microphone():
     if not sound_on():
         check("there is a sound server", False)
         return
+    APP_DIR.mkdir(parents=True, exist_ok=True)
     file, film = APP_DIR / "settings.ini", RUN / "film.mp4"
     file.write_text("microphone=on\nmicrophone_id=headset\nmicrophone_volume=150\nagent_capture=on\n")
 
