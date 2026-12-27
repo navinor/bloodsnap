@@ -30,5 +30,3 @@ pub fn fps_for(wanted: i64, w: i32, h: i32) -> i64 {
 }
 
 pub fn frame_time_at(n: i64, fps: i64) -> i64 { n * 10_000_000 / std.num.max(fps, 1) }
-
-pub fn frame_time(n: i64) -> i64 { frame_time_at(n, FPS) }

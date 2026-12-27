@@ -141,7 +141,7 @@ test "a recording has exactly the asked length, and a signal ends it without a f
                 film(mut f, g, 1, w)?
                 assert f.frames == f.fps
                 f.abandon()
-                remove_quiet("$dir\\cut.mp4")
+                let _ = output.remove_quiet("$dir\\cut.mp4")
             }
         }
     }

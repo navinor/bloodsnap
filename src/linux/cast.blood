@@ -305,6 +305,7 @@ pub fn rows_in(buffer: u64, w: i32, h: i32) -> Option<Rows> needs { std.Unsafe }
     let inner = std.ffi.Ptr.from_raw<u64>(buffer).read()
     if inner == 0 || std.ffi.Ptr.from_raw<u32>(inner + 4).read() == 0 { return .None }
     let data = std.ffi.Ptr.from_raw<u64>(inner + 16).read()
+    if data == 0 { return .None }
     let room = std.ffi.Ptr.from_raw<u32>(data + 20).read().to_i64()
     let pixels = std.ffi.Ptr.from_raw<u64>(data + 24).read()
     let chunk = std.ffi.Ptr.from_raw<u64>(data + 32).read()

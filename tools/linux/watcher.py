@@ -11,8 +11,8 @@ NAME = "org.kde.StatusNotifierWatcher"
 
 
 class Watcher(dbus.service.Object):
-    @dbus.service.method(NAME, in_signature="s", sender_keyword="sender")
-    def RegisterStatusNotifierItem(self, item, sender=None):
+    @dbus.service.method(NAME, in_signature="s")
+    def RegisterStatusNotifierItem(self, item):
         Path(sys.argv[1]).write_text(str(item))
 
 

@@ -19,7 +19,6 @@ pub fn paint(mut a: App) needs { Running } fails { os.Failed } {
 pub fn scene(a: App, fade: f32) needs { Running } fails { os.Failed } {
     match a.mode {
         .Countdown | .Record => os.Draw.clear(a.g, 0, 0.0)
-        .Settings if a.picture == 0 => os.Draw.clear(a.g, 0, 0.0)
         .Trim => {
             os.Draw.clear(a.g, DIM, 0.72 * fade)
             os.Draw.image(a.g, a.picture, draw.rectf(a.fit.to_view(a.bounds)), draw.rectf(a.bounds), a.fit.scale != 1.0)

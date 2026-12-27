@@ -1,7 +1,7 @@
 namespace macos
 
 @derive(Copy)
-pub struct Tray { item: u64 = 0, hotkeys: u64 = 0 }
+pub struct Tray { item: u64 = 0, target: u64 = 0, handler: u64 = 0, hotkeys: u64 = 0 }
 
 @derive(Copy)
 @repr(C)
@@ -49,8 +49,6 @@ pub extern service Session {
     @objc("isKindOfClass:") fn is_kind(o: Id, class: u64) -> u8
     @objc("frame") fn frame(o: Id) -> Rect
     @objc("backingScaleFactor") fn scale(o: Id) -> f64
-    @objc("alloc") fn alloc(c: Id) -> Id
-    @objc("new") fn make(c: Id) -> Id
     @objc("systemStatusBar") fn bar(c: Id) -> Id
     @objc("statusItemWithLength:") fn add_item(o: Id, length: f64) -> u64
     @objc("removeStatusItem:") fn remove_item(o: Id, item: u64)
@@ -98,6 +96,7 @@ pub extern service System {
     fn hotkey() -> std.ffi.CFn<fn(u64, u64, u64) -> i32>
     fn target() -> u64 = "GetApplicationEventTarget"
     fn install(target: u64, code: u64, n: u64, @ptr kinds: [EventKind], user: u64, mut out: u64) -> i32 = "InstallEventHandler"
+    fn remove_handler(handler: u64) -> i32 = "RemoveEventHandler"
     fn parameter(event: u64, name: u32, kind: u32, actual: u64, size: u64, got: u64, mut out: HotkeyId) -> i32 = "GetEventParameter"
     fn register(code: u32, mods: u32, move id: HotkeyId, target: u64, options: u32, mut out: u64) -> i32 = "RegisterEventHotKey"
     fn unregister(hotkey: u64) -> i32 = "UnregisterEventHotKey"
@@ -110,7 +109,7 @@ pub extern service System {
     fn may_capture() -> u8 = "CGPreflightScreenCaptureAccess"
 }
 
-pub bundle Desk = { Showing, Session, System, Keyboard, Sharing, Samples, Typing }
+pub bundle Desk = { Showing, System, Keyboard, Sharing }
 
 const EVERY_EVENT: u64 = 0xffff_ffff_ffff_ffff
 const APP_EVENT: u64 = 15
@@ -176,7 +175,7 @@ pub fn find_folder(kind: os.Folder) -> str needs { Desk } fails { os.Failed } {
 }
 
 priv fn add_choice(menu: Id, target: u64, title: str, tag: i64) needs { Desk } {
-    let item = Session.item(Session.alloc(Session.menu_item_class()), text(title), Windows.selector(c"pick:"), text(""))
+    let item = Session.item(Kit.alloc(Session.menu_item_class()), text(title), Windows.selector(c"pick:"), text(""))
     Session.set_target(id(item), target)
     Session.set_tag(id(item), tag)
     Session.enable(id(item), if target != 0 { 1 } else { 0 })
@@ -184,15 +183,21 @@ priv fn add_choice(menu: Id, target: u64, title: str, tag: i64) needs { Desk } {
     release(item)
 }
 
-priv fn add_tray() -> Tray needs { Desk } fails { os.Failed } {
-    let pool = Runtime.pool_push()
-    defer Runtime.pool_pop(pool)
+priv fn tray_class() -> Id needs { Desk } {
+    let known = Windows.find_class(c"BloodsnapMenu")
+    if known != 0 { return id(known) }
     let class = id(Windows.allocate_class(Windows.object_class(), c"BloodsnapMenu", 0))
     let _ = Windows.add_method(class, Windows.selector(c"pick:"), System.pick().raw(), c"v@:@")
     Windows.register_class(class)
-    let target = Session.make(class).raw()
+    class
+}
+
+priv fn add_tray() -> Tray needs { Desk } fails { os.Failed } {
+    let pool = Runtime.pool_push()
+    defer Runtime.pool_pop(pool)
+    let target = Kit.make(tray_class()).raw()
     errdefer release(target)
-    let menu = Session.make(Session.menu_class())
+    let menu = Kit.make(Session.menu_class())
     defer release(menu.raw())
     Session.auto_enable(menu, 0)
     add_choice(menu, 0, "Bloodsnap v${version.NUMBER}", 0)
@@ -215,7 +220,7 @@ priv fn add_tray() -> Tray needs { Desk } fails { os.Failed } {
     let code = System.install(System.target(), System.hotkey().raw(), 1, [EventKind { class: KEYBOARD_EVENTS, kind: HOTKEY_PRESSED }], 0, mut handler)
     if code != 0 { fail os.Failed { what: "shortcuts", code } }
     if System.may_capture() == 0 { let _ = Sharing.ask() }
-    Tray { item, hotkeys: Runtime.calloc(2, 8) }
+    Tray { item, target, handler, hotkeys: Runtime.calloc(2, 8) }
 }
 
 priv fn bind(t: Tray, slot: u64, quick: bool, keys: settings.Shortcut) -> bool needs { Desk } {
@@ -290,12 +295,17 @@ pub fn typed_units(units: Vec<u16>) -> Vec<u32> {
     let i: u64 = 0
     while i < units.len() {
         let u = units[i].to_u32()
-        if u >= 0xd800 && u < 0xdc00 && i + 1 < units.len() {
-            out.push(0x10000 + ((u - 0xd800) << 10) + (units[i + 1].to_u32() - 0xdc00))
-            i += 1
+        if u >= 0xd800 && u < 0xdc00 {
+            if i + 1 < units.len() {
+                let low = units[i + 1].to_u32()
+                if low >= 0xdc00 && low < 0xe000 {
+                    out.push(0x10000 + ((u - 0xd800) << 10) + (low - 0xdc00))
+                    i += 1
+                }
+            }
         } else if u == 0x7f {
             out.push(8)
-        } else if u < 0xf700 || u > 0xf8ff {
+        } else if (u < 0xd800 || u >= 0xe000) && (u < 0xf700 || u > 0xf8ff) {
             out.push(u)
         }
         i += 1
@@ -344,7 +354,7 @@ priv fn show_alert(owner: Option<os.Surface>, words: str) needs { Desk } {
     let pool = Runtime.pool_push()
     defer Runtime.pool_pop(pool)
     let asks = words.starts_with(NEEDS_PERMISSION)
-    let box = Session.make(Session.alert_class())
+    let box = Kit.make(Session.alert_class())
     Session.set_title(box, text("Bloodsnap"))
     Session.set_text(box, text(if asks { NEEDS_PERMISSION } else if words.ends_with(DISK_FULL) { "The disk is full" } else { words }))
     if asks {
@@ -365,7 +375,7 @@ priv fn show_alert(owner: Option<os.Surface>, words: str) needs { Desk } {
     }
 }
 
-pub layer os.Desktop.MacOs: os.Desktop needs { Desk, Working } {
+pub layer os.Desktop.MacOs: os.Desktop needs { Desk } {
     fn start(session: bool) -> Option<u64> fails { os.Failed } {
         let pool = Runtime.pool_push()
         defer Runtime.pool_pop(pool)
@@ -406,8 +416,10 @@ pub layer os.Desktop.MacOs: os.Desktop needs { Desk, Working } {
 
     fn close_tray(t: os.Tray) {
         unbind(t.macos)
+        if t.macos.handler != 0 { let _ = System.remove_handler(t.macos.handler) }
         Session.remove_item(Session.bar(Session.bar_class()), t.macos.item)
         release(t.macos.item)
+        release(t.macos.target)
         Runtime.free(t.macos.hotkeys)
     }
 

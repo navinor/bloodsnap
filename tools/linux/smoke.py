@@ -99,8 +99,8 @@ def rude(what, *names):
     return p
 
 
-def crop(path, x, y, w, h):
-    out = RUN / "crop.png"
+def crop(path, x, y, w, h, name="crop"):
+    out = RUN / f"{name}.png"
     sh("convert", path, "-crop", f"{w}x{h}+{x}+{y}", "+repage", out)
     return out
 
@@ -246,9 +246,9 @@ def editor():
     keys("Return")
     marked = shot("06-editor-marks")
     for name, (x, y, x2, y2) in areas.items():
-        changed = difference(crop(before, x - 12, y - 12, x2 - x + 24, y2 - y + 24), crop_again(marked, x - 12, y - 12, x2 - x + 24, y2 - y + 24))
+        changed = difference(crop(before, x - 12, y - 12, x2 - x + 24, y2 - y + 24), crop(marked, x - 12, y - 12, x2 - x + 24, y2 - y + 24, "crop2"))
         check(f"the {name} tool draws", changed > 100, f"{changed} px")
-    changed = difference(crop(before, 478, 338, 140, 30), crop_again(marked, 478, 338, 140, 30))
+    changed = difference(crop(before, 478, 338, 140, 30), crop(marked, 478, 338, 140, 30, "crop2"))
     check("the text tool writes", changed > 100, f"{changed} px")
     keys("ctrl+z")
     click(480, 340)
@@ -256,10 +256,10 @@ def editor():
     for key in ("BackSpace", *["Left"] * 10, "Right", "l", "Return"):
         keys(key)
     again_marked = shot("06-editor-caret")
-    check("the arrow keys move the caret, and letters go where it is", difference(crop(marked, 478, 338, 140, 30), crop_again(again_marked, 478, 338, 140, 30)) == 0)
+    check("the arrow keys move the caret, and letters go where it is", difference(crop(marked, 478, 338, 140, 30), crop(again_marked, 478, 338, 140, 30, "crop2")) == 0)
     keys("ctrl+z")
     undone = shot("07-undo")
-    check("Ctrl+Z takes the text back", difference(crop(before, 478, 338, 140, 30), crop_again(undone, 478, 338, 140, 30)) == 0)
+    check("Ctrl+Z takes the text back", difference(crop(before, 478, 338, 140, 30), crop(undone, 478, 338, 140, 30, "crop2")) == 0)
     click(left, tools["crop"])
     drag(320, 215, 819, 514)
     shot("08-crop")
@@ -274,12 +274,6 @@ def editor():
     clear_clipboard()
     keys("ctrl+c")
     check("Ctrl+C copies and closes", wait_until(lambda: not viewable(), 3) and "image/png" in targets())
-
-
-def crop_again(path, x, y, w, h):
-    out = RUN / "crop2.png"
-    sh("convert", path, "-crop", f"{w}x{h}+{x}+{y}", "+repage", out)
-    return out
 
 
 def preferences():
@@ -320,7 +314,7 @@ def preferences():
     wait_until(lambda: processes() == 1, 6)
     path = copied_file()
     check("it records at 30 fps", probe(path)[0]["video"]["r_frame_rate"] == "30/1")
-    score = unlike(crop(before, 320, 270, 60, 60), crop_again(frame(path, 0, "12-first-frame"), 20, 20, 60, 60))
+    score = unlike(crop(before, 320, 270, 60, 60), crop(frame(path, 0, "12-first-frame"), 20, 20, 60, 60, "crop2"))
     check("the countdown is not in the first frame", score < 0.06, f"difference {score:.3f}")
     again("--quit")
     rude("shortcut")
@@ -582,7 +576,7 @@ def full_screen():
     check("it has the size of the screen", (streams["video"]["width"], streams["video"]["height"]) == (W, H))
     seen = frame(path, length - 1, "20-full-screen-frame")
     box = (bar[0], bar[1], 260, 60)
-    score = unlike(crop(before, *box), crop_again(seen, *box))
+    score = unlike(crop(before, *box), crop(seen, *box, "crop2"))
     check("the recording bar is not in the video", score < 0.06, f"difference {score:.3f}")
     if sound_on():
         check("the microphone is recorded when it is on", loudness(path, 1000) > -40, f"{loudness(path, 1000)} dB")
@@ -609,7 +603,7 @@ def window():
     wait_until(lambda: processes() == 1, 6)
     path = copied_file()
     streams, length = probe(path)
-    title = crop_again(frame(path, length - 0.1, "21-restored-window"), 50, 0, w - 100, 20)
+    title = crop(frame(path, length - 0.1, "21-restored-window"), 50, 0, w - 100, 20, "crop2")
     score = unlike(crop(after, x + 50, y, w - 100, 20), title)
     check("it goes on after the window was minimized", score < 0.06, f"difference {score:.3f}")
     check("it has the size of the window", (streams["video"]["width"], streams["video"]["height"]) == (w - w % 2, h - h % 2), f"{streams['video']['width']}x{streams['video']['height']}")
@@ -632,7 +626,7 @@ def trim():
     time.sleep(1.0)
     playing = shot("22-playing")
     time.sleep(0.5)
-    check("the preview plays", difference(crop(playing, 340, 174, 600, 400), crop_again(shot("23-playing-later"), 340, 174, 600, 400)) > 500)
+    check("the preview plays", difference(crop(playing, 340, 174, 600, 400), crop(shot("23-playing-later"), 340, 174, 600, 400, "crop2")) > 500)
     click(243, y)
     drag(267, y, 344, y)
     drag(581, y, 504, y)
@@ -717,7 +711,6 @@ def heard(path):
     return [loudness(path, hz) for hz in (440, 1000, 2500)]
 
 
-# On a busy machine the sound server stalls now and then, which costs a short recording up to 2 dB.
 def level(picture):
     """Count the lit steps on the meter. Step 42 ends at 0 dB."""
     lit = text("convert", crop(picture, 806, 124, 1, 404), "-sample", "1x48!", "-colorspace", "gray", "-threshold", "35%", "-format", "%[fx:mean*48]", "info:")
@@ -874,7 +867,7 @@ def command_line():
     wait_until(lambda: "\tcover\n" in bsnap("windows")[1])
     time.sleep(0.5)
     bsnap("shot", "--window", window, "-o", OUT / "27-covered-window.png")
-    score = unlike(crop(before, x + 5, y + 30, w - 10, h - 35), crop_again(OUT / "27-covered-window.png", 5, 30, w - 10, h - 35))
+    score = unlike(crop(before, x + 5, y + 30, w - 10, h - 35), crop(OUT / "27-covered-window.png", 5, 30, w - 10, h - 35, "crop2"))
     check("a covered window comes out whole", size(OUT / "27-covered-window.png") == f"{w}x{h}" and score < 0.02, f"difference {score:.3f}")
     running.pop().kill()
     time.sleep(0.5)

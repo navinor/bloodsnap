@@ -24,13 +24,19 @@ priv fn push_segment(mut buttons: Vec<ui.Button>, actions: Vec<ui.Action>, x: i3
     }
 }
 
+priv fn settings_scale(a: App) -> f32 {
+    let need = (switches_end() + 126 + 78).to_f32() * a.scale
+    if need <= a.area.h.to_f32() { return a.scale }
+    std.num.max(a.area.h.to_f32() / (switches_end() + 126 + 78).to_f32(), 0.5)
+}
+
 pub fn settings_panel(a: App) -> ui.Panel {
-    let s = a.scale
+    let s = settings_scale(a)
     let w = ui.px(PANEL_W, s)
     let end = switches_end()
     let h = ui.px(end + 126, s)
     let x = (a.area.w - w) / 2
-    let y = if a.picture == 0 { (a.area.h - h) / 2 } else { ui.px(66, s) }
+    let y = std.num.min(ui.px(66, s), std.num.max(a.area.h - h, 0))
     let ctrl_x = ui.px(140, s)
     let ctrl_w = w - ui.px(160, s)
     let row_h = ui.px(32, s)
@@ -49,15 +55,11 @@ pub fn settings_panel(a: App) -> ui.Panel {
     let unknown = settings.Shortcut { mods: 0, key: 0 }
     push_segment(mut buttons, [.Shortcut { quick: true, keys: if a.desktop_sets_keys { unknown } else { a.settings.quick_key } }], ctrl_x, ui.px(end + 42, s), ctrl_w, row_h, gap)
     push_segment(mut buttons, [.Shortcut { quick: false, keys: if a.desktop_sets_keys { unknown } else { a.settings.full_key } }], ctrl_x, ui.px(end + 80, s), ctrl_w, row_h, gap)
-    if a.picture == 0 {
-        let rect = geo.Rect { x: w - ui.px(46, s), y: ui.px(12, s), w: ui.px(36, s), h: ui.px(32, s) }
-        buttons.push(ui.Button { action: .Close, rect })
-    }
     ui.Panel { rect: geo.Rect { x: 0, y: 0, w, h }, buttons, column: false }.at(x, y)
 }
 
 pub fn paint_settings(a: App) needs { Running } fails { os.Failed } {
-    let s = a.scale
+    let s = settings_scale(a)
     let r = a.panels[a.panels.len() - 1].rect
     let left = r.x + ui.px(20, s)
     let inner_w = r.w - ui.px(40, s)

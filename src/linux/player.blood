@@ -38,6 +38,7 @@ priv fn keep_preview(at: u64, p: Preview) needs { std.Unsafe } { std.ffi.MutPtr.
 
 pub fn open_preview(path: str, w: i32, h: i32, fps: i64) -> os.Player needs { Previewing } fails { os.Failed } {
     let texture = new_image(w, h, RGB)?
+    errdefer Cairo.drop_surface(texture)
     let back = new_image(w, h, RGB)?
     let at = put(Preview { path: heap_text(path), texture, back, size: w.to_u64() * h.to_u64() * 4, fps })
     os.Player { linux: at, texture, w, h }
@@ -110,15 +111,20 @@ priv fn read_part(mut p: Preview) -> bool needs { Previewing } {
 priv fn begin_decoding(mut p: Preview, n: i64) needs { Previewing } fails { os.Failed } {
     stop_process(p.frames)
     p.frames = Process {}
+    let frames = frames_from(text_at(p.path), n, p.fps)?
+    p.frames = frames
     p.filled = 0
     p.decoding = n
     p.busy = true
-    p.frames = frames_from(text_at(p.path), n, p.fps)?
     let _ = Spawn.fcntl(p.frames.from, SET_FLAGS, NON_BLOCKING)
 }
 
 priv fn begin_sound(mut p: Preview) needs { Previewing } fails { os.Failed } {
     p.speaker = speak(PLAY_AHEAD, ANY_SIZE)?
+    errdefer {
+        close_sound(p.speaker)
+        p.speaker = Stream {}
+    }
     p.sound = sound_from(text_at(p.path), p.at * video.RATE / p.fps)?
     let _ = Spawn.fcntl(p.sound.from, SET_FLAGS, NON_BLOCKING)
 }

@@ -343,20 +343,19 @@ priv fn shoot(r: Request) needs { app.Running, std.sys.Stdio } fails { os.Failed
     let place = find(r.target)?
     let path = if r.out.is_empty() { output.new_path(false)? } else { full_path(r.out)? }
     let g = os.Gpu.open()?
+    defer os.Gpu.close(g)
     let image = match place.source {
         .Window(_) => window_picture(g, place.source)?
         .Monitor(handle) => screen_picture(g, handle, place.area)?
     }
     let part = part_of(path, "png")
-    defer remove_quiet(part)
+    defer { let _ = output.remove_quiet(part) }
     std.sys.Fs.write(part, output.png(image)?)?
     let made = publish(part, r, path)?
     print(if r.json { std.json.encode(Picture { path: made.clone(), width: image.w, height: image.h }) } else { made })?
 }
 
 priv fn part_of(path: str, kind: str) -> str { "$path.${std.os.current_pid()}.part.$kind" }
-
-priv fn remove_quiet(path: str) needs { std.sys.Fs } { let _ = try std.sys.Fs.remove(path) }
 
 /// Gives the finished file its name. Several copies of bsnap can want the same new name, so each creates it first.
 priv fn publish(part: str, r: Request, wanted: str) -> str needs { os.Desktop, std.sys.Fs } fails { os.Failed, std.sys.IoError } {
@@ -369,7 +368,7 @@ priv fn publish(part: str, r: Request, wanted: str) -> str needs { os.Desktop, s
         }
         if !std.sys.Fs.exists(path)? { fail refuse("Could not write $path") }
     }
-    errdefer if r.out.is_empty() { remove_quiet(path) }
+    errdefer if r.out.is_empty() { let _ = output.remove_quiet(path) }
     std.sys.Fs.rename(part, path)?
     path
 }
@@ -388,8 +387,10 @@ priv fn film(mut f: record.Recorder, g: os.Device, seconds: i64, w: std.sys.Sign
         if f.frames == 0 && os.Clock.now() - started > PATIENCE { break }
         os.Desktop.wait(std.num.min(f.wait(), 50))
     }
-    if f.frames == 0 {
+    if f.frames == 0 && !f.is_gone() {
         f.step(g)?
+    }
+    if f.frames == 0 {
         fail refuse("There was no picture to record")
     }
 }
@@ -401,8 +402,9 @@ priv fn make_film(r: Request) needs { app.Running, std.sys.Signals, std.sys.Stdi
     let part = part_of(path, "mp4")
     let w = std.sys.Signals.open([.Int, .Term, .Hup, .Quit])?
     defer { std.sys.Signals.close(move w) ?? () }
-    defer remove_quiet(part)
+    defer { let _ = output.remove_quiet(part) }
     let g = os.Gpu.open()?
+    defer os.Gpu.close(g)
     let f = record.start(g, place.source, place.area, part, prefs)?
     let filmed = try {
         wait_for_sound(mut f, g, r, w)?
@@ -412,12 +414,14 @@ priv fn make_film(r: Request) needs { app.Running, std.sys.Signals, std.sys.Stdi
     os.pass(filmed)?
     if !missing_sound(f, r).is_empty() { std.sys.Stdio.eprintln("bsnap: Part of the sound is missing, because the speakers or the microphone went away") }
     let done = f.finish(g)?
+    os.Gpu.release(done.strip)
+    os.Gpu.release(done.first_frame)
     let seconds = (done.frames * 100 / done.fps).to_f64() / 100.0
     if done.frames < r.seconds * done.fps { std.sys.Stdio.eprintln("bsnap: The recording ended after $seconds seconds, because its window or screen is gone or someone stopped it") }
     let size = gif.Size { w: done.w, h: done.h }
     let gif_part = part_of(path, "gif")
     let is_gif = ends_like(path, "gif")
-    defer if is_gif { remove_quiet(gif_part) }
+    defer if is_gif { let _ = output.remove_quiet(gif_part) }
     if is_gif {
         let prefs = settings.Values {}
         let whole = geo.Rect { x: 0, y: 0, w: done.w, h: done.h }
@@ -473,7 +477,8 @@ pub fn main() -> u8 {
             }
         }
         if r.action == .Help {
-            let _ = try std.sys.Stdio.write_out(std.bytes.of_str(HELP))
+            let written = try std.sys.Stdio.write_out(std.bytes.of_str(HELP))
+            if written.is_err() { return 1 }
             return 0
         }
         match std.os.target() {

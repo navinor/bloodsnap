@@ -113,6 +113,7 @@ priv fn connect() -> Stream needs { Sounding } fails { os.Failed } {
         let state = Pulse.context_state(s.context)
         if state == CONTEXT_READY {
             s.stream = Pulse.stream(s.context, c"Bloodsnap", SampleSpec {}, 0)
+            if s.stream == 0 { fail os.Failed { what: "sound server", code: 0 } }
             return s
         }
         if state > CONTEXT_READY { break }
@@ -160,14 +161,16 @@ pub fn speak(ahead: u32, before: u32) -> Stream needs { Sounding } fails { os.Fa
 pub fn play_now(s: Stream, samples: Vec<i16>) -> bool needs { Sounding } {
     while Pulse.step(s.loop_at, 0, 0) > 0 {}
     if Pulse.stream_state(s.stream) != STREAM_READY { return false }
-    let n = std.num.min(Pulse.room(s.stream) / 4 * 2, samples.len())
+    let room = Pulse.room(s.stream)
+    if room == std.u64.MAX { return false }
+    let n = std.num.min(room / 4 * 2, samples.len())
     let bytes: Vec<u8> = []
     for i in samples.len() - n..samples.len() {
         let v = samples[i].to_i32()
         bytes.push((v & 0xff).to_u8())
         bytes.push((v >> 8 & 0xff).to_u8())
     }
-    if n > 0 { let _ = Pulse.write(s.stream, bytes, n * 2, 0, 0, 0) }
+    if n > 0 { if Pulse.write(s.stream, bytes, n * 2, 0, 0, 0) < 0 { return false } }
     true
 }
 

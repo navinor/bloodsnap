@@ -56,7 +56,7 @@ pub fn alert(message: str) needs { Eventful } {
 
 pub fn nearest_monitor(p: geo.Point) -> geo.Rect needs { Memory, Xlib } {
     let list = monitor_list(Memory.get().x)
-    list.get_cloned(nearest(list, p)) ?? list[0]
+    list[nearest(list, p)]
 }
 
 pub fn monitor_at(p: geo.Point) -> u64 needs { Memory, Xlib } { nearest(monitor_list(Memory.get().x), p) }

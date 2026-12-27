@@ -43,7 +43,6 @@ test "delegated recording closes pick overlay and records a clamped request with
                 g,
                 mode: .Pick,
                 recording: true,
-                delegate_record: true,
                 monitor: 0x10001,
                 screen: geo.Rect { x: 0, y: 0, w: 1280, h: 720 },
                 area: geo.Rect { x: 0, y: 0, w: 1280, h: 720 },
@@ -52,7 +51,6 @@ test "delegated recording closes pick overlay and records a clamped request with
             }
             app.act(mut a, .Full)?
             assert a.mode == .Idle
-            assert a.delegate_record
             let .Some(req) = a.record_request else { assert false; return }
             assert req.monitor == 0x10001
             assert req.dpi == 144

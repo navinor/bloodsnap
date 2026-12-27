@@ -34,7 +34,7 @@ pub layer os.Gpu.Linux: os.Gpu needs { Memory, Painting } {
     fn picture(g: os.Device, texture: u64) -> u64 { Cairo.keep_surface(texture) }
     fn release(handle: u64) { if handle != 0 { Cairo.drop_surface(handle) } }
     fn copy(g: os.Device, to: u64, x: i32, y: i32, from: u64, r: geo.Rect) { copy_part(to, x, y, from, r) }
-    fn read(g: os.Device, texture: u64, w: i32, h: i32) -> Vec<u8> { read_opaque(texture, w, h) }
+    fn read(g: os.Device, texture: u64, w: i32, h: i32) -> Vec<u8> { read_opaque(texture) }
     fn begin(g: os.Device, texture: u64) { aim(texture) }
     fn end(g: os.Device) fails { os.Failed } { lift()? }
 }
@@ -233,9 +233,12 @@ pub layer os.Worker.Linux: os.Worker needs { Eventful, std.sys.Env, std.sys.Fs, 
     fn wait_exit(c: os.Child, ms: u32) -> bool { wait_over(c.linux, ms) }
     fn kill(c: os.Child) { let _ = Spawn.kill(c.linux.process.pid, 9) }
     fn close(c: os.Child) { forget_recorder(c.linux) }
-    fn open_stop(name: str) -> u64 { std.num.max(open_line(line_path(name)), 0).to_u64() }
-    fn wait_stop(stop: u64, ms: u32) -> bool { hear_stop(stop.to_i32(), ms) }
-    fn close_stop(stop: u64) { shut(stop.to_i32()) }
+    fn open_stop(name: str) -> u64 {
+        let fd = open_line(line_path(name))
+        if fd >= 0 { (fd + 1).to_u64() } else { 0 }
+    }
+    fn wait_stop(stop: u64, ms: u32) -> bool { hear_stop(stop, ms) }
+    fn close_stop(stop: u64) { if stop != 0 { shut((stop - 1).to_i32()) } }
 }
 
 pub bundle Backend = {

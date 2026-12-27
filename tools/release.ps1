@@ -24,6 +24,9 @@ try {
     if (-not (Test-Path -LiteralPath $exePath)) {
         throw "Expected binary not found at $exePath"
     }
+    if (-not (Test-Path -LiteralPath $cliPath)) {
+        throw "bsnap.exe was not built"
+    }
 
     Write-Host 'Verifying idle startup...'
     $existingMutex = $null

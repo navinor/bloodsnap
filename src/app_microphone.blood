@@ -193,7 +193,7 @@ pub fn microphone_panel(a: App, list: Vec<os.Microphone>) -> ui.Panel {
     let s = a.scale
     let w = ui.px(PANEL_W, s)
     let n = std.num.min(list.len() + 1, DEVICES).to_i32()
-    let top = if a.picture == 0 { 0 } else { ui.px(66, s) }
+    let top = ui.px(66, s)
     let h = std.num.min(ui.px(PAGE_H, s), a.area.h - top - ui.px(8, s))
     let left = ui.px(20, s)
     let split = ui.px(CHANNEL_X, s)
@@ -210,8 +210,7 @@ pub fn microphone_panel(a: App, list: Vec<os.Microphone>) -> ui.Panel {
     buttons.push(ui.Button { action: .Microphone, rect: geo.Rect { x: ui.px(10, s), y: bottom, w: split - left, h: ui.px(32, s) } })
     buttons.push(ui.Button { action: .Volume, rect: geo.Rect { x: ui.px(342, s), y: ui.px(46, s), w: ui.px(40, s), h: h - 2 * ui.px(46, s) } })
     buttons.push(ui.Button { action: .Listen, rect: geo.Rect { x: ui.px(406, s), y: bottom, w: ui.px(48, s), h: ui.px(32, s) } })
-    let y = if a.picture == 0 { (a.area.h - h) / 2 } else { top }
-    ui.Panel { rect: geo.Rect { x: 0, y: 0, w, h }, buttons, column: false }.at((a.area.w - w) / 2, y)
+    ui.Panel { rect: geo.Rect { x: 0, y: 0, w, h }, buttons, column: false }.at((a.area.w - w) / 2, top)
 }
 
 pub fn paint_microphones(a: App, p: MicrophonePage) needs { Running } fails { os.Failed } {

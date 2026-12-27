@@ -65,10 +65,8 @@ pub extern service Cairo {
     fn layout_size(l: u64, mut w: i32, mut h: i32) = "pango_layout_get_size"
     fn unref(o: u64) = "g_object_unref"
     fn memory_file(name: std.ffi.CStr, flags: u32) -> i32 = "memfd_create"
-    fn write(fd: i32, data: u64, n: u64) -> i64 = "write"
     fn read_at(fd: i32, @ptr mut out: [u8], n: u64, at: i64) -> i64 = "pread"
     fn seek(fd: i32, at: i64, from: i32) -> i64 = "lseek"
-    fn close(fd: i32) -> i32 = "close"
 }
 
 pub extern service PngCallbacks {
@@ -97,10 +95,10 @@ pub fn area_of(r: geo.Rect) -> Area { Area { x: r.x.to_f64(), y: r.y.to_f64(), w
 @target(os = "linux")
 @c_fn("bloodsnap_png_write")
 pub fn png_write(fd: u64, data: u64, n: u32) -> i32 {
-    provide { Cairo } {
+    provide { C } {
         let sent: u64 = 0
         while sent < n.to_u64() {
-            let wrote = Cairo.write(fd.to_i32(), data + sent, n.to_u64() - sent)
+            let wrote = C.write_from(fd.to_i32(), data + sent, n.to_u64() - sent)
             if wrote <= 0 { return WRITE_ERROR }
             sent += wrote.to_u64()
         }
@@ -147,13 +145,8 @@ pub fn copy_part(to: u64, x: i32, y: i32, from: u64, r: geo.Rect) needs { Painti
 }
 
 /// Cairo leaves the fourth byte of an opaque picture undefined, so it is set here.
-pub fn read_opaque(s: u64, w: i32, h: i32) -> Vec<u8> needs { Painting } {
-    Cairo.flush(s)
-    let row = w.to_u64() * 4
-    let stride = Cairo.stride(s).to_u64()
-    let from = Cairo.data(s)
-    let out = Vec.filled<u8>(row * h.to_u64(), 0)
-    for y in 0..h.to_u64() { let _ = C.copy_in(mut out.items.slice_mut(y * row, (y + 1) * row), from + y * stride, row) }
+pub fn read_opaque(s: u64) -> Vec<u8> needs { Painting } {
+    let out = read_image(s)
     for i in 0..out.len() / 4 { out[i * 4 + 3] = 255 }
     out
 }
@@ -173,7 +166,7 @@ pub fn png_from(pixels: Vec<u8>, w: i32, h: i32, parts: u64) -> Vec<u8> needs { 
 pub fn png(s: u64) -> Vec<u8> needs { Painting, PngCallbacks } fails { os.Failed } {
     let fd = Cairo.memory_file(c"bloodsnap", 1)
     if fd < 0 { fail os.Failed { what: "PNG memory", code: fd } }
-    defer close_memory(fd)
+    defer { let _ = C.close(fd) }
     let code = Cairo.write_png(s, PngCallbacks.png_write(), fd.to_u64())
     if code != 0 { fail os.Failed { what: "PNG", code } }
     let n = Cairo.seek(fd, 0, 2).to_u64()
@@ -186,8 +179,6 @@ pub fn png(s: u64) -> Vec<u8> needs { Painting, PngCallbacks } fails { os.Failed
     }
     out
 }
-
-priv fn close_memory(fd: i32) needs { Cairo } { let _ = Cairo.close(fd) }
 
 priv fn ink(c: u64, color: u32, a: f32) needs { Cairo } {
     Cairo.color(c, (color >> 16 & 255).to_f64() / 255.0, (color >> 8 & 255).to_f64() / 255.0, (color & 255).to_f64() / 255.0, a.to_f64())

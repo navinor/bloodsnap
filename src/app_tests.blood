@@ -48,7 +48,7 @@ priv fn staged(g: os.Device, pixels: Vec<u8>, w: i32, h: i32) -> App needs { Run
     a
 }
 
-priv fn drag(mut a: App, x: i32, y: i32, x2: i32, y2: i32) needs { Running } fails { os.Failed, std.sys.IoError } {
+priv fn drag(mut a: App, x: i32, y: i32, x2: i32, y2: i32) needs { Running } fails { os.Failed } {
     pointer_move(mut a, geo.Point { x, y })
     pointer_down(mut a)
     pointer_move(mut a, geo.Point { x: (x + x2) / 2, y: (y + y2) / 2 })
@@ -56,7 +56,7 @@ priv fn drag(mut a: App, x: i32, y: i32, x2: i32, y2: i32) needs { Running } fai
     pointer_up(mut a)?
 }
 
-priv fn press(mut a: App, action: ui.Action) needs { Running } fails { os.Failed, std.sys.IoError } {
+priv fn press(mut a: App, action: ui.Action) needs { Running } fails { os.Failed } {
     let .Some(r) = ui.rect_of(a.panels, action) else { return }
     let x = r.x + r.w / 2
     let y = r.y + r.h / 2
@@ -279,4 +279,35 @@ test "speakers and microphone can be chosen before a recording, wherever the bar
             assert geo.intersect(a.panels[0].rect, a.panels[1].rect).is_empty()
         }
     }
+}
+
+test "typing ignores unpaired surrogates and keeps valid pairs" {
+    let a = App { g: os.Device { accent: 0 }, mode: .Edit, draft: .Some(.Text { at: geo.Point { x: 0, y: 0 }, text: "", color: 0 }) }
+    typed(mut a, 0xdc00)
+    assert a.draft is .Some(.Text { text, .. }) && text == ""
+    typed(mut a, 0xd83d)
+    typed(mut a, 0x61)
+    assert a.draft is .Some(.Text { text, .. }) && text == "a"
+    typed(mut a, 0xd83d)
+    typed(mut a, 0xde00)
+    typed(mut a, 0xdc00)
+    assert a.draft is .Some(.Text { text, .. }) && text == "a😀"
+    typed(mut a, 0x62)
+    assert a.draft is .Some(.Text { text, .. }) && text == "a😀b"
+}
+
+priv fn assert_settings_fit(area: geo.Rect, scale: f32) {
+    let a = App { g: os.Device { accent: 0 }, area, scale }
+    let p = settings_panel(a)
+    assert p.rect.y >= 0 && p.rect.bottom() <= area.h
+    assert !p.buttons.is_empty()
+    for b in p.buttons { assert b.rect.y >= 0 && b.rect.bottom() <= area.h }
+}
+
+test "settings panel shrinks to fit high DPI screens and keeps the 100% layout" {
+    assert_settings_fit(geo.Rect { x: 0, y: 0, w: 1920, h: 1080 }, 1.75)
+    assert_settings_fit(geo.Rect { x: 0, y: 0, w: 1366, h: 768 }, 1.25)
+    let a = App { g: os.Device { accent: 0 }, area: geo.Rect { x: 0, y: 0, w: 1280, h: 800 }, scale: 1.0 }
+    let p = settings_panel(a)
+    assert p.rect == geo.Rect { x: 400, y: 66, w: 480, h: switches_end() + 126 }
 }

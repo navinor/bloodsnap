@@ -37,6 +37,7 @@ pub extern service Samples {
     fn drop_tags(pixels: u64) = "CVBufferRemoveAllAttachments"
     fn data_length(block: u64) -> u64 = "CMBlockBufferGetDataLength"
     fn copy_data(block: u64, from: u64, n: u64, @ptr mut to: [f32]) -> i32 = "CMBlockBufferCopyDataBytes"
+    fn copy_bytes(block: u64, from: u64, n: u64, @ptr mut to: [u8]) -> i32 = "CMBlockBufferCopyDataBytes"
     @objc_class("SCStream") fn stream_class() -> Id
     @objc_class("AVCaptureDevice") fn device_class() -> Id
     @objc("initWithFilter:configuration:delegate:") fn init(o: Id, filter: u64, look: u64, delegate: u64) -> u64
@@ -69,7 +70,6 @@ pub extern service Samples {
 pub bundle Streaming = { Capturing, Windows, Samples, Time }
 
 // A sink's own memory: a lock, whether the stream ended, how many samples wait, and the samples.
-const LOCK: u64 = 0
 const ENDED: u64 = 1
 const WAITING: u64 = 2
 const FIRST: u64 = 3
@@ -80,6 +80,8 @@ const MICROPHONE: i64 = 2
 const ALLOWED: i64 = 3
 const UNDECIDED: i64 = 0
 const PLANAR: u32 = 0x20
+const FORMAT_FLOAT: u32 = 1
+const FORMAT_SIGNED: u32 = 4
 const ABANDONED: u64 = 2
 const SECOND: i64 = 10_000_000
 
@@ -166,7 +168,7 @@ priv fn has_stopped(sink: u64) -> bool needs { Streaming } {
 priv fn start_stream(filter: u64, look: Id, kind: i64) -> (u64, u64) needs { Streaming } fails { os.Failed } {
     let sink = new_sink()
     errdefer release(sink)
-    let stream = Samples.init(Sharing.alloc(Samples.stream_class()), filter, look.raw(), sink)
+    let stream = Samples.init(Kit.alloc(Samples.stream_class()), filter, look.raw(), sink)
     errdefer release(stream)
     let queue = Samples.queue(c"bloodsnap.samples", 0)
     let error: u64 = 0
@@ -259,7 +261,7 @@ pub fn start_capture(source: os.Source) -> os.Session needs { Streaming } fails 
     let scale = Samples.pixel_scale(id(filter)).to_f64()
     let w = whole(size.w * scale)
     let h = whole(size.h * scale)
-    let look = Sharing.make(Sharing.settings_class())
+    let look = Kit.make(Sharing.settings_class())
     errdefer release(look.raw())
     Sharing.set_width(look, w.to_u64())
     Sharing.set_height(look, h.to_u64())
@@ -277,7 +279,7 @@ priv fn window_filter(shared: u64, window: u32) -> u64 needs { Streaming } fails
     let list = Sharing.all_windows(id(shared))
     for i in 0..Sharing.count(list) {
         let w = Sharing.at(list, i)
-        if Sharing.window_id(w) == window { return Samples.one_window(Sharing.alloc(Sharing.filter_class()), w.raw()) }
+        if Sharing.window_id(w) == window { return Samples.one_window(Kit.alloc(Sharing.filter_class()), w.raw()) }
     }
     fail os.Failed { what: "that window is gone", code: 0 }
 }
@@ -323,8 +325,6 @@ pub fn Capture.newest(c: Capture, area: geo.Rect) -> Option<u64> needs { Streami
     .Some(out)
 }
 
-pub fn Capture.stop(c: Capture) needs { Streaming } { stop_stream(c.stream, c.sink, c.look) }
-
 // The first time, macOS asks the person. A recording goes on without sound from the microphone until the answer is there.
 priv fn ask_microphone() -> Option<Reply> needs { Streaming } fails { os.Failed } {
     let kind = text("soun")
@@ -361,7 +361,7 @@ pub fn open_input(from: os.Ear) -> os.Input needs { Streaming } fails { os.Faile
     defer release(shared)
     let filter = display_filter(shared, Displays.main())?
     defer release(filter)
-    let look = Sharing.make(Sharing.settings_class())
+    let look = Kit.make(Sharing.settings_class())
     errdefer release(look.raw())
     Sharing.set_width(look, 2)
     Sharing.set_height(look, 2)
@@ -407,16 +407,50 @@ pub fn to_stereo(from: Vec<f32>, frames: u64, channels: u64, planar: bool, rate:
     out
 }
 
+priv fn pcm_samples(raw: [u8], bits: u32) -> Vec<f32> {
+    let out: Vec<f32> = []
+    let width = (bits / 8).to_u64()
+    if width == 0 { return out }
+    for i in 0..raw.len() / width {
+        let at = i * width
+        if bits == 16 {
+            let v = (raw[at].to_u16() | (raw[at + 1].to_u16() << 8)).to_i16()
+            out.push(v.to_f32() / 32768.0)
+        } else if bits == 24 {
+            let v = raw[at].to_u32() | (raw[at + 1].to_u32() << 8) | (raw[at + 2].to_u32() << 16)
+            let s = if (v & 0x80_0000) != 0 { v | 0xff00_0000 } else { v }
+            out.push(s.to_i32().to_f32() / 8388608.0)
+        } else if bits == 32 {
+            let v = raw[at].to_u32() | (raw[at + 1].to_u32() << 8) | (raw[at + 2].to_u32() << 16) | (raw[at + 3].to_u32() << 24)
+            out.push(v.to_i32().to_f32() / 2147483648.0)
+        }
+    }
+    out
+}
+
 priv fn read_sound(sample: u64) -> Vec<i16> needs { Streaming } {
     let at = Samples.sound_format(Samples.format(sample))
     let block = Samples.data(sample)
     if at == 0 || block == 0 { return [] }
     let f = std.ffi.Ptr.from_raw<SoundFormat>(at).read()
     let bytes = Samples.data_length(block)
-    let raw = Vec.filled<f32>(bytes / 4, 0.0)
-    if f.bits != 32 || Samples.copy_data(block, 0, bytes / 4 * 4, mut raw) != 0 { return [] }
-    let frames = std.num.min(Samples.count(sample).to_u64(), raw.len() / std.num.max(f.channels.to_u64(), 1))
-    to_stereo(raw, frames, f.channels.to_u64(), f.flags & PLANAR != 0, f.rate.round().to_i64())
+    let planar = f.flags & PLANAR != 0
+    let channels = f.channels.to_u64()
+    let rate = f.rate.round().to_i64()
+    let sound: Vec<f32> = if f.bits == 32 && f.flags & FORMAT_FLOAT != 0 {
+        let floats = Vec.filled<f32>(bytes / 4, 0.0)
+        if Samples.copy_data(block, 0, bytes / 4 * 4, mut floats) != 0 { return [] }
+        floats
+    } else if (f.bits == 16 || f.bits == 24 || f.bits == 32) && f.flags & FORMAT_SIGNED != 0 && f.flags & FORMAT_FLOAT == 0 {
+        let width = (f.bits / 8).to_u64()
+        let raw = Vec.filled<u8>(bytes / width * width, 0)
+        if Samples.copy_bytes(block, 0, raw.len(), mut raw) != 0 { return [] }
+        pcm_samples(raw, f.bits)
+    } else {
+        return []
+    }
+    let frames = std.num.min(Samples.count(sample).to_u64(), sound.len() / std.num.max(channels, 1))
+    to_stereo(sound, frames, channels, planar, rate)
 }
 
 pub layer os.Audio.MacOs: os.Audio needs { Streaming, Session, Speaking, os.Clock } {

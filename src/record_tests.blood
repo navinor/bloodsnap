@@ -42,14 +42,6 @@ test "sleeping mid-recording leaves no gap, and a slow frame is not sleep" {
     assert c.elapsed(9001 * SECOND) == 4 * SECOND
 }
 
-test "a still screen or a late loop still gets every frame" {
-    assert frames_due(0) == 1
-    assert frames_due(166_666) == 1
-    assert frames_due(166_667) == 2
-    assert frames_due(SECOND) == 61
-    assert frames_due(3600 * SECOND) == 216_001
-}
-
 test "frames_due_at schedules frames accurately for 30 fps and 60 fps" {
     assert frames_due_at(0, 30) == 1
     assert frames_due_at(333_333, 30) == 1
@@ -60,4 +52,5 @@ test "frames_due_at schedules frames accurately for 30 fps and 60 fps" {
     assert frames_due_at(166_666, 60) == 1
     assert frames_due_at(166_667, 60) == 2
     assert frames_due_at(SECOND, 60) == 61
+    assert frames_due_at(3600 * SECOND, 60) == 216_001
 }

@@ -87,6 +87,6 @@ pub layer os.Clipboard.MacOs: os.Clipboard needs { Saving } {
         defer Runtime.pool_pop(pool)
         let url = Pasting.url(Session.url_class(), Pasting.board(Pasting.board_class()).raw())
         let path = if url == 0 { 0 } else { Pasting.path(id(url)) }
-        if path != 0 && Session.utf8(id(path)) is .Some(s) { s.clone() } else { "" }
+        text_of(path)
     }
 }

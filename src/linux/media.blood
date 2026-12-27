@@ -22,19 +22,12 @@ pub fn put<T: std.Copy>(move v: T) -> u64 needs { C, std.Unsafe } {
 
 pub fn has_program(name: str) -> bool needs { std.sys.Env, std.sys.Fs } { std.sys.which(name, std.sys.WhichMode.AllowScripts).is_some() }
 
-/// Runs a program that answers on its output, and returns all of it.
 priv fn ask(args: Vec<str>) -> str needs { Processes } fails { os.Failed } {
     let p = start_process(args, false, true, false)?
-    let out = std.bytes.Bytes.new()
-    let part = Vec.filled<u8>(65536, 0)
-    while true {
-        let n = C.read(p.from, mut part, 65536)
-        if n <= 0 { break }
-        out.push_bytes(part.view_of()[0..n.to_u64()])
-    }
+    let out = read_all(p.from)
     shut(p.from)
     if !join_process(p) { fail os.Failed { what: args[0].clone(), code: 0 } }
-    out.into_str_lossy()
+    std.text.from_utf8_lossy(out)
 }
 
 /// The encoders `ffmpeg` has that make the wanted video, best first, then those for H.264.
@@ -105,6 +98,7 @@ pub fn start_encoder(path: str, w: i32, h: i32, fps: i64, prefs: settings.Values
     if !has_program("ffmpeg") { fail os.Failed { what: "Recording needs the ffmpeg program. Install the ffmpeg package and try again", code: 0 } }
     let name = choose_encoder(prefs, w, h, fps)?
     let frames_path = output.free_name("$path.frames", "mp4") ?? fail os.Failed { what: path.clone(), code: 0 }
+    errdefer { std.sys.Fs.remove(frames_path) ?? () }
     let sound_path = output.free_name("$path.sound", "m4a") ?? fail os.Failed { what: path.clone(), code: 0 }
     let frames = start_process(encode_args(name, ["-f", "matroska", "-i", "pipe:0"], prefs.quality, w, h, fps, [frames_path.clone()]), true, false, false)?
     errdefer stop_process(frames)
@@ -135,8 +129,8 @@ pub fn encode_frame(at: u64, texture: u64, n: i64) needs { Memory, Processes, Ca
 /// A recording leaves out frames while the encoder hasn't taken the last one, because waiting would freeze its bar.
 pub fn is_encoder_behind(at: u64, n: i64) -> bool needs { Processes, Cairo } {
     let e = encoder(at)
-    let went = send_rest(mut e, PATIENCE_MS)
-    let behind = went && (e.left > 0 || !takes_more(e.frames.to, 0))
+    let _ = send_rest(mut e, PATIENCE_MS)
+    let behind = !takes_more(e.frames.to, 0)
     if behind { e.wanted = n }
     keep_encoder(at, e)
     behind
@@ -161,19 +155,25 @@ priv fn encoder_failed(what: str) -> os.Failed needs { Memory } {
     os.Failed { what: what.clone(), code: 0 }
 }
 
-/// Goes on with the last frame until the encoder takes nothing for `ms`, and tells whether the encoder still runs.
-priv fn send_rest(mut e: Encoder, ms: i32) -> bool needs { C, Cairo } {
+/// Goes on with the last frame until the encoder takes nothing for `ms`, and tells whether the whole frame went out.
+priv fn send_rest(mut e: Encoder, ms: i32) -> bool needs { Processes, Cairo } {
     while e.left > 0 && takes_more(e.frames.to, ms) {
         let n = C.write_from(e.frames.to, Cairo.data(e.last) + e.size - e.left, e.left)
+        if n < 0 && interrupted() { continue }
         if n <= 0 { return false }
         e.left -= n.to_u64()
     }
-    true
+    e.left == 0
 }
 
-priv fn takes_more(fd: i32, ms: i32) -> bool needs { C } {
+priv fn takes_more(fd: i32, ms: i32) -> bool needs { Processes } {
     let one: [Watch; 1] = [Watch { fd, events: WRITABLE }]
-    C.poll(mut one, 1, ms) > 0
+    while true {
+        let ready = C.poll(mut one, 1, ms)
+        if ready >= 0 { return ready > 0 }
+        if !interrupted() { return false }
+    }
+    false
 }
 
 priv fn send_bytes(fd: i32, bytes: std.bytes.Bytes) -> bool needs { C } {
@@ -198,7 +198,7 @@ pub fn encode_sound(at: u64, samples: Vec<i16>, position: i64) needs { Processes
 
 pub fn finish_encoder(at: u64) needs { Memory, Processes, Cairo, std.sys.Fs } fails { os.Failed } {
     let e = encoder(at)
-    if e.wanted > e.sent { send_frame(mut e, e.last, e.wanted)? }
+    if e.wanted >= 0 && e.last != 0 && e.wanted > e.sent { send_frame(mut e, e.last, e.wanted)? }
     if !send_rest(mut e, ANY_LENGTH) { fail encoder_failed("The video encoder stopped") }
     shut(e.frames.to)
     shut(e.sound.to)
@@ -301,7 +301,9 @@ pub fn seek_decoder(at: u64, time: i64) needs { Processes } {
 
 pub fn decode_frame(at: u64) -> Option<video.Frame> needs { Processes, Cairo } fails { os.Failed } {
     let d = decoder(at)
-    if d.frames.pid == 0 { d.frames = frames_from(text_at(d.path), d.n, d.fps)? }
+    let fresh = d.frames.pid == 0
+    if fresh { d.frames = frames_from(text_at(d.path), d.n, d.fps)? }
+    errdefer if fresh { stop_process(d.frames) }
     let s = new_image(d.w, d.h, RGB)?
     Cairo.flush(s)
     let size = d.w.to_u64() * d.h.to_u64() * 4
@@ -332,7 +334,7 @@ pub fn decode_sound(at: u64) -> Option<video.Sound> needs { Processes } fails { 
         got += n.to_u64()
     }
     let samples: Vec<i16> = Vec.with_capacity(got / 2)
-    for i in 0..got / 4 * 2 { samples.push((bytes[i * 2].to_i32() | (bytes[i * 2 + 1].to_i32() << 8) << 16 >> 16).to_i16()) }
+    for i in 0..got / 4 * 2 { samples.push((bytes[i * 2].to_i32() | (bytes[i * 2 + 1].to_i32() << 8)).to_i16()) }
     let time = d.heard * 10_000_000 / video.RATE
     d.heard += (samples.len() / 2).to_i64()
     keep_decoder(at, d)

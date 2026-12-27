@@ -61,9 +61,9 @@ pub extern service Collections {
     @objc_class("NSNumber") fn number_class() -> Id
     @objc("dictionary") fn dictionary(c: Id) -> Id
     @objc("setObject:forKey:") fn put(d: Id, value: u64, key: u64)
+    @objc("array") fn empty_array(c: Id) -> Id
     @objc("arrayWithObject:") fn array_of(c: Id, o: u64) -> u64
     @objc("numberWithLongLong:") fn number(c: Id, n: i64) -> u64
-    @objc("numberWithDouble:") fn decimal(c: Id, n: f64) -> u64
     @objc("numberWithBool:") fn switch(c: Id, on: u8) -> u64
 }
 
