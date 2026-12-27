@@ -1171,6 +1171,8 @@ def film_ended():
 
     nothing_left(film(*long, during=after_question(interrupt)), "stopped")
     check("Ctrl+C ends an open question at once", time.time() - began[0] < 2 and wait_until(lambda: not asks_for_screen(), 3), f"{time.time() - began[0]:.1f} s")
+    # GNOME 46's portal can crash when an app ends with an open question, and starts again: https://gitlab.gnome.org/GNOME/xdg-desktop-portal-gnome/-/blob/46.0/src/screencast.c#L210
+    time.sleep(3)
 
     def share_then_stop(p):
         choose(484)

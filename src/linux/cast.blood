@@ -35,7 +35,6 @@ const POINTER_IN_PICTURE: i64 = 2
 const CANCELLED: u64 = 1
 const UNTIL_REVOKED: i64 = 2
 const NEW_FILE: i32 = 0x8_00c1
-const QUESTION_FADES_US: u32 = 500_000
 
 /// A `spa_pod` that asks for raw video as BGRx: https://docs.pipewire.org/page_spa_pod.html
 /// Its last two numbers become the width and the height.
@@ -143,7 +142,6 @@ priv fn try_share(library: u64, area: geo.Rect, kept: str, token: str) -> Option
         close_bus(c)
         return .None
     }
-    if !has_windows(Memory.get()) { let _ = C.sleep(QUESTION_FADES_US) }
     let out = open_stream(library, c, source.node, open_remote(c, session)?, area)?
     keep_token(kept, next)
     .Some(out)
