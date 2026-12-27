@@ -4,6 +4,14 @@ const path = require("node:path");
 const COMMENT_MARKER = "<!-- bloodsnap-perf-report -->";
 const MAX_COMMENT_CHARS = 60_000;
 const MAX_METRIC_VALUE = 1_000_000_000;
+const SEED_BASELINE_DIR = path.join(__dirname, "baseline-v1.1.0");
+const SEED_BASELINE_LABEL = "v1.1.0";
+
+const ICON = {
+  improved: "✅",
+  same: "〜",
+  regression: "❌",
+};
 
 const SUITES = {
   windows: {
@@ -45,11 +53,39 @@ const SUITES = {
   },
 };
 
-const GROUPS = [
-  { id: "sizes", label: "Binary and package sizes" },
-  { id: "counters", label: "Deterministic work counters" },
-  { id: "runtime", label: "Runtime and timings" },
+const KEY_METRIC_ORDER = [
+  "win-bloodsnap-bytes",
+  "win-idle-ram-kb",
+  "win-bsnap-shot-full-ms",
+  "linux-bloodsnap-bytes",
+  "linux-edit-4k-paint-us",
+  "linux-trim-4k-paint-us",
+  "linux-mp4-crop-export-ms",
+  "edit-pointer-move-paints",
+  "mp4-crop-decode-bytes",
 ];
+
+const SHORT_LABELS = {
+  "win-bloodsnap-bytes": "Windows bloodsnap.exe",
+  "win-bsnap-bytes": "Windows bsnap.exe",
+  "win-setup-bytes": "Windows installer",
+  "win-zip-bytes": "Windows zip",
+  "win-idle-ram-kb": "Windows idle RAM",
+  "win-bsnap-shot-full-ms": "Windows bsnap shot",
+  "win-bsnap-shot-region-ms": "Windows bsnap region",
+  "linux-bloodsnap-bytes": "Linux bloodsnap",
+  "linux-bsnap-bytes": "Linux bsnap",
+  "linux-deb-bytes": "Linux .deb",
+  "linux-edit-4k-paint-us": "Linux 4K Edit paint",
+  "linux-trim-4k-paint-us": "Linux Trim paint",
+  "linux-mp4-crop-export-ms": "Linux cropped MP4 export",
+  "edit-pointer-move-paints": "Edit pointer repaints",
+  "x11-paused-snapshots": "Paused X11 snapshots",
+  "trim-backdrop-draws": "Trim backdrop draws",
+  "edit-opaque-image-draws": "Edit image draws",
+  "edit-opaque-dim-pixels": "Edit 4K dim pixels",
+  "mp4-crop-decode-bytes": "MP4 crop decode/frame",
+};
 
 const ID_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const LABEL_RE = /^[A-Za-z0-9][A-Za-z0-9 .,/()_-]{0,79}$/;
@@ -94,9 +130,6 @@ function assertSafeMetricInt(val, label) {
     throw new Error(`${label} must be an integer in 0..${MAX_METRIC_VALUE}`);
   }
 }
-
-const SEED_BASELINE_DIR = path.join(__dirname, "baseline-v1.1.0");
-const SEED_BASELINE_LABEL = "v1.1.0";
 
 function validateReport(raw, expectedPlatform, { allowNullObserved = false } = {}) {
   assertExactKeys(raw, ["schemaVersion", "platform", "metrics"], "report");
@@ -178,7 +211,7 @@ function formatValue(val, unit) {
 }
 
 function formatDelta(observed, baseline, unit) {
-  if (baseline === null || baseline === undefined) return "n/a";
+  if (baseline === null || baseline === undefined) return "-";
   const diff = observed - baseline;
   if (diff === 0) return "0";
   const sign = diff > 0 ? "+" : "-";
@@ -190,41 +223,100 @@ function formatDelta(observed, baseline, unit) {
 }
 
 function evaluateMetric(prMetric, baseMetric) {
-  const { observed, ceiling, kind, unit } = prMetric;
+  const { observed, ceiling, kind, unit, group } = prMetric;
   if (ceiling !== null && observed > ceiling) {
-    return { level: "fail", text: "OVER BUDGET" };
+    return { level: "regression", icon: ICON.regression, reason: "over budget" };
   }
   if (!baseMetric || baseMetric.observed === null || baseMetric.observed === undefined) {
-    return { level: "ok", text: "OK" };
+    return { level: "same", icon: ICON.same, reason: "" };
   }
   const diff = observed - baseMetric.observed;
   const ratio = baseMetric.observed > 0 ? diff / baseMetric.observed : diff > 0 ? 1 : 0;
 
   if (kind === "deterministic") {
     if (unit === "count" && diff > 0) {
-      return { level: "fail", text: "REGRESSION" };
+      return { level: "regression", icon: ICON.regression, reason: "" };
     }
-    if (unit === "bytes" && diff > 4096 && ratio > 0.01) {
-      return { level: "fail", text: "REGRESSION" };
+    if (unit === "bytes") {
+      const byteFloor = group === "sizes" ? 8192 : 4096;
+      const pctFloor = group === "sizes" ? 0.02 : 0.01;
+      if (diff > byteFloor && ratio > pctFloor) {
+        return { level: "regression", icon: ICON.regression, reason: "" };
+      }
+      if (diff < -byteFloor && ratio <= -pctFloor) {
+        return { level: "improved", icon: ICON.improved, reason: "" };
+      }
+      return { level: "same", icon: ICON.same, reason: "" };
     }
-    if (diff < 0 && (unit === "count" || (Math.abs(diff) > 4096 && ratio <= -0.01))) {
-      return { level: "improved", text: "IMPROVED" };
+    if (diff < 0) {
+      return { level: "improved", icon: ICON.improved, reason: "" };
     }
-    return { level: "ok", text: "OK" };
+    return { level: "same", icon: ICON.same, reason: "" };
   }
 
   const minNoise = unit === "ms" ? 5 : unit === "us" ? 500 : unit === "kb" ? 128 : 0;
   if (diff >= minNoise && ratio > 0.2) {
-    return { level: "warn", text: "SLOWER" };
+    return { level: "regression", icon: ICON.regression, reason: "" };
   }
   if (diff <= -minNoise && ratio < -0.15) {
-    return { level: "improved", text: "FASTER" };
+    return { level: "improved", icon: ICON.improved, reason: "" };
   }
-  return { level: "ok", text: "OK" };
+  return { level: "same", icon: ICON.same, reason: "" };
 }
 
 function shortSha(sha) {
   return sha ? sha.slice(0, 7) : "none";
+}
+
+function collectUnifiedRows(suites) {
+  const byId = new Map();
+  for (const platform of ["windows", "linux"]) {
+    const entry = suites[platform];
+    if (!entry || !entry.pr) continue;
+    const baseById = new Map((entry.baseline ? entry.baseline.metrics : []).map((m) => [m.id, m]));
+    for (const m of entry.pr.metrics) {
+      const base = baseById.get(m.id) || null;
+      const baseObserved = base ? base.observed : null;
+      const status = evaluateMetric(m, base);
+      const prev = byId.get(m.id);
+      if (!prev || (prev.status.level !== "regression" && status.level === "regression")) {
+        byId.set(m.id, { metric: m, baseObserved, status, platform });
+      }
+    }
+  }
+  return byId;
+}
+
+function formatStatusCell(status) {
+  return status.reason ? `${status.icon} ${status.reason}` : status.icon;
+}
+
+function describeBaseline(suites) {
+  const parts = [];
+  for (const platform of ["windows", "linux"]) {
+    const entry = suites[platform];
+    if (!entry || !entry.pr) continue;
+    if (!entry.baseline) {
+      parts.push(`${SUITES[platform].title}: none`);
+    } else if (entry.baselineLabel) {
+      parts.push(`${SUITES[platform].title}: \`${entry.baselineLabel}\``);
+    } else if (entry.matchesBase) {
+      parts.push(`${SUITES[platform].title}: \`${shortSha(entry.baselineSha)}\``);
+    } else {
+      parts.push(`${SUITES[platform].title}: master \`${shortSha(entry.baselineSha)}\``);
+    }
+  }
+  const uniqueTags = new Set(
+    ["windows", "linux"]
+      .filter((p) => suites[p] && suites[p].pr && suites[p].baseline)
+      .map((p) => suites[p].baselineLabel || shortSha(suites[p].baselineSha))
+  );
+  if (uniqueTags.size === 1) {
+    const only = [...uniqueTags][0];
+    const col = only.startsWith("v") ? only : "Master";
+    return { col, summary: `vs \`${only}\`` };
+  }
+  return { col: "Base", summary: `vs ${parts.join(", ")}` };
 }
 
 function renderReport({ prSha, suites }) {
@@ -232,80 +324,83 @@ function renderReport({ prSha, suites }) {
     windows: Boolean(suites.windows && suites.windows.pr),
     linux: Boolean(suites.linux && suites.linux.pr),
   };
+  const byId = collectUnifiedRows(suites);
+  const { col: baseCol, summary: baseSummary } = describeBaseline(suites);
 
-  let failCount = 0;
-  let warnCount = 0;
-  let improvedCount = 0;
-  const sections = [];
+  const keyIds = new Set(KEY_METRIC_ORDER);
+  const topRows = [];
+  const otherRows = [];
 
-  for (const platform of ["windows", "linux"]) {
-    const entry = suites[platform];
-    if (!entry || !entry.pr) continue;
-    const suiteMeta = SUITES[platform];
-    const baseById = new Map((entry.baseline ? entry.baseline.metrics : []).map((m) => [m.id, m]));
-    const baseNote = entry.baseline
-      ? entry.baselineLabel
-        ? `\`${entry.baselineLabel}\` seed baseline`
-        : entry.matchesBase
-          ? `base \`${shortSha(entry.baselineSha)}\``
-          : `latest master \`${shortSha(entry.baselineSha)}\` (exact PR base unavailable)`
-      : "no master baseline yet";
-    const baseCol = entry.baselineLabel || "Master";
-
-    const lines = [`### ${suiteMeta.title} (vs ${baseNote})`];
-    for (const group of GROUPS) {
-      const groupMetrics = entry.pr.metrics.filter((m) => m.group === group.id);
-      if (groupMetrics.length === 0) continue;
-      lines.push("");
-      lines.push(`**${group.label}**`);
-      lines.push("");
-      lines.push(`| Metric | ${baseCol} | PR | Delta | Budget | Status |`);
-      lines.push("|---|---:|---:|---:|---:|---|");
-      for (const m of groupMetrics) {
-        const base = baseById.get(m.id) || null;
-        const baseObserved = base ? base.observed : null;
-        const status = evaluateMetric(m, base);
-        if (status.level === "fail") failCount++;
-        else if (status.level === "warn") warnCount++;
-        else if (status.level === "improved") improvedCount++;
-        const budgetText = m.ceiling !== null ? formatValue(m.ceiling, m.unit) : "-";
-        const baseText = baseObserved !== null ? formatValue(baseObserved, m.unit) : "-";
-        const prText = formatValue(m.observed, m.unit);
-        const deltaText = formatDelta(m.observed, baseObserved, m.unit);
-        lines.push(`| \`${m.label}\` | ${baseText} | ${prText} | ${deltaText} | ${budgetText} | ${status.text} |`);
-      }
+  for (const id of KEY_METRIC_ORDER) {
+    if (byId.has(id)) topRows.push(byId.get(id));
+  }
+  for (const [id, row] of byId.entries()) {
+    if (keyIds.has(id)) continue;
+    if (row.status.level === "regression") {
+      topRows.push(row);
+    } else {
+      otherRows.push(row);
     }
-    sections.push(lines.join("\n"));
   }
 
-  let headline = "All tracked metrics within budget";
-  if (failCount > 0) {
-    headline = `Regression detected (${failCount} over budget or deterministic regression)`;
-  } else if (warnCount > 0) {
-    headline = `Timing warning (${warnCount} timed metric slower by >20%)`;
-  } else if (improvedCount > 0) {
-    headline = `Within budget (${improvedCount} improved)`;
+  let regCount = 0;
+  let impCount = 0;
+  for (const row of byId.values()) {
+    if (row.status.level === "regression") regCount++;
+    else if (row.status.level === "improved") impCount++;
   }
+
+  const headIcon = regCount > 0 ? ICON.regression : impCount > 0 ? ICON.improved : ICON.same;
+  const counts = [];
+  if (impCount > 0) counts.push(`${ICON.improved} ${impCount} improved`);
+  if (regCount > 0) counts.push(`${ICON.regression} ${regCount} regression${regCount === 1 ? "" : "s"}`);
+  const summaryBits = counts.length > 0 ? counts.join(" · ") : `${ICON.same} no regressions`;
 
   const missing = [];
   if (!coverage.windows) missing.push("Windows");
   if (!coverage.linux) missing.push("Linux");
-  const coverageLine = missing.length > 0
-    ? `Commit \`${shortSha(prSha)}\`. Pending or skipped: ${missing.join(", ")}.`
-    : `Commit \`${shortSha(prSha)}\`. Windows and Linux suites reported.`;
+  const missingNote = missing.length > 0 ? ` · pending: ${missing.join(", ")}` : "";
 
-  const body = [
+  const lines = [
     COMMENT_MARKER,
     coverageMarker(prSha, coverage),
-    `## Bloodsnap Performance Report: ${headline}`,
+    `### ${headIcon} Performance Report (${baseSummary})`,
     "",
-    coverageLine,
+    `Commit \`${shortSha(prSha)}\` · ${summaryBits}${missingNote}`,
     "",
-    ...sections,
-    "",
-    "_Deterministic metrics (sizes and work counters) flag regressions directly. Timed metrics run on shared GitHub VMs and warn above +20%._",
-  ].join("\n");
+    `| Metric | ${baseCol} | PR | Change | Status |`,
+    "|---|---:|---:|---:|:---:|",
+  ];
 
+  for (const { metric: m, baseObserved, status } of topRows) {
+    const name = SHORT_LABELS[m.id] || m.label;
+    lines.push(
+      `| ${name} | ${formatValue(baseObserved, m.unit)} | ${formatValue(m.observed, m.unit)} | ${formatDelta(m.observed, baseObserved, m.unit)} | ${formatStatusCell(status)} |`
+    );
+  }
+
+  if (otherRows.length > 0) {
+    lines.push("");
+    lines.push("<details>");
+    lines.push(`<summary>Other metrics & budgets (${otherRows.length} more)</summary>`);
+    lines.push("");
+    lines.push(`| Metric | ${baseCol} | PR | Change | Budget | Status |`);
+    lines.push("|---|---:|---:|---:|---:|:---:|");
+    for (const { metric: m, baseObserved, status } of otherRows) {
+      const name = SHORT_LABELS[m.id] || m.label;
+      const budget = m.ceiling !== null ? formatValue(m.ceiling, m.unit) : "-";
+      lines.push(
+        `| ${name} | ${formatValue(baseObserved, m.unit)} | ${formatValue(m.observed, m.unit)} | ${formatDelta(m.observed, baseObserved, m.unit)} | ${budget} | ${formatStatusCell(status)} |`
+      );
+    }
+    lines.push("");
+    lines.push("</details>");
+  }
+
+  lines.push("");
+  lines.push(`_${ICON.improved} improved · ${ICON.same} around the same · ${ICON.regression} regression or over budget_`);
+
+  const body = lines.join("\n");
   if (body.length > MAX_COMMENT_CHARS) {
     return body.slice(0, MAX_COMMENT_CHARS - 24) + "\n\n_(truncated)_";
   }
@@ -510,6 +605,7 @@ async function publish({ github, context, core }) {
 
 module.exports = {
   COMMENT_MARKER,
+  ICON,
   SUITES,
   coverageMarker,
   evaluateMetric,
