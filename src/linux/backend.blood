@@ -34,7 +34,7 @@ pub layer os.Gpu.Linux: os.Gpu needs { Memory, Painting } {
     fn picture(g: os.Device, texture: u64) -> u64 { Cairo.keep_surface(texture) }
     fn release(handle: u64) { if handle != 0 { Cairo.drop_surface(handle) } }
     fn copy(g: os.Device, to: u64, x: i32, y: i32, from: u64, r: geo.Rect) { copy_part(to, x, y, from, r) }
-    fn read(g: os.Device, texture: u64, w: i32, h: i32) -> Vec<u8> { read_opaque(texture) }
+    fn read(g: os.Device, texture: u64, w: i32, h: i32) -> Vec<u8> { read_opaque(texture, w, h) }
     fn begin(g: os.Device, texture: u64) { aim(texture) }
     fn end(g: os.Device) fails { os.Failed } { lift()? }
 }

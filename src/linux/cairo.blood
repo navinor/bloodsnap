@@ -145,8 +145,13 @@ pub fn copy_part(to: u64, x: i32, y: i32, from: u64, r: geo.Rect) needs { Painti
 }
 
 /// Cairo leaves the fourth byte of an opaque picture undefined, so it is set here.
-pub fn read_opaque(s: u64) -> Vec<u8> needs { Painting } {
-    let out = read_image(s)
+pub fn read_opaque(s: u64, w: i32, h: i32) -> Vec<u8> needs { Painting } {
+    Cairo.flush(s)
+    let row = w.to_u64() * 4
+    let stride = Cairo.stride(s).to_u64()
+    let from = Cairo.data(s)
+    let out = Vec.filled<u8>(row * h.to_u64(), 0)
+    for y in 0..h.to_u64() { let _ = C.copy_in(mut out.items.slice_mut(y * row, (y + 1) * row), from + y * stride, row) }
     for i in 0..out.len() / 4 { out[i * 4 + 3] = 255 }
     out
 }

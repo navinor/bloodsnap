@@ -194,6 +194,46 @@ test "copying edited MP4 and GIF writes to temp, pins clipboard, deletes raw cli
             assert stats.2 == 10 && stats.3 == 100
             track_clipboard(mut a, "")
             assert !std.sys.Fs.exists(copied_gif)?
+
+            let failed_gif = std.text.replace("${dir.path()}/failed_gif.mp4", "/", "\\")
+            write_video(g, failed_gif, 320, 180, 30, 30)?
+            provide { os.Desktop.SilentTrim } {
+                a = App {
+                    g, area: geo.Rect { x: 0, y: 0, w: 1280, h: 720 }, scale: 1.0,
+                    temp_clip: failed_gif.clone(),
+                    settings: settings.Values { gif_fps: 10, gif_max_dim: 320 },
+                }
+                show_clip(mut a, open_clip(g, failed_gif)?)?
+                if a.clip.take() is .Some(held) {
+                    let c = held
+                    c.range = clip.Range { start: 0, end: 0, count: c.range.count }
+                    a.clip = .Some(c)
+                }
+                act(mut a, .CopyGif)?
+                assert is_exporting(a) && a.export_temp
+                let fail_until = os.Clock.now() + 30_000_000
+                while is_exporting(a) && os.Clock.now() < fail_until { let _ = trim_tick(mut a)? }
+                assert a.mode == .Trim && !is_exporting(a) && !a.export_temp
+                assert std.sys.Fs.exists(failed_gif)?
+                close(mut a)
+                assert !std.sys.Fs.exists(failed_gif)?
+            }
         }
     }
+}
+
+priv layer os.Desktop.SilentTrim: os.Desktop needs { com.Windows } {
+    fn start(session: bool) -> Option<u64> fails { os.Failed } { .None }
+    fn next_event(idle: bool) -> Option<os.Event> { .None }
+    fn wait(ms: u32) { }
+    fn rest(g: os.Device, child: Option<os.Child>) { }
+    fn settle() { }
+    fn set_cursor(c: os.Cursor) { }
+    fn open_tray(instance: u64) -> os.Tray fails { os.Failed } { os.Tray {} }
+    fn close_tray(t: os.Tray) { }
+    fn use_shortcuts(t: os.Tray, v: settings.Values) -> Option<settings.Shortcut> { .None }
+    fn alert(owner: Option<os.Surface>, text: str) { }
+    fn reveal(path: str) { }
+    fn folder(kind: os.Folder) -> str fails { os.Failed } { output.folder(kind)? }
+    fn local_time() -> os.LocalTime { os.LocalTime { year: 2026, month: 1, day: 1, hour: 0, minute: 0, second: 0 } }
 }

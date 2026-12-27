@@ -110,7 +110,7 @@ pub fn close(mut a: App) needs { Running } {
     }
     if a.clip.take() is .Some(held) {
         let c = held
-        let unfinished = c.job.is_some() || c.gif_job.is_some()
+        let unfinished = c.job.is_some()
         c.close()
         if unfinished { let _ = output.remove_quiet(a.out) }
     }

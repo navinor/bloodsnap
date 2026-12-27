@@ -128,7 +128,10 @@ priv fn trim_tick(mut a: App) -> u32 needs { Running } fails { os.Failed } {
         let out = a.out.clone()
         a.clip = .Some(c)
         if failed is .Some(e) {
-            fail os.Failed { what: e.what.clone(), code: e.code }
+            a.export_temp = false
+            complain(a, "Could not create the GIF: ${os.reason(e.what, e.code)}")
+            layout(mut a)
+            return 0
         }
         if done {
             let written = try {
