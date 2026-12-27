@@ -22,7 +22,7 @@ On Windows, Bloodsnap freezes your screen within 1 to 6 ms of the hotkey, so men
 
 ### Why Bloodsnap
 
-- **Instant capture, tiny footprint.** Single ~650 KB native executable. Releases GPU memory after five idle seconds on Windows, and runs recording and trimming in a separate worker process that exits when the clip closes.
+- **Instant capture, tiny footprint.** Single ~650 KB native executable that trims to under 1 MB of idle RAM on Windows after five idle seconds, releases GPU memory, and runs recording and trimming in a separate worker process that exits when the clip closes.
 - **Two-speed workflow.** `PrtSc` copies a region to your clipboard with no toolbar and no files written to disk. `Ctrl+PrtSc` opens the full capture bar for markup or recording.
 - **4K 120 fps recording and built-in clip editor.** Hardware-accelerated H.264/HEVC MP4 and GIF recording on Windows. Toggle system audio and microphone right under Record, then trim, crop, or draw on your clip before saving or copying.
 - **Live microphone mixer.** Pick any input, set gain from 0 to 200%, watch a real-time dB meter with peak hold, and monitor through headphones inside Settings.
