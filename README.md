@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="https://github.com/navinor/bloodsnap/releases/latest"><img src="https://img.shields.io/github/v/release/navinor/bloodsnap?color=e8233f&labelColor=0b090c" alt="Latest release"></a>
-  <a href="https://github.com/anomalyco/blood"><img src="https://img.shields.io/badge/blood-0.0.24-e8233f?labelColor=0b090c" alt="Blood 0.0.24"></a>
+  <a href="https://github.com/anomalyco/blood"><img src="https://img.shields.io/badge/blood-0.0.25-e8233f?labelColor=0b090c" alt="Blood 0.0.25"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-e8233f?labelColor=0b090c" alt="MIT license"></a>
 </p>
 
@@ -90,7 +90,7 @@ Support for Linux is **experimental**. Everything works on X11; on Wayland, GNOM
 - **Other distros (glibc 2.34+, e.g. Fedora):** Unpack the `.tar.gz` and run `bloodsnap`. Requires `libX11`, `libX11-xcb`, `libxcb`, `libXext`, `libXrandr`, `libXfixes`, `libXcomposite`, `libXi`, `cairo`, `pango`/`pangocairo`, `GLib`, `D-Bus`, `libpulse`, `ffmpeg` (for recording), and PipeWire on Wayland.
 - **Encoding:** Uses NVIDIA NVENC, VAAPI on AMD/Intel (untested on real hardware), or CPU fallback. HEVC requires a supported GPU or `ffmpeg` with `libx265`.
 - **GNOME on Wayland:**
-  - GNOME prompts once for screenshots, once per screen for recordings (leave "Remember this selection" on), and on GNOME 48+ once for global shortcuts. Older GNOME versions need two custom keyboard shortcuts (Bloodsnap prints the commands).
+  - GNOME prompts once for screenshots, once per screen for recordings (leave "Remember this selection" on), and on GNOME 48+ once for global shortcuts. Older GNOME versions need two custom keyboard shortcuts (Bloodsnap prints the commands). If your full capture shortcut uses `--screenshot`, change it to `--capture` to skip the 300 ms launcher menu delay.
   - Whole-screen recordings (or tight regions) hide the recording bar so it stays out of the video; Bloodsnap tells you how to stop before recording starts.
   - Window click-picking is unavailable; drag a region instead. Fractional scaling (e.g. 125%) is not supported yet; use uniform 100% or 200%.
 - **Shortcuts on X11:** If your desktop already binds `PrtSc`, Bloodsnap picks a free shortcut (such as `Ctrl+Shift+PrtSc`) and tells you. To reclaim `PrtSc`, unbind it in your desktop settings first.
@@ -192,7 +192,7 @@ On macOS, Bloodsnap uses ScreenCaptureKit and AVFoundation. On Linux, capture ru
 
 ## Build
 
-Requires [Blood](https://github.com/anomalyco/blood) `0.0.24`.
+Requires [Blood](https://github.com/anomalyco/blood) `0.0.25`.
 
 **Windows** (Clang 16+ with `llvm-rc`, MSVC build tools, Windows SDK; set `BLOOD_CC` to `clang.exe` if needed):
 

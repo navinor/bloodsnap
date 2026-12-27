@@ -118,6 +118,67 @@ test "after a seek the next frame and the next sound start at the same moment" {
     }
 }
 
+@tag("linux")
+test "resuming a preview keeps a partial next frame and respects a pending seek" {
+    provide { C, Spawn, Cairo, Pulse, PulseCallbacks, std.Unsafe } {
+        let fresh = Preview { path: 0, texture: 0, back: 0, size: 16, fps: 60 }
+        let shown = Preview { frames: Process { pid: 2147483647 }, at: 7, decoding: 8, filled: 4, want: NO_FRAME, ..fresh }
+        let at = put(fresh)
+        defer C.free(at)
+        seek_preview(at, 0)
+        play_preview(at)
+        assert preview(at).want == 0
+        keep_preview(at, shown)
+        seek_preview(at, 7)
+        assert preview(at).want == NO_FRAME
+        play_preview(at)
+        let resumed = preview(at)
+        assert resumed.playing && resumed.want == NO_FRAME && resumed.filled == 4 && resumed.started == 0
+        pause_preview(at)
+        seek_preview(at, 3)
+        play_preview(at)
+        assert preview(at).want == 3
+        keep_preview(at, Preview { busy: true, want: 8, ..shown })
+        seek_preview(at, 7)
+        assert preview(at).want == 7 && preview(at).busy
+        keep_preview(at, Preview { ended: true, ..shown })
+        play_preview(at)
+        assert preview(at).want == 7 && !preview(at).ended
+    }
+}
+
+@tag("linux")
+test "a frame split across a pause shows the pixels from both reads" {
+    provide { C, Spawn, Cairo, Pulse, PulseCallbacks, std.Unsafe } {
+        let line = pipe()?
+        defer shut(line.read)
+        defer shut(line.write)
+        let flags = Spawn.fcntl(line.read, SET_FLAGS, NON_BLOCKING)
+        assert flags == 0
+        let texture = new_image(2, 1, RGB)?
+        defer Cairo.drop_surface(texture)
+        let back = new_image(2, 1, RGB)?
+        defer Cairo.drop_surface(back)
+        let frames = Process { pid: 2147483647, from: line.read }
+        let p = Preview { path: 0, texture, back, size: 8, fps: 60, frames, playing: true, at: 7, decoding: 8, want: NO_FRAME }
+        assert C.write(line.write, [0u8, 0, 51, 0], 4) == 4
+        assert !read_part(mut p)
+        assert p.filled == 4
+        let at = put(p)
+        defer C.free(at)
+        pause_preview(at)
+        play_preview(at)
+        let resumed = preview(at)
+        assert resumed.want == NO_FRAME
+        assert C.write(line.write, [0u8, 0, 204, 0], 4) == 4
+        assert read_part(mut resumed)
+        show_back(mut resumed)
+        let pixels = read_image(texture)
+        assert resumed.at == 8 && resumed.filled == 0
+        assert pixels[2] == 51 && pixels[6] == 204
+    }
+}
+
 /// Far longer than a busy computer needs, because only a preview that never catches up is a fault.
 const PATIENT: i64 = 600_000_000
 
@@ -146,6 +207,10 @@ test "the preview keeps up while the strip is dragged, and ends on the exact fra
                 while os.Clock.now() < until { if os.Playback.update(p) && preview(p.linux).at == want { break } }
                 assert os.Playback.frame(p) == want
                 assert (read_image(p.texture)[0] > 128) == (want == 120)
+                let pid = preview(p.linux).frames.pid
+                os.Playback.seek(p, want)
+                assert !os.Playback.update(p)
+                assert preview(p.linux).frames.pid == pid
             }
             os.Playback.close(p)
         }
@@ -232,6 +297,33 @@ test "Ctrl+S during a crop drag keeps the original area through MP4 rendering" {
             assert red_at(pixels, 160, 12, 12) > 220
             let gray = red_at(pixels, 160, 152, 120)
             assert gray > 90 && gray < 165
+        }
+    }
+}
+
+@tag("linux")
+test "a paused X11 recorder retains the last live picture and requests another on resume" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { Backend } {
+            let g = os.Gpu.open()?
+            defer os.Gpu.close(g)
+            let picture = plain(100, 100, 0x123456)?
+            defer os.Gpu.release(picture)
+            // An invalid width makes any snapshot fail in Cairo before it can touch X11.
+            let area = geo.Rect { x: 0, y: 0, w: -1, h: 100 }
+            let r = record.Recorder {
+                session: os.Session { x11: true, w: 100, h: 100 }, source: .Monitor(0), area,
+                writer: os.Writer { fps: 60 }, path: "", latest: picture, frames: 1,
+                clock: record.Clock { origin: os.Clock.now() },
+            }
+            r.toggle_pause()
+            r.step(g)?
+            assert r.latest == picture && r.frames == 1 && r.wait() > 0
+            r.session.x11 = false
+            assert (try r.step(g)) is .Err(drain) && drain.what == "picture memory"
+            r.session.x11 = true
+            r.toggle_pause()
+            assert (try r.step(g)) is .Err(e) && e.what == "picture memory"
         }
     }
 }

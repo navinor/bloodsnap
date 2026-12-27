@@ -107,6 +107,13 @@ pub layer os.Screen.Linux: os.Screen needs { Capturing, Bus, std.sys.Fs } {
         let area = monitor_list(Memory.get().x).get_cloned(monitor) ?? fail os.Failed { what: "That screen is gone", code: 0 }
         os.Still { texture: if Memory.get().wayland { portal_picture(area)? } else { still(area)? }, area: geo.Rect { x: 0, y: 0, ..area } }
     }
+    fn still_region(g: os.Device, monitor: u64, area: geo.Rect) -> Option<u64> fails { os.Failed } {
+        let s = Memory.get()
+        if s.wayland { return .None }
+        let screen = monitor_list(s.x).get_cloned(monitor) ?? fail os.Failed { what: "That screen is gone", code: 0 }
+        let root = root_region(screen, area) ?? return .None
+        .Some(still(root)?)
+    }
     fn windows(screen: geo.Rect) -> Vec<windows.Window> { window_list(screen) }
     fn window_frame(handle: u64) -> geo.Rect { frame_of(handle) }
     fn title(handle: u64) -> str { title_of(handle) }

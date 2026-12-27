@@ -45,6 +45,18 @@ test "the graphics card comes first, HEVC falls back to H.264, and no encoder at
     assert encoders_in(" A....D aac   AAC\n", .H264).is_empty()
 }
 
+test "an X11 still uses root coordinates and stays inside its monitor" {
+    let screen = geo.Rect { x: 1920, y: 120, w: 1280, h: 720 }
+    let edge = geo.Rect { x: 779, y: 419, w: 501, h: 301 }
+    assert root_region(screen, edge) == .Some(geo.Rect { x: 2699, y: 539, w: 501, h: 301 })
+    assert root_region(screen, geo.Rect { x: 0, y: 0, ..screen }) == .Some(screen)
+    assert root_region(screen, edge.offset(1, 0)).is_none()
+    assert root_region(screen, edge.offset(0, 1)).is_none()
+    assert root_region(screen, geo.Rect { x: -1, ..edge }).is_none()
+    assert root_region(screen, geo.Rect { w: 0, ..edge }).is_none()
+    assert root_region(geo.Rect { x: 32000, ..screen }, edge).is_none()
+}
+
 test "a window's frame grows by its title bar and shrinks by its shadow" {
     let r = geo.Rect { x: 100, y: 100, w: 200, h: 100 }
     let sides: Vec<u64> = [1, 2, 20, 5]

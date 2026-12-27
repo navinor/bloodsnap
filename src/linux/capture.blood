@@ -65,6 +65,15 @@ priv fn grab_into(s: Shared, from: u64, depth: i32, r: geo.Rect, pen: u64, x: i3
     true
 }
 
+/// Recheck the current monitor before reading the root. XShmGetImage uses signed 16-bit origins.
+pub fn root_region(screen: geo.Rect, area: geo.Rect) -> Option<geo.Rect> {
+    if area.is_empty() || area.x < 0 || area.y < 0 { return .None }
+    if area.w > screen.w || area.h > screen.h || area.x > screen.w - area.w || area.y > screen.h - area.h { return .None }
+    let r = area.offset(screen.x, screen.y)
+    if r.x < -32768 || r.y < -32768 || r.x > 32767 || r.y > 32767 { return .None }
+    .Some(r)
+}
+
 pub fn still(area: geo.Rect) -> u64 needs { Capturing } fails { os.Failed } {
     let d = Memory.get().x
     let out = new_image(area.w, area.h, RGB)?
@@ -194,7 +203,7 @@ pub fn start_capture(source: os.Source) -> os.Session needs { Capturing } fails 
     let w = if source is .Window(w) { w } else { 0 }
     s.live = Live { source: w, top: if w == 0 { 0 } else { top_of(d, w) }, area, redirected }
     Memory.set(s)
-    os.Session { w: area.w, h: area.h }
+    os.Session { x11: true, w: area.w, h: area.h }
 }
 
 pub fn stop_capture() needs { Capturing } {

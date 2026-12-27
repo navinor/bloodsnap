@@ -281,6 +281,47 @@ test "speakers and microphone can be chosen before a recording, wherever the bar
     }
 }
 
+test "editor motion updates the cursor without repainting until hover changes" {
+    let shot = geo.Rect { x: 100, y: 100, w: 400, h: 300 }
+    let a = App { g: os.Device { accent: 0 }, mode: .Edit, shot, panels: [ui.row([.Pen], 1.0)] }
+    let inside = geo.Point { x: 200, y: 200 }
+    track_pointer(mut a, inside)
+    assert !a.dirty && cursor(a) == .Arrow
+    track_pointer(mut a, geo.Point { x: 100, y: 100 })
+    assert !a.dirty && cursor(a) == .NwSe
+    let button = a.panels[0].buttons[0].rect
+    track_pointer(mut a, geo.Point { x: button.x, y: button.y })
+    assert a.dirty && a.hover == .Some(.Pen)
+    a.dirty = false
+    track_pointer(mut a, geo.Point { x: button.x + 1, y: button.y })
+    assert !a.dirty && cursor(a) == .Hand
+    track_pointer(mut a, inside)
+    assert a.dirty && a.hover.is_none()
+    track_pointer(mut a, geo.Point { x: 201, y: 200 })
+    assert a.dirty
+}
+
+test "selection, crop and trim drags repaint even without a hover change" {
+    let a = App { g: os.Device { accent: 0 }, mode: .Pick }
+    let p = geo.Point { x: 200, y: 200 }
+    track_pointer(mut a, p)
+    assert a.dirty
+    a.mode = .Edit
+    a.tool = .Some(.Crop)
+    a.down = .Some(p)
+    a.dirty = false
+    track_pointer(mut a, geo.Point { x: 250, y: 250 })
+    assert a.dirty
+    a.mode = .Trim
+    a.down = .None
+    a.dirty = false
+    track_pointer(mut a, p)
+    assert !a.dirty && a.pointer == p
+    a.grab = .Some(.Seek)
+    track_pointer(mut a, geo.Point { x: 210, y: 200 })
+    assert a.dirty
+}
+
 test "typing ignores unpaired surrogates and keeps valid pairs" {
     let a = App { g: os.Device { accent: 0 }, mode: .Edit, draft: .Some(.Text { at: geo.Point { x: 0, y: 0 }, text: "", color: 0 }) }
     typed(mut a, 0xdc00)
@@ -310,4 +351,51 @@ test "settings panel shrinks to fit high DPI screens and keeps the 100% layout" 
     let a = App { g: os.Device { accent: 0 }, area: geo.Rect { x: 0, y: 0, w: 1280, h: 800 }, scale: 1.0 }
     let p = settings_panel(a)
     assert p.rect == geo.Rect { x: 400, y: 66, w: 480, h: switches_end() + 126 }
+}
+
+priv fn edit_frame(a: App, fade: f32) -> Vec<u8> needs { Running, linux.Painting } fails { os.Failed } {
+    let frame = linux.new_image(a.area.w, a.area.h, linux.ARGB)?
+    defer linux.Cairo.drop_surface(frame)
+    os.Gpu.begin(a.g, frame)?
+    let drawn = try scene(a, fade)
+    os.Gpu.end(a.g)?
+    os.pass(drawn)?
+    linux.read_image(frame)
+}
+
+@tag("linux")
+test "keeping the opaque edit selection matches dimming and restoring every pixel" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { linux.Backend } {
+            let g = os.Gpu.open()?
+            let area = geo.Rect { x: 0, y: 0, w: 97, h: 73 }
+            let still = os.Gpu.texture(g, area.w, area.h)?
+            defer os.Gpu.release(still)
+            linux.write_image(still, noise(area.w, area.h))
+            let picture = os.Gpu.picture(g, still)?
+            defer os.Gpu.release(picture)
+            let a = App { g, area, picture, mode: .Edit, tool: .Some(.Pen) }
+            a.marks.push(.Box { rect: area.inset(13), color: 0xff0000 })
+            for shot in [area, area.inset(9), geo.Rect { x: 0, y: 17, w: 61, h: 56 }] {
+                a.shot = shot
+                if shot != area {
+                    a.tool = .Some(.Crop)
+                    a.down = .Some(geo.Point { x: 77, y: 63 })
+                    a.pointer = geo.Point { x: 19, y: 23 }
+                }
+                for fade in [0.0f32, 0.37, 1.0] {
+                    a.still = 0
+                    assert !can_keep_shot(a)
+                    let restored = edit_frame(a, fade)?
+                    a.still = still
+                    assert can_keep_shot(a)
+                    assert edit_frame(a, fade)? == restored
+                }
+            }
+            a.fit.x = 1.0
+            assert !can_keep_shot(a)
+            a.fit = geo.Fit { scale: 0.5, x: 0.0, y: 0.0 }
+            assert !can_keep_shot(a)
+        }
+    }
 }

@@ -254,10 +254,17 @@ priv fn is_drag(a: App, from: geo.Point) -> bool {
     (a.pointer.x - from.x).abs() > reach || (a.pointer.y - from.y).abs() > reach
 }
 
-pub fn pointer_move(mut a: App, p: geo.Point) needs { Running } {
+priv fn track_pointer(mut a: App, p: geo.Point) {
+    let previous = a.hover
     a.pointer = p
     a.hover = ui.hit(a.panels, p)
-    a.dirty = true
+    if !is_editing(a) || a.hover != previous || a.down.is_some() || a.grab.is_some() || a.sliding {
+        a.dirty = true
+    }
+}
+
+pub fn pointer_move(mut a: App, p: geo.Point) needs { Running } {
+    track_pointer(mut a, p)
     if has_movable_bar(a) && a.bar_from is .Some(from) {
         if a.bar_moving || is_drag(a, from) { move_bar(mut a, from) }
     } else if a.sliding {
