@@ -17,7 +17,7 @@ pub struct Device { win: gpu.Device = gpu.Device {}, macos: macos.Device = macos
 pub struct Surface { win: gpu.Surface = gpu.Surface {}, linux: linux.Pane = linux.Pane {}, macos: macos.Surface = macos.Surface {}, area: geo.Rect }
 
 @derive(Copy)
-pub struct Session { win: capture.Session = capture.Session {}, macos: macos.Capture = macos.Capture {}, w: i32, h: i32, hdr: bool = false }
+pub struct Session { win: capture.Session = capture.Session {}, x11: bool = false, macos: macos.Capture = macos.Capture {}, w: i32, h: i32, hdr: bool = false }
 
 @derive(Copy)
 pub struct Writer { win: video.Writer = video.Writer {}, linux: u64 = 0, macos: macos.Writer = macos.Writer {}, fps: i64 }
@@ -146,6 +146,8 @@ pub service Screen {
     /// Every monitor, the main one first.
     fn monitors() -> Vec<Monitor>
     fn still(g: Device, monitor: u64, hdr: bool) -> Still fails { Failed }
+    /// An owned SDR texture of exactly this monitor-relative area, or None to crop a full still.
+    fn still_region(g: Device, monitor: u64, area: geo.Rect) -> Option<u64> fails { Failed } { .None }
     fn windows(screen: geo.Rect) -> Vec<windows.Window>
     fn window_frame(handle: u64) -> geo.Rect
     fn title(handle: u64) -> str

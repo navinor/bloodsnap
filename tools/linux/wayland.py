@@ -482,12 +482,12 @@ def again_quietly():
     wait_until(lambda: processes() == 1)
     kept = list((HOME / ".local/share/Bloodsnap").glob("screen *"))
     check("one file keeps the permission, for this user only", len(kept) == 1 and kept[0].stat().st_mode & 0o777 == 0o600, [oct(k.stat().st_mode) for k in kept])
-    for i in range(2):
+    for command in ("--copy", "--screenshot", "--capture"):
         asked = record_region()
         check("the next recording asks nothing", not asked and bar(), bar())
         time.sleep(3.5)
-        again(("--copy", "--screenshot")[i])
-        check(f"and {('--copy', '--screenshot')[i]} stops it", trimming())
+        again(command)
+        check(f"and {command} stops it", trimming())
         keys("Escape")
         keys("Escape")
         wait_until(lambda: processes() == 1)
@@ -927,7 +927,7 @@ def custom():
     check("a plain start explains the shortcuts", wait_until(message))
     time.sleep(0.5)
     shot("start")
-    commands = said(rb"Quick copy:   ([^\n]*--copy)\nFull capture:   ([^\n]*--screenshot)").groups()
+    commands = said(rb"Quick copy:   ([^\n]*--copy)\nFull capture:   ([^\n]*--capture)").groups()
     keys("Return")
     quit_app()
     schema = "org.gnome.settings-daemon.plugins.media-keys"

@@ -119,7 +119,7 @@ pub fn rest(also: i32) needs { Eventful } {
 /// What the launcher's right-click menu and the desktop's own shortcuts ask for.
 priv fn asked(word: str) -> Option<os.Event> {
     match word {
-        "--copy" => .Some(.Shortcut { quick: true, keys: settings.Shortcut { mods: 0, key: 0 } })
+        "--copy" | "--capture" => .Some(.Shortcut { quick: word == "--copy", keys: settings.Shortcut { mods: 0, key: 0 } })
         "--screenshot" => .Some(.Tray { command: .Capture })
         "--record" => .Some(.Tray { command: .Record })
         "--settings" => .Some(.Tray { command: .Settings })
@@ -128,7 +128,13 @@ priv fn asked(word: str) -> Option<os.Event> {
     }
 }
 
-/// Another start of Bloodsnap wrote its argument to our window. A custom shortcut with `--screenshot` also has to stop a recording, which the tray's entry doesn't.
+test "custom capture shortcuts skip the launcher menu delay" {
+    assert asked("--capture") is .Some(.Shortcut { quick: false, .. })
+    assert asked("--copy") is .Some(.Shortcut { quick: true, .. })
+    assert asked("--screenshot") is .Some(.Tray { command: .Capture })
+}
+
+/// Older custom shortcuts use the launcher's `--screenshot` and must still stop a recording.
 pub fn hear_other(word: str) needs { Memory, C } {
     if word == "--screenshot" {
         let _ = C.sleep(os.MENU_FADE * 1000)
