@@ -17,7 +17,7 @@ A ~650 KB native screenshot and screen-recording app with zero Electron or runti
 On Windows, Bloodsnap freezes your screen within 1 to 6 ms of the hotkey, so menus and tooltips stay where they were when you pressed the key. Press **Print Screen** (`PrtSc`) to drag straight to your clipboard, or **Ctrl+PrtSc** to annotate or record.
 
 <p align="center">
-  <img src="docs/assets/editor.png" alt="The Bloodsnap editor: a selected region of code with a red box, an arrow and a text note, the drawing tools, color and undo on the left, and the Save and Copy buttons below" width="860">
+  <img src="docs/assets/editor.png" alt="The Bloodsnap editor: a selected region of code with a red rectangle, an arrow and a text note, the drawing tools, color, size and undo on the left, and the Save and Copy buttons below" width="860">
 </p>
 
 ### Why Bloodsnap
@@ -107,15 +107,16 @@ Bloodsnap runs in the notification area (tray). Double-click the icon to capture
 |---|---|
 | `PrtSc` | Copy a region directly to clipboard (no toolbar) |
 | `Ctrl+PrtSc` | Open the full capture bar, or stop a recording |
-| `Esc` | Close, cancel countdown, or cancel GIF export |
+| `Esc` | Deselect a shape, close, cancel countdown, or cancel GIF export |
 | `Ctrl+C` | Copy screenshot or video |
 | `Ctrl+S` | Save screenshot (PNG) or video (MP4) |
-| `Ctrl+Z` | Undo the last mark |
+| `Ctrl+Z` | Undo the last change |
+| `Delete`, `Backspace` | Delete the selected shape |
 | `Left`, `Right` | Move the caret in the text tool |
 | `Space` | Play or pause while trimming |
 | `Tab`, `Enter` | Move between buttons, press one |
 
-- **Screenshots:** Drag a region, click a window, or choose full screen. Mark up with pen, highlighter, arrow, box, blur, text, and crop. Saves to `Pictures\Screenshots`.
+- **Screenshots:** Drag a region, click a window, or choose full screen. Mark up with pen, highlighter, shapes (rectangle, oval, line, arrow), text, blur, and crop. Adjust thickness with the size slider, select a shape to move, resize, or rotate it, and press `Delete` or `Backspace` to delete it or `Esc` to deselect. Saves to `Pictures\Screenshots`.
 - **Recordings:** Click **Record**, toggle speakers and microphone right below it, then pick a region, window, or screen. After a 3-second countdown, record and stop; then trim, crop, or draw on the clip and copy or save as MP4 or GIF. Saves to `Videos\Screen Recordings`.
 - **Admin windows on Windows:** Windows blocks unmodified `PrtSc` while an elevated window (like Task Manager) is focused. Use `Ctrl+PrtSc`, or pick **Restart as administrator** from the tray menu.
 

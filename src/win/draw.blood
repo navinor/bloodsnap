@@ -33,6 +33,7 @@ pub extern service D2 {
     @indirect fn effect_image(f: u64, me: u64, image: u64, at: PointF, from: RectF, mode: u32, composite: u32)
     @indirect fn text(f: u64, me: u64, @ptr s: [u16], n: u32, format: u64, r: RectF, brush: u64, options: u32, measure: u32)
     @indirect fn transform(f: u64, me: u64, m: Matrix)
+    @indirect fn get_transform(f: u64, me: u64, mut m: Matrix)
     @indirect fn clip(f: u64, me: u64, r: RectF, mode: u32)
     @indirect fn effect_rect(f: u64, me: u64, index: u32, kind: u32, v: RectF, n: u32) -> i32
     @indirect fn begin_figure(f: u64, me: u64, move p: PointF, kind: u32)
@@ -85,6 +86,16 @@ pub fn fill_round(g: gpu.Device, r: geo.Rect, radius: f32, c: u32, a: f32) needs
     D2.fill_round(com.method(g.dc, 19), g.dc, RoundF { rect: rectf(r), rx: radius, ry: radius }, ink(g, c, a))
 }
 
+pub fn oval(g: gpu.Device, r: geo.Rect, w: f32, c: u32, a: f32) needs { Drawing } {
+    if r.is_empty() { return }
+    let e = w / 2.0
+    let cx = r.x.to_f32() + r.w.to_f32() / 2.0
+    let cy = r.y.to_f32() + r.h.to_f32() / 2.0
+    let rx = r.w.to_f32() / 2.0 + e
+    let ry = r.h.to_f32() / 2.0 + e
+    D2.ellipse(com.method(g.dc, 20), g.dc, EllipseF { x: cx, y: cy, rx, ry }, ink(g, c, a), w, 0)
+}
+
 pub fn dot(g: gpu.Device, p: PointF, radius: f32, c: u32, a: f32) needs { Drawing } {
     D2.fill_ellipse(com.method(g.dc, 21), g.dc, EllipseF { x: p.x, y: p.y, rx: radius, ry: radius }, ink(g, c, a))
 }
@@ -103,6 +114,29 @@ pub fn image(g: gpu.Device, bitmap: u64, to: RectF, from: RectF, smooth: bool) n
 
 pub fn place(g: gpu.Device, scale: f32, x: f32, y: f32) needs { Drawing } {
     D2.transform(com.method(g.dc, 30), g.dc, Matrix { a: scale, b: 0.0, c: 0.0, d: scale, x, y })
+}
+
+pub fn push_rotate(g: gpu.Device, cx: f32, cy: f32, angle: f32) -> Transform needs { Drawing } {
+    let cur = Matrix { a: 1.0, b: 0.0, c: 0.0, d: 1.0, x: 0.0, y: 0.0 }
+    D2.get_transform(com.method(g.dc, 31), g.dc, mut cur)
+    let saved = Transform { a: cur.a, b: cur.b, c: cur.c, d: cur.d, x: cur.x, y: cur.y }
+    if angle == 0.0 { return saved }
+    let co = std.f64.cos(angle.to_f64()).to_f32()
+    let si = std.f64.sin(angle.to_f64()).to_f32()
+    let rx = cx - cx * co + cy * si
+    let ry = cy - cx * si - cy * co
+    let ma = co * cur.a + si * cur.c
+    let mb = co * cur.b + si * cur.d
+    let mc = -si * cur.a + co * cur.c
+    let md = -si * cur.b + co * cur.d
+    let mx = rx * cur.a + ry * cur.c + cur.x
+    let my = rx * cur.b + ry * cur.d + cur.y
+    D2.transform(com.method(g.dc, 30), g.dc, Matrix { a: ma, b: mb, c: mc, d: md, x: mx, y: my })
+    saved
+}
+
+pub fn pop_rotate(g: gpu.Device, saved: Transform) needs { Drawing } {
+    D2.transform(com.method(g.dc, 30), g.dc, Matrix { a: saved.a, b: saved.b, c: saved.c, d: saved.d, x: saved.x, y: saved.y })
 }
 
 pub fn clip(g: gpu.Device, r: geo.Rect) needs { Drawing } { D2.clip(com.method(g.dc, 45), g.dc, rectf(r), 1) }

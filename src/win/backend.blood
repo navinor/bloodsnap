@@ -40,6 +40,7 @@ pub layer os.Draw.Windows: os.Draw needs { draw.Drawing } {
     fn clear(g: os.Device, c: u32, a: f32) { draw.clear(g.win, c, a) }
     fn fill(g: os.Device, r: geo.Rect, c: u32, a: f32) { draw.fill(g.win, r, c, a) }
     fn outline(g: os.Device, r: geo.Rect, radius: f32, w: f32, c: u32, a: f32) { draw.outline(g.win, r, radius, w, c, a) }
+    fn oval(g: os.Device, r: geo.Rect, w: f32, c: u32, a: f32) { draw.oval(g.win, r, w, c, a) }
     fn fill_round(g: os.Device, r: geo.Rect, radius: f32, c: u32, a: f32) { draw.fill_round(g.win, r, radius, c, a) }
     fn dot(g: os.Device, p: draw.PointF, radius: f32, c: u32, a: f32) { draw.dot(g.win, p, radius, c, a) }
     fn ring(g: os.Device, p: draw.PointF, radius: f32, w: f32, c: u32, a: f32) { draw.ring(g.win, p, radius, w, c, a) }
@@ -48,6 +49,8 @@ pub layer os.Draw.Windows: os.Draw needs { draw.Drawing } {
     fn image(g: os.Device, picture: u64, to: draw.RectF, from: draw.RectF, smooth: bool) { draw.image(g.win, picture, to, from, smooth) }
     fn blur(g: os.Device, picture: u64, r: geo.Rect, sigma: f32) fails { os.Failed } { draw.blur(g.win, picture, r, sigma)? }
     fn place(g: os.Device, scale: f32, x: f32, y: f32) { draw.place(g.win, scale, x, y) }
+    fn push_rotate(g: os.Device, cx: f32, cy: f32, angle: f32) -> draw.Transform { draw.push_rotate(g.win, cx, cy, angle) }
+    fn pop_rotate(g: os.Device, saved: draw.Transform) { draw.pop_rotate(g.win, saved) }
     fn clip(g: os.Device, r: geo.Rect) { draw.clip(g.win, r) }
     fn unclip(g: os.Device) { draw.unclip(g.win) }
     fn label(g: os.Device, s: str, r: geo.Rect, size: f32, weight: u32, c: u32) fails { os.Failed } { draw.label(g.win, s, r, size, weight, c)? }

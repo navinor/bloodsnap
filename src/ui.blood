@@ -10,10 +10,15 @@ pub enum Action {
     Highlighter
     Arrow
     Box
+    Shapes
+    Oval
+    Segment
     Text
     Blur
     Crop
     Color
+    Size
+    Thickness
     Ink { index: u64 }
     Undo
     Save
@@ -55,7 +60,7 @@ pub struct Button { action: Action, rect: geo.Rect }
 
 pub struct Panel { rect: geo.Rect, buttons: Vec<Button>, column: bool }
 
-pub struct Look { active: Vec<Action>, off: Vec<Action>, hover: Option<Action>, focus: Option<Action>, ink: u32, time: str, scale: f32 }
+pub struct Look { active: Vec<Action>, off: Vec<Action>, hover: Option<Action>, focus: Option<Action>, ink: u32, time: str, scale: f32, thickness: i32 = 3 }
 
 pub const INKS: [u32; 6] = [0xff5140, 0xffb900, 0x3fd07f, 0x4cc2ff, 0xffffff, 0x111111]
 pub const SURFACE: u32 = 0x1c1115
@@ -177,6 +182,22 @@ pub fn column(actions: Vec<Action>, scale: f32) -> Panel {
     Panel { rect: geo.Rect { x: 0, y: 0, w: w + 2 * pad, h: y - gap + pad }, buttons, column: true }
 }
 
+pub fn size_panel(scale: f32) -> Panel {
+    let pad = px(PAD, scale)
+    let w = px(37, scale)
+    let h = px(152, scale)
+    let btn = Button { action: .Thickness, rect: geo.Rect { x: pad, y: pad, w, h } }
+    Panel { rect: geo.Rect { x: 0, y: 0, w: w + 2 * pad, h: h + 2 * pad }, buttons: [btn], column: true }
+}
+
+pub fn thickness_at(rect: geo.Rect, y: i32, scale: f32) -> i32 {
+    let top = rect.y.to_f32() + 28.0 * scale
+    let bot = rect.bottom().to_f32() - 14.0 * scale
+    let span = std.num.max(bot - top, 1.0)
+    let t = std.num.clamp((bot - y.to_f32()) / span, 0.0, 1.0)
+    std.num.clamp(1 + (t * 19.0).round().to_i32(), 1, 20)
+}
+
 pub fn Panel.at(move p: Panel, x: i32, y: i32) -> Panel {
     for b in mut p.buttons { b.rect = b.rect.offset(x, y) }
     p.rect = p.rect.offset(x, y)
@@ -224,6 +245,15 @@ priv fn chevron(g: os.Device, tip: draw.PointF, way: f32, s: f32) needs { os.Dra
     for up in [-1.0f32, 1.0] {
         os.Draw.line(g, draw.PointF { x: tip.x - way * d / 2.0, y: tip.y + up * d }, draw.PointF { x: tip.x + way * d / 2.0, y: tip.y }, 1.5 * s, 0xdedede, 1.0)
     }
+}
+
+priv fn active_bar(g: os.Device, r: geo.Rect, column: bool, s: f32) needs { os.Draw } {
+    let bar = if column {
+        geo.Rect { x: r.x, y: r.y + (r.h - px(14, s)) / 2, w: px(3, s), h: px(14, s) }
+    } else {
+        geo.Rect { x: r.x + (r.w - px(16, s)) / 2, y: r.bottom() - px(4, s), w: px(16, s), h: px(3, s) }
+    }
+    os.Draw.fill_round(g, bar, 1.5 * s, g.accent, 1.0)
 }
 
 pub fn two(n: i64) -> str { if n < 10 { "0$n" } else { "$n" } }
@@ -328,6 +358,43 @@ priv fn button(g: os.Device, b: Button, column: bool, look: Look) needs { os.Dra
             os.Draw.fill_round(g, r, radius, 0xffffff, if hover { 0.14 } else { 0.08 })
             os.Draw.label(g, label(b.action), r, 13.0 * s, 600, if hover { 0xffffff } else { 0xe8e8e8 })?
         }
+        .Shapes | .Box | .Oval | .Segment | .Size => {
+            if active { os.Draw.fill_round(g, r, radius, 0xffffff, 0.08) } else if hover { os.Draw.fill_round(g, r, radius, 0xffffff, 0.06) }
+            let color: u32 = if look.off.contains(b.action) { 0x8a8a8a } else if active || hover { 0xffffff } else { 0xd6d6d6 }
+            let side = px(14, s)
+            let box = geo.Rect { x: r.x + (r.w - side) / 2, y: r.y + (r.h - side) / 2, w: side, h: side }
+            match b.action {
+                .Shapes => {
+                    let d = px(10, s)
+                    let oval = geo.Rect { x: (mid.x - 7.0 * s).round().to_i32(), y: (mid.y - 7.0 * s).round().to_i32(), w: d, h: d }
+                    let square = geo.Rect { x: (mid.x - 1.5 * s).round().to_i32(), y: (mid.y - 1.5 * s).round().to_i32(), w: d, h: d }
+                    os.Draw.oval(g, oval, 1.5 * s, color, 1.0)
+                    os.Draw.outline(g, square, 1.5 * s, 1.5 * s, color, 1.0)
+                }
+                .Box => os.Draw.outline(g, box, 1.5 * s, 1.5 * s, color, 1.0)
+                .Oval => os.Draw.oval(g, box, 1.5 * s, color, 1.0)
+                .Segment => os.Draw.line(g, draw.PointF { x: mid.x - 6.0 * s, y: mid.y - 6.0 * s }, draw.PointF { x: mid.x + 6.0 * s, y: mid.y + 6.0 * s }, 1.8 * s, color, 1.0)
+                .Size => {
+                    let t = std.num.clamp(look.thickness, 1, 20).to_f32()
+                    let rad = (2.0 + (t - 1.0) * 5.0 / 19.0) * s
+                    os.Draw.dot(g, mid, rad, color, 1.0)
+                    os.Draw.ring(g, mid, 8.5 * s, 1.2 * s, color, 0.35)
+                }
+                _ => {}
+            }
+            if active { active_bar(g, r, column, s) }
+        }
+        .Thickness => {
+            let top = r.y.to_f32() + 28.0 * s
+            let bot = r.bottom().to_f32() - 14.0 * s
+            os.Draw.label(g, "${look.thickness}", geo.Rect { x: r.x, y: r.y + px(2, s), w: r.w, h: px(20, s) }, 12.0 * s, 600, 0xf2f2f2)?
+            os.Draw.line(g, draw.PointF { x: mid.x, y: top }, draw.PointF { x: mid.x, y: bot }, 4.0 * s, 0xffffff, 0.2)
+            let frac = (std.num.clamp(look.thickness, 1, 20) - 1).to_f32() / 19.0
+            let ky = bot - frac * (bot - top)
+            os.Draw.line(g, draw.PointF { x: mid.x, y: ky }, draw.PointF { x: mid.x, y: bot }, 4.0 * s, g.accent, 1.0)
+            os.Draw.dot(g, draw.PointF { x: mid.x, y: ky }, 6.5 * s, 0xffffff, 1.0)
+            os.Draw.dot(g, draw.PointF { x: mid.x, y: ky }, 4.0 * s, g.accent, 1.0)
+        }
         _ => {
             if active { os.Draw.fill_round(g, r, radius, 0xffffff, 0.08) } else if hover { os.Draw.fill_round(g, r, radius, 0xffffff, 0.06) }
             let color: u32 = if look.off.contains(b.action) { 0x8a8a8a } else if active || hover { 0xffffff } else { 0xd6d6d6 }
@@ -342,14 +409,7 @@ priv fn button(g: os.Device, b: Button, column: bool, look: Look) needs { os.Dra
                 let d = 8.0 * s
                 os.Draw.line(g, draw.PointF { x: mid.x - d, y: mid.y - d }, draw.PointF { x: mid.x + d, y: mid.y + d }, 1.5 * s, RED, 1.0)
             }
-            if active {
-                let bar = if column {
-                    geo.Rect { x: r.x, y: r.y + (r.h - px(14, s)) / 2, w: px(3, s), h: px(14, s) }
-                } else {
-                    geo.Rect { x: r.x + (r.w - px(16, s)) / 2, y: r.bottom() - px(4, s), w: px(16, s), h: px(3, s) }
-                }
-                os.Draw.fill_round(g, bar, 1.5 * s, g.accent, 1.0)
-            }
+            if active { active_bar(g, r, column, s) }
         }
     }
     if look.focus == .Some(b.action) { os.Draw.outline(g, r.inset(1), radius, 2.0 * s, 0xffffff, 1.0) }

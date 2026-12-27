@@ -111,6 +111,8 @@ pub service Draw {
     fn clear(g: Device, c: u32, a: f32)
     fn fill(g: Device, r: geo.Rect, c: u32, a: f32)
     fn outline(g: Device, r: geo.Rect, radius: f32, w: f32, c: u32, a: f32)
+    /// Strokes an ellipse outside `r` (expanded by `w / 2`, matching `outline`).
+    fn oval(g: Device, r: geo.Rect, w: f32, c: u32, a: f32)
     fn fill_round(g: Device, r: geo.Rect, radius: f32, c: u32, a: f32)
     fn dot(g: Device, p: draw.PointF, radius: f32, c: u32, a: f32)
     fn ring(g: Device, p: draw.PointF, radius: f32, w: f32, c: u32, a: f32)
@@ -119,6 +121,10 @@ pub service Draw {
     fn image(g: Device, picture: u64, to: draw.RectF, from: draw.RectF, smooth: bool)
     fn blur(g: Device, picture: u64, r: geo.Rect, sigma: f32) fails { Failed }
     fn place(g: Device, scale: f32, x: f32, y: f32)
+    /// Pushes a clockwise rotation of `angle` radians around `(cx, cy)` and returns the previous transform.
+    fn push_rotate(g: Device, cx: f32, cy: f32, angle: f32) -> draw.Transform
+    /// Restores the transform returned by `push_rotate`.
+    fn pop_rotate(g: Device, saved: draw.Transform)
     fn clip(g: Device, r: geo.Rect)
     fn unclip(g: Device)
     fn label(g: Device, s: str, r: geo.Rect, size: f32, weight: u32, c: u32) fails { Failed }

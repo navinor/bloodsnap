@@ -10,6 +10,34 @@ priv fn plain(w: i32, h: i32, color: u32) -> u64 needs { Painting } fails { os.F
 
 priv fn red_at(pixels: Vec<u8>, w: u64, x: u64, y: u64) -> u8 { pixels[(y * w + x) * 4 + 2] }
 
+priv fn box_frame(g: os.Device, rect: geo.Rect, angle: f32) -> Vec<u8> needs { Backend, std.Unsafe } fails { os.Failed } {
+    let target = new_image(200, 180, ARGB)?
+    defer Cairo.drop_surface(target)
+    os.Gpu.begin(g, target)?
+    os.Draw.clear(g, 0x101820, 1.0)
+    os.Draw.place(g, 1.0, 20.0, 30.0)
+    let saved = os.Draw.push_rotate(g, 90.0, 80.0, angle)
+    os.Draw.outline(g, rect, 0.0, 4.0, 0xffffff, 1.0)
+    os.Draw.pop_rotate(g, saved)
+    os.Draw.place(g, 1.0, 0.0, 0.0)
+    os.Gpu.end(g)?
+    read_image(target)
+}
+
+@tag("linux")
+test "a 90 degree rotated box renders like the swapped box under place" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { Backend } {
+            let g = os.Gpu.open()?
+            let rotated = box_frame(g, geo.Rect { x: 50, y: 65, w: 80, h: 30 }, 1.5707964)?
+            let swapped = box_frame(g, geo.Rect { x: 75, y: 40, w: 30, h: 80 }, 0.0)?
+            assert rotated == swapped
+            assert rotated[(68 * 200 + 110) * 4] > 200
+            assert rotated[(110 * 200 + 110) * 4] < 40
+        }
+    }
+}
+
 @tag("linux")
 test "the magnifier in a screen corner shows nothing past the edge, and doesn't stretch the rest" {
     provide { std.Unsafe } {
@@ -66,11 +94,11 @@ test "a trimmed export keeps picture and sound together and has every frame" {
             make_clip(from)?
             let g = os.Gpu.open()?
             let shot = geo.Rect { x: 11, y: 13, w: 200, h: 100 }
-            let list: Vec<marks.Mark> = [.Crop(geo.Rect { x: 0, y: 0, w: 320, h: 240 })]
+            let list: Vec<marks.Mark> = []
             let job = clip.begin_export_configured(g, from, to, clip.Range { start: 90, end: 210, count: 240 }, shot, settings.Values {}, list)?
             assert job.reader.w == shot.w && job.reader.h == shot.h
-            list.push(.Blur(shot))
-            assert job.list.len() == 1
+            list.push(.Blur { rect: shot })
+            assert job.list.is_empty()
             while !job.step(g, 1.0)? {}
             let r = os.Video.open(g, to)?
             assert r.w == 200 && r.h == 100 && r.fps == 60
@@ -232,7 +260,7 @@ test "an MP4 export paints the frozen marks even after the caller clears them" {
             defer os.Gpu.close(g)
             let shot = geo.Rect { x: 11, y: 13, w: 200, h: 100 }
             let points: Vec<geo.Point> = [geo.Point { x: 40, y: 60 }, geo.Point { x: 160, y: 60 }]
-            let list: Vec<marks.Mark> = [.Stroke { points, color: 0xffffff, highlight: false }]
+            let list: Vec<marks.Mark> = [.Stroke { points, color: 0xffffff, highlight: false, width: 3.0 }]
             let job = clip.begin_export_configured(g, from, to, clip.Range { start: 0, end: 3, count: 240 }, shot, settings.Values {}, list)?
             list.clear()
             assert job.reader.w == 320 && job.reader.h == 240 && job.area == shot

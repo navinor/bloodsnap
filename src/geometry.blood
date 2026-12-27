@@ -103,6 +103,23 @@ pub fn grips(r: Rect) -> [(Grip, Point); 8] {
     ]
 }
 
+pub fn grip_point(r: Rect, g: Grip) -> Point {
+    let cx = r.x + r.w / 2
+    let cy = r.y + r.h / 2
+    let rx = r.right() - 1
+    let by = r.bottom() - 1
+    match g {
+        .N => Point { x: cx, y: r.y },
+        .S => Point { x: cx, y: by },
+        .W => Point { x: r.x, y: cy },
+        .E => Point { x: rx, y: cy },
+        .NW => Point { x: r.x, y: r.y },
+        .NE => Point { x: rx, y: r.y },
+        .SW => Point { x: r.x, y: by },
+        .SE => Point { x: rx, y: by },
+    }
+}
+
 pub fn grip_at(r: Rect, p: Point, reach: i32) -> Option<Grip> {
     for g in grips(r) {
         if (g.1.x - p.x).abs() <= reach && (g.1.y - p.y).abs() <= reach { return .Some(g.0) }
@@ -143,4 +160,84 @@ pub fn Fit.to_view(f: Fit, r: Rect) -> Rect {
         w: (r.w.to_f32() * f.scale).to_i32(),
         h: (r.h.to_f32() * f.scale).to_i32(),
     }
+}
+
+pub fn Fit.to_view_point(f: Fit, p: draw.PointF) -> draw.PointF {
+    draw.PointF { x: p.x * f.scale + f.x, y: p.y * f.scale + f.y }
+}
+
+pub fn rect_center(r: Rect) -> draw.PointF {
+    draw.PointF { x: r.x.to_f32() + r.w.to_f32() / 2.0, y: r.y.to_f32() + r.h.to_f32() / 2.0 }
+}
+
+pub fn rotate_point(p: draw.PointF, center: draw.PointF, angle: f32) -> draw.PointF {
+    let c = std.f64.cos(angle.to_f64())
+    let s = std.f64.sin(angle.to_f64())
+    let dx = (p.x - center.x).to_f64()
+    let dy = (p.y - center.y).to_f64()
+    draw.PointF {
+        x: (center.x.to_f64() + dx * c - dy * s).to_f32(),
+        y: (center.y.to_f64() + dx * s + dy * c).to_f32(),
+    }
+}
+
+pub fn dist_to_segment(p: draw.PointF, a: draw.PointF, b: draw.PointF) -> f32 {
+    let px = p.x.to_f64()
+    let py = p.y.to_f64()
+    let ax = a.x.to_f64()
+    let ay = a.y.to_f64()
+    let abx = b.x.to_f64() - ax
+    let aby = b.y.to_f64() - ay
+    let len2 = abx * abx + aby * aby
+    let t = if len2 == 0.0 {
+        0.0
+    } else {
+        std.num.clamp(((px - ax) * abx + (py - ay) * aby) / len2, 0.0, 1.0)
+    }
+    let dx = px - (ax + t * abx)
+    let dy = py - (ay + t * aby)
+    std.f64.sqrt(dx * dx + dy * dy).to_f32()
+}
+
+pub fn resize_unclamped(r: Rect, g: Grip, p: Point, min_w: i32, min_h: i32) -> Rect {
+    let x1 = r.x
+    let x2 = r.right()
+    let y1 = r.y
+    let y2 = r.bottom()
+    if g is .NW | .W | .SW { x1 = std.num.min(p.x, x2 - min_w) }
+    if g is .NE | .E | .SE { x2 = std.num.max(p.x + 1, x1 + min_w) }
+    if g is .NW | .N | .NE { y1 = std.num.min(p.y, y2 - min_h) }
+    if g is .SW | .S | .SE { y2 = std.num.max(p.y + 1, y1 + min_h) }
+    Rect { x: x1, y: y1, w: x2 - x1, h: y2 - y1 }
+}
+
+pub fn resize_rotated(r: Rect, angle: f32, g: Grip, p: Point, min_w: i32, min_h: i32) -> Rect {
+    if angle == 0.0 { return resize_unclamped(r, g, p, min_w, min_h) }
+    let c0 = rect_center(r)
+    let local_f = rotate_point(draw.PointF { x: p.x.to_f32(), y: p.y.to_f32() }, c0, -angle)
+    let local_p = Point { x: local_f.x.round().to_i32(), y: local_f.y.round().to_i32() }
+    let r1 = resize_unclamped(r, g, local_p, min_w, min_h)
+    let c1 = rect_center(r1)
+    let c_world = rotate_point(c1, c0, angle)
+    r1.offset((c_world.x - c1.x).round().to_i32(), (c_world.y - c1.y).round().to_i32())
+}
+
+pub fn snap_angle(angle: f32) -> f32 {
+    let a = angle.to_f64() % std.f64.TAU
+    let nearest = std.f64.round(a / std.f64.HALF_PI) * std.f64.HALF_PI
+    let out = if std.f64.abs(a - nearest) <= 0.05235987756 { nearest } else { a }
+    let out = if out > std.f64.PI + 0.000001 {
+        out - std.f64.TAU
+    } else if out < -std.f64.PI - 0.000001 {
+        out + std.f64.TAU
+    } else {
+        out
+    }
+    if out == 0.0 { return 0.0 }
+    out.to_f32()
+}
+
+pub fn raw_angle_from(center: draw.PointF, p: draw.PointF) -> f32 {
+    let a = std.f64.atan2((p.y - center.y).to_f64(), (p.x - center.x).to_f64()) + 1.5707963267948966
+    a.to_f32()
 }

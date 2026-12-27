@@ -230,13 +230,16 @@ def editor():
     keys("Escape")
     keys("ctrl+Print")
     drag(300, 200, 899, 599)
-    tools = {"pen": 220, "highlighter": 253, "arrow": 286, "box": 319, "text": 352, "blur": 385, "crop": 418}
+    tools = {"pen": 220, "highlighter": 253, "shapes": 286, "text": 319, "blur": 352, "crop": 385}
     left = 270
     clean = clipboard_png("05-clean")
     check("the editor copies on its own", difference(crop(before, 300, 200, 600, 400), clean) == 0)
-    areas = {"pen": (340, 230, 440, 280), "highlighter": (480, 230, 600, 280), "arrow": (640, 230, 740, 300), "box": (340, 330, 440, 400), "blur": (640, 340, 800, 420)}
+    areas = {"pen": (340, 230, 440, 280), "highlighter": (480, 230, 600, 280), "box": (340, 330, 440, 400), "blur": (640, 340, 800, 420), "arrow": (640, 230, 740, 300)}
     for name, (x, y, x2, y2) in areas.items():
-        click(left, tools[name])
+        click(left, tools.get(name, tools["shapes"]))
+        if name == "arrow":
+            keys("shift+Tab")
+            keys("Return")
         drag(x, y, x2, y2)
         clear_clipboard()
     click(left, tools["text"])
@@ -630,9 +633,13 @@ def trim():
     click(243, y)
     drag(267, y, 344, y)
     drag(581, y, 504, y)
-    click(309, 193 + 33 * 3)
+    # In the shapes bar, Shift+Tab lands on Arrow, the last shape; four Shift+Tabs reaches Box.
+    click(309, 193 + 33 * 2)
+    for _ in range(4):
+        keys("shift+Tab")
+    keys("Return")
     drag(400, 230, 500, 300)
-    click(309, 193 + 33 * 6)
+    click(309, 193 + 33 * 5)
     drag(360, 200, 759, 499)
     time.sleep(0.6)
     shot("24-trimmed")

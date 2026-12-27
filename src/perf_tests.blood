@@ -30,6 +30,7 @@ priv layer os.Draw.PerfCount: os.Draw needs { PerfCount } {
         if c == DIM { PerfCount.add_dim_pixels(r.w.to_i64() * r.h.to_i64()) }
     }
     fn outline(g: os.Device, r: geo.Rect, radius: f32, w: f32, c: u32, a: f32) { }
+    fn oval(g: os.Device, r: geo.Rect, w: f32, c: u32, a: f32) { }
     fn fill_round(g: os.Device, r: geo.Rect, radius: f32, c: u32, a: f32) { }
     fn dot(g: os.Device, p: draw.PointF, radius: f32, c: u32, a: f32) { }
     fn ring(g: os.Device, p: draw.PointF, radius: f32, w: f32, c: u32, a: f32) { }
@@ -38,6 +39,8 @@ priv layer os.Draw.PerfCount: os.Draw needs { PerfCount } {
     fn image(g: os.Device, picture: u64, to: draw.RectF, from: draw.RectF, smooth: bool) { PerfCount.add_image() }
     fn blur(g: os.Device, picture: u64, r: geo.Rect, sigma: f32) fails { os.Failed } { }
     fn place(g: os.Device, scale: f32, x: f32, y: f32) { }
+    fn push_rotate(g: os.Device, cx: f32, cy: f32, angle: f32) -> draw.Transform { draw.Transform {} }
+    fn pop_rotate(g: os.Device, saved: draw.Transform) { }
     fn clip(g: os.Device, r: geo.Rect) { }
     fn unclip(g: os.Device) { }
     fn label(g: os.Device, s: str, r: geo.Rect, size: f32, weight: u32, c: u32) fails { os.Failed } { }

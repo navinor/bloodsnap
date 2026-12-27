@@ -9,20 +9,22 @@ ink="255 81 64 20"
 scene=$!
 start_app
 
-# The tools next to a shot of the test window: pen, highlighter, arrow, box, text, blur, crop, color, undo.
+# The tools next to a shot of the test window: pen, highlighter, shapes, text, blur, crop, color, size, undo.
 drive key 19 cmd shift
 drive await
 drive click 300 270
 sleep 0.4
 drive click 69 139; drive drag 120 140 240 180
 drive click 69 172; drive drag 120 220 280 220
-drive click 69 205; drive drag 320 150 460 240
-drive click 69 381
+drive click 69 348
 step 1-colors 0.3
-drive click 69 381
-drive click 69 238; drive drag 120 300 220 380
-drive click 69 304; drive drag 260 230 340 310
-drive click 69 271; drive click 330 330; drive type "Hello é"
+drive click 69 348
+# Esc closes the shapes bar, which otherwise covers the start of the box.
+drive click 69 205; drive key 53; drive drag 120 300 220 380
+drive click 69 271; drive drag 260 230 340 310
+# Shift+Tab chooses Arrow, the last button in the shapes bar.
+drive click 69 205; drive key 48 shift; drive key 36; drive drag 320 150 460 240
+drive click 69 238; drive click 330 330; drive type "Hello é"
 step 2-all-tools
 shot=$out/2-all-tools.png
 pixels "the pen" "$shot" 115 135 130 50 $ink 200 400
@@ -34,7 +36,7 @@ pixels "pure colors in the middle of the blur" "$shot" 290 260 20 20 255 255 255
 drive key 6 cmd
 step 3-undone
 pixels "the text after undo" "$out/3-undone.png" 325 325 80 40 $ink 0 0
-drive click 69 337; drive drag 110 130 480 400
+drive click 69 304; drive drag 110 130 480 400
 step 4-cropped
 drive key 1 cmd
 sleep 1
@@ -129,7 +131,10 @@ cp "$support/temp"/Recording*.mp4 "$out/whole.mp4" || fail "there is no recordin
 recorded "the whole clip" "$out/whole.mp4" 400x300
 whole=$length
 drive drag 138 538 216 538
-drive click 281 326; drive drag 400 260 600 420
+# In the shapes bar, Shift+Tab lands on Arrow, the last shape; four Shift+Tabs reaches Box.
+drive click 281 293
+drive key 48 shift; drive key 48 shift; drive key 48 shift; drive key 48 shift; drive key 36
+drive drag 400 260 600 420
 step 9-trimmed
 drive click 754 538
 sleep 8

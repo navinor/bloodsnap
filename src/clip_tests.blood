@@ -8,11 +8,12 @@ test "MP4 crop eligibility requires an unpainted, smaller area inside the frame"
     let full = geo.Rect { x: 0, y: 0, w: 320, h: 240 }
     let shot = geo.Rect { x: 11, y: 13, w: 200, h: 100 }
     assert can_crop(320, 240, shot, [])
-    assert can_crop(320, 240, shot, [.Crop(full)])
     assert !can_crop(320, 240, full, [])
     assert !can_crop(320, 240, geo.Rect { w: 0, ..shot }, [])
     assert !can_crop(320, 240, shot.offset(120, 0), [])
-    assert !can_crop(320, 240, shot, [.Crop(full), .Blur(shot)])
+    assert !can_crop(320, 240, shot, [.Blur { rect: shot }])
+    assert !can_crop(320, 240, shot, [.Oval { rect: shot, color: 0xff0000, width: 3.0, angle: 0.0 }])
+    assert !can_crop(320, 240, shot, [.Segment { from: geo.Point { x: 0, y: 0 }, to: geo.Point { x: 10, y: 10 }, color: 0xff0000, width: 3.0 }])
 }
 
 test "trim handles cannot cross or leave the clip" {

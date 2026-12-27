@@ -148,6 +148,7 @@ Works on the target of `Gpu.begin` or `Overlay.begin`. Sizes are in pixels befor
 | `fill(g, r, c, a)` | |
 | `fill_round(g, r, radius, c, a)` | |
 | `outline(g, r, radius, w, c, a)` | A line of width `w` just outside `r`. `radius` is that of `r` itself, and 0 means square corners. |
+| `oval(g, r, w, c, a)` | An ellipse of width `w` just outside `r`, expanded by `w / 2` like `outline`. |
 | `dot(g, p, radius, c, a)` | A filled circle. |
 | `ring(g, p, radius, w, c, a)` | A circle's outline, centered on the radius. |
 | `line(g, a, b, w, c, alpha)` | Round ends. |
@@ -155,6 +156,8 @@ Works on the target of `Gpu.begin` or `Overlay.begin`. Sizes are in pixels befor
 | `image(g, picture, to, from, smooth)` | Draws `from` in the picture over `to`. `smooth` is linear filtering, otherwise nearest pixel. At the same size, every pixel must stay exact. `from` can reach past the picture, as with the magnifier at a screen edge. Draw nothing there, and don't stretch the rest. |
 | `blur(g, picture, r, sigma)` | A Gaussian blur of `r` in the picture, drawn on `r`. Repeat the edge pixels, so nothing from outside `r` leaks in and the edge stays hard. `r` is in picture pixels and can reach past the picture. Like all drawing, the result follows `place` and `clip`. |
 | `place(g, scale, x, y)` | Replaces the transform: scale first, then move by `x, y`. Shared code sets it back to `1, 0, 0` before `end`. |
+| `push_rotate(g, cx, cy, angle) -> draw.Transform` | Adds a clockwise rotation of `angle` radians around `cx, cy` to the current transform, and returns the transform before it. |
+| `pop_rotate(g, saved)` | Restores the transform returned by `push_rotate`. |
 | `clip(g, r)`, `unclip(g)` | One level. `r` follows the current transform. |
 | `label(g, s, r, size, weight, c)` | One line, centered both ways in `r`. `size` is the font size in pixels, `weight` is 100 to 900. |
 | `caption(g, s, r, size, weight, c)` | One line, at the left of `r`, centered vertically. |
