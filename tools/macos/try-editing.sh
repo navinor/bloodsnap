@@ -77,7 +77,7 @@ grep -q "microphone_id=." "$settings" || fail "the chosen microphone was not sav
 # The speakers and the microphone are the same device. At 200 % a short sound gets louder and louder, but only while the page plays it.
 pop() { afplay /System/Library/Sounds/Pop.aiff; }
 loudest() { step "$1"; pixels "the red end of the level in $1" "$out/$1.png" 720 460 12 12 255 59 48 40 "$2" "$3"; }
-drive click 732 412
+drive click 730 412
 pop
 sleep 3
 loudest 5-not-played 0 0

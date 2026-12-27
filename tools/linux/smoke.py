@@ -775,7 +775,7 @@ def microphone():
     sh("pacmd", "kill-sink-input", *ours)
     time.sleep(1)
     listen()
-    check("it goes on after the speakers went away", len(ours) == 1 and ours[0] not in text("pactl", "list", "short", "sink-inputs").split() and only(heard(room), 0, 2), f"{ours} {heard(room)} dB")
+    check("it goes on after the speakers went away", len(ours) == 1 and ours[0] not in [line.split()[0] for line in text("pactl", "list", "short", "sink-inputs").splitlines()] and only(heard(room), 0, 2), f"{ours} {heard(room)} dB")
     click(640, 431)
     time.sleep(0.5)
     listen()
