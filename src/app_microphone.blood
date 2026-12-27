@@ -112,7 +112,10 @@ pub fn page_tick(mut a: App) -> u32 needs { Running } {
         a.dirty = true
     }
     a.page = .Some(p)
-    if is_lost { layout(mut a) }
+    if is_lost {
+        a.focus = .None
+        layout(mut a)
+    }
     HEAR_EVERY
 }
 
