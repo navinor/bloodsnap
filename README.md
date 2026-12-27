@@ -12,7 +12,7 @@
   <a href="#install">Install</a> · <a href="#use">Use</a> · <a href="#command-line">Command line</a> · <a href="#settings">Settings</a> · <a href="#how-it-works">How it works</a> · <a href="#build">Build</a>
 </p>
 
-**Bloodsnap is quick.** On Windows, it grabs your screen within a few milliseconds of the key press, so you get the moment you meant to catch. The app is about 600 KB.
+**Bloodsnap is quick.** On Windows, it grabs your screen within a few milliseconds of the key press, so you get the moment you meant to catch. The app is about 650 KB.
 
 Press **Print Screen** (`PrtSc`), drag, and the picture is on your clipboard. Press **Ctrl+PrtSc** to mark it up, or to record that part of the screen as an MP4 or GIF.
 
@@ -111,6 +111,7 @@ Bloodsnap lives in the notification area. If you can't see it, look in the hidde
 | `Ctrl+C` | Copy the screenshot or video |
 | `Ctrl+S` | Save the screenshot as PNG, or the video as MP4 |
 | `Ctrl+Z` | Undo the last mark |
+| `Left`, `Right` | Move the caret in the text tool |
 | `Space` | Play or pause while trimming |
 | `Tab`, `Enter` | Move between buttons, press one |
 

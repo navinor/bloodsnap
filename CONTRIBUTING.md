@@ -45,10 +45,10 @@ To run the tests of your system too, leave out its `--skip-tag`. `displays` need
 
 The scripts that drive the real app stay away from your desktop:
 
-- **Linux:** `tools/linux/smoke.sh` uses virtual desktops.
+- **Linux:** `tools/linux/smoke.sh` uses virtual X11 desktops, and `tools/linux/wayland.sh` runs GNOME on Wayland in a container.
 - **macOS:** `tools/macos/try-*.sh` only run on GitHub's machines, because they empty folders and the clipboard.
 
-CI runs all of this for each pull request.
+Pull requests skip workflows for platforms they cannot affect and run a short smoke shard on macOS 15. Every workflow and shard runs on `master`.
 
 ## Pull requests
 
