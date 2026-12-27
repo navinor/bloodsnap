@@ -81,7 +81,7 @@ drive click 634 124
 pop
 sleep 3
 loudest 5-not-played 0 0
-drive click 702 357
+drive click 702 557
 pop
 sleep 3
 loudest 5-played 60 144
@@ -93,10 +93,10 @@ sleep 2
 pop
 sleep 3
 loudest 5-speakers-again 60 144
-drive click 702 357
+drive click 702 557
 sleep 3
 loudest 5-played-no-more 0 0
-drive click 634 226
+drive click 634 326
 drive key 53
 step 5-settings-again
 drive click 582 614

@@ -17,6 +17,7 @@ pub struct MicrophonePage {
 
 const DEVICES: u64 = 10
 const CHANNEL_X: i32 = 320
+const PAGE_H: i32 = 520
 const HEAR_EVERY: u32 = 10
 const PAINT_EVERY: i64 = 400_000
 /// Half a second. Sound that comes later than this, such as after the computer slept, is dropped.
@@ -193,10 +194,10 @@ pub fn microphone_panel(a: App, list: Vec<os.Microphone>) -> ui.Panel {
     let w = ui.px(PANEL_W, s)
     let n = std.num.min(list.len() + 1, DEVICES).to_i32()
     let top = if a.picture == 0 { 0 } else { ui.px(66, s) }
-    let h = std.num.min(ui.px(std.num.max(224, 120 + 40 * n), s), a.area.h - top - ui.px(8, s))
+    let h = std.num.min(ui.px(PAGE_H, s), a.area.h - top - ui.px(8, s))
     let left = ui.px(20, s)
     let split = ui.px(CHANNEL_X, s)
-    let row = std.num.min(ui.px(52, s), (h - ui.px(120, s)) / n)
+    let row = std.num.min(ui.px(40, s), (h - ui.px(120, s)) / n)
     let gap = std.num.min(ui.px(4, s), row / 10)
     let buttons: Vec<ui.Button> = [
         ui.Button { action: .Back, rect: geo.Rect { x: ui.px(12, s), y: ui.px(13, s), w: ui.px(32, s), h: ui.px(32, s) } },
