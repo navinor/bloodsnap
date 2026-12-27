@@ -50,9 +50,9 @@ test "a recording needs a length of 1 to 600 whole seconds and 48 x 48 pixels" {
 test "sound is off until it is asked for, and a wrong sound option is refused" {
     let plain = parse(["record", "--seconds", "1"])?
     assert !plain.sound && plain.microphone.is_empty()
-    let both = parse(["record", "--sound", "--seconds", "1", "--microphone", "USB (2)", "--volume", "250"])?
-    assert both.sound && both.microphone == "USB (2)" && both.volume == .Some(250)
-    for bad in ["-1", "401", "loud", ""] { assert refusal(["record", "--seconds", "1", "--microphone", "default", "--volume", bad.clone()]).contains("--volume") }
+    let both = parse(["record", "--sound", "--seconds", "1", "--microphone", "USB (2)", "--volume", "150"])?
+    assert both.sound && both.microphone == "USB (2)" && both.volume == .Some(150)
+    for bad in ["-1", "201", "loud", ""] { assert refusal(["record", "--seconds", "1", "--microphone", "default", "--volume", bad.clone()]).contains("--volume") }
     assert refusal(["record", "--seconds", "1", "--volume", "60"]).contains("--microphone")
     assert refusal(["record", "--seconds", "1", "--microphone", ""]).contains("--microphone")
     assert refusal(["record", "--seconds", "1", "--sound", "-o", "a.gif"]).contains("GIF")

@@ -30,7 +30,7 @@ pub struct Values {
     full_key: Shortcut = default_key(false)
 }
 
-pub const MAX_VOLUME: i32 = 400
+pub const MAX_VOLUME: i32 = 200
 pub const ALT: u32 = 1
 pub const CTRL: u32 = 2
 pub const SHIFT: u32 = 4

@@ -711,9 +711,9 @@ def heard(path):
 
 
 def level(picture):
-    """How much of the level's bar is lit, which is 440 pixels wide."""
+    """How much of the level is lit. It has 44 steps of 8 pixels, 10 pixels apart."""
     bright = text("convert", crop(picture, 420, 394, 440, 1), "-colorspace", "gray", "-threshold", "35%", "-format", "%[fx:mean]", "info:")
-    return float(bright)
+    return float(bright) * 10 / 8
 
 
 def note(name):
@@ -735,7 +735,7 @@ def silence(path):
 
 def microphone():
     """The microphone page, and what the app and bsnap record with its choice. The speakers play 440 Hz, Desk hears 1000 and Headset 2500.
-    The slider is 440 pixels wide from x 420, for 0 to 400 %."""
+    The slider is 440 pixels wide from x 420, for 0 to 200 %."""
     if not sound_on():
         check("there is a sound server", False)
         return
@@ -748,16 +748,16 @@ def microphone():
     click(640, 276)
     drag(530, 340, 750, 380)
     kept = file.read_text()
-    check("clicks choose the start and the device, and a drag the volume", all(line in kept for line in ("microphone=on\n", "microphone_id=headset\n", "microphone_volume=300\n")), kept)
+    check("clicks choose the start and the device, and a drag the volume", all(line in kept for line in ("microphone=on\n", "microphone_id=headset\n", "microphone_volume=150\n")), kept)
     time.sleep(0.5)
     lit = level(shot("31-headset"))
-    check("the level shows the tone, 11.7 dB below the loudest", abs(lit - 0.81) < 0.04, f"{lit:.2f} of the bar")
+    check("the level shows the tone, 17.7 dB below the loudest", abs(lit - 0.71) < 0.04, f"{lit:.2f} of the bar")
     click(420, 340)
     time.sleep(2)
     check("without volume the level falls to nothing", level(shot("33-no-volume")) < 0.02, level(OUT / "33-no-volume.png"))
     click(858, 340)
     quiet = note("33-loud")
-    start("ffmpeg", "-loglevel", "quiet", "-re", "-f", "lavfi", "-i", "sine=frequency=2500:duration=300,volume=4", "-ac", "2", "-f", "pulse", "-device", "attic", "loud")
+    start("ffmpeg", "-loglevel", "quiet", "-re", "-f", "lavfi", "-i", "sine=frequency=2500:duration=300,volume=8", "-ac", "2", "-f", "pulse", "-device", "attic", "loud")
     check("a volume that cuts the sound off is called too loud", quiet == 0 and wait_until(lambda: note("34-too-loud") > 300, 10), f"{quiet} {note('34-too-loud')} lit pixels")
     running.pop().kill()
     click(750, 340)
@@ -768,7 +768,7 @@ def microphone():
         sh("ffmpeg", "-loglevel", "error", "-y", "-f", "pulse", "-i", "speakers.monitor", "-t", "2", room)
     listen()
     shot("35-listening")
-    check("Listen plays the chosen microphone through the speakers, without gaps", only(heard(room), 0, 2) and heard(room)[2] > -15.7 and not silence(room), f"{heard(room)} dB, silent {silence(room)}")
+    check("Listen plays the chosen microphone through the speakers, without gaps", only(heard(room), 0, 2) and heard(room)[2] > -21.7 and not silence(room), f"{heard(room)} dB, silent {silence(room)}")
     click(640, 431)
     time.sleep(0.5)
     listen()

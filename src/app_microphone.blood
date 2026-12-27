@@ -23,6 +23,7 @@ const PAINT_EVERY: i64 = 400_000
 const QUIETEST: f32 = -60.0
 const FALL_A_SECOND: f32 = 40.0
 const LOUDEST: i32 = 32767
+const STEPS: i32 = 44
 
 pub fn open_page(mut a: App) needs { Running } {
     a.page = .Some(MicrophonePage { list: os.Audio.microphones() })
@@ -108,10 +109,31 @@ pub fn level_of(peak: i32) -> f32 {
     std.num.max((20.0 * std.f64.log10(peak.to_f64() / LOUDEST.to_f64())).to_f32(), QUIETEST)
 }
 
+/// Blue is quiet, green is good, yellow is loud, and red is just below the loudest possible sound.
+pub fn level_color(level: f32) -> u32 {
+    let stops: [(f32, u32); 4] = [(QUIETEST, 0x3b82f6), (-30.0, 0x3fd07f), (-10.0, 0xffd23f), (-3.0, 0xff3b30)]
+    for i in 1u64..4 {
+        let (low, a) = stops[i - 1]
+        let (high, b) = stops[i]
+        if level < high { return blend(a, b, std.num.max((level - low) / (high - low), 0.0)) }
+    }
+    stops[3].1
+}
+
+priv fn blend(a: u32, b: u32, part: f32) -> u32 {
+    let out: u32 = 0
+    for shift in [16u32, 8, 0] {
+        let from = (a >> shift & 0xff).to_f32()
+        let to = (b >> shift & 0xff).to_f32()
+        out |= (from + (to - from) * part).round().to_u32() << shift
+    }
+    out
+}
+
 /// The volume at a place on the slider, in steps of 5. It rests at 100 %.
 pub fn volume_at(x: i32, slider: geo.Rect) -> i32 {
     let v = std.num.clamp((x - slider.x) * settings.MAX_VOLUME / slider.w, 0, settings.MAX_VOLUME)
-    if (v - 100).abs() < 10 { 100 } else { (v + 2) / 5 * 5 }
+    if (v - 100).abs() < 5 { 100 } else { (v + 2) / 5 * 5 }
 }
 
 pub fn slide(mut a: App) {
@@ -186,10 +208,13 @@ pub fn paint_microphones(a: App, p: MicrophonePage) needs { Running } fails { os
     let is_loud = os.Clock.now() < p.too_loud_until
     let note = if p.input.is_none() { "This microphone gives no sound" } else if is_loud { "Too loud, turn the volume down" } else { "" }
     if !note.is_empty() { caption_at_right(g, note, left + inner_w, end + ui.px(66, s), s, ui.RED)? }
-    let bar = geo.Rect { x: left, y: end + ui.px(94, s), w: inner_w, h: ui.px(8, s) }
-    os.Draw.fill_round(g, bar, 4.0 * s, 0xffffff, 0.16)
-    let lit = (inner_w.to_f32() * (1.0 - p.level / QUIETEST)).to_i32()
-    if lit > 0 { os.Draw.fill_round(g, geo.Rect { w: lit, ..bar }, 4.0 * s, if is_loud { ui.RED } else { g.accent }, 1.0) }
+    for i in 0..STEPS {
+        let x = left + inner_w * i / STEPS
+        let step = geo.Rect { x, y: end + ui.px(92, s), w: left + inner_w * (i + 1) / STEPS - ui.px(2, s) - x, h: ui.px(12, s) }
+        let from = QUIETEST * (1.0 - i.to_f32() / STEPS.to_f32())
+        let lit = p.level > from
+        os.Draw.fill_round(g, step, 2.0 * s, if lit { level_color(from) } else { 0xffffff }, if lit { 1.0 } else { 0.12 })
+    }
 }
 
 priv fn caption_at_right(g: os.Device, text: str, right: i32, y: i32, s: f32, color: u32) needs { os.Draw } fails { os.Failed } {

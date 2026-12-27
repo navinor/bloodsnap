@@ -29,7 +29,7 @@ test "all recording choices survive saving and reopening" {
             system_sound: false,
             microphone: true,
             microphone_id: "{0.0.1.00000000}.{a=b c}",
-            microphone_volume: 250,
+            microphone_volume: 150,
             copy_video: true,
             copy_shot: false,
             agent_capture: true,

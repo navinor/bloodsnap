@@ -169,7 +169,7 @@ Open them from the gear button or the tray menu. Highlights use the accent color
 - **GIF size:** 1280 pixels on the longest side by default, which keeps files small enough to share.
 - **Shortcuts:** click one, then press the new keys. Letters, numbers and most other keys need `Ctrl` or `Alt`. Function keys and `PrtSc` work alone. Picking the other action's shortcut swaps the two.
 - **HDR:** only on Windows, and off by default. HDR screens are converted to normal colors unless you turn it on.
-- **Microphone:** opens a page of its own. Choose the microphone, set its volume with the slider, and choose whether recordings start with it on. The level shows what a recording hears, and turns red when that is too loud. **Listen to it** plays the microphone while the page is open; use headphones, or it hears itself. Bloodsnap uses the system's choice while yours isn't connected.
+- **Microphone:** opens a page of its own. Choose the microphone, set its volume with the slider, and choose whether recordings start with it on. The level shows what a recording hears: blue is quiet, green is good, yellow is loud, and red is about to crackle. **Listen to it** plays the microphone while the page is open; use headphones, or it hears itself. Bloodsnap uses the system's choice while yours isn't connected.
 - **Let agents capture screen and sound:** off by default. It lets [`bsnap`](#command-line) take pictures and record, for you and for agents, with sound and the microphone if the command asks for them.
 
 Bloodsnap keeps your choices in `settings.ini`: in `%LOCALAPPDATA%\Bloodsnap` on Windows, `~/Library/Application Support/Bloodsnap` on macOS and `~/.local/share/Bloodsnap` on Linux.

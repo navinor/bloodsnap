@@ -51,7 +51,7 @@ second later. A GIF has no sound.
   --sound           record what the speakers play, from every app
   --microphone NAME record a microphone, by its name in "bsnap microphones", or "default" for the one
                     that is chosen in Bloodsnap's settings
-  --volume PERCENT  make the microphone louder or quieter, 0 to 400. Without it, bsnap takes the
+  --volume PERCENT  make the microphone louder or quieter, 0 to 200. Without it, bsnap takes the
                     volume from Bloodsnap's settings
 
 Options
