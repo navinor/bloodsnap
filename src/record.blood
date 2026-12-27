@@ -191,6 +191,7 @@ pub fn Recorder.wait(r: Recorder) -> u32 needs { os.Clock } {
 }
 
 pub fn Recorder.toggle_pause(mut r: Recorder) needs { os.Clock } {
+    if r.clock.origin == 0 { return }
     if r.clock.paused.is_some() { r.clock.resume(os.Clock.now()) } else { r.clock.pause(os.Clock.now()) }
 }
 

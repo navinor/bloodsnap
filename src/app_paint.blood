@@ -4,7 +4,10 @@ const FADE: i64 = 1_100_000
 const DIM: u32 = 0x0a0406
 
 pub fn paint(mut a: App) needs { Running } fails { os.Failed } {
-    let .Some(s) = a.overlay else { return }
+    let .Some(s) = a.overlay else {
+        a.dirty = false
+        return
+    }
     let age = os.Clock.now() - a.opened
     os.Overlay.begin(s, a.g)?
     let drawn = try scene(a, if age >= FADE { 1.0 } else { std.num.max(age.to_f32() / FADE.to_f32(), 0.0) })

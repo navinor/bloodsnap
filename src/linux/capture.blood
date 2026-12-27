@@ -6,7 +6,7 @@ pub struct Backdrop { picture: u64 = 0, area: geo.Rect = geo.Rect { x: 0, y: 0, 
 
 /// What a running capture remembers between frames.
 @derive(Copy)
-pub struct Live { source: u64 = 0, top: u64 = 0, area: geo.Rect = geo.Rect { x: 0, y: 0, w: 0, h: 0 }, shared: Shared = Shared {}, redirected: bool = false, gap: i64 = 0, last: i64 = 0 }
+pub struct Live { source: u64 = 0, top: u64 = 0, area: geo.Rect = geo.Rect { x: 0, y: 0, w: 0, h: 0 }, shared: Shared = Shared {}, redirected: bool = false, gap: i64 = 0, last: i64 = 0, cast: Cast = Cast {}, waiting_since: i64 = 0, has_picture: bool = false }
 
 @derive(Copy)
 @repr(C)
@@ -19,11 +19,12 @@ pub extern service Composite {
     fn pointer(d: u64) -> u64 = "XFixesGetCursorImage"
 }
 
-pub bundle Capturing = { Running, Composite }
+pub bundle Capturing = { Casting, Composite }
 
 const ALL_PLANES: u64 = 0xffff_ffff_ffff_ffff
 const ALL_DESKTOPS: u64 = 0xffff_ffff
 const AUTOMATIC: i32 = 0
+const FIRST_PICTURE: i64 = 50_000_000
 const INPUT_OUTPUT: i32 = 1
 const DEEP: i32 = 30
 const RGB30: i32 = 5
@@ -125,7 +126,7 @@ pub fn window_list(screen: geo.Rect) -> Vec<windows.Window> needs { Running } {
 /// Shows a window that never ends up in a recording.
 pub fn show_quietly(p: Pane) needs { Capturing } {
     let s = Memory.get()
-    if s.backdrop.picture == 0 {
+    if s.backdrop.picture == 0 && !s.wayland {
         let r = window_place(s.x, p.window)
         let area = nearest_monitor(geo.Point { x: r.x + r.w / 2, y: r.y + r.h / 2 })
         s.backdrop = Backdrop { picture: still(area) ?? 0, area }
@@ -181,6 +182,13 @@ pub fn start_capture(source: os.Source) -> os.Session needs { Capturing } fails 
         .Window(w) => frame_of(w)
     }
     if area.is_empty() { fail os.Failed { what: "That part of the screen is gone", code: 0 } }
+    if s.wayland {
+        let cast = share_screen(area)?
+        let now = Memory.get()
+        now.live = Live { area, cast }
+        Memory.set(now)
+        return os.Session { w: area.w, h: area.h }
+    }
     let redirected = !is_composited(d)
     if redirected { Composite.redirect(d.raw, d.root, AUTOMATIC) }
     let w = if source is .Window(w) { w } else { 0 }
@@ -191,6 +199,7 @@ pub fn start_capture(source: os.Source) -> os.Session needs { Capturing } fails 
 
 pub fn stop_capture() needs { Capturing } {
     let s = Memory.get()
+    if s.live.cast.bus != 0 { close_cast(s.live.cast) }
     unshare(s.x, s.live.shared)
     if s.live.redirected { Composite.unredirect(s.x.raw, s.x.root, AUTOMATIC) }
     s.live = Live {}
@@ -209,6 +218,21 @@ pub fn newest(area: geo.Rect) -> Option<u64> needs { Capturing } fails { os.Fail
     let s = Memory.get()
     let now = ticks()
     if now - s.live.last < s.live.gap { return .None }
+    if s.wayland {
+        let out = newest_shared(s.live, area)? ?? {
+            if s.live.has_picture { return .None }
+            if s.live.waiting_since == 0 {
+                s.live.waiting_since = now
+                Memory.set(s)
+            }
+            if now - s.live.waiting_since > FIRST_PICTURE || is_stream_dead(s.live.cast) { fail os.Failed { what: "GNOME shared the screen, but no picture of it came. Nothing was recorded", code: 0 } }
+            return .None
+        }
+        s.live.last = now
+        s.live.has_picture = true
+        Memory.set(s)
+        return .Some(out)
+    }
     let out = new_image(area.w, area.h, RGB)?
     errdefer Cairo.drop_surface(out)
     let pen = Cairo.create(out)
