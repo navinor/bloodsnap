@@ -9,6 +9,10 @@ shift 2
 parts=("$@")
 [ ${#parts[@]} -gt 0 ] || parts=(quick editor preferences tray record full_screen window trim gif command_line microphone)
 
+wall_dir=$(mktemp -d /tmp/bloodsnap-wall.XXXXXX)
+trap 'rm -rf "$wall_dir"' EXIT
+convert -size 1280x800 -seed 7 plasma:tomato-steelblue -fill white -pointsize 40 -annotate +100+200 'Known wallpaper' "$wall_dir/wall.png"
+
 desktop() {
     local part=$1 dir
     dir=$(mktemp -d /tmp/bloodsnap-desk.XXXXXX)
@@ -27,14 +31,13 @@ desktop() {
     mkdir -p "$dir/pulse"
     pulseaudio --exit-idle-time=-1 -n -F "$here/pulse.pa" >/dev/null 2>&1 &
     jobs+=($!)
-    convert -size 1280x800 -seed 7 plasma:tomato-steelblue -fill white -pointsize 40 -annotate +100+200 'Known wallpaper' "$dir/wall.png"
     if [ -n "${COMPOSITED:-}" ]; then
-        feh --no-fehbg --bg-fill "$dir/wall.png"
+        feh --no-fehbg --bg-fill "$wall_dir/wall.png"
         picom --config /dev/null --backend xrender >/dev/null 2>&1 &
         jobs+=($!)
         sleep 0.5
     else
-        display -window root "$dir/wall.png"
+        display -window root "$wall_dir/wall.png"
     fi
     timeout 100 python3 "$here/smoke.py" "$exe" "$out" "$part" >"$dir/log" 2>&1
     local code=$?

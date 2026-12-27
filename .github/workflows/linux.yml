@@ -24,6 +24,18 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Start installing libraries
+        run: |
+          (
+            set +e
+            sudo apt-get update -qq \
+              -o Acquire::Languages=none \
+              -o Acquire::IndexTargets::deb::DEP-11::DefaultEnabled=false \
+              -o Acquire::IndexTargets::deb::CNF::DefaultEnabled=false &&
+              sudo apt-get install -y -qq --no-install-recommends clang lld libx11-dev libx11-xcb-dev libxext-dev libxrandr-dev libxfixes-dev libxcomposite-dev libxi-dev libcairo2-dev libpango1.0-dev libdbus-1-dev libpulse-dev ffmpeg
+            echo "$?" > "$RUNNER_TEMP/apt-status"
+          ) > "$RUNNER_TEMP/apt.log" 2>&1 < /dev/null &
+
       - name: Read versions
         id: versions
         run: |
@@ -65,10 +77,13 @@ jobs:
           key: store-linux-${{ steps.versions.outputs.blood }}-${{ github.sha }}
           restore-keys: store-linux-${{ steps.versions.outputs.blood }}-
 
-      - name: Install libraries
+      - name: Finish installing libraries
+        timeout-minutes: 5
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends clang lld libx11-dev libx11-xcb-dev libxext-dev libxrandr-dev libxfixes-dev libxcomposite-dev libxi-dev libcairo2-dev libpango1.0-dev libdbus-1-dev libpulse-dev ffmpeg
+          for _ in $(seq 280); do test -s "$RUNNER_TEMP/apt-status" && break; sleep 0.5; done
+          cat "$RUNNER_TEMP/apt.log"
+          test -s "$RUNNER_TEMP/apt-status" || { echo "::error::apt did not finish in time"; exit 1; }
+          exit "$(cat "$RUNNER_TEMP/apt-status")"
 
       - name: Check
         run: blood check
@@ -99,11 +114,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: ubuntu-24.04, image: 'ubuntu:24.04' }
-          - { name: ubuntu-22.04, image: 'ubuntu:22.04' }
-          - { name: debian-12, image: 'debian:12' }
-          - { name: fedora-42, image: 'fedora:42' }
-          - { name: composited, image: 'ubuntu:24.04', composited: '1' }
+          - { name: ubuntu-24.04, image: 'ubuntu:24.04', pkg_dir: '/var/cache/apt/archives' }
+          - { name: ubuntu-22.04, image: 'ubuntu:22.04', pkg_dir: '/var/cache/apt/archives' }
+          - { name: debian-12, image: 'debian:12', pkg_dir: '/var/cache/apt/archives' }
+          - { name: fedora-42, image: 'fedora:42', pkg_dir: '/var/cache/libdnf5' }
+          - { name: composited, image: 'ubuntu:24.04', composited: '1', pkg_dir: '/var/cache/apt/archives' }
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -116,11 +131,34 @@ jobs:
           name: bloodsnap-linux
           path: dist
 
+      - name: Restore package cache
+        id: pkg_cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/pkg-cache
+          key: linux-x11-pkg-v1-${{ matrix.name }}-${{ hashFiles('tools/linux/try-package.sh') }}
+
       - name: Install and use
         env:
           IMAGE: ${{ matrix.image }}
           COMPOSITED: ${{ matrix.composited }}
-        run: docker run --rm --init --shm-size=1g -e COMPOSITED -v "$PWD:/work" "$IMAGE" bash /work/tools/linux/try-package.sh /work/dist /work/screens
+          PKG_DIR: ${{ matrix.pkg_dir }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/pkg-cache"
+          docker run --rm --init --shm-size=1g -e COMPOSITED -v "$PWD:/work" -v "$RUNNER_TEMP/pkg-cache:$PKG_DIR" "$IMAGE" bash /work/tools/linux/try-package.sh /work/dist /work/screens
+
+      - name: Prepare package cache for save
+        if: steps.pkg_cache.outputs.cache-hit != 'true'
+        run: |
+          sudo rm -rf "$RUNNER_TEMP/pkg-cache/partial" "$RUNNER_TEMP/pkg-cache/lock"
+          sudo chown -R "$(id -u):$(id -g)" "$RUNNER_TEMP/pkg-cache"
+
+      - name: Save package cache
+        if: steps.pkg_cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/pkg-cache
+          key: ${{ steps.pkg_cache.outputs.cache-primary-key }}
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
