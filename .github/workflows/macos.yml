@@ -16,13 +16,34 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Accepted PR tradeoff for GitHub's 5-concurrent-macOS-runner limit and macos-15 pool scarcity:
+  # PRs run 3 macOS VMs: full sharded E2E on macOS 26 (core + audio) and a fast smoke shard on macOS 15
+  # (check, unit tests, signing, BlackHole, screenshots, and recording).
+  # Pushes to master and workflow_dispatch run all 4 shards (core + audio on both macOS 15 and macOS 26).
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.matrix.outputs.value }}
+    steps:
+      - id: matrix
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            echo 'value={"include":[{"os":"macos-26","shard":"core"},{"os":"macos-26","shard":"audio"},{"os":"macos-15","shard":"smoke"}]}' >> "$GITHUB_OUTPUT"
+          else
+            echo 'value={"include":[{"os":"macos-26","shard":"core"},{"os":"macos-26","shard":"audio"},{"os":"macos-15","shard":"core"},{"os":"macos-15","shard":"audio"}]}' >> "$GITHUB_OUTPUT"
+          fi
+
   app:
+    name: app (${{ matrix.os }}, ${{ matrix.shard }})
+    needs: plan
     strategy:
       fail-fast: false
-      matrix:
-        os: [macos-15, macos-26]
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -63,13 +84,15 @@ jobs:
           restore-keys: store-${{ matrix.os }}-${{ steps.versions.outputs.blood }}-
 
       - name: Check
+        if: matrix.shard == 'core' || matrix.shard == 'smoke'
         run: blood check
 
       - name: Test
+        if: matrix.shard == 'core' || matrix.shard == 'smoke'
         run: blood test --skip-tag gpu --skip-tag windows --skip-tag linux --skip-tag displays --show-output
 
       - name: Save compiled code
-        if: github.ref == 'refs/heads/master'
+        if: matrix.shard == 'core' && github.ref == 'refs/heads/master'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/blood-store
@@ -80,16 +103,19 @@ jobs:
         env:
           MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
           MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          BUILD_RETINA: ${{ matrix.shard == 'core' }}
         run: |
           swiftc -O tools/macos/drive.swift -o drive & drive=$!
-          clang -fobjc-arc -framework AppKit tools/macos/retina.m -o retina & retina=$!
+          if [ "$BUILD_RETINA" = true ]; then
+            clang -fobjc-arc -framework AppKit tools/macos/retina.m -o retina & retina=$!
+          fi
           bash tools/macos/package.sh
           wait $drive
-          wait $retina
+          [ "$BUILD_RETINA" != true ] || wait $retina
 
       # Pull requests from forks have no certificate, so their builds are signed ad hoc.
       - name: Check the signature
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && (matrix.shard == 'core' || matrix.shard == 'smoke') }}
         env:
           SIGNED: ${{ secrets.MACOS_CERTIFICATE != '' }}
         run: |
@@ -99,7 +125,7 @@ jobs:
 
       # Loopback sound devices, so that a played sound comes in as the microphone.
       - name: Add two microphones
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && (matrix.shard == 'audio' || matrix.shard == 'smoke') }}
         run: |
           brew install --quiet blackhole-2ch blackhole-16ch
           sudo killall coreaudiod
@@ -107,70 +133,39 @@ jobs:
           ./drive sound "BlackHole 2ch"
 
       - name: Take screenshots
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && (matrix.shard == 'core' || matrix.shard == 'smoke') }}
         run: bash tools/macos/try-screenshots.sh "$PWD/dist/Bloodsnap.app/Contents/MacOS/bloodsnap" "$PWD/out/screenshots" "$PWD/drive"
 
-      - name: Make a recording
-        if: ${{ !cancelled() }}
-        run: bash tools/macos/try-recording.sh "$PWD/dist/Bloodsnap.app/Contents/MacOS/bloodsnap" "$PWD/out/recording" "$PWD/drive"
-
-      # Accepted PR tradeoff for GitHub's 5-concurrent-macOS-runner limit and macos-15 pool scarcity:
-      # PRs run the full E2E matrix on macOS 26 while macOS 15 runs build, check, all unit tests, signing, screenshots, and recording smoke.
-      # Pushes to master and workflow_dispatch run every UI suite on both macOS versions.
-      - name: Draw, change settings and edit a clip
-        if: ${{ !cancelled() && (matrix.os != 'macos-15' || github.event_name != 'pull_request') }}
-        run: bash tools/macos/try-editing.sh "$PWD/dist/Bloodsnap.app/Contents/MacOS/bloodsnap" "$PWD/out/editing" "$PWD/drive"
-
-      - name: Record a window and the full screen, and restart after a crash
-        if: ${{ !cancelled() && (matrix.os != 'macos-15' || github.event_name != 'pull_request') }}
-        run: bash tools/macos/try-sources.sh "$PWD/dist/Bloodsnap.app/Contents/MacOS/bloodsnap" "$PWD/out/sources" "$PWD/drive"
-
       - name: Type accents and Chinese
-        if: ${{ !cancelled() && (matrix.os != 'macos-15' || github.event_name != 'pull_request') }}
+        if: ${{ !cancelled() && matrix.shard == 'core' }}
         run: bash tools/macos/try-text.sh "$PWD/dist/Bloodsnap.app/Contents/MacOS/bloodsnap" "$PWD/out/text" "$PWD/drive"
 
-      - name: Try HEVC, 120 fps, a cropped clip, a copied GIF and the microphone
-        if: ${{ !cancelled() && (matrix.os != 'macos-15' || github.event_name != 'pull_request') }}
-        run: bash tools/macos/try-extras.sh "$PWD/dist/Bloodsnap.app/Contents/MacOS/bloodsnap" "$PWD/out/extras" "$PWD/drive"
-
-      - name: Compare the length of recordings with the clock
-        if: ${{ !cancelled() && (matrix.os != 'macos-15' || github.event_name != 'pull_request') }}
-        run: bash tools/macos/try-length.sh "$PWD/dist/Bloodsnap.app/Contents/MacOS/bloodsnap" "$PWD/out/length" "$PWD/drive"
-
       - name: Compare the frame rate with a bare capture
-        if: ${{ !cancelled() && (matrix.os != 'macos-15' || github.event_name != 'pull_request') }}
+        if: ${{ !cancelled() && matrix.shard == 'core' }}
         run: bash tools/macos/try-frame-rate.sh "$PWD/dist/Bloodsnap.app/Contents/MacOS/bloodsnap" "$PWD/out/frame-rate" "$PWD/drive"
 
       - name: Use Control, a Russian and a French keyboard
-        if: ${{ !cancelled() && (matrix.os != 'macos-15' || github.event_name != 'pull_request') }}
+        if: ${{ !cancelled() && matrix.shard == 'core' }}
         run: bash tools/macos/try-layout.sh "$PWD/dist/Bloodsnap.app/Contents/MacOS/bloodsnap" "$PWD/out/layout" "$PWD/drive"
 
       - name: Fill the disk during a recording
-        if: ${{ !cancelled() && (matrix.os != 'macos-15' || github.event_name != 'pull_request') }}
+        if: ${{ !cancelled() && matrix.shard == 'core' }}
         run: bash tools/macos/try-full-disk.sh "$PWD/dist/Bloodsnap.app/Contents/MacOS/bloodsnap" "$PWD/out/full-disk" "$PWD/drive"
 
       - name: Watch the memory
-        if: ${{ !cancelled() && (matrix.os != 'macos-15' || github.event_name != 'pull_request') }}
+        if: ${{ !cancelled() && matrix.shard == 'core' }}
         run: bash tools/macos/try-memory.sh "$PWD/dist/Bloodsnap.app/Contents/MacOS/bloodsnap" "$PWD/out/memory" "$PWD/drive"
 
       - name: See what Gatekeeper says
-        if: ${{ !cancelled() && (matrix.os != 'macos-15' || github.event_name != 'pull_request') }}
+        if: ${{ !cancelled() && matrix.shard == 'core' }}
         run: bash tools/macos/try-download.sh dist/*.zip "$PWD/out/download" "$PWD/drive"
 
-      - name: Ask for permission, then work after it is given
-        if: ${{ !cancelled() && (matrix.os != 'macos-15' || github.event_name != 'pull_request') }}
-        run: bash tools/macos/try-permission.sh "$PWD/dist/Bloodsnap.app" "$PWD/out/permission" "$PWD/drive"
-
-      - name: Use bsnap, from Terminal too
-        if: ${{ !cancelled() && (matrix.os != 'macos-15' || github.event_name != 'pull_request') }}
-        run: bash tools/macos/try-bsnap.sh "$PWD/dist/Bloodsnap.app/Contents/MacOS/bloodsnap" "$PWD/out/bsnap" "$PWD/drive"
-
       - name: Keep the permission with a certificate
-        if: ${{ !cancelled() && (matrix.os != 'macos-15' || github.event_name != 'pull_request') }}
+        if: ${{ !cancelled() && matrix.shard == 'core' }}
         run: bash tools/macos/try-certificate.sh "$PWD/dist/Bloodsnap.app" "$PWD/out/certificate" "$PWD/drive"
 
       - name: Use a Retina display and a plain one
-        if: ${{ !cancelled() && (matrix.os != 'macos-15' || github.event_name != 'pull_request') }}
+        if: ${{ !cancelled() && matrix.shard == 'core' }}
         run: |
           mkdir -p out
           failed=0
@@ -197,6 +192,34 @@ jobs:
           bash tools/macos/try-ended.sh "$PWD/dist/Bloodsnap.app/Contents/MacOS/bloodsnap" "$PWD/out/ended" "$PWD/drive" $retina || failed=1
           exit $failed
 
+      - name: Make a recording
+        if: ${{ !cancelled() && (matrix.shard == 'audio' || matrix.shard == 'smoke') }}
+        run: bash tools/macos/try-recording.sh "$PWD/dist/Bloodsnap.app/Contents/MacOS/bloodsnap" "$PWD/out/recording" "$PWD/drive"
+
+      - name: Draw, change settings and edit a clip
+        if: ${{ !cancelled() && matrix.shard == 'audio' }}
+        run: bash tools/macos/try-editing.sh "$PWD/dist/Bloodsnap.app/Contents/MacOS/bloodsnap" "$PWD/out/editing" "$PWD/drive"
+
+      - name: Record a window and the full screen, and restart after a crash
+        if: ${{ !cancelled() && matrix.shard == 'audio' }}
+        run: bash tools/macos/try-sources.sh "$PWD/dist/Bloodsnap.app/Contents/MacOS/bloodsnap" "$PWD/out/sources" "$PWD/drive"
+
+      - name: Try HEVC, 120 fps, a cropped clip, a copied GIF and the microphone
+        if: ${{ !cancelled() && matrix.shard == 'audio' }}
+        run: bash tools/macos/try-extras.sh "$PWD/dist/Bloodsnap.app/Contents/MacOS/bloodsnap" "$PWD/out/extras" "$PWD/drive"
+
+      - name: Compare the length of recordings with the clock
+        if: ${{ !cancelled() && matrix.shard == 'audio' }}
+        run: bash tools/macos/try-length.sh "$PWD/dist/Bloodsnap.app/Contents/MacOS/bloodsnap" "$PWD/out/length" "$PWD/drive"
+
+      - name: Ask for permission, then work after it is given
+        if: ${{ !cancelled() && matrix.shard == 'audio' }}
+        run: bash tools/macos/try-permission.sh "$PWD/dist/Bloodsnap.app" "$PWD/out/permission" "$PWD/drive"
+
+      - name: Use bsnap, from Terminal too
+        if: ${{ !cancelled() && matrix.shard == 'audio' }}
+        run: bash tools/macos/try-bsnap.sh "$PWD/dist/Bloodsnap.app/Contents/MacOS/bloodsnap" "$PWD/out/bsnap" "$PWD/drive"
+
       - name: Look for crashes
         if: ${{ !cancelled() }}
         run: |
@@ -206,7 +229,7 @@ jobs:
           exit 1
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && (matrix.shard == 'core' || matrix.shard == 'smoke') }}
         with:
           name: bloodsnap-${{ matrix.os }}
           path: dist/*.zip
@@ -215,6 +238,6 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
-          name: out-${{ matrix.os }}
+          name: out-${{ matrix.os }}-${{ matrix.shard }}
           path: out
           retention-days: 7
