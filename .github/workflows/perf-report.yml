@@ -2,7 +2,7 @@ name: Performance Report
 
 on:
   workflow_run:
-    workflows: [CI, Linux]
+    workflows: [CI, Linux, macOS]
     types: [completed]
 
 permissions:
@@ -77,6 +77,24 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           run-id: ${{ steps.resolve.outputs.linux_base_run_id }}
 
+      - name: Download macOS PR report
+        if: steps.resolve.outputs.publish == 'true' && steps.resolve.outputs.macos_pr_run_id != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: perf-macos
+          path: ${{ runner.temp }}/perf/macos-pr
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          run-id: ${{ steps.resolve.outputs.macos_pr_run_id }}
+
+      - name: Download macOS master baseline
+        if: steps.resolve.outputs.publish == 'true' && steps.resolve.outputs.macos_base_run_id != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: perf-macos
+          path: ${{ runner.temp }}/perf/macos-base
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          run-id: ${{ steps.resolve.outputs.macos_base_run_id }}
+
       - name: Update PR performance report comment
         if: steps.resolve.outputs.publish == 'true'
         uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
@@ -92,6 +110,10 @@ jobs:
           LINUX_BASE_DIR: ${{ runner.temp }}/perf/linux-base
           LINUX_BASE_SHA: ${{ steps.resolve.outputs.linux_base_sha }}
           LINUX_BASE_MATCHES: ${{ steps.resolve.outputs.linux_base_matches }}
+          MACOS_PR_DIR: ${{ runner.temp }}/perf/macos-pr
+          MACOS_BASE_DIR: ${{ runner.temp }}/perf/macos-base
+          MACOS_BASE_SHA: ${{ steps.resolve.outputs.macos_base_sha }}
+          MACOS_BASE_MATCHES: ${{ steps.resolve.outputs.macos_base_matches }}
         with:
           script: |
             const reporter = require("./.github/scripts/perf-report.cjs");

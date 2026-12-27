@@ -11,6 +11,10 @@
     { "id": "edit-opaque-image-draws", "group": "counters", "label": "Edit opaque image draws (Linux)", "unit": "count", "observed": 2, "ceiling": 1, "kind": "deterministic" },
     { "id": "edit-opaque-dim-pixels", "group": "counters", "label": "Edit 4K dim pixels (half-screen shot)", "unit": "count", "observed": 8294400, "ceiling": 6220800, "kind": "deterministic" },
     { "id": "mp4-crop-decode-bytes", "group": "counters", "label": "MP4 640x360 crop decode bytes/frame", "unit": "bytes", "observed": 8294400, "ceiling": 1000000, "kind": "deterministic" },
+    { "id": "linux-idle-ram-kb", "group": "runtime", "label": "Linux idle RAM (3s VmRSS)", "unit": "kb", "observed": null, "ceiling": 65536, "kind": "timed" },
+    { "id": "linux-warm-capture-us", "group": "runtime", "label": "Linux warm capture (X11 frame grab)", "unit": "us", "observed": null, "ceiling": 50000, "kind": "timed" },
+    { "id": "linux-bsnap-shot-full-ms", "group": "runtime", "label": "bsnap shot full screen (Linux)", "unit": "ms", "observed": null, "ceiling": 500, "kind": "timed" },
+    { "id": "linux-bsnap-shot-region-ms", "group": "runtime", "label": "bsnap shot 400x300 region (Linux)", "unit": "ms", "observed": null, "ceiling": 500, "kind": "timed" },
     { "id": "linux-edit-4k-paint-us", "group": "runtime", "label": "Linux 4K Edit paint (Cairo median)", "unit": "us", "observed": null, "ceiling": 50000, "kind": "timed" },
     { "id": "linux-trim-4k-paint-us", "group": "runtime", "label": "Linux 4K to 1080p Trim paint (Cairo median)", "unit": "us", "observed": null, "ceiling": 50000, "kind": "timed" },
     { "id": "linux-mp4-crop-export-ms", "group": "runtime", "label": "Linux 30f 1080p to 640x360 MP4 export", "unit": "ms", "observed": null, "ceiling": 5000, "kind": "timed" }

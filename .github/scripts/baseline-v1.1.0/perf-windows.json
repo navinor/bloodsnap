@@ -9,6 +9,7 @@
     { "id": "edit-pointer-move-paints", "group": "counters", "label": "Edit pointer-move repaints (24 moves)", "unit": "count", "observed": 24, "ceiling": 0, "kind": "deterministic" },
     { "id": "x11-paused-snapshots", "group": "counters", "label": "Paused X11 snapshots (20 ticks)", "unit": "count", "observed": 20, "ceiling": 0, "kind": "deterministic" },
     { "id": "win-idle-ram-kb", "group": "runtime", "label": "Windows idle RAM (7s working set)", "unit": "kb", "observed": null, "ceiling": 2048, "kind": "timed" },
+    { "id": "win-warm-capture-us", "group": "runtime", "label": "Windows warm capture (D3D frame grab)", "unit": "us", "observed": null, "ceiling": 50000, "kind": "timed" },
     { "id": "win-bsnap-shot-full-ms", "group": "runtime", "label": "bsnap shot full screen (Windows)", "unit": "ms", "observed": null, "ceiling": 500, "kind": "timed" },
     { "id": "win-bsnap-shot-region-ms", "group": "runtime", "label": "bsnap shot 400x300 region (Windows)", "unit": "ms", "observed": null, "ceiling": 500, "kind": "timed" }
   ]

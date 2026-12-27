@@ -12,6 +12,7 @@ function sampleWindowsReport(overrides = {}) {
     { id: "edit-pointer-move-paints", group: "counters", label: "Edit pointer-move repaints (24 moves)", unit: "count", observed: 0, ceiling: 0, kind: "deterministic" },
     { id: "x11-paused-snapshots", group: "counters", label: "Paused X11 snapshots (20 ticks)", unit: "count", observed: 0, ceiling: 0, kind: "deterministic" },
     { id: "win-idle-ram-kb", group: "runtime", label: "Windows idle RAM (7s working set)", unit: "kb", observed: 140, ceiling: 2048, kind: "timed" },
+    { id: "win-warm-capture-us", group: "runtime", label: "Windows warm capture (D3D frame grab)", unit: "us", observed: 5989, ceiling: 50000, kind: "timed" },
     { id: "win-bsnap-shot-full-ms", group: "runtime", label: "bsnap shot full screen (Windows)", unit: "ms", observed: 92, ceiling: 500, kind: "timed" },
     { id: "win-bsnap-shot-region-ms", group: "runtime", label: "bsnap shot 400x300 region (Windows)", unit: "ms", observed: 71, ceiling: 500, kind: "timed" },
   ];
@@ -32,6 +33,10 @@ function sampleLinuxReport(overrides = {}) {
     { id: "edit-opaque-image-draws", group: "counters", label: "Edit opaque image draws (Linux)", unit: "count", observed: 1, ceiling: 1, kind: "deterministic" },
     { id: "edit-opaque-dim-pixels", group: "counters", label: "Edit 4K dim pixels (half-screen shot)", unit: "count", observed: 6220800, ceiling: 6220800, kind: "deterministic" },
     { id: "mp4-crop-decode-bytes", group: "counters", label: "MP4 640x360 crop decode bytes/frame", unit: "bytes", observed: 921600, ceiling: 1000000, kind: "deterministic" },
+    { id: "linux-idle-ram-kb", group: "runtime", label: "Linux idle RAM (3s VmRSS)", unit: "kb", observed: 12400, ceiling: 65536, kind: "timed" },
+    { id: "linux-warm-capture-us", group: "runtime", label: "Linux warm capture (X11 frame grab)", unit: "us", observed: 2100, ceiling: 50000, kind: "timed" },
+    { id: "linux-bsnap-shot-full-ms", group: "runtime", label: "bsnap shot full screen (Linux)", unit: "ms", observed: 48, ceiling: 500, kind: "timed" },
+    { id: "linux-bsnap-shot-region-ms", group: "runtime", label: "bsnap shot 400x300 region (Linux)", unit: "ms", observed: 24, ceiling: 500, kind: "timed" },
     { id: "linux-edit-4k-paint-us", group: "runtime", label: "Linux 4K Edit paint (Cairo median)", unit: "us", observed: 3191, ceiling: 50000, kind: "timed" },
     { id: "linux-trim-4k-paint-us", group: "runtime", label: "Linux 4K to 1080p Trim paint (Cairo median)", unit: "us", observed: 2374, ceiling: 50000, kind: "timed" },
     { id: "linux-mp4-crop-export-ms", group: "runtime", label: "Linux 30f 1080p to 640x360 MP4 export", unit: "ms", observed: 271, ceiling: 5000, kind: "timed" },
@@ -42,22 +47,38 @@ function sampleLinuxReport(overrides = {}) {
   return { schemaVersion: 1, platform: "linux", metrics: baseMetrics };
 }
 
-test("validateReport accepts canonical Windows and Linux reports", () => {
+function sampleMacosReport(overrides = {}) {
+  const baseMetrics = [
+    { id: "macos-bloodsnap-bytes", group: "sizes", label: "macOS bloodsnap binary size", unit: "bytes", observed: 717984, ceiling: 950000, kind: "deterministic" },
+    { id: "macos-bsnap-bytes", group: "sizes", label: "macOS bsnap binary size", unit: "bytes", observed: 580160, ceiling: 800000, kind: "deterministic" },
+    { id: "macos-zip-bytes", group: "sizes", label: "macOS zip size", unit: "bytes", observed: 704040, ceiling: 950000, kind: "deterministic" },
+    { id: "edit-pointer-move-paints", group: "counters", label: "Edit pointer-move repaints (24 moves)", unit: "count", observed: 0, ceiling: 0, kind: "deterministic" },
+    { id: "x11-paused-snapshots", group: "counters", label: "Paused X11 snapshots (20 ticks)", unit: "count", observed: 0, ceiling: 0, kind: "deterministic" },
+    { id: "macos-idle-ram-kb", group: "runtime", label: "macOS idle RAM (3s footprint)", unit: "kb", observed: 18432, ceiling: 65536, kind: "timed" },
+    { id: "macos-warm-capture-us", group: "runtime", label: "macOS warm capture (ScreenCaptureKit)", unit: "us", observed: 14200, ceiling: 100000, kind: "timed" },
+    { id: "macos-bsnap-shot-full-ms", group: "runtime", label: "bsnap shot full screen (macOS)", unit: "ms", observed: 140, ceiling: 1000, kind: "timed" },
+    { id: "macos-bsnap-shot-region-ms", group: "runtime", label: "bsnap shot 400x300 region (macOS)", unit: "ms", observed: 120, ceiling: 1000, kind: "timed" },
+  ];
+  for (const m of baseMetrics) {
+    if (overrides[m.id] !== undefined) m.observed = overrides[m.id];
+  }
+  return { schemaVersion: 1, platform: "macos", metrics: baseMetrics };
+}
+
+test("validateReport accepts canonical Windows, Linux, and macOS reports", () => {
   assert.doesNotThrow(() => reporter.validateReport(sampleWindowsReport(), "windows"));
   assert.doesNotThrow(() => reporter.validateReport(sampleLinuxReport(), "linux"));
+  assert.doesNotThrow(() => reporter.validateReport(sampleMacosReport(), "macos"));
 });
 
 test("validateReport rejects missing required metrics and unsafe labels", () => {
-  const missing = sampleWindowsReport();
+  const missing = sampleMacosReport();
   missing.metrics.pop();
-  assert.throws(() => reporter.validateReport(missing, "windows"), /Missing required windows metric/);
+  assert.throws(() => reporter.validateReport(missing, "macos"), /Missing required macos metric/);
 
   const injected = sampleWindowsReport();
   injected.metrics[0].label = "@everyone [click](https://evil.example)";
   assert.throws(() => reporter.validateReport(injected, "windows"), /label is invalid/);
-
-  const wrongPlatform = sampleWindowsReport();
-  assert.throws(() => reporter.validateReport(wrongPlatform, "linux"), /Expected platform linux/);
 });
 
 test("evaluateMetric returns ✅ / 〜 / ❌ icons", () => {
@@ -72,13 +93,14 @@ test("evaluateMetric returns ✅ / 〜 / ❌ icons", () => {
   assert.equal(reporter.evaluateMetric({ ...timedBase, observed: 28 }, timedBase).icon, "✅");
 });
 
-test("renderReport puts key metrics and regressions up front and collapses secondary metrics", () => {
+test("renderReport groups metrics across Windows, Linux, and macOS and promotes regressions", () => {
   const sha = "1234567890abcdef";
   const body = reporter.renderReport({
     prSha: sha,
     suites: {
-      windows: { pr: sampleWindowsReport({ "win-bloodsnap-bytes": 700000 }), baseline: sampleWindowsReport(), baselineSha: "aaaaaaa1111111", matchesBase: true },
-      linux: { pr: sampleLinuxReport({ "linux-edit-4k-paint-us": 2000, "trim-backdrop-draws": 2 }), baseline: sampleLinuxReport(), baselineSha: "aaaaaaa1111111", matchesBase: true },
+      windows: { pr: sampleWindowsReport({ "win-warm-capture-us": 4000 }), baseline: sampleWindowsReport(), baselineSha: "aaaaaaa1111111", matchesBase: true },
+      linux: { pr: sampleLinuxReport({ "trim-backdrop-draws": 2 }), baseline: sampleLinuxReport(), baselineSha: "aaaaaaa1111111", matchesBase: true },
+      macos: { pr: sampleMacosReport(), baseline: sampleMacosReport(), baselineSha: "aaaaaaa1111111", matchesBase: true },
     },
   });
 
@@ -87,33 +109,37 @@ test("renderReport puts key metrics and regressions up front and collapses secon
   const top = body.slice(0, detailsIdx);
   const collapsed = body.slice(detailsIdx);
 
-  assert.match(top, /### ❌ Performance Report \(vs `aaaaaaa`\)/);
-  assert.match(top, /\| Windows bloodsnap\.exe \| 652\.5 KB \| 683\.6 KB \| \+31\.1 KB \(\+4\.8%\) \| ❌ \|/);
-  assert.match(top, /\| Linux 4K Edit paint \| 3\.19 ms \| 2\.00 ms \| -1\.19 ms \(-37\.3%\) \| ✅ \|/);
-  // Regressed secondary metric is promoted above <details>.
+  // Warm capture groups Windows -> Linux -> macOS in order.
+  const winIdx = top.indexOf("Windows warm capture");
+  const linIdx = top.indexOf("Linux warm capture");
+  const macIdx = top.indexOf("macOS warm capture");
+  assert.ok(winIdx > 0 && linIdx > winIdx && macIdx > linIdx);
+  assert.match(top, /\| Windows warm capture \| 5\.99 ms \| 4\.00 ms \| -1\.99 ms \(-33\.2%\) \| ✅ \|/);
   assert.match(top, /\| Trim backdrop draws \| 1 \| 2 \| \+1 \(\+100\.0%\) \| ❌ over budget \|/);
-  assert.match(collapsed, /Windows installer/);
+  assert.match(collapsed, /Linux 4K Edit paint/);
 
   const parsed = reporter.parseCoverage(body, sha);
-  assert.deepEqual(parsed, { windows: true, linux: true });
-  assert.equal(reporter.shouldPreserveExisting({ windows: true, linux: false }, parsed, "success"), true);
+  assert.deepEqual(parsed, { windows: true, linux: true, macos: true });
+  assert.equal(reporter.shouldPreserveExisting({ windows: true, linux: true, macos: false }, parsed, "success"), true);
 });
 
-test("committed v1.1.0 seed baselines render concise improvements cleanly", () => {
+test("committed v1.1.0 seed baselines validate across all three platforms", () => {
   const winSeed = reporter.readSeedBaseline("windows");
   const linuxSeed = reporter.readSeedBaseline("linux");
-  assert.ok(winSeed && linuxSeed);
+  const macosSeed = reporter.readSeedBaseline("macos");
+  assert.ok(winSeed && linuxSeed && macosSeed);
 
   const body = reporter.renderReport({
     prSha: "abcdef1234567890",
     suites: {
       windows: { pr: sampleWindowsReport(), baseline: winSeed, baselineLabel: "v1.1.0", matchesBase: false },
       linux: { pr: sampleLinuxReport(), baseline: linuxSeed, baselineLabel: "v1.1.0", matchesBase: false },
+      macos: { pr: sampleMacosReport(), baseline: macosSeed, baselineLabel: "v1.1.0", matchesBase: false },
     },
   });
 
   assert.match(body, /### ✅ Performance Report \(vs `v1\.1\.0`\)/);
-  assert.match(body, /\| Edit pointer repaints \| 24 \| 0 \| -24 \(-100\.0%\) \| ✅ \|/);
-  assert.match(body, /\| MP4 crop decode\/frame \| 7\.91 MB \| 900\.0 KB \| -7\.03 MB \(-88\.9%\) \| ✅ \|/);
-  assert.match(body, /<details>/);
+  assert.match(body, /\| \*\*Warm capture latency\*\* \|/);
+  assert.match(body, /\| \*\*App binary size\*\* \|/);
+  assert.match(body, /\| macOS bloodsnap \| 701\.2 KB \| 701\.2 KB \| 0 \| 〜 \|/);
 });

@@ -6,6 +6,7 @@ const MAX_COMMENT_CHARS = 60_000;
 const MAX_METRIC_VALUE = 1_000_000_000;
 const SEED_BASELINE_DIR = path.join(__dirname, "baseline-v1.1.0");
 const SEED_BASELINE_LABEL = "v1.1.0";
+const PLATFORMS = ["windows", "linux", "macos"];
 
 const ICON = {
   improved: "✅",
@@ -27,6 +28,7 @@ const SUITES = {
       "edit-pointer-move-paints",
       "x11-paused-snapshots",
       "win-idle-ram-kb",
+      "win-warm-capture-us",
       "win-bsnap-shot-full-ms",
       "win-bsnap-shot-region-ms",
     ],
@@ -46,36 +48,80 @@ const SUITES = {
       "edit-opaque-image-draws",
       "edit-opaque-dim-pixels",
       "mp4-crop-decode-bytes",
+      "linux-idle-ram-kb",
+      "linux-warm-capture-us",
+      "linux-bsnap-shot-full-ms",
+      "linux-bsnap-shot-region-ms",
       "linux-edit-4k-paint-us",
       "linux-trim-4k-paint-us",
       "linux-mp4-crop-export-ms",
     ],
   },
+  macos: {
+    workflowName: "macOS",
+    artifactName: "perf-macos",
+    fileName: "perf-macos.json",
+    title: "macOS",
+    requiredIds: [
+      "macos-bloodsnap-bytes",
+      "macos-bsnap-bytes",
+      "macos-zip-bytes",
+      "edit-pointer-move-paints",
+      "x11-paused-snapshots",
+      "macos-idle-ram-kb",
+      "macos-warm-capture-us",
+      "macos-bsnap-shot-full-ms",
+      "macos-bsnap-shot-region-ms",
+    ],
+  },
 };
 
-const KEY_METRIC_ORDER = [
-  "win-bloodsnap-bytes",
-  "win-idle-ram-kb",
-  "win-bsnap-shot-full-ms",
-  "linux-bloodsnap-bytes",
-  "linux-edit-4k-paint-us",
-  "linux-trim-4k-paint-us",
-  "linux-mp4-crop-export-ms",
-  "edit-pointer-move-paints",
-  "mp4-crop-decode-bytes",
+const KEY_SECTIONS = [
+  {
+    title: "Warm capture latency",
+    ids: ["win-warm-capture-us", "linux-warm-capture-us", "macos-warm-capture-us"],
+  },
+  {
+    title: "CLI bsnap shot",
+    ids: ["win-bsnap-shot-full-ms", "linux-bsnap-shot-full-ms", "macos-bsnap-shot-full-ms"],
+  },
+  {
+    title: "Idle RAM",
+    ids: ["win-idle-ram-kb", "linux-idle-ram-kb", "macos-idle-ram-kb"],
+  },
+  {
+    title: "App binary size",
+    ids: ["win-bloodsnap-bytes", "linux-bloodsnap-bytes", "macos-bloodsnap-bytes"],
+  },
+  {
+    title: "Work counters",
+    ids: ["edit-pointer-move-paints", "mp4-crop-decode-bytes"],
+  },
 ];
 
 const SHORT_LABELS = {
+  "win-warm-capture-us": "Windows warm capture",
+  "linux-warm-capture-us": "Linux warm capture",
+  "macos-warm-capture-us": "macOS warm capture",
+  "win-bsnap-shot-full-ms": "Windows bsnap shot",
+  "linux-bsnap-shot-full-ms": "Linux bsnap shot",
+  "macos-bsnap-shot-full-ms": "macOS bsnap shot",
+  "win-bsnap-shot-region-ms": "Windows bsnap region",
+  "linux-bsnap-shot-region-ms": "Linux bsnap region",
+  "macos-bsnap-shot-region-ms": "macOS bsnap region",
+  "win-idle-ram-kb": "Windows idle RAM",
+  "linux-idle-ram-kb": "Linux idle RAM",
+  "macos-idle-ram-kb": "macOS idle RAM",
   "win-bloodsnap-bytes": "Windows bloodsnap.exe",
+  "linux-bloodsnap-bytes": "Linux bloodsnap",
+  "macos-bloodsnap-bytes": "macOS bloodsnap",
   "win-bsnap-bytes": "Windows bsnap.exe",
+  "linux-bsnap-bytes": "Linux bsnap",
+  "macos-bsnap-bytes": "macOS bsnap",
   "win-setup-bytes": "Windows installer",
   "win-zip-bytes": "Windows zip",
-  "win-idle-ram-kb": "Windows idle RAM",
-  "win-bsnap-shot-full-ms": "Windows bsnap shot",
-  "win-bsnap-shot-region-ms": "Windows bsnap region",
-  "linux-bloodsnap-bytes": "Linux bloodsnap",
-  "linux-bsnap-bytes": "Linux bsnap",
   "linux-deb-bytes": "Linux .deb",
+  "macos-zip-bytes": "macOS zip",
   "linux-edit-4k-paint-us": "Linux 4K Edit paint",
   "linux-trim-4k-paint-us": "Linux Trim paint",
   "linux-mp4-crop-export-ms": "Linux cropped MP4 export",
@@ -94,23 +140,32 @@ const VALID_UNITS = new Set(["bytes", "kb", "count", "us", "ms"]);
 const VALID_KINDS = new Set(["deterministic", "timed"]);
 
 function coverageMarker(sha, coverage) {
-  return `<!-- bloodsnap-perf-coverage:${sha}:${coverage.windows ? 1 : 0}${coverage.linux ? 1 : 0} -->`;
+  return `<!-- bloodsnap-perf-coverage:${sha}:${coverage.windows ? 1 : 0}${coverage.linux ? 1 : 0}${coverage.macos ? 1 : 0} -->`;
 }
 
 function parseCoverage(body, sha) {
   if (!body || !sha) return null;
   const escaped = sha.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const match = new RegExp(`<!-- bloodsnap-perf-coverage:${escaped}:([01])([01]) -->`).exec(body);
-  if (!match) return null;
-  return { windows: match[1] === "1", linux: match[2] === "1" };
+  const match3 = new RegExp(`<!-- bloodsnap-perf-coverage:${escaped}:([01])([01])([01]) -->`).exec(body);
+  if (match3) {
+    return { windows: match3[1] === "1", linux: match3[2] === "1", macos: match3[3] === "1" };
+  }
+  const match2 = new RegExp(`<!-- bloodsnap-perf-coverage:${escaped}:([01])([01]) -->`).exec(body);
+  if (match2) {
+    return { windows: match2[1] === "1", linux: match2[2] === "1", macos: false };
+  }
+  return null;
 }
 
 function shouldPreserveExisting(incoming, existing, conclusion) {
   if (!existing) return false;
-  const incomingCount = Number(incoming.windows) + Number(incoming.linux);
-  const existingCount = Number(existing.windows) + Number(existing.linux);
+  const incomingCount = Number(incoming.windows) + Number(incoming.linux) + Number(incoming.macos);
+  const existingCount = Number(existing.windows) + Number(existing.linux) + Number(existing.macos);
   if (incomingCount < existingCount) return true;
-  const drops = (existing.windows && !incoming.windows) || (existing.linux && !incoming.linux);
+  const drops =
+    (existing.windows && !incoming.windows) ||
+    (existing.linux && !incoming.linux) ||
+    (existing.macos && !incoming.macos);
   return drops && conclusion !== "success";
 }
 
@@ -270,7 +325,7 @@ function shortSha(sha) {
 
 function collectUnifiedRows(suites) {
   const byId = new Map();
-  for (const platform of ["windows", "linux"]) {
+  for (const platform of PLATFORMS) {
     const entry = suites[platform];
     if (!entry || !entry.pr) continue;
     const baseById = new Map((entry.baseline ? entry.baseline.metrics : []).map((m) => [m.id, m]));
@@ -293,7 +348,7 @@ function formatStatusCell(status) {
 
 function describeBaseline(suites) {
   const parts = [];
-  for (const platform of ["windows", "linux"]) {
+  for (const platform of PLATFORMS) {
     const entry = suites[platform];
     if (!entry || !entry.pr) continue;
     if (!entry.baseline) {
@@ -307,7 +362,7 @@ function describeBaseline(suites) {
     }
   }
   const uniqueTags = new Set(
-    ["windows", "linux"]
+    PLATFORMS
       .filter((p) => suites[p] && suites[p].pr && suites[p].baseline)
       .map((p) => suites[p].baselineLabel || shortSha(suites[p].baselineSha))
   );
@@ -323,21 +378,18 @@ function renderReport({ prSha, suites }) {
   const coverage = {
     windows: Boolean(suites.windows && suites.windows.pr),
     linux: Boolean(suites.linux && suites.linux.pr),
+    macos: Boolean(suites.macos && suites.macos.pr),
   };
   const byId = collectUnifiedRows(suites);
   const { col: baseCol, summary: baseSummary } = describeBaseline(suites);
 
-  const keyIds = new Set(KEY_METRIC_ORDER);
-  const topRows = [];
+  const keyIds = new Set(KEY_SECTIONS.flatMap((s) => s.ids));
+  const promotedRegressions = [];
   const otherRows = [];
-
-  for (const id of KEY_METRIC_ORDER) {
-    if (byId.has(id)) topRows.push(byId.get(id));
-  }
   for (const [id, row] of byId.entries()) {
     if (keyIds.has(id)) continue;
     if (row.status.level === "regression") {
-      topRows.push(row);
+      promotedRegressions.push(row);
     } else {
       otherRows.push(row);
     }
@@ -356,9 +408,7 @@ function renderReport({ prSha, suites }) {
   if (regCount > 0) counts.push(`${ICON.regression} ${regCount} regression${regCount === 1 ? "" : "s"}`);
   const summaryBits = counts.length > 0 ? counts.join(" · ") : `${ICON.same} no regressions`;
 
-  const missing = [];
-  if (!coverage.windows) missing.push("Windows");
-  if (!coverage.linux) missing.push("Linux");
+  const missing = PLATFORMS.filter((p) => !coverage[p]).map((p) => SUITES[p].title);
   const missingNote = missing.length > 0 ? ` · pending: ${missing.join(", ")}` : "";
 
   const lines = [
@@ -372,11 +422,26 @@ function renderReport({ prSha, suites }) {
     "|---|---:|---:|---:|:---:|",
   ];
 
-  for (const { metric: m, baseObserved, status } of topRows) {
-    const name = SHORT_LABELS[m.id] || m.label;
-    lines.push(
-      `| ${name} | ${formatValue(baseObserved, m.unit)} | ${formatValue(m.observed, m.unit)} | ${formatDelta(m.observed, baseObserved, m.unit)} | ${formatStatusCell(status)} |`
-    );
+  for (const section of KEY_SECTIONS) {
+    const present = section.ids.filter((id) => byId.has(id)).map((id) => byId.get(id));
+    if (present.length === 0) continue;
+    lines.push(`| **${section.title}** | | | | |`);
+    for (const { metric: m, baseObserved, status } of present) {
+      const name = SHORT_LABELS[m.id] || m.label;
+      lines.push(
+        `| ${name} | ${formatValue(baseObserved, m.unit)} | ${formatValue(m.observed, m.unit)} | ${formatDelta(m.observed, baseObserved, m.unit)} | ${formatStatusCell(status)} |`
+      );
+    }
+  }
+
+  if (promotedRegressions.length > 0) {
+    lines.push("| **Other regressions** | | | | |");
+    for (const { metric: m, baseObserved, status } of promotedRegressions) {
+      const name = SHORT_LABELS[m.id] || m.label;
+      lines.push(
+        `| ${name} | ${formatValue(baseObserved, m.unit)} | ${formatValue(m.observed, m.unit)} | ${formatDelta(m.observed, baseObserved, m.unit)} | ${formatStatusCell(status)} |`
+      );
+    }
   }
 
   if (otherRows.length > 0) {
@@ -506,8 +571,9 @@ async function resolve({ github, context, core }) {
 
   const winPrRunId = await findPrRunWithArtifact(github, owner, repo, SUITES.windows.workflowName, pr.head.sha, SUITES.windows.artifactName, wfRun);
   const linuxPrRunId = await findPrRunWithArtifact(github, owner, repo, SUITES.linux.workflowName, pr.head.sha, SUITES.linux.artifactName, wfRun);
+  const macosPrRunId = await findPrRunWithArtifact(github, owner, repo, SUITES.macos.workflowName, pr.head.sha, SUITES.macos.artifactName, wfRun);
 
-  if (!winPrRunId && !linuxPrRunId) {
+  if (!winPrRunId && !linuxPrRunId && !macosPrRunId) {
     core.info("No perf artifacts found for this PR SHA; skipping.");
     core.setOutput("publish", "false");
     return;
@@ -518,6 +584,9 @@ async function resolve({ github, context, core }) {
     : null;
   const linuxBase = linuxPrRunId
     ? await findBaselineRun(github, owner, repo, SUITES.linux.workflowName, defaultBranch, pr.base.sha, SUITES.linux.artifactName)
+    : null;
+  const macosBase = macosPrRunId
+    ? await findBaselineRun(github, owner, repo, SUITES.macos.workflowName, defaultBranch, pr.base.sha, SUITES.macos.artifactName)
     : null;
 
   core.setOutput("publish", "true");
@@ -534,6 +603,22 @@ async function resolve({ github, context, core }) {
   core.setOutput("linux_base_run_id", linuxBase ? String(linuxBase.runId) : "");
   core.setOutput("linux_base_sha", linuxBase ? linuxBase.sha : "");
   core.setOutput("linux_base_matches", linuxBase && linuxBase.matchesBase ? "true" : "false");
+
+  core.setOutput("macos_pr_run_id", macosPrRunId ? String(macosPrRunId) : "");
+  core.setOutput("macos_base_run_id", macosBase ? String(macosBase.runId) : "");
+  core.setOutput("macos_base_sha", macosBase ? macosBase.sha : "");
+  core.setOutput("macos_base_matches", macosBase && macosBase.matchesBase ? "true" : "false");
+}
+
+function buildSuiteEntry(pr, baseArtifact, seed, baseSha, matchesBase) {
+  if (!pr) return null;
+  return {
+    pr,
+    baseline: baseArtifact || seed,
+    baselineSha: baseArtifact ? baseSha : "",
+    baselineLabel: baseArtifact ? "" : SEED_BASELINE_LABEL,
+    matchesBase: baseArtifact ? matchesBase : false,
+  };
 }
 
 async function publish({ github, context, core }) {
@@ -543,18 +628,18 @@ async function publish({ github, context, core }) {
   const prConclusion = process.env.PR_CONCLUSION || "";
 
   const winPr = readReportFile(process.env.WIN_PR_DIR, "windows");
-  const winBaseArtifact = readReportFile(process.env.WIN_BASE_DIR, "windows");
-  const winSeed = winBaseArtifact ? null : readSeedBaseline("windows");
+  const winBase = readReportFile(process.env.WIN_BASE_DIR, "windows");
   const linuxPr = readReportFile(process.env.LINUX_PR_DIR, "linux");
-  const linuxBaseArtifact = readReportFile(process.env.LINUX_BASE_DIR, "linux");
-  const linuxSeed = linuxBaseArtifact ? null : readSeedBaseline("linux");
+  const linuxBase = readReportFile(process.env.LINUX_BASE_DIR, "linux");
+  const macosPr = readReportFile(process.env.MACOS_PR_DIR, "macos");
+  const macosBase = readReportFile(process.env.MACOS_BASE_DIR, "macos");
 
-  if (!winPr && !linuxPr) {
+  if (!winPr && !linuxPr && !macosPr) {
     core.info("No validated perf reports on disk; skipping comment update.");
     return;
   }
 
-  const incomingCoverage = { windows: Boolean(winPr), linux: Boolean(linuxPr) };
+  const incomingCoverage = { windows: Boolean(winPr), linux: Boolean(linuxPr), macos: Boolean(macosPr) };
   const comments = await github.paginate(github.rest.issues.listComments, {
     owner,
     repo,
@@ -573,24 +658,9 @@ async function publish({ github, context, core }) {
   const body = renderReport({
     prSha,
     suites: {
-      windows: winPr
-        ? {
-            pr: winPr,
-            baseline: winBaseArtifact || winSeed,
-            baselineSha: winBaseArtifact ? process.env.WIN_BASE_SHA || "" : "",
-            baselineLabel: winBaseArtifact ? "" : SEED_BASELINE_LABEL,
-            matchesBase: winBaseArtifact ? process.env.WIN_BASE_MATCHES === "true" : false,
-          }
-        : null,
-      linux: linuxPr
-        ? {
-            pr: linuxPr,
-            baseline: linuxBaseArtifact || linuxSeed,
-            baselineSha: linuxBaseArtifact ? process.env.LINUX_BASE_SHA || "" : "",
-            baselineLabel: linuxBaseArtifact ? "" : SEED_BASELINE_LABEL,
-            matchesBase: linuxBaseArtifact ? process.env.LINUX_BASE_MATCHES === "true" : false,
-          }
-        : null,
+      windows: buildSuiteEntry(winPr, winBase, winBase ? null : readSeedBaseline("windows"), process.env.WIN_BASE_SHA || "", process.env.WIN_BASE_MATCHES === "true"),
+      linux: buildSuiteEntry(linuxPr, linuxBase, linuxBase ? null : readSeedBaseline("linux"), process.env.LINUX_BASE_SHA || "", process.env.LINUX_BASE_MATCHES === "true"),
+      macos: buildSuiteEntry(macosPr, macosBase, macosBase ? null : readSeedBaseline("macos"), process.env.MACOS_BASE_SHA || "", process.env.MACOS_BASE_MATCHES === "true"),
     },
   });
 
@@ -606,6 +676,7 @@ async function publish({ github, context, core }) {
 module.exports = {
   COMMENT_MARKER,
   ICON,
+  PLATFORMS,
   SUITES,
   coverageMarker,
   evaluateMetric,

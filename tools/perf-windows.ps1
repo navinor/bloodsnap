@@ -51,7 +51,7 @@ function Measure-BsnapMs([string]$Arguments, [string]$WorkDir, [int]$Runs) {
 Push-Location -LiteralPath $root
 try {
     $env:BLOOD_NO_VERDICT_CACHE = '1'
-    $perfOut = & blood test --tag perf --skip-tag linux --show-output 2>&1
+    $perfOut = & blood test --release --tag perf --skip-tag linux --skip-tag macos --show-output 2>&1
     if ($LASTEXITCODE -ne 0) {
         $perfOut | Write-Host
         throw "blood test --tag perf failed ($LASTEXITCODE)"
@@ -62,7 +62,7 @@ try {
             $counters[$Matches[1]] = [long]$Matches[2]
         }
     }
-    foreach ($req in @('edit-pointer-move-paints', 'x11-paused-snapshots')) {
+    foreach ($req in @('edit-pointer-move-paints', 'x11-paused-snapshots', 'win-warm-capture-us')) {
         if (-not $counters.ContainsKey($req)) {
             throw "Missing PERF_METRIC $req from blood test output"
         }
@@ -125,6 +125,7 @@ try {
         @{ id = 'edit-pointer-move-paints'; group = 'counters'; label = 'Edit pointer-move repaints (24 moves)'; unit = 'count'; observed = [long]$counters['edit-pointer-move-paints']; ceiling = [long]0; kind = 'deterministic' },
         @{ id = 'x11-paused-snapshots'; group = 'counters'; label = 'Paused X11 snapshots (20 ticks)'; unit = 'count'; observed = [long]$counters['x11-paused-snapshots']; ceiling = [long]0; kind = 'deterministic' },
         @{ id = 'win-idle-ram-kb'; group = 'runtime'; label = 'Windows idle RAM (7s working set)'; unit = 'kb'; observed = [long]$idleRamKb; ceiling = [long]2048; kind = 'timed' },
+        @{ id = 'win-warm-capture-us'; group = 'runtime'; label = 'Windows warm capture (D3D frame grab)'; unit = 'us'; observed = [long]$counters['win-warm-capture-us']; ceiling = [long]50000; kind = 'timed' },
         @{ id = 'win-bsnap-shot-full-ms'; group = 'runtime'; label = 'bsnap shot full screen (Windows)'; unit = 'ms'; observed = [long]$shotFullMs; ceiling = [long]500; kind = 'timed' },
         @{ id = 'win-bsnap-shot-region-ms'; group = 'runtime'; label = 'bsnap shot 400x300 region (Windows)'; unit = 'ms'; observed = [long]$shotRegionMs; ceiling = [long]500; kind = 'timed' }
     )

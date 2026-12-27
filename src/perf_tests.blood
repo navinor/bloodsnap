@@ -163,12 +163,67 @@ test "perf: shared deterministic work counters" {
 }
 
 @tag("perf")
+@tag("windows")
+test "perf: windows warm capture latency" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { win.Backend } {
+            let _ = com.Call.ro_init(0)
+            let g = os.Gpu.open()?
+            defer os.Gpu.close(g)
+            let mon = os.Screen.monitor_at(geo.Point { x: 0, y: 0 }).handle
+            let times_us: Vec<i64> = []
+            for i in 0..17 {
+                let t0 = os.Clock.now()
+                let still = os.Screen.still(g, mon, false)?
+                let t1 = os.Clock.now()
+                os.Gpu.release(still.texture)
+                if i >= 2 { times_us.push((t1 - t0) / 10) }
+            }
+            emit_perf("win-warm-capture-us", median_i64(mut times_us))
+        }
+    }
+}
+
+@tag("perf")
+@tag("macos")
+test "perf: macos warm capture latency" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { macos.Backend } {
+            let g = os.Gpu.open()?
+            defer os.Gpu.close(g)
+            let mon = os.Screen.monitor_at(geo.Point { x: 0, y: 0 }).handle
+            let times_us: Vec<i64> = []
+            for i in 0..17 {
+                let t0 = os.Clock.now()
+                let still = os.Screen.still(g, mon, false)?
+                let t1 = os.Clock.now()
+                os.Gpu.release(still.texture)
+                if i >= 2 { times_us.push((t1 - t0) / 10) }
+            }
+            emit_perf("macos-warm-capture-us", median_i64(mut times_us))
+        }
+    }
+}
+
+@tag("perf")
 @tag("linux")
 test "perf: linux paint counters and timings" {
     provide { std.sys.Host, std.Unsafe } {
         provide { linux.Backend, PerfCount.Live } {
+            let _ = os.Desktop.start(true)?
             let g = os.Gpu.open()?
             defer os.Gpu.close(g)
+
+            let mon = os.Screen.monitor_at(geo.Point { x: 0, y: 0 }).handle
+            let cap_us: Vec<i64> = []
+            for i in 0..17 {
+                let t0 = os.Clock.now()
+                let still = os.Screen.still(g, mon, false)?
+                let t1 = os.Clock.now()
+                os.Gpu.release(still.texture)
+                if i >= 2 { cap_us.push((t1 - t0) / 10) }
+            }
+            emit_perf("linux-warm-capture-us", median_i64(mut cap_us))
 
             let full_4k = geo.Rect { x: 0, y: 0, w: 3840, h: 2160 }
             let half_4k = geo.Rect { x: 960, y: 540, w: 1920, h: 1080 }

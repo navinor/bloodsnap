@@ -168,6 +168,10 @@ jobs:
           [ "$SIGNED" = false ] || grep -qi 'certificate leaf = H"827F92F47C7F9874A0652273A1FE054FA528BAFF"' needs.txt
           [ ! -e .build/signing.p12 ] && [ ! -e .build/signing.keychain-db ]
 
+      - name: Measure macOS performance
+        if: ${{ !cancelled() && matrix.os == 'macos-26' && (matrix.shard == 'core' || matrix.shard == 'smoke') }}
+        run: python3 tools/macos/perf.py
+
       # Loopback sound devices, so that a played sound comes in as the microphone.
       - name: Add two microphones
         if: ${{ !cancelled() && (matrix.shard == 'audio' || matrix.shard == 'smoke') }}
@@ -275,6 +279,13 @@ jobs:
           for report in $reports; do cp ~/Library/Logs/DiagnosticReports/"$report" out/; done
           echo "$reports"
           exit 1
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && matrix.os == 'macos-26' && (matrix.shard == 'core' || matrix.shard == 'smoke') }}
+        with:
+          name: perf-macos
+          path: perf-out/perf-macos.json
+          retention-days: 30
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() && (matrix.shard == 'core' || matrix.shard == 'smoke') }}
