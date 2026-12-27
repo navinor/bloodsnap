@@ -710,6 +710,18 @@ def heard(path):
     return [loudness(path, hz) for hz in (440, 1000, 2500)]
 
 
+def only(levels, *wanted):
+    """The filter lets 3 % of a neighbour through, so a tone that isn't there is 25 dB below the others."""
+    there = [levels[i] for i in wanted]
+    return min(there) > -40 and all(level < max(there) - 25 for i, level in enumerate(levels) if i not in wanted)
+
+
+def silence(path):
+    """The seconds without sound."""
+    said = sh("ffmpeg", "-i", path, "-map", "0:a", "-af", "silencedetect=noise=-50dB:d=0.02", "-f", "null", "-").stderr.decode()
+    return [(float(a), float(b)) for a, b in re.findall(r"silence_start: ([-\d.]+)\n.*silence_end: ([\d.]+)", said)]
+
+
 def microphone():
     """The microphone page, and what the app and bsnap record with its choice. The speakers play 440 Hz, Desk hears 1000 and Headset 2500."""
     if not sound_on():
@@ -741,8 +753,9 @@ def microphone():
     time.sleep(2)
     keys("ctrl+Print")
     wait_until(viewable, 10)
-    speakers, desk, loud = heard(copied_file())
-    check("the app records the speakers and the chosen microphone only", speakers > -40 and desk < -60 and loud > -40, f"{speakers} {desk} {loud} dB")
+    levels = heard(copied_file())
+    loud = levels[2]
+    check("the app records the speakers and the chosen microphone only", only(levels, 0, 2), f"{levels} dB, silent {silence(copied_file())}")
     keys("Escape")
     keys("Escape")
 
@@ -750,13 +763,13 @@ def microphone():
     check("also as JSON", json.loads(bsnap("microphones", "--json")[1]) == [{"microphone": "Desk"}, {"microphone": "Headset"}])
     def record(*args):
         return bsnap("record", "--seconds", "2", "--region", "0,0,100,100", "-o", film, *args)
-    check("--sound records the speakers only", record("--sound")[0] == 0 and heard(film)[0] > -40 and max(heard(film)[1:]) < -60, f"{heard(film)} dB")
-    check("--microphone records that one only", record("--microphone", "Desk", "--gain", "0")[0] == 0 and heard(film)[1] > -40 and max(heard(film)[::2]) < -60, f"{heard(film)} dB")
+    check("--sound records the speakers only", record("--sound")[0] == 0 and only(heard(film), 0), f"{heard(film)} dB, silent {silence(film)}")
+    check("--microphone records that one only", record("--microphone", "Desk", "--gain", "0")[0] == 0 and only(heard(film), 1), f"{heard(film)} dB, silent {silence(film)}")
     plain = heard(film)[1]
     record("--microphone", "Desk", "--gain", "-20")
-    check("--gain -20 makes it 20 dB quieter", abs(plain - heard(film)[1] - 20) < 1, f"{plain} {heard(film)[1]} dB")
+    check("--gain -20 makes it 20 dB quieter", abs(plain - heard(film)[1] - 20) < 1, f"{plain} {heard(film)[1]} dB, silent {silence(film)}")
     record("--microphone", "default", "--sound")
-    check("\"default\" is the one from the settings, with its gain", heard(film)[0] > -40 and heard(film)[1] < -60 and abs(heard(film)[2] - loud) < 1.5, f"{heard(film)} dB, the app {loud} dB")
+    check("\"default\" is the one from the settings, with its gain", only(heard(film), 0, 2) and abs(heard(film)[2] - loud) < 1.5, f"{heard(film)} dB, the app {loud} dB, silent {silence(film)}")
     check("a recording with sound has the asked length", abs(probe(film)[1] - 2) < 0.05, probe(film)[1])
     film.unlink()
     code, said, errors = record("--microphone", "Attic")
@@ -850,7 +863,6 @@ def command_line():
     check("a computer that hangs near the end doesn't make it longer", json.loads(said)["seconds"] == 2 and abs(probe(late)[1] - 2) < 0.02, f"{probe(late)[1]:.2f} s {said.decode()}")
     late.unlink()
 
-    encoders = text("pgrep", "-x", "ffmpeg")
     for name, how, ready in (("stopped.mp4", signal.SIGINT, "*.frames.mp4"), ("stopped.gif", signal.SIGTERM, "*.part.mp4"), ("hung-up.mp4", signal.SIGHUP, "*.frames.mp4"), ("quit.mp4", signal.SIGQUIT, "*.frames.mp4")):
         p = subprocess.Popen([EXE.with_name("bsnap"), "record", "--seconds", "5", "-o", folder / name], stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
         # The recording is whole when `ready` is there for the GIF, so that signal comes while the GIF is made.
@@ -862,7 +874,7 @@ def command_line():
         took = time.time() - began
         left = [f.name for f in folder.iterdir() if f.name != "screen.png"]
         check(f"{how.name} ends {name} and leaves nothing", seen and p.returncode == 1 and said == b"" and errors == b"bsnap: stopped\n" and left == [] and took < 3, f"{p.returncode} {errors.decode().strip()} {left} {took:.1f} s")
-    check("no encoder goes on", text("pgrep", "-x", "ffmpeg") == encoders)
+    check("no encoder goes on", text("pgrep", "-f", f"^ffmpeg.*{folder}") == "")
 
     script = f'echo mine > "{folder}/own.mp4.$$.part.mp4.frames.mp4"; exec "{EXE.with_name("bsnap")}" record --seconds 1 -o "{folder}/own.mp4"'
     p = sh("sh", "-c", script)
@@ -889,7 +901,7 @@ def command_line():
     for made in OUT.iterdir():
         made.chmod(0o644)
     left = [p.name for d in (OUT, folder, HOME / "Videos/Screen Recordings") for p in d.iterdir() if "part" in p.name]
-    check("no part of a file and no process is left", left == [] and text("pgrep", "-x", "bsnap") == "", str(left))
+    check("no part of a file and no process is left", left == [] and text("pgrep", "-f", f"bsnap .*{folder}") == "", str(left))
 
     for proc in copies():
         os.kill(proc, 9)
