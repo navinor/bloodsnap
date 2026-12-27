@@ -59,12 +59,17 @@ priv fn hush(p: Preview) needs { Previewing } {
     close_sound(p.speaker)
 }
 
+/// The back buffer may already hold part of the next frame.
+priv fn can_resume(p: Preview) -> bool {
+    p.want == NO_FRAME && !p.busy && !p.ended && p.frames.pid != 0 && p.decoding == p.at + 1
+}
+
 pub fn play_preview(at: u64) needs { Previewing } {
     let p = preview(at)
     if p.playing { return }
+    if p.want == NO_FRAME && !can_resume(p) { p.want = p.at }
     p.playing = true
     p.ended = false
-    if p.want == NO_FRAME { p.want = p.at }
     keep_preview(at, p)
 }
 
@@ -77,8 +82,10 @@ pub fn pause_preview(at: u64) needs { Previewing } {
 
 pub fn seek_preview(at: u64, frame: i64) needs { Previewing } {
     let p = preview(at)
+    let want = std.num.max(frame, 0)
+    if !p.playing && want == p.at && can_resume(p) { return }
     hush(p)
-    keep_preview(at, Preview { want: std.num.max(frame, 0), ended: false, started: 0, sound: Process {}, speaker: Stream {}, ..p })
+    keep_preview(at, Preview { want, ended: false, started: 0, sound: Process {}, speaker: Stream {}, ..p })
 }
 
 pub fn preview_frame(at: u64) -> i64 needs { std.Unsafe } {
