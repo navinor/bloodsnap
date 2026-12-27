@@ -194,7 +194,7 @@ pub fn start_capture(source: os.Source) -> os.Session needs { Capturing } fails 
     let w = if source is .Window(w) { w } else { 0 }
     s.live = Live { source: w, top: if w == 0 { 0 } else { top_of(d, w) }, area, redirected }
     Memory.set(s)
-    os.Session { w: area.w, h: area.h }
+    os.Session { x11: true, w: area.w, h: area.h }
 }
 
 pub fn stop_capture() needs { Capturing } {

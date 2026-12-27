@@ -73,11 +73,15 @@ pub fn start(g: os.Device, source: os.Source, wanted: geo.Rect, path: str, prefs
     }
 }
 
-pub fn Recorder.warmup(mut r: Recorder, g: os.Device) needs { Recording } fails { os.Failed } {
+priv fn update_picture(mut r: Recorder, g: os.Device) needs { Recording } fails { os.Failed } {
     if os.Screen.newest(r.session, g, r.area)? is .Some(tex) {
         os.Gpu.release(r.latest)
         r.latest = tex
     }
+}
+
+pub fn Recorder.warmup(mut r: Recorder, g: os.Device) needs { Recording } fails { os.Failed } {
+    update_picture(mut r, g)?
     if r.system is .Some(i) {
         let input = i
         let heard = os.Audio.drain(mut input, mut r.mixer, 0, false)
@@ -101,15 +105,13 @@ pub fn chosen(id: str) -> os.Ear needs { os.Audio } {
 }
 
 pub fn Recorder.step(mut r: Recorder, g: os.Device) needs { Recording } fails { os.Failed } {
-    if os.Screen.newest(r.session, g, r.area)? is .Some(tex) {
-        os.Gpu.release(r.latest)
-        r.latest = tex
-    }
+    let live = r.clock.paused.is_none()
+    // X11 takes a snapshot on demand. Streaming sources still need their buffers drained.
+    if live || !r.session.x11 { update_picture(mut r, g)? }
     if r.latest == 0 { return }
     if r.frames == 0 && r.clock.origin == 0 { r.clock.origin = os.Clock.now() }
     // On Linux and macOS the clock stops by itself during sleep, so there a gap is only a slow encoder.
     if std.os.target() is .Windows { r.clock.skip_sleep(os.Clock.now()) }
-    let live = r.clock.paused.is_none()
     if r.system is .Some(i) {
         let input = i
         let heard = os.Audio.drain(mut input, mut r.mixer, r.clock.origin, live && r.sound_on)
