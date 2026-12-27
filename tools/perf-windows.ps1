@@ -21,8 +21,34 @@ function Get-Median([long[]]$Values) {
     return [long]$sorted[[int][Math]::Floor($sorted.Count / 2)]
 }
 
-function Measure-BsnapMs([string]$Arguments, [string]$WorkDir, [int]$Runs) {
+Add-Type -Namespace Bloodsnap -Name Usage -MemberDefinition @'
+[StructLayout(LayoutKind.Sequential)]
+public struct Memory { public uint Size; public uint Faults; public UIntPtr Peak; public UIntPtr Now; public UIntPtr A; public UIntPtr B; public UIntPtr C; public UIntPtr D; public UIntPtr E; public UIntPtr F; }
+[DllImport("kernel32.dll", SetLastError = true)]
+static extern bool K32GetProcessMemoryInfo(IntPtr process, out Memory memory, uint size);
+public static long PeakKb(IntPtr process) {
+    Memory m;
+    if (!K32GetProcessMemoryInfo(process, out m, (uint)Marshal.SizeOf(typeof(Memory)))) throw new System.ComponentModel.Win32Exception();
+    return (long)m.Peak.ToUInt64() / 1024;
+}
+'@
+
+function Measure-Idle([System.Diagnostics.Process]$Process) {
+    $cpu = $Process.TotalProcessorTime
+    $sw = [System.Diagnostics.Stopwatch]::StartNew()
+    Start-Sleep -Seconds 5
+    $Process.Refresh()
+    if ($Process.HasExited) { throw "bloodsnap.exe exited during the idle check" }
+    $used = ($Process.TotalProcessorTime - $cpu).TotalMilliseconds
+    return @{
+        CpuPct10 = [long][Math]::Round(1000 * $used / $sw.Elapsed.TotalMilliseconds)
+        RamKb = [long][Math]::Round($Process.WorkingSet64 / 1024.0)
+    }
+}
+
+function Measure-Bsnap([string]$Arguments, [string]$WorkDir, [int]$Runs) {
     $samples = New-Object System.Collections.Generic.List[long]
+    $peaks = New-Object System.Collections.Generic.List[long]
     for ($i = 0; $i -le $Runs; $i++) {
         $psi = [System.Diagnostics.ProcessStartInfo]::new($cliPath, $Arguments)
         $psi.RedirectStandardOutput = $true
@@ -31,6 +57,7 @@ function Measure-BsnapMs([string]$Arguments, [string]$WorkDir, [int]$Runs) {
         $psi.WorkingDirectory = $WorkDir
         $sw = [System.Diagnostics.Stopwatch]::StartNew()
         $p = [System.Diagnostics.Process]::Start($psi)
+        $handle = $p.Handle
         $errTask = $p.StandardError.ReadToEndAsync()
         $null = $p.StandardOutput.ReadToEnd()
         if (-not $p.WaitForExit(30000)) {
@@ -43,9 +70,10 @@ function Measure-BsnapMs([string]$Arguments, [string]$WorkDir, [int]$Runs) {
         }
         if ($i -gt 0) {
             $samples.Add([long][Math]::Round($sw.Elapsed.TotalMilliseconds))
+            $peaks.Add([Bloodsnap.Usage]::PeakKb($handle))
         }
     }
-    return Get-Median $samples.ToArray()
+    return @{ Ms = Get-Median $samples.ToArray(); PeakKb = Get-Median $peaks.ToArray() }
 }
 
 Push-Location -LiteralPath $root
@@ -62,7 +90,7 @@ try {
             $counters[$Matches[1]] = [long]$Matches[2]
         }
     }
-    foreach ($req in @('edit-pointer-move-paints', 'x11-paused-snapshots', 'win-warm-capture-us')) {
+    foreach ($req in @('edit-pointer-move-paints', 'x11-paused-snapshots', 'win-warm-capture-us', 'win-edit-paint-us', 'win-edit-paint-p95-us', 'win-edit-ram-peak-kb')) {
         if (-not $counters.ContainsKey($req)) {
             throw "Missing PERF_METRIC $req from blood test output"
         }
@@ -80,7 +108,6 @@ try {
     try {
         Set-Content -LiteralPath $settingsFile -Value "agent_capture=on" -Encoding ASCII
 
-        $idleRamKb = $null
         $existingMutex = $null
         $alreadyRunning = [System.Threading.Mutex]::TryOpenExisting('BloodsnapInstance', [ref]$existingMutex)
         if ($existingMutex) { $existingMutex.Dispose() }
@@ -88,16 +115,12 @@ try {
         if ($alreadyRunning) {
             $running = Get-Process -Name 'bloodsnap' -ErrorAction SilentlyContinue | Select-Object -First 1
             if (-not $running) { throw 'BloodsnapInstance mutex exists but process was not found' }
-            $idleRamKb = [long][Math]::Round($running.WorkingSet64 / 1024.0)
+            $idle = Measure-Idle $running
         } else {
             $proc = Start-Process -FilePath $exePath -WorkingDirectory $root -PassThru
             try {
-                Start-Sleep -Seconds 7
-                $proc.Refresh()
-                if ($proc.HasExited) {
-                    throw "bloodsnap.exe exited during idle RAM check ($($proc.ExitCode))"
-                }
-                $idleRamKb = [long][Math]::Round($proc.WorkingSet64 / 1024.0)
+                Start-Sleep -Seconds 2
+                $idle = Measure-Idle $proc
             } finally {
                 if ($proc -and -not $proc.HasExited) {
                     Stop-Process -Id $proc.Id -Force
@@ -106,8 +129,8 @@ try {
             }
         }
 
-        $shotFullMs = Measure-BsnapMs "shot -o `"$workDir\full.png`"" $workDir 5
-        $shotRegionMs = Measure-BsnapMs "shot --region 100,100,400,300 -o `"$workDir\region.png`"" $workDir 5
+        $shotFull = Measure-Bsnap "shot -o `"$workDir\full.png`"" $workDir 5
+        $shotRegion = Measure-Bsnap "shot --region 100,100,400,300 -o `"$workDir\region.png`"" $workDir 5
     } finally {
         if ($hadSettings) {
             Set-Content -LiteralPath $settingsFile -Value $oldSettings -NoNewline
@@ -124,10 +147,15 @@ try {
         @{ id = 'win-zip-bytes'; group = 'sizes'; label = 'Windows zip size'; unit = 'bytes'; observed = [long]$zipFile.Length; ceiling = [long]800000; kind = 'deterministic' },
         @{ id = 'edit-pointer-move-paints'; group = 'counters'; label = 'Edit pointer-move repaints (24 moves)'; unit = 'count'; observed = [long]$counters['edit-pointer-move-paints']; ceiling = [long]0; kind = 'deterministic' },
         @{ id = 'x11-paused-snapshots'; group = 'counters'; label = 'Paused X11 snapshots (20 ticks)'; unit = 'count'; observed = [long]$counters['x11-paused-snapshots']; ceiling = [long]0; kind = 'deterministic' },
-        @{ id = 'win-idle-ram-kb'; group = 'runtime'; label = 'Windows idle RAM (7s working set)'; unit = 'kb'; observed = [long]$idleRamKb; ceiling = [long]2048; kind = 'timed' },
+        @{ id = 'win-idle-ram-kb'; group = 'runtime'; label = 'Windows idle RAM (7s working set)'; unit = 'kb'; observed = $idle.RamKb; ceiling = [long]2048; kind = 'timed' },
+        @{ id = 'win-idle-cpu-pct10'; group = 'runtime'; label = 'Windows idle CPU (5s average)'; unit = 'pct10'; observed = $idle.CpuPct10; ceiling = [long]20; kind = 'timed' },
         @{ id = 'win-warm-capture-us'; group = 'runtime'; label = 'Windows warm capture (D3D frame grab)'; unit = 'us'; observed = [long]$counters['win-warm-capture-us']; ceiling = [long]50000; kind = 'timed' },
-        @{ id = 'win-bsnap-shot-full-ms'; group = 'runtime'; label = 'bsnap shot full screen (Windows)'; unit = 'ms'; observed = [long]$shotFullMs; ceiling = [long]500; kind = 'timed' },
-        @{ id = 'win-bsnap-shot-region-ms'; group = 'runtime'; label = 'bsnap shot 400x300 region (Windows)'; unit = 'ms'; observed = [long]$shotRegionMs; ceiling = [long]500; kind = 'timed' }
+        @{ id = 'win-bsnap-shot-full-ms'; group = 'runtime'; label = 'bsnap shot full screen (Windows)'; unit = 'ms'; observed = $shotFull.Ms; ceiling = [long]500; kind = 'timed' },
+        @{ id = 'win-bsnap-shot-region-ms'; group = 'runtime'; label = 'bsnap shot 400x300 region (Windows)'; unit = 'ms'; observed = $shotRegion.Ms; ceiling = [long]500; kind = 'timed' },
+        @{ id = 'win-capture-peak-ram-kb'; group = 'runtime'; label = 'bsnap shot peak RAM (Windows)'; unit = 'kb'; observed = $shotFull.PeakKb; ceiling = [long]262144; kind = 'timed' },
+        @{ id = 'win-edit-paint-us'; group = 'runtime'; label = 'Windows 1080p edit frame (median)'; unit = 'us'; observed = $counters['win-edit-paint-us']; ceiling = [long]100000; kind = 'timed' },
+        @{ id = 'win-edit-paint-p95-us'; group = 'runtime'; label = 'Windows 1080p edit frame (p95)'; unit = 'us'; observed = $counters['win-edit-paint-p95-us']; ceiling = [long]200000; kind = 'timed' },
+        @{ id = 'win-edit-ram-peak-kb'; group = 'runtime'; label = 'Windows edit peak RAM'; unit = 'kb'; observed = $counters['win-edit-ram-peak-kb']; ceiling = [long]262144; kind = 'timed' }
     )
 
     $payload = [ordered]@{

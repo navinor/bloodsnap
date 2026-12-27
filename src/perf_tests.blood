@@ -130,6 +130,125 @@ priv fn median_i64(mut xs: Vec<i64>) -> i64 {
     xs[n / 2]
 }
 
+priv fn p95_i64(mut xs: Vec<i64>) -> i64 {
+    xs.sort()
+    xs[xs.len() * 95 / 100]
+}
+
+@repr(C)
+priv struct ProcessMemory { size: u32 = 72, faults: u32 = 0, peak: u64 = 0, rest: [u64; 7] = [0; 7] }
+
+extern service WindowsUsage {
+    fn process() -> i64 = "GetCurrentProcess"
+    fn memory(process: i64, mut m: ProcessMemory, size: u32) -> i32 = "K32GetProcessMemoryInfo"
+}
+
+@repr(C)
+priv struct ProcessUsage { times: [i64; 4] = [0; 4], peak: i64 = 0, rest: [i64; 13] = [0; 13] }
+
+extern service MacUsage {
+    fn usage(who: i32, mut u: ProcessUsage) -> i32 = "getrusage"
+}
+
+priv fn edit_marks(shot: geo.Rect, step: i32) -> Vec<marks.Mark> {
+    let x = shot.x + step * 6
+    let y = shot.y + step * 3
+    let line = [geo.Point { x: x + i * 12, y: y + 420 + i * 7 % 60 } for i in 0i32..40]
+    [
+        .Box { rect: geo.Rect { x: x + 40, y: y + 40, w: 320, h: 180 }, color: 0xff5140 },
+        .Arrow { from: geo.Point { x: x + 60, y: y + 300 }, to: geo.Point { x: x + 420, y: y + 120 }, color: 0xff5140 },
+        .Text { at: geo.Point { x: x + 80, y: y + 260 }, text: "Step $step", color: 0xff5140 },
+        .Blur(geo.Rect { x: x + 300, y: y + 200, w: 240, h: 160 }),
+        .Stroke { points: line.clone(), color: 0xff5140, highlight: false },
+        .Stroke { points: line, color: 0xffd60a, highlight: true },
+    ]
+}
+
+priv fn edit_burst(name: str, g: os.Device, still: u64, target: u64, area: geo.Rect, shot: geo.Rect) needs { Running, std.sys.Stdio } fails { os.Failed } {
+    let picture = os.Gpu.picture(g, still)?
+    defer os.Gpu.release(picture)
+    let probe = os.Gpu.texture(g, 1, 1)?
+    defer os.Gpu.release(probe)
+    let a = App { g, mode: .Edit, area, bounds: area, shot, still, picture, palette: true }
+    let times_us: Vec<i64> = []
+    for i in 0i32..33 {
+        let t0 = os.Clock.now()
+        a.marks = edit_marks(shot, i)
+        layout(mut a)
+        os.Gpu.begin(g, target)?
+        let drawn = try scene(a, 1.0)
+        os.Gpu.end(g)?
+        os.pass(drawn)?
+        // Direct2D returns before it has drawn, and reading a pixel waits for it.
+        os.Gpu.copy(g, probe, 0, 0, target, geo.Rect { x: 0, y: 0, w: 1, h: 1 })
+        let _ = os.Gpu.read(g, probe, 1, 1)?
+        if i >= 3 { times_us.push((os.Clock.now() - t0) / 10) }
+    }
+    emit_perf("$name-us", median_i64(mut times_us))
+    emit_perf("$name-p95-us", p95_i64(mut times_us))
+}
+
+priv fn edit_burst_full_hd(name: str) needs { Running, std.sys.Stdio } fails { os.Failed } {
+    let g = os.Gpu.open()?
+    defer os.Gpu.close(g)
+    let area = geo.Rect { x: 0, y: 0, w: 1920, h: 1080 }
+    let still = os.Gpu.texture(g, area.w, area.h)?
+    defer os.Gpu.release(still)
+    let target = os.Gpu.texture(g, area.w, area.h)?
+    defer os.Gpu.release(target)
+    edit_burst(name, g, still, target, area, geo.Rect { x: 240, y: 135, w: 1440, h: 810 })?
+}
+
+@tag("perf")
+@tag("windows")
+test "perf: windows edit burst" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { win.Backend, WindowsUsage } {
+            let _ = com.Call.ro_init(0)
+            edit_burst_full_hd("win-edit-paint")?
+            let m = ProcessMemory {}
+            assert WindowsUsage.memory(WindowsUsage.process(), mut m, m.size) != 0
+            emit_perf("win-edit-ram-peak-kb", (m.peak / 1024).to_i64())
+        }
+    }
+}
+
+@tag("perf")
+@tag("macos")
+test "perf: macos edit burst" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { macos.Backend, MacUsage } {
+            edit_burst_full_hd("macos-edit-paint")?
+            let u = ProcessUsage {}
+            assert MacUsage.usage(0, mut u) == 0
+            emit_perf("macos-edit-ram-peak-kb", u.peak / 1024)
+        }
+    }
+}
+
+@tag("perf")
+@tag("linux")
+test "perf: linux edit burst" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { linux.Backend } {
+            let _ = os.Desktop.start(true)?
+            let g = os.Gpu.open()?
+            defer os.Gpu.close(g)
+            let area = geo.Rect { x: 0, y: 0, w: 3840, h: 2160 }
+            let still = os.Gpu.texture(g, area.w, area.h)?
+            defer os.Gpu.release(still)
+            let target = linux.new_image(area.w, area.h, linux.ARGB)?
+            defer os.Gpu.release(target)
+            edit_burst("linux-edit-4k-paint", g, still, target, area, geo.Rect { x: 960, y: 540, w: 1920, h: 1080 })?
+            for line in std.bytes.to_str(linux.read_file(c"/proc/self/status"))?.lines() {
+                if line.starts_with("VmHWM:") {
+                    emit_perf("linux-edit-ram-peak-kb", std.num.parse_i64(line.replace("VmHWM:", "").replace("kB", "").trim())?)
+                }
+            }
+        }
+    }
+}
+
 @tag("perf")
 test "perf: shared deterministic work counters" {
     provide { std.sys.Host } {
@@ -259,20 +378,6 @@ test "perf: linux paint counters and timings" {
             defer os.Gpu.release(still_4k)
             let pic_4k = os.Gpu.picture(g, still_4k)?
             defer os.Gpu.release(pic_4k)
-            let target_4k = linux.new_image(3840, 2160, linux.ARGB)?
-            defer os.Gpu.release(target_4k)
-            let edit_live = App { g, mode: .Edit, area: full_4k, bounds: full_4k, shot: half_4k, still: still_4k, picture: pic_4k }
-            let edit_us: Vec<i64> = []
-            for i in 0..17 {
-                let t0 = os.Clock.now()
-                os.Gpu.begin(g, target_4k)?
-                scene(edit_live, 1.0)?
-                os.Gpu.end(g)?
-                let t1 = os.Clock.now()
-                if i >= 2 { edit_us.push((t1 - t0) / 10) }
-            }
-            emit_perf("linux-edit-4k-paint-us", median_i64(mut edit_us))
-
             let target_1080 = linux.new_image(1920, 1080, linux.ARGB)?
             defer os.Gpu.release(target_1080)
             let trim_live = App { g, mode: .Trim, area: geo.Rect { x: 0, y: 0, w: 1920, h: 1080 }, bounds: full_4k, shot: full_4k, picture: pic_4k, fit: trim_fit }
