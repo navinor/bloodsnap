@@ -50,7 +50,7 @@ drive layout US
 
 # The arrow keys move the caret.
 write moved-typed drive type "abcd"
-moved() { drive type "bd"; keys 123 123; drive type "a"; keys 124; drive type "c"; }
+moved() { drive type "bd"; keys 123 123; drive type "a"; keys 124; drive type "c"; keys 124; }
 write moved-keys moved
 alike moved-keys moved-typed
 
