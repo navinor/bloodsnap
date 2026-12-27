@@ -223,16 +223,16 @@ pub fn resize_rotated(r: Rect, angle: f32, g: Grip, p: Point, min_w: i32, min_h:
 }
 
 pub fn snap_angle(angle: f32) -> f32 {
-    let a = angle.to_f64() % std.f64.TAU
+    let raw = angle.to_f64()
+    if !raw.is_finite() { return 0.0 }
+    // Avoid fmod (`%` on f64), which binds to GLIBC_2.38 on Ubuntu 24.04 and fails on older distros.
+    let a = if raw > std.f64.PI + 0.000001 || raw < -std.f64.PI - 0.000001 {
+        raw - std.f64.round(raw / std.f64.TAU) * std.f64.TAU
+    } else {
+        raw
+    }
     let nearest = std.f64.round(a / std.f64.HALF_PI) * std.f64.HALF_PI
     let out = if std.f64.abs(a - nearest) <= 0.05235987756 { nearest } else { a }
-    let out = if out > std.f64.PI + 0.000001 {
-        out - std.f64.TAU
-    } else if out < -std.f64.PI - 0.000001 {
-        out + std.f64.TAU
-    } else {
-        out
-    }
     if out == 0.0 { return 0.0 }
     out.to_f32()
 }

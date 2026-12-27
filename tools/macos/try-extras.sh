@@ -31,7 +31,7 @@ stop
 
 rm -f "$settings" "$HOME/Movies/Screen Recordings"/*
 record
-drive click 281 425
+drive click 281 392
 drive drag 362 258 562 408
 step 2-cropped
 drive click 843 538
