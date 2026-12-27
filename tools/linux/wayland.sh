@@ -19,19 +19,30 @@ export DBUS_SESSION_BUS_ADDRESS=unix:path=$XDG_RUNTIME_DIR/bus
 mkdir -p -m 700 "$XDG_RUNTIME_DIR"
 cd "$HOME" || exit 1
 dbus-daemon --session --address="$DBUS_SESSION_BUS_ADDRESS" --nofork >bus.log 2>&1 &
-sleep 0.5
+for _ in $(seq 50); do [ -S "$XDG_RUNTIME_DIR/bus" ] && break; sleep 0.05; done
 pipewire >/dev/null 2>&1 &
-sleep 0.5
+for _ in $(seq 50); do [ -S "$XDG_RUNTIME_DIR/pipewire-0" ] && break; sleep 0.05; done
 wireplumber >/dev/null 2>&1 &
 pipewire-pulse >/dev/null 2>&1 &
-convert -size 1280x800 -seed 7 plasma:tomato-steelblue wall.png
-gsettings set org.gnome.desktop.background picture-uri "file://$HOME/wall.png"
+if [ -f /usr/local/share/bloodsnap-wall.png ]; then
+    wall=/usr/local/share/bloodsnap-wall.png
+else
+    wall="$HOME/wall.png"
+    convert -size 1280x800 -seed 7 plasma:tomato-steelblue "$wall"
+fi
+gsettings set org.gnome.desktop.background picture-uri "file://$wall"
 # How GNOME before 48 scales in fractions, if the person turned it on.
 [ "$part" = fraction_old ] && gsettings set org.gnome.mutter experimental-features "['scale-monitor-framebuffer']"
 gsettings set org.gnome.shell welcome-dialog-last-shown-version 99
 gnome-shell --headless --unsafe-mode --wayland "${monitors[@]/#/--virtual-monitor=}" >shell.log 2>&1 &
 for _ in $(seq 100); do grep -q "Using Wayland display name" shell.log && break; sleep 0.2; done
-sleep 6
+for _ in $(seq 50); do
+    ls "$XDG_RUNTIME_DIR"/.mutter-Xwaylandauth* >/dev/null 2>&1 &&
+        gdbus call --session --dest org.gnome.Shell --object-path /org/gnome/Shell --method org.freedesktop.DBus.Peer.Ping >/dev/null 2>&1 &&
+        break
+    sleep 0.2
+done
+sleep 1.5
 export WAYLAND_DISPLAY=wayland-0 DISPLAY=:0
 XAUTHORITY=$(ls "$XDG_RUNTIME_DIR"/.mutter-Xwaylandauth*)
 export XAUTHORITY
