@@ -109,11 +109,10 @@ pub fn page_tick(mut a: App) -> u32 needs { Running } {
     }
     let now = os.Clock.now()
     let fallen = p.level - FALL_A_SECOND * (now - p.heard_at).to_f32() / 10_000_000.0
-    let level = level_of(peak)
-    p.level = std.num.max(level, fallen)
+    p.level = std.num.max(level_of(peak), fallen)
     p.heard_at = now
-    if level >= p.peak || now > p.peak_until {
-        p.peak = level
+    if p.level >= p.peak || now > p.peak_until {
+        p.peak = p.level
         p.peak_until = now + PEAK_STAYS
     }
     if now - p.painted_at > PAINT_EVERY {
