@@ -148,3 +148,30 @@ test "the preview keeps up while the strip is dragged, and ends on the exact fra
         }
     }
 }
+
+@tag("linux")
+test "a paused X11 recorder retains the last live picture and requests another on resume" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { Backend } {
+            let g = os.Gpu.open()?
+            defer os.Gpu.close(g)
+            let picture = plain(100, 100, 0x123456)?
+            defer os.Gpu.release(picture)
+            // An invalid width makes any snapshot fail in Cairo before it can touch X11.
+            let area = geo.Rect { x: 0, y: 0, w: -1, h: 100 }
+            let r = record.Recorder {
+                session: os.Session { x11: true, w: 100, h: 100 }, source: .Monitor(0), area,
+                writer: os.Writer { fps: 60 }, path: "", latest: picture, frames: 1,
+                clock: record.Clock { origin: os.Clock.now() },
+            }
+            r.toggle_pause()
+            r.step(g)?
+            assert r.latest == picture && r.frames == 1 && r.wait() > 0
+            r.session.x11 = false
+            assert (try r.step(g)) is .Err(drain) && drain.what == "picture memory"
+            r.session.x11 = true
+            r.toggle_pause()
+            assert (try r.step(g)) is .Err(e) && e.what == "picture memory"
+        }
+    }
+}
