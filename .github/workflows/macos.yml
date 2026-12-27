@@ -16,16 +16,32 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # 2 balanced shards x 2 macOS versions = 4 concurrent macOS jobs, staying
-  # under GitHub's 5-concurrent-macOS-runner limit in a single wave with no
-  # separate build VM or artifact handoff overhead.
+  # Accepted PR tradeoff for GitHub's 5-concurrent-macOS-runner limit and macos-15 pool scarcity:
+  # PRs run 3 macOS VMs: full sharded E2E on macOS 26 (core + audio) and a fast smoke shard on macOS 15
+  # (check, unit tests, signing, BlackHole, screenshots, and recording).
+  # Pushes to master and workflow_dispatch run all 4 shards (core + audio on both macOS 15 and macOS 26).
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.matrix.outputs.value }}
+    steps:
+      - id: matrix
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            echo 'value={"include":[{"os":"macos-26","shard":"core"},{"os":"macos-26","shard":"audio"},{"os":"macos-15","shard":"smoke"}]}' >> "$GITHUB_OUTPUT"
+          else
+            echo 'value={"include":[{"os":"macos-26","shard":"core"},{"os":"macos-26","shard":"audio"},{"os":"macos-15","shard":"core"},{"os":"macos-15","shard":"audio"}]}' >> "$GITHUB_OUTPUT"
+          fi
+
   app:
     name: app (${{ matrix.os }}, ${{ matrix.shard }})
+    needs: plan
     strategy:
       fail-fast: false
-      matrix:
-        os: [macos-15, macos-26]
-        shard: [core, audio]
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     steps:
@@ -68,11 +84,11 @@ jobs:
           restore-keys: store-${{ matrix.os }}-${{ steps.versions.outputs.blood }}-
 
       - name: Check
-        if: matrix.shard == 'core'
+        if: matrix.shard == 'core' || matrix.shard == 'smoke'
         run: blood check
 
       - name: Test
-        if: matrix.shard == 'core'
+        if: matrix.shard == 'core' || matrix.shard == 'smoke'
         run: blood test --skip-tag gpu --skip-tag windows --skip-tag linux --skip-tag displays --show-output
 
       - name: Save compiled code
@@ -99,7 +115,7 @@ jobs:
 
       # Pull requests from forks have no certificate, so their builds are signed ad hoc.
       - name: Check the signature
-        if: ${{ !cancelled() && matrix.shard == 'core' }}
+        if: ${{ !cancelled() && (matrix.shard == 'core' || matrix.shard == 'smoke') }}
         env:
           SIGNED: ${{ secrets.MACOS_CERTIFICATE != '' }}
         run: |
@@ -109,7 +125,7 @@ jobs:
 
       # Loopback sound devices, so that a played sound comes in as the microphone.
       - name: Add two microphones
-        if: ${{ !cancelled() && matrix.shard == 'audio' }}
+        if: ${{ !cancelled() && (matrix.shard == 'audio' || matrix.shard == 'smoke') }}
         run: |
           brew install --quiet blackhole-2ch blackhole-16ch
           sudo killall coreaudiod
@@ -117,7 +133,7 @@ jobs:
           ./drive sound "BlackHole 2ch"
 
       - name: Take screenshots
-        if: ${{ !cancelled() && matrix.shard == 'core' }}
+        if: ${{ !cancelled() && (matrix.shard == 'core' || matrix.shard == 'smoke') }}
         run: bash tools/macos/try-screenshots.sh "$PWD/dist/Bloodsnap.app/Contents/MacOS/bloodsnap" "$PWD/out/screenshots" "$PWD/drive"
 
       - name: Type accents and Chinese
@@ -177,7 +193,7 @@ jobs:
           exit $failed
 
       - name: Make a recording
-        if: ${{ !cancelled() && matrix.shard == 'audio' }}
+        if: ${{ !cancelled() && (matrix.shard == 'audio' || matrix.shard == 'smoke') }}
         run: bash tools/macos/try-recording.sh "$PWD/dist/Bloodsnap.app/Contents/MacOS/bloodsnap" "$PWD/out/recording" "$PWD/drive"
 
       - name: Draw, change settings and edit a clip
@@ -213,7 +229,7 @@ jobs:
           exit 1
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: ${{ !cancelled() && matrix.shard == 'core' }}
+        if: ${{ !cancelled() && (matrix.shard == 'core' || matrix.shard == 'smoke') }}
         with:
           name: bloodsnap-${{ matrix.os }}
           path: dist/*.zip
