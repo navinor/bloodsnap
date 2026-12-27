@@ -17,7 +17,7 @@ pub struct Property { kind: u64 = 0, text: u64 = 0, more: u64 = 0 }
 pub struct Input { client: u64 = 0, capture: u64 = 0, next: i64 = 0 }
 
 @derive(Copy)
-pub struct Output { client: u64 = 0, render: u64 = 0, room: i64 = 0 }
+pub struct Output { client: u64 = 0, render: u64 = 0, room: i64 = 0, pace: mixer.Pace = mixer.Pace {} }
 
 pub extern service Wasapi {
     @indirect fn activate(f: u64, me: u64, id: com.Guid, ctx: u32, params: u64, mut out: u64) -> i32
@@ -33,8 +33,6 @@ const SHARED_CONVERT: u32 = 0x88000000
 const LOOPBACK: u32 = 0x20000
 const SILENT: u32 = 2
 const MICROPHONES: u64 = 1
-const LEAD: i64 = 1920
-const MOST_WAITING: i64 = 7200
 const CLIENT: com.Guid = com.Guid { a: 0x1cb9ad4c, b: 0xdbfa, c: 0x4c32, d: [0xb1, 0x78, 0xc2, 0xf5, 0x68, 0xa7, 0x03, 0xb2] }
 const CONNECTED: u64 = 1
 const WIDE_TEXT: u64 = 31
@@ -122,13 +120,11 @@ pub fn open_output() -> Output needs { Listening } fails { os.Failed } {
     Output { client, render, room: room.to_i64() }
 }
 
-pub fn Output.play(o: Output, samples: Vec<i16>) needs { Listening } {
+pub fn Output.play(mut o: Output, samples: Vec<i16>) needs { Listening } {
     let waiting: u64 = 0
     if com.Call.o0(com.method(o.client, 6), o.client, mut waiting) < 0 { return }
-    // A little silence first, so that the next piece isn't late.
-    let lead: i64 = if waiting == 0 { LEAD } else { 0 }
-    let n = std.num.min((samples.len() / 2).to_i64(), std.num.min(o.room, MOST_WAITING) - waiting.to_i64() - lead)
-    if n <= 0 { return }
+    let (lead, n) = o.pace.next(win.now(), (samples.len() / 2).to_i64())
+    if n <= 0 || lead + n > o.room - waiting.to_i64() { return }
     let at: u64 = 0
     if com.Call.o1(com.method(o.render, 3), o.render, (lead + n).to_u64(), mut at) < 0 { return }
     let to = std.ffi.MutPtr.from_raw<i16>(at)

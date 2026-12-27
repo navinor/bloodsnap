@@ -1,8 +1,7 @@
 namespace macos
 
-/// `sent` counts the samples since `began`, so it tells how many still wait.
 @derive(Copy)
-pub struct Output { engine: u64 = 0, player: u64 = 0, format: u64 = 0, began: i64 = 0, sent: i64 = 0 }
+pub struct Output { engine: u64 = 0, player: u64 = 0, format: u64 = 0, pace: mixer.Pace = mixer.Pace {} }
 
 pub extern service Speaking {
     @objc_class("AVAudioEngine") fn engine_class() -> Id
@@ -21,9 +20,6 @@ pub extern service Speaking {
     @objc("floatChannelData") fn channels(o: Id) -> u64
     @objc("scheduleBuffer:completionHandler:") fn schedule(o: Id, buffer: u64, done: u64)
 }
-
-const LEAD: i64 = 1920
-const MOST_WAITING: i64 = 7200
 
 pub fn open_output() -> os.Output needs { Streaming, Speaking } fails { os.Failed } {
     let pool = Runtime.pool_push()
@@ -45,16 +41,8 @@ pub fn open_output() -> os.Output needs { Streaming, Speaking } fails { os.Faile
 pub fn Output.play(mut o: Output, samples: Vec<i16>) needs { Streaming, Speaking, os.Clock } {
     let pool = Runtime.pool_push()
     defer Runtime.pool_pop(pool)
-    let now = os.Clock.now()
-    let waiting = o.sent - (now - o.began) * video.RATE / SECOND
-    // A little silence first, so that the next piece isn't late.
-    let lead: i64 = if waiting <= 0 { LEAD } else { 0 }
-    let n = std.num.min((samples.len() / 2).to_i64(), MOST_WAITING - std.num.max(waiting, 0) - lead)
+    let (lead, n) = o.pace.next(os.Clock.now(), (samples.len() / 2).to_i64())
     if n <= 0 { return }
-    if lead > 0 {
-        o.began = now
-        o.sent = 0
-    }
     let frames = lead + n
     let buffer = Speaking.init_buffer(Sharing.alloc(Speaking.buffer_class()), o.format, frames.to_u32())
     if buffer == 0 { return }
@@ -67,7 +55,6 @@ pub fn Output.play(mut o: Output, samples: Vec<i16>) needs { Streaming, Speaking
     }
     Speaking.schedule(id(o.player), buffer, 0)
     release(buffer)
-    o.sent += frames
 }
 
 pub fn Output.close(o: Output) needs { Streaming, Speaking } {
