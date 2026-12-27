@@ -128,8 +128,15 @@ priv fn asked(word: str) -> Option<os.Event> {
     }
 }
 
-/// Another start of Bloodsnap wrote its argument to our window.
-pub fn hear_other(word: str) needs { Memory } { Memory.push(asked(word) ?? .Tray { command: .Capture }) }
+/// Another start of Bloodsnap wrote its argument to our window. A custom shortcut with `--screenshot` also has to stop a recording, which the tray's entry doesn't.
+pub fn hear_other(word: str) needs { Memory, C } {
+    if word == "--screenshot" {
+        let _ = C.sleep(os.MENU_FADE * 1000)
+        Memory.push(.Shortcut { quick: false, keys: settings.Shortcut { mods: 0, key: 0 } })
+        return
+    }
+    Memory.push(asked(word) ?? .Tray { command: .Capture })
+}
 
 pub fn start_desktop(session: bool) -> Option<u64> needs { Eventful, XCallbacks, std.sys.Env } fails { os.Failed } {
     let args = std.os.args()

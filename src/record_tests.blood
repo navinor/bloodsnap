@@ -2,6 +2,11 @@ namespace record
 
 const SECOND: i64 = 10_000_000
 
+layer os.Clock.Fixed: os.Clock {
+    fn now() -> i64 { 60 * SECOND }
+    fn sleep(ms: u32) {}
+}
+
 test "paused time never reaches the video clock" {
     let c = Clock { origin: 5 * SECOND }
     assert c.elapsed(8 * SECOND) == 3 * SECOND
@@ -10,6 +15,17 @@ test "paused time never reaches the video clock" {
     assert c.elapsed(60 * SECOND) == 3 * SECOND
     c.resume(60 * SECOND)
     assert c.elapsed(61 * SECOND) == 4 * SECOND
+}
+
+test "pause waits for the first picture, which starts the clock" {
+    provide { os.Clock.Fixed } {
+        let r = Recorder { session: os.Session { w: 100, h: 100 }, source: .Monitor(0), area: geo.Rect { x: 0, y: 0, w: 100, h: 100 }, writer: os.Writer { fps: 60 }, path: "" }
+        r.toggle_pause()
+        assert r.clock.paused.is_none()
+        r.clock.origin = 59 * SECOND
+        r.toggle_pause()
+        assert r.clock.paused == .Some(60 * SECOND)
+    }
 }
 
 test "sleeping mid-recording leaves no gap, and a slow frame is not sleep" {

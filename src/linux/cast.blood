@@ -1,0 +1,333 @@
+namespace linux
+
+/// Recording on Wayland: the desktop's ScreenCast portal gives a PipeWire stream. PipeWire is loaded when a recording starts, so screenshots don't need it.
+@derive(Copy)
+pub struct Cast { bus: u64 = 0, library: u64 = 0, runner: u64 = 0, context: u64 = 0, stream: u64 = 0 }
+
+@derive(Copy)
+pub struct Source { node: u32 = 0, area: geo.Rect = geo.Rect { x: 0, y: 0, w: 0, h: 0 } }
+
+@derive(Copy)
+pub struct Rows { pixels: u64, stride: i32, buffer: u64 }
+
+pub extern service Pipe {
+    @indirect fn r1(f: u64, a: u64) -> u64
+    @indirect fn r2(f: u64, a: u64, b: u64) -> u64
+    @indirect fn r3(f: u64, a: u64, b: u64, c: u64) -> u64
+    @indirect fn named(f: u64, name: std.ffi.CStr, props: u64) -> u64
+    @indirect fn stream(f: u64, core: u64, name: std.ffi.CStr, props: u64) -> u64
+    @indirect fn remote(f: u64, context: u64, fd: i32, props: u64, size: u64) -> u64
+    @indirect fn state(f: u64, stream: u64, error: u64) -> i32
+    @indirect fn connect(f: u64, stream: u64, direction: i32, node: u32, flags: u32, params: u64, n: u32) -> i32
+}
+
+const CAST: std.ffi.CStr = c"org.freedesktop.portal.ScreenCast"
+const FILE: i32 = 104
+const LOAD_NOW: i32 = 2
+const START_MS: i64 = 120_000
+const REMOTE_MS: i32 = 5000
+const INPUT_SIDE: i32 = 0
+const CONNECT_AND_MAP: u32 = 5
+const CORRUPTED_OR_EMPTY: i32 = 3
+const UNCONNECTED: i32 = 0
+const POINTER_IN_PICTURE: i64 = 2
+const CANCELLED: u64 = 1
+const UNTIL_REVOKED: i64 = 2
+const NEW_FILE: i32 = 0x8_00c1
+
+/// A `spa_pod` that asks for raw video as BGRx: https://docs.pipewire.org/page_spa_pod.html
+const WANTED_FORMAT: [u32; 22] = [80, 15, 0x4_0003, 3, 1, 0, 4, 3, 2, 0, 2, 0, 4, 3, 1, 0, 0x2_0001, 0, 4, 3, 8, 0]
+
+pub bundle Casting = { Eventful, Pipe, std.sys.Env, std.sys.Fs, std.sys.Process }
+
+priv fn part(c: Cast, name: std.ffi.CStr) -> u64 needs { C } { C.symbol(c.library, name) }
+
+/// Asks for the screen at `area`. The desktop shows its own dialog, so our windows make room, and this can take a while.
+pub fn share_screen(area: geo.Rect) -> Cast needs { Casting } fails { os.Failed } {
+    let library = C.load(c"libpipewire-0.3.so.0", LOAD_NOW)
+    if library == 0 { fail os.Failed { what: "Recording on Wayland needs PipeWire. Install libpipewire-0.3", code: 0 } }
+    let s = Memory.get()
+    for p in s.shown { if p.window != 0 { let _ = X.unmap(s.x.raw, p.window) } }
+    let _ = X.sync(s.x.raw, 0)
+    let kept = "${user_folder(.AppData)?}/Bloodsnap/screen ${area.x} ${area.y} ${area.w} ${area.h}"
+    let token = std.sys.Fs.read_text(kept) ?? ""
+    let _ = try std.sys.Fs.remove(kept)
+    if token.is_empty() && !has_bar(s) { alert("GNOME records every window, so this recording has no bar. To stop it:\n\n${stop_way()}\n\nOr click the orange button in GNOME's top bar.") }
+    if try_share(library, area, kept, token)? is .Some(c) { return shown_again(c) }
+    alert("That is a different screen. The recording needs ${name_of(area)}")
+    if try_share(library, area, kept, "")? is .Some(c) { return shown_again(c) }
+    fail os.Failed { what: "Nothing was recorded, because the recording needs ${name_of(area)}", code: 0 }
+}
+
+priv fn stop_way() -> str needs { std.sys.Env, std.sys.Process } {
+    let key = std.sys.Env.var(STOP_KEY) ?? ""
+    if !key.is_empty() { return key }
+    "Press your shortcut for a full capture or a quick copy, or run ${std.sys.Process.self_path() ?? "bloodsnap"} --copy"
+}
+
+pub fn stop_hint() -> str needs { std.sys.Env } {
+    let key = std.sys.Env.var(STOP_KEY) ?? ""
+    if key.is_empty() { "Click the orange button in GNOME's top bar to stop" } else { "$key to stop" }
+}
+
+priv fn has_bar(s: State) -> bool {
+    for p in s.shown { if p.window != 0 && !p.click_through { return true } }
+    false
+}
+
+/// GNOME gives a new token for each recording. With it, the next one starts without a question.
+priv fn keep_token(path: str, token: str) needs { C } {
+    if token.is_empty() { return }
+    let at = heap_text(path)
+    let fd = C.create(at, NEW_FILE, PRIVATE)
+    C.free(at)
+    if fd < 0 { return }
+    let _ = C.write(fd, std.bytes.of_str(token), token.len())
+    shut(fd)
+}
+
+priv fn shown_again(c: Cast) -> Cast needs { Running } {
+    let s = Memory.get()
+    for p in s.shown {
+        if p.window == 0 { continue }
+        let _ = X.map_raised(s.x.raw, p.window)
+        put_pane(p)
+    }
+    c
+}
+
+priv fn name_of(area: geo.Rect) -> str needs { Memory, Xlib } {
+    let n: i32 = 1
+    for m in monitor_list(Memory.get().x) { if m.x < area.x { n += 1 } }
+    "screen $n from the left, with ${area.w} x ${area.h} pixels"
+}
+
+/// Nothing if the person chose another screen.
+priv fn try_share(library: u64, area: geo.Rect, kept: str, token: str) -> Option<Cast> needs { Casting } fails { os.Failed } {
+    let c = open_portal()
+    if c == 0 { fail os.Failed { what: "D-Bus session", code: 0 } }
+    errdefer close_bus(c)
+    let made = ask_portal(c, CAST, c"CreateSession") { mut i =>
+        inside(mut i, ARRAY, "{sv}") { mut list => put_named(mut list, "session_handle_token", "bloodsnap") }
+    }
+    let answer = cast_answer(c, made, SESSION_MS)?
+    let session = if result_of(answer) == 0 { text_in(answer, "session_handle") } else { "" }
+    Dbus.drop_message(answer)
+    if session.is_empty() { fail os.Failed { what: "GNOME didn't start the recording", code: 0 } }
+    if !take_sources(c, session, token)? && (token.is_empty() || !take_sources(c, session, "")?) { fail no_portal() }
+    let started = ask_portal(c, CAST, c"Start") { mut i =>
+        put_text(mut i, PATH, session)
+        put_string(mut i, "")
+        inside(mut i, ARRAY, "{sv}") { mut _ => {} }
+    }
+    let streams = cast_answer(c, started, START_MS)?
+    let source = first_source(streams)
+    let code = result_of(streams)
+    let next = text_in(streams, "restore_token")
+    Dbus.drop_message(streams)
+    if code == CANCELLED { fail os.Failed { what: "", code: 0 } }
+    if source.node == 0 { fail os.Failed { what: "GNOME didn't allow the recording", code: 0 } }
+    if !is_same_screen(source.area, area, monitor_list(Memory.get().x)) {
+        close_bus(c)
+        return .None
+    }
+    let out = open_stream(library, c, source.node, open_remote(c, session)?)?
+    keep_token(kept, next)
+    .Some(out)
+}
+
+/// Asks for the kind of source, and for no question if there is a token. False if the portal refuses the token.
+priv fn take_sources(c: u64, session: str, token: str) -> bool needs { Bus } fails { os.Failed } {
+    let question = ask_portal(c, CAST, c"SelectSources") { mut i =>
+        put_text(mut i, PATH, session)
+        inside(mut i, ARRAY, "{sv}") { mut list =>
+            put_named_number(mut list, "cursor_mode", POINTER_IN_PICTURE)
+            put_named_number(mut list, "persist_mode", UNTIL_REVOKED)
+            if !token.is_empty() { put_named(mut list, "restore_token", token) }
+        }
+    }
+    let m = portal_answer(c, question, SESSION_MS)
+    if m == 0 { fail no_answer() }
+    defer Dbus.drop_message(m)
+    if Dbus.kind(m) == ERROR { return false }
+    if result_of(m) != 0 { fail os.Failed { what: "GNOME didn't start the recording", code: 0 } }
+    true
+}
+
+/// GNOME 48 gives the place of a shared screen in scaled units, and XWayland's places are pixels.
+pub fn is_same_screen(shared: geo.Rect, wanted: geo.Rect, screens: Vec<geo.Rect>) -> bool {
+    if shared.is_empty() || screens.contains(shared) { return shared == wanted }
+    let k = wanted.w / shared.w
+    geo.Rect { x: shared.x * k, y: shared.y * k, w: shared.w * k, h: shared.h * k } == wanted
+}
+
+priv fn open_stream(library: u64, c: u64, node: u32, fd: i32) -> Cast needs { Casting } fails { os.Failed } {
+    let out = Cast { library }
+    errdefer close_cast(out)
+    let _ = Pipe.r2(part(out, c"pw_init"), 0, 0)
+    out.runner = Pipe.named(part(out, c"pw_thread_loop_new"), c"bloodsnap", 0)
+    if out.runner != 0 { out.context = Pipe.r3(part(out, c"pw_context_new"), Pipe.r1(part(out, c"pw_thread_loop_get_loop"), out.runner), 0, 0) }
+    if out.context == 0 {
+        shut(fd)
+        fail os.Failed { what: "PipeWire didn't start", code: 0 }
+    }
+    let core = Pipe.remote(part(out, c"pw_context_connect_fd"), out.context, fd, 0, 0)
+    if core == 0 { fail os.Failed { what: "PipeWire connection", code: 0 } }
+    out.stream = Pipe.stream(part(out, c"pw_stream_new"), core, c"Bloodsnap", 0)
+    if out.stream == 0 { fail os.Failed { what: "PipeWire stream", code: 0 } }
+    let format = C.allocate(22, 4)
+    defer C.free(format)
+    for i in 0u64..22 { std.ffi.MutPtr.from_raw<u32>(format).write_at(i, WANTED_FORMAT[i]) }
+    let params = C.allocate(1, 8)
+    defer C.free(params)
+    std.ffi.MutPtr.from_raw<u64>(params).write(format)
+    let code = Pipe.connect(part(out, c"pw_stream_connect"), out.stream, INPUT_SIDE, node, CONNECT_AND_MAP, params, 1)
+    if code < 0 { fail os.Failed { what: "PipeWire stream", code } }
+    if Pipe.r1(part(out, c"pw_thread_loop_start"), out.runner) & 0xffff_ffff != 0 { fail os.Failed { what: "PipeWire didn't start", code: 0 } }
+    out.bus = c
+    out
+}
+
+priv fn cast_answer(c: u64, question: u32, ms: i64) -> u64 needs { Bus } fails { os.Failed } {
+    let m = portal_answer(c, question, ms)
+    if m == 0 { fail no_answer() }
+    if Dbus.kind(m) != ERROR { return m }
+    Dbus.drop_message(m)
+    fail no_portal()
+}
+
+priv fn no_answer() -> os.Failed { os.Failed { what: "GNOME didn't answer the request for a recording", code: 0 } }
+
+priv fn no_portal() -> os.Failed { os.Failed { what: "This desktop has no screen recording portal. Install xdg-desktop-portal-gnome", code: 0 } }
+
+priv fn put_named_number(mut list: Cursor, name: str, v: i64) needs { Bus } {
+    inside(mut list, ENTRY, "") { mut pair =>
+        put_string(mut pair, name)
+        inside(mut pair, VARIANT, "u") { mut value => put_number(mut value, UINT, v) }
+    }
+}
+
+/// 0 for success, 1 if the person cancelled.
+priv fn result_of(answer: u64) -> u64 needs { Bus } {
+    let i = Cursor {}
+    let _ = Dbus.reader(answer, mut i)
+    let code: u64 = 0
+    Dbus.get(mut i, mut code)
+    code & 0xffff_ffff
+}
+
+priv fn first_source(answer: u64) -> Source needs { Bus } {
+    let list = value_in(answer, "streams") ?? return Source {}
+    let one = Cursor {}
+    Dbus.enter(mut list, mut one)
+    if Dbus.arg_type(mut one) != STRUCT { return Source {} }
+    let fields = Cursor {}
+    Dbus.enter(mut one, mut fields)
+    let node: u64 = 0
+    Dbus.get(mut fields, mut node)
+    let _ = Dbus.next(mut fields)
+    let at = pair_of(named_value(fields, "position"))
+    let size = pair_of(named_value(fields, "size"))
+    Source { node: (node & 0xffff_ffff).to_u32(), area: geo.Rect { x: at.x, y: at.y, w: size.x, h: size.y } }
+}
+
+priv fn pair_of(value: Option<Cursor>) -> geo.Point needs { Bus } {
+    let from = value ?? return geo.Point { x: 0, y: 0 }
+    let i = Cursor {}
+    Dbus.enter(mut from, mut i)
+    let x = number_arg(mut i)
+    let _ = Dbus.next(mut i)
+    geo.Point { x, y: number_arg(mut i) }
+}
+
+priv fn open_remote(c: u64, session: str) -> i32 needs { Bus } fails { os.Failed } {
+    let m = Dbus.call(c"org.freedesktop.portal.Desktop", c"/org/freedesktop/portal/desktop", CAST, c"OpenPipeWireRemote")
+    let i = Cursor {}
+    Dbus.writer(m, mut i)
+    put_text(mut i, PATH, session)
+    inside(mut i, ARRAY, "{sv}") { mut _ => {} }
+    let answer = Dbus.ask(c, m, REMOTE_MS, 0)
+    Dbus.drop_message(m)
+    if answer == 0 { fail os.Failed { what: "PipeWire remote", code: 0 } }
+    defer Dbus.drop_message(answer)
+    let _ = Dbus.reader(answer, mut i)
+    if Dbus.arg_type(mut i) != FILE { fail os.Failed { what: "PipeWire remote", code: 0 } }
+    let fd: u64 = 0
+    Dbus.get(mut i, mut fd)
+    (fd & 0xffff_ffff).to_i32()
+}
+
+/// The part `area` of the newest frame, or nothing if the screen hasn't changed.
+/// Older frames go back at once, because the desktop drops new ones when it has no free buffer. PipeWire can unmap a buffer unless the loop is locked.
+pub fn newest_shared(live: Live, area: geo.Rect) -> Option<u64> needs { Casting } fails { os.Failed } {
+    let c = live.cast
+    let _ = Pipe.r1(part(c, c"pw_thread_loop_lock"), c.runner)
+    defer { let _ = Pipe.r1(part(c, c"pw_thread_loop_unlock"), c.runner) }
+    let newest: Option<Rows> = .None
+    while true {
+        let buffer = Pipe.r1(part(c, c"pw_stream_dequeue_buffer"), c.stream)
+        if buffer == 0 { break }
+        let rows = rows_in(buffer, live.area.w, live.area.h) ?? {
+            give_back(c, buffer)
+            continue
+        }
+        if newest is .Some(old) { give_back(c, old.buffer) }
+        newest = .Some(rows)
+    }
+    let from = newest ?? return .None
+    defer give_back(c, from.buffer)
+    let out = new_image(area.w, area.h, RGB)?
+    let whole = Cairo.image_over(from.pixels, RGB, live.area.w, live.area.h, from.stride)
+    copy_part(out, 0, 0, whole, area)
+    Cairo.drop_surface(whole)
+    .Some(out)
+}
+
+priv fn give_back(c: Cast, buffer: u64) needs { C, Pipe } { let _ = Pipe.r2(part(c, c"pw_stream_queue_buffer"), c.stream, buffer) }
+
+/// Where the picture of a `w` x `h` screen is in a `pw_buffer`, if there is one. Graphics cards pad the rows.
+/// Follows `spa_buffer`, `spa_data` and `spa_chunk`: https://docs.pipewire.org/buffer_8h_source.html
+pub fn rows_in(buffer: u64, w: i32, h: i32) -> Option<Rows> needs { std.Unsafe } {
+    let inner = std.ffi.Ptr.from_raw<u64>(buffer).read()
+    if inner == 0 || std.ffi.Ptr.from_raw<u32>(inner + 4).read() == 0 { return .None }
+    let data = std.ffi.Ptr.from_raw<u64>(inner + 16).read()
+    let room = std.ffi.Ptr.from_raw<u32>(data + 20).read().to_i64()
+    let pixels = std.ffi.Ptr.from_raw<u64>(data + 24).read()
+    let chunk = std.ffi.Ptr.from_raw<u64>(data + 32).read()
+    if pixels == 0 || chunk == 0 { return .None }
+    let offset = std.ffi.Ptr.from_raw<u32>(chunk).read()
+    let fields = std.ffi.Ptr.from_raw<i32>(chunk)
+    let stride = fields.read_at(2)
+    if fields.read_at(1) == 0 || fields.read_at(3) & CORRUPTED_OR_EMPTY != 0 { return .None }
+    if stride % 4 != 0 || stride < w * 4 || offset.to_i64() + stride.to_i64() * h.to_i64() > room { return .None }
+    .Some(Rows { pixels: pixels + offset.to_u64(), stride, buffer })
+}
+
+/// Whether PipeWire has gone or gave up the stream. A screen on which nothing moves keeps its stream.
+pub fn is_stream_dead(c: Cast) -> bool needs { C, Pipe } {
+    let _ = Pipe.r1(part(c, c"pw_thread_loop_lock"), c.runner)
+    let state = Pipe.state(part(c, c"pw_stream_get_state"), c.stream, 0)
+    let _ = Pipe.r1(part(c, c"pw_thread_loop_unlock"), c.runner)
+    state <= UNCONNECTED
+}
+
+/// GNOME closes the session when the person stops sharing in its top bar.
+pub fn is_cast_over(c: Cast) -> bool needs { Bus, Pipe } {
+    if c.bus == 0 { return false }
+    let over = is_stream_dead(c) || Dbus.read_write(c.bus, 0) == 0
+    while true {
+        let m = Dbus.pop(c.bus)
+        if m == 0 { break }
+        over = over || is_signal(m, "Closed")
+        Dbus.drop_message(m)
+    }
+    over
+}
+
+pub fn close_cast(c: Cast) needs { Casting } {
+    if c.runner != 0 { let _ = Pipe.r1(part(c, c"pw_thread_loop_stop"), c.runner) }
+    if c.stream != 0 { let _ = Pipe.r1(part(c, c"pw_stream_destroy"), c.stream) }
+    if c.context != 0 { let _ = Pipe.r1(part(c, c"pw_context_destroy"), c.context) }
+    if c.runner != 0 { let _ = Pipe.r1(part(c, c"pw_thread_loop_destroy"), c.runner) }
+    close_bus(c.bus)
+}

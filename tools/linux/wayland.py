@@ -1,5 +1,6 @@
 """Drives the real app on GNOME on Wayland, with input through GNOME itself. wayland.sh starts the desktop. Usage: wayland.py OUTDIR PART"""
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -130,7 +131,7 @@ def shot(name):
 
 
 def crop(path, x, y, w, h, name="crop"):
-    out = HOME / f"{name}.png"
+    out = Path("/tmp") / f"{name}.png"
     sh("convert", path, "-crop", f"{w}x{h}+{x}+{y}", "+repage", out)
     return out
 
@@ -166,8 +167,9 @@ def message():
 
 
 def said(pattern):
-    """Finds what a message says in the app's memory, because the text is only drawn."""
-    with open(f"/proc/{app.pid}/maps") as maps, open(f"/proc/{app.pid}/mem", "rb", 0) as memory:
+    """Finds what a message says in the app's memory, because the text is only drawn. The newest process shows it."""
+    pid = text("pgrep", "-n", "-x", "bloodsnap")
+    with open(f"/proc/{pid}/maps") as maps, open(f"/proc/{pid}/mem", "rb", 0) as memory:
         for line in maps:
             place, rights, _, _, _, *name = line.split()
             if not rights.startswith("rw") or name not in ([], ["[heap]"]):
@@ -317,6 +319,416 @@ def follows():
     check("it opens on the screen with the pointer", all(found == [places[screen]] for screen, found in seen), seen)
 
 
+def asks_for_screen():
+    return shell("global.get_window_actors().some(a => a.meta_window.get_title() === 'Share Screen')")
+
+
+def bar():
+    """The recording bar has no name, so its size tells."""
+    found = re.findall(r"(0x[0-9a-f]+) .* (\d+)x(\d+)\+-?\d+\+-?\d+\s+\+(-?\d+)\+(-?\d+)", text("xwininfo", "-root", "-tree"))
+    return next((f for f in found if 200 < int(f[1]) < 400 and 40 < int(f[2]) < 100 and "IsViewable" in text("xwininfo", "-id", f[0])), None)
+
+
+def videos():
+    return sorted((HOME / ".local/share/Bloodsnap/temp").glob("*.mp4"))
+
+
+def likeness(video, second, picture, name):
+    """The mean difference between a picture and a frame of the video, from 0 to 1."""
+    out = HOME / f"{name}.png"
+    sh("ffmpeg", "-loglevel", "error", "-y", *second, "-i", video, "-update", "1", "-frames:v", "1", out)
+    shutil.copy(out, OUT / f"{PART}-{name}.png")
+    found = subprocess.run(["compare", "-metric", "MAE", str(out), str(picture), "null:"], capture_output=True, text=True).stderr
+    return float(re.search(r"\((.*)\)", found)[1])
+
+
+def record_region(*area):
+    again("--record")
+    wait_until(overlay)
+    time.sleep(0.5)
+    drag(*(area or (200, 80, 799, 479)))
+    return wait_until(asks_for_screen, 4)
+
+
+def share():
+    """Says yes to GNOME. The recording runs when this returns."""
+    time.sleep(1.5)
+    click(925, 189)
+    time.sleep(3.8)
+
+
+def stop_in_gnome():
+    """GNOME's orange button makes this call for every session, but one of them is the input of these checks."""
+    shell("[...Main.panel.statusArea.screenSharing._handles].at(-1).stop()")
+
+
+def trimming():
+    return wait_until(overlay) and len(videos()) == 1
+
+
+def about(video):
+    found = json.loads(text("ffprobe", "-v", "error", "-count_frames", "-select_streams", "v", "-show_entries", "stream=width,height,nb_read_frames,r_frame_rate:format=duration", "-of", "json", video))
+    return found["streams"][0], float(found["format"]["duration"])
+
+
+def start_with_key():
+    """Accepts GNOME's shortcuts, or closes the message where GNOME has none."""
+    start()
+    wait_until(lambda: message() or asks_for_shortcuts())
+    time.sleep(1.5)
+    has_key = asks_for_shortcuts()
+    if has_key:
+        click(843, 308)
+        time.sleep(1)
+    else:
+        keys("Return")
+    return has_key
+
+
+def cpu(pid, seconds):
+    """How much of one processor core a process takes, in percent."""
+    def used():
+        return sum(map(int, Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[11:13]))
+    before = used()
+    time.sleep(seconds)
+    return (used() - before) / os.sysconf("SC_CLK_TCK") / seconds * 100
+
+
+def full():
+    """Every window of ours would be in the recording of a whole screen, so there is no bar."""
+    allow("yes")
+    has_key = start_with_key()
+    move(1000, 700)
+    time.sleep(0.5)
+    screen = shot("before")
+    again("--record")
+    wait_until(overlay)
+    time.sleep(0.5)
+    click(778, 34)
+    way = rb"Press (Ctrl|Control)\+Print" if has_key else rb"Press your shortcut for a full capture or a quick copy, or run /usr/bin/bloodsnap --copy"
+    check("a message says how to stop it", wait_until(message) and said(rb"To stop it:\n\n" + way), said(rb"To stop it:[^\0]*"))
+    time.sleep(0.5)
+    shot("message")
+    keys("Return")
+    check("then GNOME asks", wait_until(asks_for_screen))
+    share()
+    check("it has no bar", not bar(), bar())
+    shot("recording")
+    busy = cpu(text("pgrep", "-n", "-x", "bloodsnap"), 4)
+    check("the recorder rests between the frames", busy < 60, f"{busy:.0f} % of a core")
+    stop_in_gnome()
+    check("GNOME's Stop opens the trim window", trimming(), f"{windows()} {videos()}")
+    time.sleep(1)
+    shot("trim")
+    stream, length = about(videos()[0])
+    check("with what was recorded", (stream["width"], stream["height"]) == (1280, 800) and 2 < length < 8, f"{stream} {length}")
+    before = crop(screen, 0, 40, 1280, 760, "full")
+    for name, second in (("first", ["-ss", "0"]), ("last", ["-sseof", "-0.3"])):
+        frame = HOME / f"{name}.png"
+        sh("ffmpeg", "-loglevel", "error", "-y", *second, "-i", videos()[0], "-update", "1", "-frames:v", "1", "-vf", "crop=1280:760:0:40", frame)
+        shutil.copy(frame, OUT / f"{PART}-{name}.png")
+        far = subprocess.run(["compare", "-metric", "AE", "-fuzz", "20%", str(frame), str(before), "null:"], capture_output=True, text=True).stderr
+        check(f"the {name} frame has no window of ours", float(far.split()[0]) < 1500, far)
+
+
+def hint():
+    """Without a bar and without a question, the countdown says how to stop."""
+    allow("yes")
+    start_with_key()
+    for turn in ("asked", "remembered"):
+        move(1000, 700)
+        time.sleep(0.5)
+        screen = shot(f"{turn}-before")
+        again("--record")
+        wait_until(overlay)
+        time.sleep(0.5)
+        click(778, 34)
+        if turn == "asked":
+            wait_until(message)
+            keys("Return")
+            wait_until(asks_for_screen)
+            time.sleep(1.5)
+            click(925, 189)
+        time.sleep(0.2)
+        two = shot(f"{turn}-two")
+        check("no message and no question the second time" if turn == "remembered" else "GNOME asks the first time", not message() and not asks_for_screen(), windows())
+        strip = (440, 440, 400, 60)
+        there = difference(crop(screen, *strip, "strip"), crop(two, *strip, "strip-two"))
+        check("the countdown says how to stop", there > 2000, f"{there} px")
+        time.sleep(4)
+        stop_in_gnome()
+        check("it stops", wait_until(overlay) and videos())
+        first = OUT / f"{PART}-{turn}-first.png"
+        sh("ffmpeg", "-loglevel", "error", "-y", "-ss", "0", "-i", videos()[-1], "-frames:v", "1", first)
+        far = subprocess.run(["compare", "-metric", "AE", "-fuzz", "20%", str(crop(first, *strip, "strip-first")), str(crop(screen, *strip, "strip")), "null:"], capture_output=True, text=True).stderr
+        check("and that is not in the first frame", float(far.split()[0]) < 50, far)
+        keys("Escape")
+        keys("Escape")
+        wait_until(lambda: processes() == 1)
+
+
+def again_quietly():
+    """GNOME asks once for each screen."""
+    allow("yes")
+    start_quietly()
+    record_region()
+    share()
+    again("--copy")
+    trimming()
+    keys("Escape")
+    keys("Escape")
+    wait_until(lambda: processes() == 1)
+    kept = list((HOME / ".local/share/Bloodsnap").glob("screen *"))
+    check("one file keeps the permission, for this user only", len(kept) == 1 and kept[0].stat().st_mode & 0o777 == 0o600, [oct(k.stat().st_mode) for k in kept])
+    for i in range(2):
+        asked = record_region()
+        check("the next recording asks nothing", not asked and bar(), bar())
+        time.sleep(3.5)
+        again(("--copy", "--screenshot")[i])
+        check(f"and {('--copy', '--screenshot')[i]} stops it", trimming())
+        keys("Escape")
+        keys("Escape")
+        wait_until(lambda: processes() == 1)
+    for wrong in ("nonsense", "6b1f4f0e-5a0f-4b5e-9c0e-0123456789ab"):
+        kept[0].write_text(wrong)
+        check("with a permission that GNOME refuses it asks again", record_region())
+        time.sleep(1.5)
+        keys("Escape")
+        check("and the bad one is gone", wait_until(lambda: processes() == 1) and not kept[0].exists() and not windows(), windows())
+
+
+def paused():
+    """The person pauses, and then GNOME ends the stream."""
+    allow("yes")
+    start_quietly()
+    record_region()
+    share()
+    time.sleep(2)
+    click(719, 510)
+    time.sleep(3)
+    shot("paused")
+    stop_in_gnome()
+    check("the trim window opens", trimming(), f"{windows()} {videos()}")
+    time.sleep(1)
+    shot("trim")
+    length = about(videos()[0])[1]
+    check("with what was recorded before the pause", 1.5 < length < 6, length)
+
+
+def cut():
+    """PipeWire goes away during a recording."""
+    allow("yes")
+    start_quietly()
+    record_region()
+    share()
+    time.sleep(2)
+    sh("pkill", "-9", "-x", "pipewire")
+    check("the trim window opens", trimming(), f"{windows()} {videos()}")
+    time.sleep(1)
+    shot("trim")
+    length = about(videos()[0])[1]
+    check("with what was recorded", 1.5 < length < 6, length)
+
+
+def blank():
+    """The stream never gives a picture."""
+    global EXE
+    allow("yes")
+    copy = HOME / "bloodsnap"
+    code = Path(EXE).read_bytes()
+    asks, never = b"pw_stream_dequeue_buffer", b"sched_yield"
+    copy.write_bytes(code.replace(asks, never.ljust(len(asks), b"\0")))
+    check("this Bloodsnap gets no frames", code.count(asks) == 1)
+    copy.chmod(0o755)
+    EXE = str(copy)
+    start_quietly()
+    record_region()
+    share()
+    check("a message says that no picture came", wait_until(message, 10), windows())
+    time.sleep(0.5)
+    shot("message")
+    keys("Return")
+    check("and nothing is left", wait_until(lambda: processes() == 1) and not windows() and not videos(), f"{windows()} {videos()}")
+
+
+def edge():
+    """The border is not in the recording of a region in the corner of the screen."""
+    allow("yes")
+    start_quietly()
+    move(1000, 200)
+    time.sleep(0.5)
+    before = crop(shot("before"), 0, 400, 600, 400, "corner")
+    record_region(0, 400, 599, 799)
+    share()
+    shot("recording")
+    check("the bar is above it", bar() and int(bar()[4]) + int(bar()[2]) <= 400 + 8, bar())
+    time.sleep(1)
+    again("--copy")
+    check("it stops", trimming())
+    frame = HOME / "edge.png"
+    sh("ffmpeg", "-loglevel", "error", "-y", "-ss", "0", "-i", videos()[0], "-frames:v", "1", frame)
+    shutil.copy(frame, OUT / f"{PART}-first.png")
+    far = subprocess.run(["compare", "-metric", "AE", "-fuzz", "20%", str(frame), str(before), "null:"], capture_output=True, text=True).stderr
+    check("no border in the picture", float(far.split()[0]) < 500, far)
+
+
+def other_screen():
+    """The person shares the wrong screen."""
+    allow("yes")
+    start_quietly()
+    check("GNOME asks", record_region())
+    time.sleep(1.5)
+    shot("asked")
+    click(757, 420)
+    time.sleep(0.5)
+    shot("chosen")
+    click(925, 189)
+    check("a message says which screen it needs", wait_until(message) and said(rb"screen 1 from the left, with 1280 x 800"), said(rb"That is a different[^\0]*"))
+    time.sleep(0.5)
+    shot("message")
+    keys("Return")
+    check("and GNOME asks again", wait_until(asks_for_screen))
+    time.sleep(1.5)
+    click(484, 475)
+    time.sleep(0.5)
+    share()
+    check("the right one is recorded", bar() and not message(), f"{bar()} {windows()}")
+    again("--copy")
+    check("and opens in the trim window", trimming())
+    keys("Escape")
+    keys("Escape")
+    wait_until(lambda: processes() == 1)
+    next((HOME / ".local/share/Bloodsnap").glob("screen *")).write_text("6b1f4f0e-5a0f-4b5e-9c0e-0123456789ab")
+    check("with an old permission GNOME asks", record_region())
+    time.sleep(1.5)
+    click(757, 420)
+    time.sleep(0.5)
+    click(925, 189)
+    check("and the message about the wrong screen comes too", wait_until(message) and said(rb"screen 1 from the left, with 1280 x 800"), windows())
+
+
+def pace():
+    """New pictures a second while something moves."""
+    allow("yes")
+    start_quietly()
+    player = subprocess.Popen(["env", "SDL_VIDEODRIVER=x11", "ffplay", "-loglevel", "error", "-an", "-noborder", "-left", "300", "-top", "130", "-f", "lavfi", "testsrc2=s=400x300:r=60"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    time.sleep(2)
+    record_region()
+    share()
+    time.sleep(5)
+    again("--copy")
+    check("it stops", trimming())
+    player.kill()
+    stream, length = about(videos()[0])
+    raw = subprocess.run(["ffmpeg", "-loglevel", "error", "-i", videos()[0], "-f", "rawvideo", "-pix_fmt", "gray", "-"], capture_output=True).stdout
+    frames = [raw[i:i + 240000] for i in range(0, len(raw), 240000)]
+    changed = [sum(abs(a - b) > 24 for a, b in zip(one[::7], two[::7])) for one, two in zip(frames, frames[1:])]
+    rate = sum(n > 20 for n in changed) / length
+    check("the picture moves", rate > 15, f"{rate:.1f} new pictures a second, {int(stream['nb_read_frames']) / length:.1f} frames a second")
+
+
+def missing():
+    """A system without PipeWire."""
+    global EXE
+    allow("yes")
+    copy = HOME / "bloodsnap"
+    copy.write_bytes(Path(EXE).read_bytes().replace(b"libpipewire-0.3.so.0", b"libpipewire-0.3.so.9"))
+    copy.chmod(0o755)
+    EXE = str(copy)
+    start_quietly()
+    check("GNOME isn't asked", not record_region())
+    shot("message")
+    check("a short message says what to install", message() and message()[1] < 200, windows())
+    keys("Return")
+    check("and nothing is left", wait_until(lambda: processes() == 1) and not windows() and not videos(), f"{windows()} {videos()}")
+
+
+def sound():
+    """A film with a flash and a beep at the same moment, once a second, stays in step."""
+    sh("pw-cli", "create-node", "adapter", "{ factory.name=support.null-audio-sink node.name=speakers media.class=Audio/Sink object.linger=true audio.position=[ FL FR ] }")
+    film = HOME / "flash.mp4"
+    sh("ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "color=black:s=400x300:r=60:d=14", "-f", "lavfi", "-i", "sine=frequency=1000:r=48000:d=14",
+       "-vf", "drawbox=c=white:t=fill:enable='lt(mod(t,1),0.2)'", "-af", "volume='lt(mod(t,1),0.2)':eval=frame", "-c:v", "libx264", "-c:a", "aac", film)
+    allow("yes")
+    start_quietly()
+    player = subprocess.Popen(["env", "SDL_VIDEODRIVER=x11", "SDL_AUDIODRIVER=pulse", "ffplay", "-loglevel", "error", "-loop", "0", "-noborder", "-left", "300", "-top", "130", str(film)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    time.sleep(2)
+    record_region()
+    share()
+    shot("recording")
+    time.sleep(6)
+    again("--copy")
+    check("it stops", trimming())
+    player.kill()
+    video = videos()[0]
+    light = subprocess.run(["ffmpeg", "-loglevel", "error", "-i", video, "-vf", "crop=100:100:200:150,scale=1:1:flags=area", "-f", "rawvideo", "-pix_fmt", "gray", "-"], capture_output=True).stdout
+    raw = subprocess.run(["ffmpeg", "-loglevel", "error", "-i", video, "-ac", "1", "-ar", "8000", "-f", "u8", "-"], capture_output=True).stdout
+    loud = [max(abs(b - 128) for b in raw[i:i + 40]) for i in range(0, len(raw) - 40, 40)]
+    flashes = [i / 60 for i in range(1, len(light)) if light[i] > 128 >= light[i - 1]]
+    beeps = [i / 200 for i in range(20, len(loud)) if loud[i] > 8 and max(loud[i - 20:i]) <= 8]
+    check("the sound is there", len(beeps) >= 4, f"{len(beeps)} beeps, {len(flashes)} flashes, loudest {max(loud, default=0)}")
+    apart = [min((b - f for b in beeps), key=abs) for f in flashes[1:-1]] if beeps else [9]
+    check("and in step with the picture", len(apart) >= 3 and max(map(abs, apart)) < 0.15, [f"{a * 1000:.0f} ms" for a in apart])
+
+
+def region():
+    """A region is recorded out of the stream of its screen."""
+    allow("yes")
+    start_quietly()
+    move(1000, 700)
+    time.sleep(0.5)
+    screen = shot("before")
+    check("GNOME asks for the screen", record_region())
+    time.sleep(1.5)
+    shot("asked")
+    check("and our windows make room", not windows() and not bar(), f"{windows()} {bar()}")
+    click(925, 189)
+    check("the bar comes back for the countdown", wait_until(bar), bar())
+    began = time.time() + 2
+    move(1000, 700)
+    time.sleep(0.5)
+    shot("countdown")
+    time.sleep(3)
+    shot("recording")
+    time.sleep(3)
+    for i in range(20):
+        move(300 + i * 15, 300)
+        time.sleep(0.1)
+    move(1000, 700)
+    time.sleep(1)
+    again("--copy")
+    took = time.time() - 0.4 - began
+    check("the shortcut stops it and opens the trim window", wait_until(overlay), windows())
+    time.sleep(1)
+    shot("trim")
+    video = videos()[-1]
+    stream, length = about(video)
+    check("it has the region's size", (stream["width"], stream["height"]) == (600, 400), stream)
+    check("and the right length", abs(length - took) < 1, f"{length:.2f} s, about {took:.2f} s went by")
+    check("and every frame", abs(int(stream["nb_read_frames"]) - length * 60) < 6, stream)
+    before = crop(screen, 200, 80, 600, 400, "before")
+    first, last = likeness(video, ["-ss", "0"], before, "first"), likeness(video, ["-sseof", "-0.3"], before, "last")
+    check("the first and the last frame show the region", first < 0.01 and last < 0.01, f"{first:.4f} {last:.4f}")
+    keys("Escape")
+    keys("Escape")
+    check("one Bloodsnap is left", wait_until(lambda: processes() == 1), processes())
+
+
+def cancelled():
+    """Cancel in GNOME's question is not an error."""
+    allow("yes")
+    start_quietly()
+    record_region()
+    time.sleep(1.5)
+    click(357, 189)
+    check("Cancel closes everything without a message", wait_until(lambda: processes() == 1) and not windows(), f"{windows()} {processes()}")
+    check("and leaves no video", not videos(), videos())
+    check("the next recording asks again", record_region())
+    time.sleep(1.5)
+    keys("Escape")
+    check("Escape does the same", wait_until(lambda: processes() == 1) and not windows(), f"{windows()} {processes()}")
+
+
 def cold():
     """The launcher's menu or a custom shortcut starts Bloodsnap for the first time."""
     allow("yes")
@@ -425,11 +837,27 @@ def scaled(wanted, works):
         check("something was copied", size(copy))
         same = size(copy) and [scale for scale in (1, 2) if difference(crop(before, 200 * scale, 200 * scale, *map(int, size(copy).split("x"))), copy) == 0]
         check("the copy has the exact pixels", same, size(copy))
+        check("GNOME asks for the screen", record_region(400, 200, 999, 599))
+        time.sleep(1.5)
+        shot("asked")
+        click(1850, 378)
+        time.sleep(5)
+        shot("recording")
+        again("--copy")
+        check("a recording stops", wait_until(lambda: overlay((2560, 1600, 0, 0))) and videos(), windows())
+        stream, length = about(videos()[0])
+        far = likeness(videos()[0], ["-ss", "0"], crop(before, 400, 200, 600, 400, "part"), "first")
+        check("and shows the region", (stream["width"], stream["height"]) == (600, 400) and far < 0.02, f"{stream} {far:.4f}")
     else:
         wait_until(message)
         time.sleep(0.5)
         shot("message")
-        check("it says why it doesn't take a wrong picture", message(), windows())
+        reason = message()
+        check("it says why it doesn't take a wrong picture", reason, windows())
+        keys("Return")
+        check("Return closes it", not windows(), windows())
+        again("--record")
+        check("nor a wrong recording", wait_until(message) and message() == reason and not asks_for_screen(), windows())
 
 
 def takes_pictures(quick, full, first=""):
@@ -582,6 +1010,7 @@ def command_line():
 
 
 ALL = {
+    "region": region, "cancelled": cancelled, "full": full, "again_quietly": again_quietly, "paused": paused, "edge": edge, "other_screen": other_screen, "pace": pace, "missing": missing, "cut": cut, "blank": blank, "hint": hint, "sound": sound,
     "command_line": command_line,
     "question": question, "question_alone": question, "denied": denied, "denied_alone": denied, "gone": lambda: gone(1), "gone_left": lambda: gone(0), "follows": follows, "nameless_alone": nameless, "cold": cold, "refused": refused, "screenshots": screenshots, "two": lambda: screenshots((1600, 900, 1280, 0)),
     "double": lambda: scaled(2.0, True), "fraction": lambda: scaled(1.25, False), "custom": custom, "portal": portal, "portal_refused": portal_refused,
