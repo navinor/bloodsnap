@@ -4,6 +4,17 @@ const STRIP: geo.Rect = geo.Rect { x: 100, y: 0, w: 480, h: 50 }
 
 fn range(start: i64, end: i64) -> Range { Range { start, end, count: 600 } }
 
+test "MP4 crop eligibility requires an unpainted, smaller area inside the frame" {
+    let full = geo.Rect { x: 0, y: 0, w: 320, h: 240 }
+    let shot = geo.Rect { x: 11, y: 13, w: 200, h: 100 }
+    assert can_crop(320, 240, shot, [])
+    assert can_crop(320, 240, shot, [.Crop(full)])
+    assert !can_crop(320, 240, full, [])
+    assert !can_crop(320, 240, geo.Rect { w: 0, ..shot }, [])
+    assert !can_crop(320, 240, shot.offset(120, 0), [])
+    assert !can_crop(320, 240, shot, [.Crop(full), .Blur(shot)])
+}
+
 test "trim handles cannot cross or leave the clip" {
     assert range(100, 200).trim(.Start, 300) == range(199, 200)
     assert range(100, 200).trim(.End, 50) == range(100, 101)
@@ -101,8 +112,8 @@ test "an export holds exactly the chosen frames, cropped" {
             let base = std.text.replace(dir.path(), "/", "\\")
             write_sample(g, "$base\\a.mp4")?
             let shot = geo.Rect { x: 100, y: 50, w: 320, h: 200 }
-            let j = begin_export_configured(g, "$base\\a.mp4", "$base\\b.mp4", Range { start: 25, end: 70, count: 90 }, shot, settings.Values {})?
-            while !j.step(g, shot, [], 1.0)? {}
+            let j = begin_export_configured(g, "$base\\a.mp4", "$base\\b.mp4", Range { start: 25, end: 70, count: 90 }, shot, settings.Values {}, [])?
+            while !j.step(g, 1.0)? {}
             let r = os.Video.open(g, "$base\\b.mp4")?
             assert r.w == 320 && r.h == 200
             let tex = os.Gpu.texture(g, 320, 200)?
@@ -134,8 +145,8 @@ test "an export that fails while finishing is released once when the clip closes
             write_sample(g, "$base\\a.mp4")?
             let shot = geo.Rect { x: 0, y: 0, w: 320, h: 200 }
             let c = open_clip(g, "$base\\a.mp4")?
-            c.job = .Some(begin_export_configured(g, "$base\\a.mp4", "$base\\b.mp4", Range { start: 0, end: 0, count: 90 }, shot, settings.Values {})?)
-            assert (try c.export_step(g, shot, [], 1.0)).is_err()
+            c.job = .Some(begin_export_configured(g, "$base\\a.mp4", "$base\\b.mp4", Range { start: 0, end: 0, count: 90 }, shot, settings.Values {}, [])?)
+            assert (try c.export_step(g, 1.0)).is_err()
             c.gif_job = .Some(begin_gif(g, "$base\\a.mp4", Range { start: 0, end: 0, count: 90 }, 60, shot, [], 1.0, settings.Values {})?)
             let gif_failed = false
             while true {

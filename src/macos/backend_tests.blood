@@ -244,8 +244,8 @@ test "a video with frames left out keeps its frame rate, its length, every frame
                         os.Video.finish(w)?
                         let count = written[written.len() - 1] + 1
                         let start = written[written.len() - 1] - 1
-                        let j = clip.begin_export_configured(g, path, cut, clip.Range { start, end: count, count }, shot, settings.Values { codec })?
-                        while !j.step(g, shot, [], 1.0)? {}
+                        let j = clip.begin_export_configured(g, path, cut, clip.Range { start, end: count, count }, shot, settings.Values { codec }, [])?
+                        while !j.step(g, 1.0)? {}
                         for (file, first) in [(path.clone(), 0i64), (cut.clone(), start)] {
                             let r = os.Video.open(g, file)?
                             assert r.fps == fps
@@ -326,8 +326,8 @@ test "a screen that stays still leaves out repeats, never holds up the sound, an
             os.Video.finish(w)?
             let cut = "${dir.path()}/cut.mp4"
             let shot = geo.Rect { x: 0, y: 0, w: 1920, h: 1080 }
-            let j = clip.begin_export_configured(g, path, cut, clip.Range { start: 330, end: 390, count: 480 }, shot, settings.Values {})?
-            while !j.step(g, shot, [], 1.0)? {}
+            let j = clip.begin_export_configured(g, path, cut, clip.Range { start: 330, end: 390, count: 480 }, shot, settings.Values {}, [])?
+            while !j.step(g, 1.0)? {}
             let shown = os.Gpu.texture(g, 1920, 1080)?
             for (file, frames) in [(path, 480i64), (cut, 60)] {
                 let r = os.Video.open(g, file)?
@@ -388,8 +388,8 @@ test "a trimmed export keeps the sound with its picture" {
             let cut = "${dir.path()}/cut.mp4"
             film(g, whole, .H264)?
             let shot = geo.Rect { x: 0, y: 0, w: 320, h: 240 }
-            let j = clip.begin_export_configured(g, whole, cut, clip.Range { start: 16, end: 50, count: 60 }, shot, settings.Values {})?
-            while !j.step(g, shot, [], 1.0)? {}
+            let j = clip.begin_export_configured(g, whole, cut, clip.Range { start: 16, end: 50, count: 60 }, shot, settings.Values {}, [])?
+            while !j.step(g, 1.0)? {}
             let r = os.Video.open(g, cut)?
             let shown = os.Gpu.texture(g, 320, 240)?
             let n: i64 = 0

@@ -67,9 +67,11 @@ test "a trimmed export keeps picture and sound together and has every frame" {
             let g = os.Gpu.open()?
             let shot = geo.Rect { x: 11, y: 13, w: 200, h: 100 }
             let list: Vec<marks.Mark> = [.Crop(geo.Rect { x: 0, y: 0, w: 320, h: 240 })]
-            let job = clip.begin_export_with_marks(g, from, to, clip.Range { start: 90, end: 210, count: 240 }, shot, settings.Values {}, list)?
+            let job = clip.begin_export_configured(g, from, to, clip.Range { start: 90, end: 210, count: 240 }, shot, settings.Values {}, list)?
             assert job.reader.w == shot.w && job.reader.h == shot.h
-            while !job.step(g, shot, list, 1.0)? {}
+            list.push(.Blur(shot))
+            assert job.list.len() == 1
+            while !job.step(g, 1.0)? {}
             let r = os.Video.open(g, to)?
             assert r.w == 200 && r.h == 100 && r.fps == 60
             let frames: i64 = 0
@@ -217,14 +219,33 @@ test "the preview keeps up while the strip is dragged, and ends on the exact fra
     }
 }
 
-test "only unpainted in-bounds MP4 crops shrink the Linux reader" {
-    let r = os.Reader { linux: 1, w: 320, h: 240, fps: 60, length: 0 }
-    let full = geo.Rect { x: 0, y: 0, w: 320, h: 240 }
-    let shot = geo.Rect { x: 11, y: 13, w: 200, h: 100 }
-    assert clip.export_reader(r, shot, []).linux_crop.is_some()
-    assert clip.export_reader(r, full, []).linux_crop.is_none()
-    assert clip.export_reader(r, shot.offset(120, 0), []).linux_crop.is_none()
-    assert clip.export_reader(r, shot, [.Blur(shot), .Crop(full)]).linux_crop.is_none()
+@tag("linux")
+test "an MP4 export paints the frozen marks even after the caller clears them" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { Backend } {
+            let dir = std.r#test.TempDir.with_prefix("bloodsnap")?
+            defer std.r#test.TempDir.close_quiet(move dir)
+            let from = "${dir.path()}/from.mp4"
+            let to = "${dir.path()}/to.mp4"
+            make_clip(from)?
+            let g = os.Gpu.open()?
+            defer os.Gpu.close(g)
+            let shot = geo.Rect { x: 11, y: 13, w: 200, h: 100 }
+            let points: Vec<geo.Point> = [geo.Point { x: 40, y: 60 }, geo.Point { x: 160, y: 60 }]
+            let list: Vec<marks.Mark> = [.Stroke { points, color: 0xffffff, highlight: false }]
+            let job = clip.begin_export_configured(g, from, to, clip.Range { start: 0, end: 3, count: 240 }, shot, settings.Values {}, list)?
+            list.clear()
+            assert job.reader.w == 320 && job.reader.h == 240 && job.area == shot
+            while !job.step(g, 1.0)? {}
+            let r = os.Video.open(g, to)?
+            defer os.Video.close(r)
+            let .Some(f) = os.Video.next_frame(r)? else { fail os.Failed { what: "export", code: 0 } }
+            defer os.Video.release_frame(f)
+            let pixels = read_image(f.sample)
+            assert red_at(pixels, 200, 80, 47) > 200
+            assert red_at(pixels, 200, 80, 60) < 40
+        }
+    }
 }
 
 @tag("linux")
@@ -240,7 +261,7 @@ test "odd crop origins preserve the full decoder's BGR pixels" {
             let full = os.Video.open(g, path)?
             defer os.Video.close(full)
             let shot = geo.Rect { x: 11, y: 13, w: 64, h: 32 }
-            let crop = clip.export_reader(os.Video.open(g, path)?, shot, [])
+            let crop = os.Video.crop(os.Video.open(g, path)?, shot)
             defer os.Video.close(crop)
             for _ in 0..3 {
                 let .Some(a) = os.Video.next_frame(full)? else { fail os.Failed { what: "full frame", code: 0 } }
@@ -287,7 +308,7 @@ test "Ctrl+S during a crop drag keeps the original area through MP4 rendering" {
             assert a.shot.w == 300 && a.marks.len() == 1
             let .Some(edit) = a.clip.take() else { assert false; return }
             assert edit.job.is_some()
-            while !edit.export_step(g, a.shot, a.marks, 1.0)? {}
+            while !edit.export_step(g, 1.0)? {}
             let r = os.Video.open(g, a.out)?
             defer os.Video.close(r)
             assert r.w == shot.w && r.h == shot.h

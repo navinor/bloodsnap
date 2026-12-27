@@ -203,6 +203,9 @@ pub layer os.Video.Linux: os.Video needs { Memory, Processes, Painting, std.sys.
     fn finish(w: os.Writer) fails { os.Failed } { finish_encoder(w.linux)? }
     fn abandon(w: os.Writer) { drop_encoder(w.linux) }
     fn open(g: os.Device, path: str) -> os.Reader fails { os.Failed } { start_decoder(path)? }
+    fn crop(r: os.Reader, area: geo.Rect) -> os.Reader {
+        os.Reader { w: area.w, h: area.h, linux_crop: .Some(area), ..r }
+    }
     fn seek(r: os.Reader, time: i64) { seek_decoder(r.linux, time) }
     fn next_frame(r: os.Reader) -> Option<video.Frame> fails { os.Failed } { decode_frame(r)? }
     fn next_sound(r: os.Reader) -> Option<video.Sound> fails { os.Failed } { decode_sound(r.linux)? }
