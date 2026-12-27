@@ -96,6 +96,8 @@ const STREAM_READY: i32 = 2
 const ADJUST_LATENCY: i32 = 0x2000
 const TEN_MS: u32 = 1920
 const PLAY_AHEAD: u32 = 9600
+const LIVE_AHEAD: u32 = 28800
+const LIVE_BEFORE: u32 = 7680
 const READY_TRIES: i32 = 1500
 
 priv fn connect() -> Stream needs { Sounding } fails { os.Failed } {
@@ -143,10 +145,11 @@ pub fn listen(from: os.Ear) -> Stream needs { Sounding } fails { os.Failed } {
     s
 }
 
-pub fn speak() -> Stream needs { Sounding } fails { os.Failed } {
+/// `ahead` is how much sound may wait, and `before` how much has to wait before it starts, in bytes.
+pub fn speak(ahead: u32, before: u32) -> Stream needs { Sounding } fails { os.Failed } {
     let s = connect()?
     errdefer close_sound(s)
-    let code = Pulse.play(s.stream, 0, BufferSizes { target: PLAY_AHEAD }, ADJUST_LATENCY, 0, 0)
+    let code = Pulse.play(s.stream, 0, BufferSizes { target: ahead, before }, ADJUST_LATENCY, 0, 0)
     if code < 0 { fail os.Failed { what: "sound device", code } }
     settle_stream(s)?
     s

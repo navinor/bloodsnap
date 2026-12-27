@@ -118,7 +118,7 @@ priv fn begin_decoding(mut p: Preview, n: i64) needs { Previewing } fails { os.F
 }
 
 priv fn begin_sound(mut p: Preview) needs { Previewing } fails { os.Failed } {
-    p.speaker = speak()?
+    p.speaker = speak(PLAY_AHEAD, ANY_SIZE)?
     p.sound = sound_from(text_at(p.path), p.at * video.RATE / p.fps)?
     let _ = Spawn.fcntl(p.sound.from, SET_FLAGS, NON_BLOCKING)
 }

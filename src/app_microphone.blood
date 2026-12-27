@@ -175,7 +175,7 @@ pub fn paint_microphones(a: App, p: MicrophonePage) needs { Running } fails { os
     }
 
     let volume = a.settings.microphone_volume
-    os.Draw.label(g, "$volume %", geo.Rect { x: left + inner_w - ui.px(60, s), y: end + ui.px(10, s), w: ui.px(60, s), h: ui.px(20, s) }, 13.0 * s, 600, 0xf2f2f2)?
+    caption_at_right(g, "$volume %", left + inner_w, end + ui.px(10, s), s, 0xf2f2f2)?
     let track = geo.Rect { x: left, y: end + ui.px(42, s), w: inner_w, h: ui.px(4, s) }
     let knob = inner_w * volume / settings.MAX_VOLUME
     os.Draw.fill_round(g, track, 2.0 * s, 0xffffff, 0.16)
@@ -185,14 +185,16 @@ pub fn paint_microphones(a: App, p: MicrophonePage) needs { Running } fails { os
 
     let is_loud = os.Clock.now() < p.too_loud_until
     let note = if p.input.is_none() { "This microphone gives no sound" } else if is_loud { "Too loud, turn the volume down" } else { "" }
-    if !note.is_empty() {
-        let w = os.Draw.measure(g, note, 13.0 * s, 600)?.x.ceil().to_i32()
-        os.Draw.caption(g, note, geo.Rect { x: left + inner_w - w, y: end + ui.px(66, s), w, h: ui.px(20, s) }, 13.0 * s, 600, ui.RED)?
-    }
+    if !note.is_empty() { caption_at_right(g, note, left + inner_w, end + ui.px(66, s), s, ui.RED)? }
     let bar = geo.Rect { x: left, y: end + ui.px(94, s), w: inner_w, h: ui.px(8, s) }
     os.Draw.fill_round(g, bar, 4.0 * s, 0xffffff, 0.16)
     let lit = (inner_w.to_f32() * (1.0 - p.level / QUIETEST)).to_i32()
     if lit > 0 { os.Draw.fill_round(g, geo.Rect { w: lit, ..bar }, 4.0 * s, if is_loud { ui.RED } else { g.accent }, 1.0) }
+}
+
+priv fn caption_at_right(g: os.Device, text: str, right: i32, y: i32, s: f32, color: u32) needs { os.Draw } fails { os.Failed } {
+    let w = os.Draw.measure(g, text, 13.0 * s, 600)?.x.ceil().to_i32()
+    os.Draw.caption(g, text, geo.Rect { x: right - w, y, w, h: ui.px(20, s) }, 13.0 * s, 600, color)?
 }
 
 priv fn shortened(g: os.Device, name: str, size: f32, w: f32) -> str needs { os.Draw } fails { os.Failed } {

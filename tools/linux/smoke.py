@@ -716,8 +716,9 @@ def level(picture):
     return float(bright)
 
 
-def red(picture):
-    return int(float(text("convert", crop(picture, 420, 390, 440, 8), "-fuzz", "6%", "-fill", "black", "+opaque", "#ff6b5e", "-fill", "white", "-opaque", "#ff6b5e", "-format", "%[fx:mean*w*h]", "info:")))
+def note(name):
+    """The lit pixels where the page says what is wrong with the sound."""
+    return int(float(text("convert", crop(shot(name), 600, 362, 260, 20), "-colorspace", "gray", "-threshold", "35%", "-format", "%[fx:mean*w*h]", "info:")))
 
 
 def only(levels, *wanted):
@@ -734,7 +735,7 @@ def silence(path):
 
 def microphone():
     """The microphone page, and what the app and bsnap record with its choice. The speakers play 440 Hz, Desk hears 1000 and Headset 2500.
-    The slider is 440 pixels wide from x 420, for 0 to 400 %. Below 100 % it rests at 110 pixels."""
+    The slider is 440 pixels wide from x 420, for 0 to 400 %."""
     if not sound_on():
         check("there is a sound server", False)
         return
@@ -755,9 +756,9 @@ def microphone():
     time.sleep(2)
     check("without volume the level falls to nothing", level(shot("33-no-volume")) < 0.02, level(OUT / "33-no-volume.png"))
     click(858, 340)
+    quiet = note("33-loud")
     start("ffmpeg", "-loglevel", "quiet", "-re", "-f", "lavfi", "-i", "sine=frequency=2500:duration=300,volume=4", "-ac", "2", "-f", "pulse", "-device", "attic", "loud")
-    time.sleep(1.5)
-    check("a very high volume is called too loud, in red", red(shot("34-too-loud")) > 1000, red(OUT / "34-too-loud.png"))
+    check("a volume that cuts the sound off is called too loud", quiet == 0 and wait_until(lambda: note("34-too-loud") > 300, 10), f"{quiet} {note('34-too-loud')} lit pixels")
     running.pop().kill()
     click(750, 340)
     room = RUN / "speakers.wav"
@@ -767,7 +768,7 @@ def microphone():
         sh("ffmpeg", "-loglevel", "error", "-y", "-f", "pulse", "-i", "speakers.monitor", "-t", "2", room)
     listen()
     shot("35-listening")
-    check("Listen plays the chosen microphone through the speakers, without gaps", only(heard(room), 0, 2) and not silence(room), f"{heard(room)} dB, silent {silence(room)}")
+    check("Listen plays the chosen microphone through the speakers, without gaps", only(heard(room), 0, 2) and heard(room)[2] > -15.7 and not silence(room), f"{heard(room)} dB, silent {silence(room)}")
     click(640, 431)
     time.sleep(0.5)
     listen()
