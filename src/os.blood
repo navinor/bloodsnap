@@ -146,6 +146,8 @@ pub service Screen {
     /// Every monitor, the main one first.
     fn monitors() -> Vec<Monitor>
     fn still(g: Device, monitor: u64, hdr: bool) -> Still fails { Failed }
+    /// An owned SDR texture of exactly this monitor-relative area, or None to crop a full still.
+    fn still_region(g: Device, monitor: u64, area: geo.Rect) -> Option<u64> fails { Failed } { .None }
     fn windows(screen: geo.Rect) -> Vec<windows.Window>
     fn window_frame(handle: u64) -> geo.Rect
     fn title(handle: u64) -> str

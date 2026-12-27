@@ -360,6 +360,10 @@ priv fn window_picture(g: os.Device, source: os.Source) -> output.Image needs { 
 }
 
 priv fn screen_picture(g: os.Device, monitor: u64, area: geo.Rect) -> output.Image needs { app.Running } fails { os.Failed } {
+    if os.Screen.still_region(g, monitor, area)? is .Some(texture) {
+        defer os.Gpu.release(texture)
+        return output.Image { pixels: os.Gpu.read(g, texture, area.w, area.h)?, w: area.w, h: area.h }
+    }
     let still = os.Screen.still(g, monitor, false)?
     defer os.Gpu.release(still.texture)
     let picture = os.Gpu.picture(g, still.texture)?
