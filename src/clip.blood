@@ -170,7 +170,7 @@ pub fn begin_export_configured(g: os.Device, from: str, to: str, range: Range, s
     errdefer os.Video.close(reader)
     let fps = std.num.max(reader.fps, 1)
     os.Video.seek(reader, video.frame_time_at(range.start, fps))?
-    let export_prefs = settings.Values { fps, hdr: false, ..prefs }
+    let export_prefs = settings.Values { fps, hdr: false, ..prefs.clone() }
     let writer = os.Video.create(g, to, shot.w, shot.h, export_prefs)?
     errdefer os.Video.abandon(writer)
     let frame = os.Gpu.texture(g, reader.w, reader.h)?

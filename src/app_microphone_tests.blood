@@ -1,0 +1,46 @@
+namespace app
+
+test "the slider reaches both ends, and rests at 100 %" {
+    let r = geo.Rect { x: 0, y: 20, w: 4, h: 160 }
+    assert volume_at(200, r) == 0 && volume_at(180, r) == 0
+    assert volume_at(20, r) == settings.MAX_VOLUME && volume_at(-50, r) == settings.MAX_VOLUME
+    assert volume_at(60, r) == 150 && volume_at(140, r) == 50
+    for y in 97i32..104 { assert volume_at(y, r) == 100 }
+    for y in 20i32..180 { assert volume_at(y, r) % 5 == 0 && volume_at(y + 1, r) <= volume_at(y, r) }
+}
+
+test "nine microphones and the system choice fit below the toolbar at every scale" {
+    let area = geo.Rect { x: 0, y: 0, w: 1024, h: 768 }
+    let list = Vec.filled<os.Microphone>(9, os.Microphone { id: "a", name: "Desk" })
+    for scale in [1.0f32, 1.25, 1.5, 2.0] {
+        let a = App { g: os.Device { accent: 0 }, mode: .Settings, picture: 1, area, scale }
+        let panel = microphone_panel(a, list)
+        assert geo.intersect(area, panel.rect) == panel.rect
+        assert panel.rect.y >= ui.px(56, scale)
+        for b in panel.buttons {
+            assert geo.intersect(panel.rect, b.rect) == b.rect
+            assert b.rect.h >= ui.px(16, scale)
+            for other in panel.buttons {
+                if b.action != other.action { assert geo.intersect(b.rect, other.rect).is_empty() }
+            }
+        }
+        assert ui.rect_of([panel], .Device { index: 9 }).is_some()
+    }
+}
+
+test "the level's color goes from blue over green and yellow to red" {
+    assert level_color(SILENT) == 0x3b82f6 && level_color(-20.0) == 0x3fd07f && level_color(-5.0) == 0xffd23f
+    assert level_color(-1.0) == 0xff3b30 && level_color(6.0) == 0xff3b30
+    assert level_color(-12.5) == 0x9fd15f
+}
+
+test "a level says how far it is from the loudest sound that fits" {
+    assert level_text(level_of(0)) == "-∞ dB" && level_text(level_of(LOUDEST)) == "0.00 dB"
+    assert level_text(level_of(LOUDEST / 2)) == "-6.02 dB" && level_text(level_of(LOUDEST * 2)) == "+6.02 dB"
+    assert level_text(-0.75) == "-0.75 dB" && level_text(-0.004) == "0.00 dB" && level_text(-10.05) == "-10.05 dB"
+}
+
+test "the bar reaches each line at its level, and has room above 0" {
+    for i in 0..LINES.len() { assert level_at(i * STEPS_BETWEEN) == LINES[i] }
+    assert level_at(STEPS - 1) == 5.0 && level_at(STEPS) == 6.0
+}

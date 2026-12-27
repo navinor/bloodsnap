@@ -72,6 +72,29 @@ drive refuse
 step 7-microphone-refused 3
 pixels "the line through Mic after Don't Allow" "$out/7-microphone-refused.png" 357 438 22 24 255 107 94 40 10 100
 quit
+
+# The microphone page asks too. The overlay makes room for the question and comes back after the answer.
+tccutil reset Microphone $id
+open -n "$app"
+sleep 3
+drive key 19 cmd shift
+drive await
+drive click 570 34
+drive click 512 443
+sleep 3
+# The question about screen recording comes up behind the overlay, and macOS 26 can lose a click then.
+[ "$(windows 1000)" = 0 ] || { echo "clicked again"; drive click 512 443; }
+step 8-page-with-question 4
+same "overlays while macOS asks" "$(windows 1000)" 0
+drive allow
+step 8-page-after-allow 3
+same "overlays after the answer" "$(windows 1000)" 1
+drive click 300 95
+drive key 53
+drive key 53
+sleep 0.5
+same "overlays after Back and two Escapes" "$(windows 1000)" 0
+quit
 killall afplay
 rm -f "$settings"
 

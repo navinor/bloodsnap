@@ -1,0 +1,301 @@
+namespace app
+
+/// The microphone page in the settings. It hears the microphone while it is open.
+pub struct MicrophonePage {
+    list: Vec<os.Microphone>
+    input: Option<os.Input> = .None
+    speakers: Option<os.Output> = .None
+    sound: mixer.Mixer = mixer.Mixer {}
+    opened: i64 = 0
+    heard_at: i64 = 0
+    painted_at: i64 = 0
+    level: f32 = SILENT
+    peak: f32 = SILENT
+    peak_until: i64 = 0
+    is_asking: bool = false
+}
+
+const DEVICES: u64 = 10
+const CHANNEL_X: i32 = 320
+const PAGE_H: i32 = 520
+const HEAR_EVERY: u32 = 10
+const PAINT_EVERY: i64 = 400_000
+/// Half a second. Sound that comes later than this, such as after the computer slept, is dropped.
+const LONGEST_WAIT: i64 = 24000
+/// Levels are in decibels. 0 is the loudest sound a recording can hold, and anything above it is cut off.
+const SILENT: f32 = -100.0
+const FALL_A_SECOND: f32 = 40.0
+const PEAK_STAYS: i64 = 20_000_000
+const LOUDEST: i32 = 32767
+const LINES: [f32; 9] = [-60.0, -48.0, -36.0, -24.0, -18.0, -12.0, -6.0, 0.0, 6.0]
+const STEPS_BETWEEN: u64 = 6
+const STEPS: u64 = (LINES.len() - 1) * STEPS_BETWEEN
+
+pub fn open_page(mut a: App) needs { Running } {
+    a.page = .Some(MicrophonePage { list: os.Audio.microphones() })
+    a.focus = .None
+    hear_choice(mut a)
+    layout(mut a)
+}
+
+pub fn close_page(mut a: App) needs { Running } {
+    let .Some(p) = a.page.take() else { return }
+    a.focus = .None
+    if a.sliding {
+        a.sliding = false
+        let _ = store(mut a, a.settings.clone())
+    }
+    if p.input is .Some(i) { os.Audio.close(i) }
+    if p.speakers is .Some(o) { os.Audio.close_output(o) }
+}
+
+/// Starts to hear the chosen microphone, instead of another one.
+pub fn hear_choice(mut a: App) needs { Running } {
+    let .Some(held) = a.page.take() else { return }
+    let p = held
+    if p.input is .Some(i) { os.Audio.close(i) }
+    p.input = (try os.Audio.open(record.chosen(a.settings.microphone_id))).ok()
+    p.sound = mixer.Mixer {}
+    p.opened = os.Clock.now()
+    a.page = .Some(p)
+}
+
+pub fn switch_listening(mut a: App) needs { Running } {
+    let .Some(held) = a.page.take() else { return }
+    let p = held
+    if p.speakers is .Some(o) {
+        os.Audio.close_output(o)
+        p.speakers = .None
+    } else {
+        p.speakers = (try os.Audio.open_output()).ok()
+        if p.speakers.is_none() { complain(a, "There are no speakers or headphones to play the microphone") }
+    }
+    a.page = .Some(p)
+}
+
+/// Moves sound from the microphone to the level and the speakers. Gives the time until the next call.
+pub fn page_tick(mut a: App) -> u32 needs { Running } {
+    let .Some(held) = a.page.take() else { return 0 }
+    let p = held
+    p.sound.base = std.num.max(p.sound.base, (os.Clock.now() - p.opened) * 48 / 10_000 - LONGEST_WAIT)
+    let is_lost = false
+    if p.input is .Some(i) {
+        let input = i
+        p.sound.gain = a.settings.microphone_volume.to_f32() / 100.0
+        is_lost = !os.Audio.drain(mut input, mut p.sound, p.opened, true)
+        p.input = .Some(input)
+        if is_lost {
+            os.Audio.close(input)
+            p.input = (try os.Audio.open(record.chosen(a.settings.microphone_id))).ok()
+            p.list = os.Audio.microphones()
+        }
+    }
+    // Our overlay would cover the system's question.
+    let asks = p.input is .Some(i) && os.Audio.is_asking(i)
+    if asks != p.is_asking {
+        p.is_asking = asks
+        if a.overlay is .Some(s) { if asks { os.Overlay.hide(s) } else { os.Overlay.show(s) } }
+    }
+    let peak: i32 = 0
+    for v in p.sound.sum { peak = std.num.max(peak, v.abs()) }
+    let samples = p.sound.take(p.sound.base + (p.sound.sum.len() / 2).to_i64())
+    if p.speakers is .Some(o) {
+        let out = o
+        p.speakers = if os.Audio.play(mut out, samples) { .Some(out) } else {
+            os.Audio.close_output(out)
+            (try os.Audio.open_output()).ok()
+        }
+    }
+    let now = os.Clock.now()
+    let fallen = p.level - FALL_A_SECOND * (now - p.heard_at).to_f32() / 10_000_000.0
+    p.level = std.num.max(level_of(peak), fallen)
+    p.heard_at = now
+    if p.level >= p.peak || now > p.peak_until {
+        p.peak = p.level
+        p.peak_until = now + PEAK_STAYS
+    }
+    if now - p.painted_at > PAINT_EVERY {
+        p.painted_at = now
+        a.dirty = true
+    }
+    a.page = .Some(p)
+    if is_lost {
+        a.focus = .None
+        layout(mut a)
+    }
+    HEAR_EVERY
+}
+
+pub fn level_of(peak: i32) -> f32 {
+    if peak == 0 { return SILENT }
+    (20.0 * std.f64.log10(peak.to_f64() / LOUDEST.to_f64())).to_f32()
+}
+
+/// Two decimals, like "-0.75 dB".
+pub fn level_text(level: f32) -> str {
+    if level <= SILENT { return "-∞ dB" }
+    let n = (level * 100.0).round().to_i32()
+    let sign = if n < 0 { "-" } else if n > 0 { "+" } else { "" }
+    let part = n.abs() % 100
+    "$sign${n.abs() / 100}.${if part < 10 { "0" } else { "" }}$part dB"
+}
+
+/// The level above which a step of the bar is lit.
+pub fn level_at(step: u64) -> f32 {
+    let i = std.num.min(step / STEPS_BETWEEN, LINES.len() - 2)
+    LINES[i] + (LINES[i + 1] - LINES[i]) * (step - i * STEPS_BETWEEN).to_f32() / STEPS_BETWEEN.to_f32()
+}
+
+/// Blue is quiet, green is good, yellow is loud, and red is just below the loudest possible sound.
+pub fn level_color(level: f32) -> u32 {
+    let stops: [(f32, u32); 4] = [(LINES[0], 0x3b82f6), (-20.0, 0x3fd07f), (-5.0, 0xffd23f), (-1.0, 0xff3b30)]
+    for i in 1u64..4 {
+        let (low, a) = stops[i - 1]
+        let (high, b) = stops[i]
+        if level < high { return blend(a, b, std.num.max((level - low) / (high - low), 0.0)) }
+    }
+    stops[3].1
+}
+
+priv fn blend(a: u32, b: u32, part: f32) -> u32 {
+    let out: u32 = 0
+    for shift in [16u32, 8, 0] {
+        let from = (a >> shift & 0xff).to_f32()
+        let to = (b >> shift & 0xff).to_f32()
+        out |= (from + (to - from) * part).round().to_u32() << shift
+    }
+    out
+}
+
+/// The volume at a place on the slider, in steps of 5. It rests at 100 %.
+pub fn volume_at(y: i32, slider: geo.Rect) -> i32 {
+    let v = std.num.clamp((slider.bottom() - y) * settings.MAX_VOLUME / slider.h, 0, settings.MAX_VOLUME)
+    if (v - 100).abs() < 5 { 100 } else { (v + 2) / 5 * 5 }
+}
+
+pub fn slide(mut a: App) {
+    let .Some(r) = ui.rect_of(a.panels, .Volume) else { return }
+    set_volume(mut a, volume_at(a.pointer.y, r.inset(ui.px(12, a.scale))))
+}
+
+pub fn set_volume(mut a: App, percent: i32) {
+    a.settings.microphone_volume = std.num.clamp(percent, 0, settings.MAX_VOLUME)
+    a.dirty = true
+}
+
+/// 0 is the system's own choice, which also stands in for a microphone that isn't connected.
+priv fn device_index(list: Vec<os.Microphone>, id: str) -> u64 {
+    for i in 0..list.len() { if list[i].id == id { return i + 1 } }
+    0
+}
+
+pub fn microphone_panel(a: App, list: Vec<os.Microphone>) -> ui.Panel {
+    let s = a.scale
+    let w = ui.px(PANEL_W, s)
+    let n = std.num.min(list.len() + 1, DEVICES).to_i32()
+    let top = if a.picture == 0 { 0 } else { ui.px(66, s) }
+    let h = std.num.min(ui.px(PAGE_H, s), a.area.h - top - ui.px(8, s))
+    let left = ui.px(20, s)
+    let split = ui.px(CHANNEL_X, s)
+    let row = std.num.min(ui.px(40, s), (h - ui.px(120, s)) / n)
+    let gap = std.num.min(ui.px(4, s), row / 10)
+    let buttons: Vec<ui.Button> = [
+        ui.Button { action: .Back, rect: geo.Rect { x: ui.px(12, s), y: ui.px(13, s), w: ui.px(32, s), h: ui.px(32, s) } },
+    ]
+    for i in 0..n {
+        let rect = geo.Rect { x: left, y: ui.px(54, s) + row * i, w: split - 2 * left, h: row - gap }
+        buttons.push(ui.Button { action: .Device { index: i.to_u64() }, rect })
+    }
+    let bottom = h - ui.px(45, s)
+    buttons.push(ui.Button { action: .Microphone, rect: geo.Rect { x: ui.px(10, s), y: bottom, w: split - left, h: ui.px(32, s) } })
+    buttons.push(ui.Button { action: .Volume, rect: geo.Rect { x: ui.px(342, s), y: ui.px(46, s), w: ui.px(40, s), h: h - 2 * ui.px(46, s) } })
+    buttons.push(ui.Button { action: .Listen, rect: geo.Rect { x: ui.px(406, s), y: bottom, w: ui.px(48, s), h: ui.px(32, s) } })
+    let y = if a.picture == 0 { (a.area.h - h) / 2 } else { top }
+    ui.Panel { rect: geo.Rect { x: 0, y: 0, w, h }, buttons, column: false }.at((a.area.w - w) / 2, y)
+}
+
+pub fn paint_microphones(a: App, p: MicrophonePage) needs { Running } fails { os.Failed } {
+    let g = a.g
+    let s = a.scale
+    let panel = a.panels[a.panels.len() - 1]
+    let r = panel.rect
+    let pad = ui.px(20, s)
+    let split = r.x + ui.px(CHANNEL_X, s)
+    let title = geo.Rect { x: r.x + ui.px(52, s), y: r.y + ui.px(14, s), w: ui.px(240, s), h: ui.px(30, s) }
+    os.Draw.caption(g, "Microphone", title, 19.0 * s, 650, 0xffffff)?
+    os.Draw.fill(g, geo.Rect { x: split, y: r.y + pad, w: 1, h: r.h - 2 * pad }, 0xffffff, 0.12)
+    os.Draw.fill(g, geo.Rect { x: r.x + pad, y: r.bottom() - ui.px(56, s), w: split - r.x - 2 * pad, h: 1 }, 0xffffff, 0.12)
+    let used = device_index(p.list, a.settings.microphone_id)
+    for b in panel.buttons {
+        if b.action is .Device { index } {
+            let name = if index == 0 { "System default" } else { p.list[index - 1].name.clone() }
+            let row = geo.Rect { x: b.rect.x + ui.px(12, s), w: b.rect.w - ui.px(24, s), ..b.rect }
+            os.Draw.caption(g, shortened(g, name, 13.0 * s, row.w.to_f32())?, row, 13.0 * s, 600, if index == used { 0x101820 } else { 0xf2f2f2 })?
+        }
+    }
+
+    let .Some(slider) = ui.rect_of(a.panels, .Volume) else { return }
+    let volume = a.settings.microphone_volume
+    let track = slider.inset(ui.px(12, s))
+    paint_fader(g, track, volume, s, a.hover == .Some(.Volume) || a.sliding)
+    os.Draw.label(g, "$volume %", geo.Rect { x: slider.x - ui.px(10, s), y: r.bottom() - ui.px(44, s), w: ui.px(60, s), h: title.h }, 14.0 * s, 600, 0xf2f2f2)?
+
+    let readout = geo.Rect { x: split + pad, w: r.right() - split - 2 * pad, ..title }
+    if p.input.is_none() {
+        os.Draw.label(g, "Mic unavailable", readout, 13.0 * s, 600, ui.RED)?
+    } else {
+        os.Draw.caption(g, "Peak", readout, 13.0 * s, 600, 0xbcbcbc)?
+        let peak = level_text(p.peak)
+        let w = os.Draw.measure(g, peak, 14.0 * s, 600)?.x.ceil().to_i32()
+        os.Draw.caption(g, peak, geo.Rect { x: readout.right() - w, w, ..readout }, 14.0 * s, 600, if p.peak < 0.0 { 0xf2f2f2 } else { ui.RED })?
+    }
+    let bar = geo.Rect { x: r.x + ui.px(398, s), w: ui.px(16, s), ..track }
+    paint_meter(g, bar, p.level, p.peak, s)?
+}
+
+priv fn paint_fader(g: os.Device, track: geo.Rect, volume: i32, s: f32, hover: bool) needs { os.Draw } {
+    let mid = track.x + track.w / 2
+    for i in 0i32..=10 {
+        let half = ui.px(if i == 5 { 14 } else { 9 }, s)
+        let tick = geo.Rect { x: mid - half, y: track.bottom() - track.h * i / 10, w: half * 2, h: ui.px(1, s) }
+        os.Draw.fill(g, tick, 0xffffff, if i == 5 { 0.65 } else { 0.24 })
+    }
+    let y = track.bottom() - track.h * volume / settings.MAX_VOLUME
+    let rail = geo.Rect { x: mid - ui.px(2, s), w: ui.px(4, s), ..track }
+    os.Draw.fill_round(g, rail, 2.0 * s, 0x493f43, 1.0)
+    os.Draw.fill_round(g, geo.Rect { y, h: rail.bottom() - y, ..rail }, 2.0 * s, g.accent, 1.0)
+    let half = ui.px(if hover { 14 } else { 12 }, s)
+    let knob = geo.Rect { x: mid - half, y: y - ui.px(7, s), w: 2 * half, h: ui.px(14, s) }
+    os.Draw.fill_round(g, knob, 4.0 * s, 0xffffff, 1.0)
+    os.Draw.fill(g, geo.Rect { x: knob.x, y, w: knob.w, h: ui.px(1, s) }, 0x101820, 0.5)
+}
+
+priv fn step_y(bar: geo.Rect, step: u64) -> i32 { bar.bottom() - bar.h * step.to_i32() / STEPS.to_i32() }
+
+priv fn paint_meter(g: os.Device, bar: geo.Rect, level: f32, peak: f32, s: f32) needs { os.Draw } fails { os.Failed } {
+    for i in 0..STEPS {
+        let y = step_y(bar, i + 1)
+        let db = level_at(i)
+        let held = peak > db && (i == STEPS - 1 || peak <= level_at(i + 1))
+        os.Draw.fill(g, geo.Rect { y, h: step_y(bar, i) - y, ..bar }, level_color(db), if level > db || held { 1.0 } else { 0.22 })
+    }
+    for i in 0..LINES.len() {
+        let y = step_y(bar, i * STEPS_BETWEEN)
+        let db = LINES[i].to_i32()
+        let color = if db == 0 { 0xffffff } else { 0xbcbcbc }
+        os.Draw.fill(g, geo.Rect { x: bar.right() + ui.px(3, s), y, w: ui.px(7, s), h: ui.px(1, s) }, color, 0.8)
+        let label = geo.Rect { x: bar.right() + ui.px(15, s), y: y - ui.px(8, s), w: ui.px(30, s), h: ui.px(16, s) }
+        os.Draw.caption(g, if db > 0 { "+$db" } else { "$db" }, label, 11.0 * s, 600, color)?
+    }
+}
+
+priv fn shortened(g: os.Device, name: str, size: f32, w: f32) -> str needs { os.Draw } fails { os.Failed } {
+    if os.Draw.measure(g, name, size, 600)?.x <= w { return name.clone() }
+    let kept = ""
+    for c in name.chars() {
+        let letter = std.text.from_scalar(c)
+        if os.Draw.measure(g, "$kept$letter…", size, 600)?.x > w { break }
+        kept.push(letter)
+    }
+    "$kept…"
+}

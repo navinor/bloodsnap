@@ -251,6 +251,13 @@ def editor():
     changed = difference(crop(before, 478, 338, 140, 30), crop_again(marked, 478, 338, 140, 30))
     check("the text tool writes", changed > 100, f"{changed} px")
     keys("ctrl+z")
+    click(480, 340)
+    sh("xdotool", "type", "--delay", "30", "Helo, Linux!?")
+    for key in ("BackSpace", *["Left"] * 10, "Right", "l", "Return"):
+        keys(key)
+    again_marked = shot("06-editor-caret")
+    check("the arrow keys move the caret, and letters go where it is", difference(crop(marked, 478, 338, 140, 30), crop_again(again_marked, 478, 338, 140, 30)) == 0)
+    keys("ctrl+z")
     undone = shot("07-undo")
     check("Ctrl+Z takes the text back", difference(crop(before, 478, 338, 140, 30), crop_again(undone, 478, 338, 140, 30)) == 0)
     click(left, tools["crop"])
@@ -287,7 +294,7 @@ def preferences():
     quick_key = (640, 614)
     click(*quick_key)
     keys("ctrl+shift+s")
-    check("a new shortcut is saved", "quick_key=Ctrl+Shift+S" in file.read_text(), file.read_text().split("quick_key=")[-1].split("\n")[0])
+    check("a new shortcut is saved", wait_until(lambda: "quick_key=Ctrl+Shift+S" in file.read_text(), 5), file.read_text().split("quick_key=")[-1].split("\n")[0])
     shot("12-settings-shortcut")
     keys("Escape")
     keys("Escape")
@@ -706,6 +713,129 @@ def permission():
     move(10, H - 10)
 
 
+def heard(path):
+    return [loudness(path, hz) for hz in (440, 1000, 2500)]
+
+
+# On a busy machine the sound server stalls now and then, which costs a short recording up to 2 dB.
+def level(picture):
+    """Count the lit steps on the meter. Step 42 ends at 0 dB."""
+    lit = text("convert", crop(picture, 806, 124, 1, 404), "-sample", "1x48!", "-colorspace", "gray", "-threshold", "35%", "-format", "%[fx:mean*48]", "info:")
+    return round(float(lit))
+
+
+def only(levels, *wanted):
+    """The filter lets 3 % of a neighbour through, so a tone that isn't there is 25 dB below the others."""
+    there = [levels[i] for i in wanted]
+    return min(there) > -40 and all(level < max(there) - 25 for i, level in enumerate(levels) if i not in wanted)
+
+
+def silence(path, hz):
+    """The seconds without that tone."""
+    said = sh("ffmpeg", "-i", path, "-map", "0:a", "-af", f"bandpass=f={hz}:width_type=h:w=200,bandpass=f={hz}:width_type=h:w=200,silencedetect=noise=-50dB:d=0.02", "-f", "null", "-").stderr.decode()
+    return [(float(a), float(b)) for a, b in re.findall(r"silence_start: ([-\d.]+)\n.*silence_end: ([\d.]+)", said)]
+
+
+def microphone():
+    """The microphone page, and what the app and bsnap record with its choice. The speakers play 440 Hz, Desk hears 1000 and Headset 2500.
+    The fader goes from 0 % at y 528 to 200 % at y 124."""
+    if not sound_on():
+        check("there is a sound server", False)
+        return
+    file, film = APP_DIR / "settings.ini", RUN / "film.mp4"
+    keys("ctrl+Print")
+    click(700, 34)
+    click(640, 443)
+    shot("30-microphones")
+    click(560, 557)
+    click(560, 218)
+    drag(762, 427, 762, 225)
+    kept = file.read_text()
+    check("clicks choose the start and the device, and a drag the volume", all(line in kept for line in ("microphone=on\n", "microphone_id=headset\n", "microphone_volume=150\n")), kept)
+    steady = wait_until(lambda: abs(level(shot("31-headset")) - 25) <= 1, 10)
+    check("the level shows the tone, 17.7 dB below the loudest", steady, f"{level(OUT / '31-headset.png')} of 48 steps")
+    click(762, 528)
+    check("without volume the level falls to nothing", wait_until(lambda: level(shot("33-no-volume")) == 0, 5), level(OUT / "33-no-volume.png"))
+    click(762, 124)
+    quiet = level(shot("33-loud"))
+    start("ffmpeg", "-loglevel", "quiet", "-re", "-f", "lavfi", "-i", "sine=frequency=2500:duration=300,volume=8", "-ac", "2", "-f", "pulse", "-device", "attic", "loud")
+    clipped = wait_until(lambda: level(shot("34-too-loud")) >= 44, 10)
+    check("the level goes past 0 dB when the volume cuts the sound off", quiet < 42 and clipped, f"{quiet} and {level(OUT / '34-too-loud.png')} of 48 steps")
+    running.pop().kill()
+    click(762, 225)
+    room = RUN / "speakers.wav"
+    click(830, 557)
+    time.sleep(1)
+    def listen():
+        sh("ffmpeg", "-loglevel", "error", "-y", "-f", "pulse", "-i", "speakers.monitor", "-t", "2", room)
+    listen()
+    shot("35-listening")
+    levels, gaps = heard(room), silence(room, 2500)
+    check("Listen plays the chosen microphone through the speakers, without gaps", only(levels, 0, 2) and levels[2] > -21.7 and not gaps, f"{levels} dB, silent {gaps}")
+    ours = [part.split()[0] for part in text("pactl", "list", "sink-inputs").split("Sink Input #") if "Bloodsnap" in part]
+    sh("pacmd", "kill-sink-input", *ours)
+    time.sleep(1)
+    listen()
+    check("it goes on after the speakers went away", len(ours) == 1 and ours[0] not in [line.split()[0] for line in text("pactl", "list", "short", "sink-inputs").splitlines()] and only(heard(room), 0, 2), f"{ours} {heard(room)} dB")
+    click(830, 557)
+    time.sleep(0.5)
+    listen()
+    check("and stops", only(heard(room), 0), f"{heard(room)} dB")
+    click(830, 557)
+    keys("Escape")
+    time.sleep(0.5)
+    listen()
+    check("leaving the page stops it too, and nothing hears the microphone any more", only(heard(room), 0) and "Bloodsnap" not in text("pactl", "list", "source-outputs"), f"{heard(room)} dB {text('pactl', 'list', 'source-outputs')[-300:]}")
+    back = shot("32-settings-again")
+    check("Esc goes back to the settings, then to the capture bar", viewable() and difference(back, OUT / "31-headset.png") > 1000)
+    click(640, 443)
+    click(533, 34)
+    keys("Escape")
+    check("Esc closes the capture bar after the page was left with Screenshot", not viewable())
+    keys("ctrl+Print")
+    click(700, 34)
+    click(640, 443)
+    click(778, 34)
+    time.sleep(0.5)
+    check("Full screen leaves the page and the microphone", "Bloodsnap" not in text("pactl", "list", "source-outputs"))
+    keys("Escape")
+    check("then one Esc closes the picture", not viewable())
+    file.write_text(kept + "copy_video=on\nagent_capture=on\n")
+    again("--quit")
+    launch()
+    begin((300, 200, 899, 599))
+    wait_until(recording, 15)
+    time.sleep(2)
+    keys("ctrl+Print")
+    wait_until(viewable, 10)
+    levels = heard(copied_file())
+    loud = levels[2]
+    check("the app records the speakers and the chosen microphone only", only(levels, 0, 2), f"{levels} dB, silent {silence(copied_file(), 2500)}")
+    keys("Escape")
+    keys("Escape")
+
+    check("bsnap lists the microphones, without the monitors of the speakers", bsnap("microphones") == (0, "Desk\nHeadset\n", ""), bsnap("microphones"))
+    check("also as JSON", json.loads(bsnap("microphones", "--json")[1]) == [{"microphone": "Desk"}, {"microphone": "Headset"}])
+    def record(*args):
+        return bsnap("record", "--seconds", "2", "--region", "0,0,100,100", "-o", film, *args)
+    check("--sound records the speakers only", record("--sound")[0] == 0 and only(heard(film), 0), f"{heard(film)} dB, silent {silence(film, 440)}")
+    check("--microphone records that one only", record("--microphone", "Desk", "--volume", "100")[0] == 0 and only(heard(film), 1), f"{heard(film)} dB, silent {silence(film, 1000)}")
+    plain = heard(film)[1]
+    record("--microphone", "Desk", "--volume", "10")
+    check("--volume 10 makes it 20 dB quieter", abs(plain - heard(film)[1] - 20) < 3, f"{plain} {heard(film)[1]} dB, silent {silence(film, 1000)}")
+    record("--microphone", "default", "--sound")
+    check("\"default\" is the one from the settings, with its volume", only(heard(film), 0, 2) and abs(heard(film)[2] - loud) < 3, f"{heard(film)} dB, the app {loud} dB, silent {silence(film, 2500)}")
+    check("a recording with sound has the asked length", abs(probe(film)[1] - 2) < 0.05, probe(film)[1])
+    film.unlink()
+    code, said, errors = record("--microphone", "Attic")
+    check("an unknown microphone is refused", code == 1 and said == "" and "microphones" in errors and not film.exists(), errors)
+    for option in (["--sound"], ["--microphone", "default"]):
+        p = sh(EXE.with_name("bsnap"), "record", "--seconds", "1", "-o", film, *option, env={**os.environ, "PULSE_SERVER": "unix:/nowhere"})
+        check(f"{option[0]} without a sound server is refused and leaves no file", p.returncode == 1 and p.stderr.startswith(b"bsnap: ") and not list(RUN.glob("film.mp4*")), p.stderr.decode())
+    file.write_text("microphone_id=gone\nagent_capture=on\n")
+    check("a chosen microphone that is gone makes room for the system's", record("--microphone", "default")[0] == 0 and heard(film)[1] > -40, f"{heard(film)} dB")
+
+
 def command_line():
     """bsnap, next to the running app."""
     permission()
@@ -788,7 +918,6 @@ def command_line():
     check("a computer that hangs near the end doesn't make it longer", json.loads(said)["seconds"] == 2 and abs(probe(late)[1] - 2) < 0.02, f"{probe(late)[1]:.2f} s {said.decode()}")
     late.unlink()
 
-    encoders = text("pgrep", "-x", "ffmpeg")
     for name, how, ready in (("stopped.mp4", signal.SIGINT, "*.frames.mp4"), ("stopped.gif", signal.SIGTERM, "*.part.mp4"), ("hung-up.mp4", signal.SIGHUP, "*.frames.mp4"), ("quit.mp4", signal.SIGQUIT, "*.frames.mp4")):
         p = subprocess.Popen([EXE.with_name("bsnap"), "record", "--seconds", "5", "-o", folder / name], stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
         # The recording is whole when `ready` is there for the GIF, so that signal comes while the GIF is made.
@@ -800,7 +929,7 @@ def command_line():
         took = time.time() - began
         left = [f.name for f in folder.iterdir() if f.name != "screen.png"]
         check(f"{how.name} ends {name} and leaves nothing", seen and p.returncode == 1 and said == b"" and errors == b"bsnap: stopped\n" and left == [] and took < 3, f"{p.returncode} {errors.decode().strip()} {left} {took:.1f} s")
-    check("no encoder goes on", text("pgrep", "-x", "ffmpeg") == encoders)
+    check("no encoder goes on", text("pgrep", "-f", f"^ffmpeg.*{folder}") == "")
 
     script = f'echo mine > "{folder}/own.mp4.$$.part.mp4.frames.mp4"; exec "{EXE.with_name("bsnap")}" record --seconds 1 -o "{folder}/own.mp4"'
     p = sh("sh", "-c", script)
@@ -827,7 +956,7 @@ def command_line():
     for made in OUT.iterdir():
         made.chmod(0o644)
     left = [p.name for d in (OUT, folder, HOME / "Videos/Screen Recordings") for p in d.iterdir() if "part" in p.name]
-    check("no part of a file and no process is left", left == [] and text("pgrep", "-x", "bsnap") == "", str(left))
+    check("no part of a file and no process is left", left == [] and text("pgrep", "-f", f"bsnap .*{folder}") == "", str(left))
 
     for proc in copies():
         os.kill(proc, 9)
@@ -852,7 +981,7 @@ def command_line():
     check("a region across two screens is refused", bsnap("shot", "--region", "600,0,100,100", "-o", out)[0] == 1)
 
 
-ALL = {"quick": quick, "editor": editor, "preferences": preferences, "tray": tray, "record": record, "full_screen": full_screen, "window": window, "trim": trim, "gif": gif, "command_line": command_line}
+ALL = {"quick": quick, "editor": editor, "preferences": preferences, "tray": tray, "record": record, "full_screen": full_screen, "window": window, "trim": trim, "gif": gif, "command_line": command_line, "microphone": microphone}
 
 
 def main():
@@ -863,6 +992,7 @@ def main():
     if sound_on():
         tone(440, "speakers")
         tone(1000, "room")
+        tone(2500, "attic")
     launch()
     try:
         print(f"-- {PART}", flush=True)

@@ -37,7 +37,7 @@ pub fn scene(a: App, fade: f32) needs { Running } fails { os.Failed } {
         active: active(a), off: off(a), hover: a.hover, focus: a.focus, ink: a.ink, time: a.time.clone(), scale: a.scale,
     }
     for p in a.panels { ui.draw(a.g, p, look)? }
-    if a.mode == .Settings { paint_settings(a)? }
+    if a.mode == .Settings { if a.page is .Some(p) { paint_microphones(a, p)? } else { paint_settings(a)? } }
     if a.mode == .Trim { paint_strip(a) }
 }
 
@@ -53,7 +53,7 @@ priv fn off(a: App) -> Vec<ui.Action> {
 priv fn active(a: App) -> Vec<ui.Action> {
     if a.mode is .Countdown | .Record { return [] }
     if a.mode == .Settings {
-        let v = a.settings
+        let v = a.settings.clone()
         let on: Vec<ui.Action> = [
             .Settings,
             .Preset { quality: v.quality },
@@ -62,6 +62,10 @@ priv fn active(a: App) -> Vec<ui.Action> {
             .GifFps { value: v.gif_fps },
             .GifSize { max_dim: v.gif_max_dim },
         ]
+        if a.page is .Some(p) {
+            on.push(.Device { index: device_index(p.list, v.microphone_id) })
+            if p.speakers.is_some() { on.push(.Listen) }
+        }
         if a.listening is .Some(l) { on.push(l) }
         if v.hdr { on.push(.Hdr) }
         if v.system_sound { on.push(.SystemSound) }
@@ -137,8 +141,8 @@ priv fn paint_edit(a: App) needs { Running } fails { os.Failed } {
     if a.draft is .Some(m) { marks.draw_one(g, m, a.picture, u)? }
     let cursor: Option<geo.Rect> = .None
     if a.draft is .Some(.Text { at, text, color }) {
-        let size = os.Draw.measure(g, text, 20.0 * u, 650)?
-        let line = geo.Rect { x: at.x + size.x.to_i32() + 1, y: at.y + ui.px(3, u), w: ui.px(2, u), h: ui.px(22, u) }
+        let size = os.Draw.measure(g, "${text[..a.caret]}", 20.0 * u, 650)?
+        let line = geo.Rect { x: at.x + size.x.round().to_i32() - ui.px(1, u), y: at.y + ui.px(3, u), w: ui.px(2, u), h: ui.px(22, u) }
         os.Draw.fill(g, line, color, 1.0)
         cursor = .Some(a.fit.to_view(line))
     }

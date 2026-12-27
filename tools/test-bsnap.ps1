@@ -44,6 +44,8 @@ $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
 
 $r = Invoke-Bsnap 'screens'
 Check 'screens lists the main screen first' ($r.Code -eq 0 -and $r.Said.StartsWith("1`t0,0,$($screen.Width),$($screen.Height)`n")) $r.Said.Trim()
+$r = Invoke-Bsnap 'microphones --json'
+Check 'microphones works without permission, also on a machine that has none' ($r.Code -eq 0 -and $r.Said.StartsWith('[') -and $r.Errors -eq '') "$($r.Said.Trim()) $($r.Errors)"
 foreach ($line in 'windows', 'shot -o screen.png', 'record --seconds 1 -o film.mp4') {
     $r = Invoke-Bsnap $line
     Check "bsnap $line is refused until the user allows it" ($r.Code -eq 1 -and $r.Said -eq '' -and $r.Errors.StartsWith("bsnap: Captures from the command line are off.")) "$($r.Code) $($r.Errors.Trim())"
@@ -97,6 +99,8 @@ $refusals = @(
     @(1, 'shot --region -9000,0,10,10 -o a.png', 'one screen'),
     @(1, 'shot -o none\a.png', 'no folder'),
     @(1, 'shot -o screen.png\a.png', 'not a folder'),
+    @(1, 'record --seconds 1 --microphone Nobody -o a.mp4', 'no microphone'),
+    @(2, 'record --seconds 1 --sound -o a.gif', 'GIF'),
     @(2, 'shot -o ""', '-o'),
     @(2, 'shot -o a.jpg', '.png'),
     @(2, 'record', '--seconds')

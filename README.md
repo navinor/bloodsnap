@@ -128,7 +128,7 @@ Drag the capture bar or the recording bar to move it out of the way.
 
 `bsnap` is Bloodsnap for the terminal, for people and agents. It lists screens and windows, takes a picture of one, and records for a fixed number of seconds. It opens no window and works whether Bloodsnap runs or not.
 
-**Allow it first.** Open Bloodsnap's settings and turn on **Let agents capture the screen**. It is off by default, and it counts for you too: until you turn it on, your own `bsnap` commands are refused as well, except `bsnap screens` and `bsnap --help`. This is a courtesy lock: it stops an agent that plays by the rules. A program that runs under your account can read your screen or change the setting without asking.
+**Allow it first.** Open Bloodsnap's settings and turn on **Let agents capture screen and sound**. It is off by default, and it counts for you too: until you turn it on, your own `bsnap` commands are refused as well, except `bsnap screens`, `bsnap microphones` and `bsnap --help`. This is a courtesy lock: it stops an agent that plays by the rules. A program that runs under your account can read your screen or change the setting without asking.
 
 Take a picture in five seconds, with time to open a menu first:
 
@@ -151,16 +151,16 @@ $ bsnap record --seconds 4 --window 4194327 -o calculator.gif --json
 
 `bsnap --help` is the full reference, for you and for your agent: how to pick a screen, GIFs, the output format and the exit codes. Tell your agent to run it first.
 
-- **Nothing on the screen shows that `bsnap` captures it.** Whoever can run it can see what is on your screen, so only let agents use it that you trust with that.
-- **Recordings have no sound.**
+- **Nothing on the screen shows that `bsnap` captures it**, except on GNOME with Wayland, where the top bar has an orange button during a recording. Whoever can run it can see what is on your screen, so only let agents use it that you trust with that.
+- **Recordings are silent unless you ask for sound.** `--sound` adds what the speakers play, from every app. `--microphone NAME` adds a microphone from `bsnap microphones`, or `default` for the one in the settings, and `--volume` makes it louder or quieter, in percent.
 - **Servers.** If you set up a machine where nobody can click, put the line `agent_capture=on` into the file `settings.ini`. It is in `%LOCALAPPDATA%\Bloodsnap` on Windows, `~/.local/share/Bloodsnap` on Linux and `~/Library/Application Support/Bloodsnap` on macOS.
 - **Windows.** The installer adds `bsnap` to your PATH if you leave that box ticked. Open a new terminal afterwards.
-- **Linux.** On an X11 session everything works. On GNOME with Wayland, only `bsnap screens` and `bsnap shot` with `--screen` or `--region` do, and GNOME asks you once before the first picture. On GNOME 46, `bsnap` also takes the keyboard for a moment with each picture. The `.deb` installs it. From the `.tar.gz`, link it into a folder on your PATH: `ln -s "$PWD/bsnap" ~/.local/bin/`.
-- **macOS.** It is inside the app: `ln -s /Applications/Bloodsnap.app/Contents/MacOS/bsnap ~/.local/bin/`, if that folder is on your PATH. The permission to record the screen belongs to the app that runs `bsnap`, such as Terminal, not to Bloodsnap. macOS asks you the first time. Until you allow it, `bsnap` ends with an error.
+- **Linux.** On an X11 session everything works. On GNOME with Wayland, everything works except `bsnap windows` and `--window`, because GNOME shows no app the windows of others. GNOME asks you once before the first picture, and once for each screen before its first recording: choose the screen that `bsnap` records and leave "Remember this selection" on. Bloodsnap and `bsnap` ask separately. On GNOME 46, `bsnap` also takes the keyboard for a moment with each picture. The `.deb` installs it. From the `.tar.gz`, link it into a folder on your PATH: `ln -s "$PWD/bsnap" ~/.local/bin/`.
+- **macOS.** It is inside the app: `ln -s /Applications/Bloodsnap.app/Contents/MacOS/bsnap ~/.local/bin/`, if that folder is on your PATH. The permissions for the screen and the microphone belong to the app that runs `bsnap`, such as Terminal, not to Bloodsnap. macOS asks you the first time. Until you allow it, `bsnap` ends with an error.
 
 ## Settings
 
-<img src="docs/assets/settings.png" alt="The settings panel with video quality, frame rate and codec, GIF frame rate and size, switches for HDR, audio and automatic copying, a switch that lets agents capture the screen, and the two shortcuts" width="420" align="right">
+<img src="docs/assets/settings.png" alt="The settings panel with video quality, frame rate and codec, GIF frame rate and size, switches for HDR, audio and automatic copying, a switch that lets agents capture screen and sound, and the two shortcuts" width="420" align="right">
 
 Open them from the gear button or the tray menu. Highlights use the accent color of Windows or macOS, which is red in these pictures.
 
@@ -169,7 +169,8 @@ Open them from the gear button or the tray menu. Highlights use the accent color
 - **GIF size:** 1280 pixels on the longest side by default, which keeps files small enough to share.
 - **Shortcuts:** click one, then press the new keys. Letters, numbers and most other keys need `Ctrl` or `Alt`. Function keys and `PrtSc` work alone. Picking the other action's shortcut swaps the two.
 - **HDR:** only on Windows, and off by default. HDR screens are converted to normal colors unless you turn it on.
-- **Let agents capture the screen:** off by default. It lets [`bsnap`](#command-line) take pictures and record, for you and for agents.
+- **Microphone:** choose an input and whether recordings start with the microphone on. Drag the fader to set the volume from 0 to 200 %, or use the Left and Right keys when the fader has focus. The meter runs from blue through green and yellow to red near 0 dB, where sound clips. **Peak** shows the loudest level in the last two seconds. The microphone is live while this page is open. Click the headphones below the meter to listen. Wear headphones to avoid feedback. Bloodsnap uses **System default** while your microphone is disconnected.
+- **Let agents capture screen and sound:** off by default. It lets [`bsnap`](#command-line) take pictures and record, for you and for agents, with sound and the microphone if the command asks for them.
 
 Bloodsnap keeps your choices in `settings.ini`: in `%LOCALAPPDATA%\Bloodsnap` on Windows, `~/Library/Application Support/Bloodsnap` on macOS and `~/.local/share/Bloodsnap` on Linux.
 

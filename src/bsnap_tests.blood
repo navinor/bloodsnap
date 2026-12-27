@@ -47,6 +47,18 @@ test "a recording needs a length of 1 to 600 whole seconds and 48 x 48 pixels" {
     assert parse(["record", "--seconds", "1", "--region", "0,0,48,48"])?.seconds == 1
 }
 
+test "sound is off until it is asked for, and a wrong sound option is refused" {
+    let plain = parse(["record", "--seconds", "1"])?
+    assert !plain.sound && plain.microphone.is_empty()
+    let both = parse(["record", "--sound", "--seconds", "1", "--microphone", "USB (2)", "--volume", "150"])?
+    assert both.sound && both.microphone == "USB (2)" && both.volume == .Some(150)
+    for bad in ["-1", "201", "loud", ""] { assert refusal(["record", "--seconds", "1", "--microphone", "default", "--volume", bad.clone()]).contains("--volume") }
+    assert refusal(["record", "--seconds", "1", "--volume", "60"]).contains("--microphone")
+    assert refusal(["record", "--seconds", "1", "--microphone", ""]).contains("--microphone")
+    assert refusal(["record", "--seconds", "1", "--sound", "-o", "a.gif"]).contains("GIF")
+    assert refusal(["shot", "--sound"]).contains("--sound")
+}
+
 test "the ending of the file has to fit the command" {
     for bad in ["a", "a.jpg", "a.mp4", ".png", "dir/.png", "--json"] { assert refusal(["shot", "-o", bad.clone()]).contains(".png") }
     for bad in ["a.png", "mp4", "a.mp4.txt"] { assert refusal(["record", "--seconds", "1", "-o", bad.clone()]).contains(".gif") }

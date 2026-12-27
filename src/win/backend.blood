@@ -141,7 +141,11 @@ pub layer os.Playback.Windows: os.Playback needs { player.Playing } {
 }
 
 pub layer os.Audio.Windows: os.Audio needs { audio.Listening } {
-    fn open(microphone: bool) -> os.Input fails { os.Failed } { os.Input { win: audio.open(microphone)? } }
+    fn open(from: os.Ear) -> os.Input fails { os.Failed } { os.Input { win: audio.open(from)? } }
+    fn microphones() -> Vec<os.Microphone> { audio.microphones() }
+    fn open_output() -> os.Output fails { os.Failed } { os.Output { win: audio.open_output()? } }
+    fn play(mut o: os.Output, samples: Vec<i16>) -> bool { o.win.play(samples) }
+    fn close_output(o: os.Output) { o.win.close() }
     fn drain(mut i: os.Input, mut m: mixer.Mixer, origin: i64, keep: bool) -> bool { i.win.drain(mut m, origin, keep) }
     fn close(i: os.Input) { i.win.close() }
 }

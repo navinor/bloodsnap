@@ -31,11 +31,20 @@ pub struct Player { win: player.Player = player.Player {}, linux: u64 = 0, macos
 @derive(Copy)
 pub struct Input { win: audio.Input = audio.Input {}, linux: linux.Stream = linux.Stream {}, macos: macos.Input = macos.Input {} }
 
+/// Plays sound at once, unlike a `Player`.
+@derive(Copy)
+pub struct Output { win: audio.Output = audio.Output {}, linux: linux.Stream = linux.Stream {}, macos: macos.Output = macos.Output {} }
+
 @derive(Copy)
 pub struct Tray { win: win.Tray = win.Tray {}, macos: macos.Tray = macos.Tray {} }
 
 @derive(Copy)
 pub struct Child { win: win.Child = win.Child {}, linux: linux.Recorder = linux.Recorder {}, macos: macos.Child = macos.Child {} }
+
+/// A microphone without an id is the one the system would choose.
+pub enum Ear { Speakers, Microphone { id: str } }
+
+pub struct Microphone { id: str, name: str }
 
 @derive(Copy)
 pub struct Monitor { handle: u64, area: geo.Rect }
@@ -183,7 +192,14 @@ pub service Playback {
 }
 
 pub service Audio {
-    fn open(microphone: bool) -> Input fails { Failed }
+    fn open(from: Ear) -> Input fails { Failed }
+    fn microphones() -> Vec<Microphone>
+    /// True while the system asks the person whether we may use the microphone.
+    fn is_asking(i: Input) -> bool { false }
+    fn open_output() -> Output fails { Failed }
+    /// Never waits. Plays the newest samples if there are too many. False if the speakers are gone.
+    fn play(mut o: Output, samples: Vec<i16>) -> bool
+    fn close_output(o: Output)
     fn drain(mut i: Input, mut m: mixer.Mixer, origin: i64, keep: bool) -> bool
     fn close(i: Input)
 }

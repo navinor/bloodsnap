@@ -68,6 +68,37 @@ drive key 19 cmd shift
 drive await
 drive click 570 34
 step 5-settings
+drive click 512 443
+step 5-microphones
+drive click 432 218
+step 5-another-microphone
+grep -q "microphone_id=." "$settings" || fail "the chosen microphone was not saved"
+
+# The speakers and the microphone are the same device. At 200 % a short sound gets louder and louder, but only while the page plays it.
+pop() { afplay /System/Library/Sounds/Pop.aiff; }
+loudest() { step "$1"; pixels "the red end of the level in $1" "$out/$1.png" 672 134 12 12 255 59 48 40 "$2" "$3"; }
+drive click 634 124
+pop
+sleep 3
+loudest 5-not-played 0 0
+drive click 702 557
+pop
+sleep 3
+loudest 5-played 60 144
+drive sound "BlackHole 16ch" > /dev/null
+sleep 4
+loudest 5-other-speakers 0 0
+drive sound "BlackHole 2ch" > /dev/null
+sleep 2
+pop
+sleep 3
+loudest 5-speakers-again 60 144
+drive click 702 557
+sleep 3
+loudest 5-played-no-more 0 0
+drive click 634 326
+drive key 53
+step 5-settings-again
 drive click 582 614
 step 6-listening 0.3
 drive key 40 control option

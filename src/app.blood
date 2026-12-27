@@ -69,6 +69,10 @@ pub struct App {
     settings_path: str = ""
     tray: os.Tray = os.Tray {}
     listening: Option<ui.Action> = .None
+    page: Option<MicrophonePage> = .None
+    sliding: bool = false
+    /// Where typed text goes, in bytes from the start of the text.
+    caret: u64 = 0
     desktop_sets_keys: bool = false
 }
 
@@ -100,6 +104,7 @@ pub fn open(mut a: App) needs { Running } fails { os.Failed } {
 }
 
 pub fn close(mut a: App) needs { Running } {
+    close_page(mut a)
     if a.recorder.take() is .Some(held) {
         held.abandon()
         let _ = remove_quiet(held.path)
@@ -161,6 +166,7 @@ pub fn tick(mut a: App) -> u32 needs { Running } fails { os.Failed, std.sys.IoEr
         .Countdown => countdown_tick(mut a)?
         .Record => record_tick(mut a)?
         .Trim => trim_tick(mut a)?
+        .Settings => page_tick(mut a)
         _ => 0
     }
 }
@@ -183,7 +189,7 @@ pub fn layout(mut a: App) {
                 let x = (a.area.w - p.rect.w) / 2
                 a.panels.push(p.at(x + a.bar.x, ui.px(12, s) + a.bar.y))
             }
-            if a.mode == .Settings { a.panels.push(settings_panel(a)) }
+            if a.mode == .Settings { a.panels.push(if a.page is .Some(p) { microphone_panel(a, p.list) } else { settings_panel(a) }) }
         }
         .Edit => {
             let bottom = ui.row([.Save, .Copy], s)
@@ -251,6 +257,8 @@ pub fn pointer_move(mut a: App, p: geo.Point) needs { Running } {
     a.dirty = true
     if has_movable_bar(a) && a.bar_from is .Some(from) {
         if a.bar_moving || is_drag(a, from) { move_bar(mut a, from) }
+    } else if a.sliding {
+        slide(mut a)
     } else if a.grab.is_some() {
         drag_strip(mut a, false)
     } else if is_editing(a) {
@@ -314,6 +322,11 @@ pub fn pointer_down(mut a: App) needs { Running } {
         if !is_exporting(a) { drag_strip(mut a, true) }
         return
     }
+    if a.hover == .Some(.Volume) {
+        a.sliding = true
+        slide(mut a)
+        return
+    }
     if a.hover.is_some() {
         a.pressed = a.hover
         return
@@ -335,7 +348,10 @@ pub fn pointer_down(mut a: App) needs { Running } {
         a.before = a.shot
         return
     }
-    if a.tool is .Some(t) { a.draft = marks.start(t, spot(a), a.ink) }
+    if a.tool is .Some(t) {
+        a.draft = marks.start(t, spot(a), a.ink)
+        a.caret = 0
+    }
 }
 
 pub fn pointer_up(mut a: App) needs { Running } fails { os.Failed, std.sys.IoError } {
@@ -344,6 +360,11 @@ pub fn pointer_up(mut a: App) needs { Running } fails { os.Failed, std.sys.IoErr
     a.bar_moving = false
     if a.grab.is_some() {
         a.grab = .None
+        return
+    }
+    if a.sliding {
+        a.sliding = false
+        let _ = store(mut a, a.settings.clone())
         return
     }
     if a.pressed is .Some(p) {
@@ -445,23 +466,38 @@ pub fn act(mut a: App, action: ui.Action) needs { Running } fails { os.Failed, s
     if is_exporting(a) && action != .Close { return }
     match action {
         .Shot | .Record => {
+            close_page(mut a)
             a.recording = action == .Record
             a.mode = .Pick
             layout(mut a)
         }
         .Settings => {
             a.mode = if a.mode == .Settings { .Pick } else { .Settings }
+            close_page(mut a)
             a.settings.agent_capture = settings.load(a.settings_path).agent_capture
             layout(mut a)
         }
         .Preset { .. } | .Fps { .. } | .Codec { .. } | .GifFps { .. } | .GifSize { .. } | .Hdr | .SystemSound | .Microphone | .AutoCopy | .CopyShot | .AgentCapture => change_setting(mut a, action)
+        .MicrophonePage => open_page(mut a)
+        .Back => {
+            close_page(mut a)
+            layout(mut a)
+        }
+        .Device { .. } => {
+            change_setting(mut a, action)
+            hear_choice(mut a)
+        }
+        .Listen => switch_listening(mut a)
         .Shortcut { .. } => if a.desktop_sets_keys { complain(a, os.Desktop.shortcut_help()) } else { a.listening = .Some(action) }
-        .Full => if a.recording {
-            let mon = a.monitor
-            let area = a.area
-            begin_or_request_recording(mut a, .Monitor(mon), area)?
-        } else {
-            take(mut a, a.area)
+        .Full => {
+            close_page(mut a)
+            if a.recording {
+                let mon = a.monitor
+                let area = a.area
+                begin_or_request_recording(mut a, .Monitor(mon), area)?
+            } else {
+                take(mut a, a.area)
+            }
         }
         .Close => close(mut a)
         .Pen | .Highlighter | .Arrow | .Box | .Text | .Blur | .Crop => {
@@ -576,16 +612,27 @@ pub fn complain(a: App, text: str) needs { os.Desktop } { os.Desktop.alert(a.ove
 
 pub fn key(mut a: App, code: u32, mods: u32) needs { Running } fails { os.Failed, std.sys.IoError } {
     let typing = a.draft is .Some(.Text { .. })
+    if a.draft is .Some(.Text { text, .. }) && (code == 37 || code == 39) {
+        a.caret = if code == 37 { left_of(text, a.caret) } else { right_of(text, a.caret) }
+        a.dirty = true
+        return
+    }
     let ctrl = mods & (settings.CTRL | settings.ALT) == settings.CTRL
     a.dirty = true
     if code == 27 {
-        if typing { finish_draft(mut a) } else if a.mode == .Settings && a.picture != 0 {
+        if typing { finish_draft(mut a) } else if a.page.is_some() {
+            act(mut a, .Back)?
+        } else if a.mode == .Settings && a.picture != 0 {
+            a.focus = .None
             act(mut a, .Settings)?
         } else { close(mut a) }
     } else if code == 9 {
         a.focus = ui.next_focus(a.panels, a.focus, mods & settings.SHIFT != 0)
     } else if (code == 13 || code == 32) && !typing && a.focus.is_some() {
         if a.focus is .Some(f) { act(mut a, f)? }
+    } else if (code == 37 || code == 39) && a.focus == .Some(.Volume) {
+        set_volume(mut a, a.settings.microphone_volume + if code == 37 { -10 } else { 10 })
+        let _ = store(mut a, a.settings.clone())
     } else if code == 13 && typing {
         finish_draft(mut a)
     } else if code == 32 && !typing && a.mode == .Trim {
@@ -596,24 +643,30 @@ pub fn key(mut a: App, code: u32, mods: u32) needs { Running } fails { os.Failed
     }
 }
 
+pub fn left_of(text: str, caret: u64) -> u64 { if caret == 0 { 0 } else { text.floor_char_boundary(caret - 1) } }
+
+pub fn right_of(text: str, caret: u64) -> u64 {
+    if caret == text.len() { return caret }
+    let to = caret + 1
+    while !text.is_char_boundary(to) { to += 1 }
+    to
+}
+
 pub fn typed(mut a: App, unit: u32) {
     let held = std.mem.replace(mut a.draft, .None)
     a.draft = match move held {
         .Some(.Text { at, text: old, color }) => {
-            let text = old.clone()
-            if unit == 8 {
-                if !text.is_empty() {
-                    let kept = ""
-                    kept.push(text[..text.floor_char_boundary(text.len() - 1)])
-                    text = kept
-                }
-            } else if unit >= 0xd800 && unit < 0xdc00 {
+            let added = ""
+            if unit >= 0xd800 && unit < 0xdc00 {
                 a.high = unit
             } else if unit >= 0xdc00 && unit < 0xe000 {
-                text.push(std.text.from_scalar(0x10000 + ((a.high - 0xd800) << 10) + (unit - 0xdc00)))
+                added = std.text.from_scalar(0x10000 + ((a.high - 0xd800) << 10) + (unit - 0xdc00))
             } else if unit >= 32 && unit != 127 {
-                text.push(std.text.from_scalar(unit))
+                added = std.text.from_scalar(unit)
             }
+            let from = if unit == 8 { left_of(old, a.caret) } else { a.caret }
+            let text = "${old[..from]}$added${old[a.caret..]}"
+            a.caret = from + added.len()
             .Some(.Text { at, text, color })
         }
         other => other

@@ -229,3 +229,31 @@ test "record drag and trim crop resize clamp live to at least 48x48" {
         }
     }
 }
+
+test "the caret steps over whole letters, and stops at both ends" {
+    let text = "aé😀"
+    assert right_of(text, 0) == 1 && right_of(text, 1) == 3 && right_of(text, 3) == 7 && right_of(text, 7) == 7
+    assert left_of(text, 7) == 3 && left_of(text, 3) == 1 && left_of(text, 1) == 0 && left_of(text, 0) == 0
+}
+
+@tag("windows")
+test "typing and Backspace work where the caret is" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { win.Backend } {
+            let _ = com.Call.ro_init(0)
+            let a = App { g: os.Gpu.open()?, mode: .Edit, draft: .Some(.Text { at: geo.Point { x: 0, y: 0 }, text: "", color: 0 }) }
+            for unit in [0x61u32, 0x63] { typed(mut a, unit) }
+            key(mut a, 37, 0)?
+            for unit in [0x62u32, 0xd83d, 0xde00] { typed(mut a, unit) }
+            assert a.draft is .Some(.Text { text, .. }) && text == "ab😀c"
+            typed(mut a, 8)
+            key(mut a, 37, 0)?
+            typed(mut a, 8)
+            assert a.draft is .Some(.Text { text, .. }) && text == "bc"
+            key(mut a, 39, 0)?
+            key(mut a, 39, 0)?
+            typed(mut a, 0x64)
+            assert a.draft is .Some(.Text { text, .. }) && text == "bcd"
+        }
+    }
+}

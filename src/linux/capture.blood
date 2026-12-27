@@ -225,8 +225,14 @@ pub fn newest(area: geo.Rect) -> Option<u64> needs { Capturing } fails { os.Fail
                 s.live.waiting_since = now
                 Memory.set(s)
             }
-            if now - s.live.waiting_since > FIRST_PICTURE || is_stream_dead(s.live.cast) { fail os.Failed { what: "GNOME shared the screen, but no picture of it came. Nothing was recorded", code: 0 } }
-            return .None
+            let is_dead = is_stream_dead(s.live.cast)
+            if !is_dead && now - s.live.waiting_since <= FIRST_PICTURE { return .None }
+            let what = if is_dead || is_streaming(s.live.cast) {
+                "GNOME shared the screen, but no picture of it came. Nothing was recorded"
+            } else {
+                "Bloodsnap can't record while GNOME scales a screen in fractions. In Settings > Displays, set the scale of every screen to 100%, or turn off Fractional Scaling if it is there"
+            }
+            fail os.Failed { what, code: 0 }
         }
         s.live.last = now
         s.live.has_picture = true

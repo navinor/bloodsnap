@@ -5,10 +5,24 @@ namespace audio
 pub struct WaveFormat { tag: u16 = 1, channels: u16 = 2, rate: u32 = 48000, bytes: u32 = 192000, block: u16 = 4, bits: u16 = 16, extra: u16 = 0 }
 
 @derive(Copy)
+@repr(C)
+pub struct PropertyKey { group: com.Guid, id: u32 }
+
+/// A PROPVARIANT. The names of devices are texts.
+@derive(Copy)
+@repr(C)
+pub struct Property { kind: u64 = 0, text: u64 = 0, more: u64 = 0 }
+
+@derive(Copy)
 pub struct Input { client: u64 = 0, capture: u64 = 0, next: i64 = 0 }
+
+@derive(Copy)
+pub struct Output { client: u64 = 0, render: u64 = 0, pace: mixer.Pace = mixer.Pace {} }
 
 pub extern service Wasapi {
     @indirect fn activate(f: u64, me: u64, id: com.Guid, ctx: u32, params: u64, mut out: u64) -> i32
+    @indirect fn named(f: u64, me: u64, @ptr id: [u16], mut out: u64) -> i32
+    @indirect fn property(f: u64, me: u64, key: PropertyKey, mut out: Property) -> i32
     @indirect fn initialize(f: u64, me: u64, share: u32, flags: u32, length: i64, period: i64, format: WaveFormat, session: u64) -> i32
     @indirect fn packet(f: u64, me: u64, mut data: u64, mut frames: u32, mut flags: u32, mut position: u64, mut clock: u64) -> i32
 }
@@ -18,25 +32,113 @@ pub bundle Listening = { com.Windows, Wasapi }
 const SHARED_CONVERT: u32 = 0x88000000
 const LOOPBACK: u32 = 0x20000
 const SILENT: u32 = 2
+const MICROPHONES: u64 = 1
+const CLIENT: com.Guid = com.Guid { a: 0x1cb9ad4c, b: 0xdbfa, c: 0x4c32, d: [0xb1, 0x78, 0xc2, 0xf5, 0x68, 0xa7, 0x03, 0xb2] }
+const CONNECTED: u64 = 1
+const WIDE_TEXT: u64 = 31
+const FRIENDLY_NAME: PropertyKey = PropertyKey { group: com.Guid { a: 0xa45c254e, b: 0xdf1c, c: 0x4efd, d: [0x80, 0x20, 0x67, 0xd1, 0x46, 0xa8, 0x50, 0xe0] }, id: 14 }
 const TIMESTAMP_ERROR: u32 = 4
+/// AUDCLNT_E_BUFFER_TOO_LARGE
+const NO_ROOM: i32 = -2004287482
 
-pub fn open(microphone: bool) -> Input needs { Listening } fails { os.Failed } {
+priv fn all_devices() -> u64 needs { Listening } fails { os.Failed } {
     let devices: u64 = 0
     com.ok(com.Call.create(com.guid(0xbcde0395, 0xe52f, 0x467c, [0x8e, 0x3d, 0xc4, 0x57, 0x92, 0x91, 0x69, 0x2e]), 0, 1, com.guid(0xa95664d2, 0x9614, 0x4f35, [0xa7, 0x46, 0xde, 0x8d, 0xb6, 0x36, 0x17, 0xe6]), mut devices), "sound devices")?
+    devices
+}
+
+pub fn microphones() -> Vec<os.Microphone> needs { Listening } {
+    let out: Vec<os.Microphone> = []
+    let devices = all_devices() ?? return out
+    defer com.release(devices)
+    let list: u64 = 0
+    if com.Call.o2(com.method(devices, 3), devices, MICROPHONES, CONNECTED, mut list) < 0 { return out }
+    defer com.release(list)
+    let n: u64 = 0
+    let _ = com.Call.o0(com.method(list, 3), list, mut n)
+    for i in 0..n {
+        let device: u64 = 0
+        if com.Call.o1(com.method(list, 4), list, i, mut device) < 0 { continue }
+        defer com.release(device)
+        let id: u64 = 0
+        if com.Call.o0(com.method(device, 5), device, mut id) < 0 { continue }
+        defer win.Api.co_free(id)
+        out.push(os.Microphone { id: win.read_wide(id), name: name_of(device) })
+    }
+    out
+}
+
+priv fn name_of(device: u64) -> str needs { Listening } {
+    let store: u64 = 0
+    if com.Call.o1(com.method(device, 4), device, 0, mut store) < 0 { return "" }
+    defer com.release(store)
+    let name = Property {}
+    if Wasapi.property(com.method(store, 5), store, FRIENDLY_NAME, mut name) < 0 || name.kind & 0xffff != WIDE_TEXT { return "" }
+    defer win.Api.co_free(name.text)
+    win.read_wide(name.text)
+}
+
+pub fn open(from: os.Ear) -> Input needs { Listening } fails { os.Failed } {
+    let devices = all_devices()?
     defer com.release(devices)
     let device: u64 = 0
-    com.ok(com.Call.o2(com.method(devices, 4), devices, if microphone { 1 } else { 0 }, 0, mut device), "sound device")?
+    com.ok(match from {
+        .Speakers => com.Call.o2(com.method(devices, 4), devices, 0, 0, mut device)
+        .Microphone { id } => if id.is_empty() {
+            com.Call.o2(com.method(devices, 4), devices, MICROPHONES, 0, mut device)
+        } else {
+            Wasapi.named(com.method(devices, 5), devices, win.wide(id), mut device)
+        }
+    }, "sound device")?
     defer com.release(device)
     let client: u64 = 0
-    com.ok(Wasapi.activate(com.method(device, 3), device, com.guid(0x1cb9ad4c, 0xdbfa, 0x4c32, [0xb1, 0x78, 0xc2, 0xf5, 0x68, 0xa7, 0x03, 0xb2]), 1, 0, mut client), "sound client")?
+    com.ok(Wasapi.activate(com.method(device, 3), device, CLIENT, 1, 0, mut client), "sound client")?
     errdefer com.release(client)
-    let flags = if microphone { SHARED_CONVERT } else { SHARED_CONVERT | LOOPBACK }
+    let flags = if from is .Speakers { SHARED_CONVERT | LOOPBACK } else { SHARED_CONVERT }
     com.ok(Wasapi.initialize(com.method(client, 3), client, 0, flags, 5_000_000, 0, WaveFormat {}, 0), "sound format")?
     let capture: u64 = 0
     com.ok(com.Call.g0(com.method(client, 14), client, com.guid(0xc8adbd64, 0xe71e, 0x48a0, [0xa4, 0xde, 0x18, 0x5c, 0x39, 0x5c, 0xd3, 0x17]), mut capture), "sound capture")?
     errdefer com.release(capture)
     com.ok(com.Call.r0(com.method(client, 10), client), "sound start")?
     Input { client, capture, next: 0 }
+}
+
+pub fn open_output() -> Output needs { Listening } fails { os.Failed } {
+    let devices = all_devices()?
+    defer com.release(devices)
+    let device: u64 = 0
+    com.ok(com.Call.o2(com.method(devices, 4), devices, 0, 0, mut device), "speakers")?
+    defer com.release(device)
+    let client: u64 = 0
+    com.ok(Wasapi.activate(com.method(device, 3), device, CLIENT, 1, 0, mut client), "speakers")?
+    errdefer com.release(client)
+    com.ok(Wasapi.initialize(com.method(client, 3), client, 0, SHARED_CONVERT, 2_000_000, 0, WaveFormat {}, 0), "sound format")?
+    let render: u64 = 0
+    com.ok(com.Call.g0(com.method(client, 14), client, com.guid(0xf294acfc, 0x3146, 0x4483, [0xa7, 0xbf, 0xad, 0xdc, 0xa7, 0xc2, 0x60, 0xe2]), mut render), "speakers")?
+    errdefer com.release(render)
+    com.ok(com.Call.r0(com.method(client, 10), client), "speakers")?
+    Output { client, render }
+}
+
+pub fn Output.play(mut o: Output, samples: Vec<i16>) -> bool needs { Listening } {
+    let pace = o.pace
+    let ready = (samples.len() / 2).to_i64()
+    let (lead, n) = pace.next(win.now(), ready)
+    if n <= 0 { return true }
+    let at: u64 = 0
+    let code = com.Call.o1(com.method(o.render, 3), o.render, (lead + n).to_u64(), mut at)
+    if code < 0 { return code == NO_ROOM }
+    o.pace = pace
+    let to = std.ffi.MutPtr.from_raw<i16>(at)
+    for i in 0..lead * 2 { to.write_at(i.to_u64(), 0) }
+    for i in 0..n * 2 { to.write_at((lead * 2 + i).to_u64(), samples[((ready - n) * 2 + i).to_u64()]) }
+    com.Call.r2(com.method(o.render, 4), o.render, (lead + n).to_u64(), 0) >= 0
+}
+
+pub fn Output.close(o: Output) needs { Listening } {
+    let _ = com.Call.r0(com.method(o.client, 11), o.client)
+    com.release(o.render)
+    com.release(o.client)
 }
 
 pub fn Input.close(i: Input) needs { Listening } {

@@ -28,6 +28,8 @@ test "all recording choices survive saving and reopening" {
             hdr: true,
             system_sound: false,
             microphone: true,
+            microphone_id: "{0.0.1.00000000}.{a=b c}",
+            microphone_volume: 150,
             copy_video: true,
             copy_shot: false,
             agent_capture: true,
@@ -95,8 +97,9 @@ test "choosing the other action's shortcut swaps the two" {
 }
 
 test "invalid values for every field fall back to defaults" {
-    let v = parse("quality=Ultra\nfps=0\ncodec=hevc\ngif_fps=-5\ngif_max_dim=4096\nhdr=true\nsystem_sound=0\nmicrophone=1\ncopy_video=yes\ncopy_shot=no\nagent_capture=yes\n")
+    let v = parse("quality=Ultra\nfps=0\ncodec=hevc\ngif_fps=-5\ngif_max_dim=4096\nhdr=true\nsystem_sound=0\nmicrophone=1\ncopy_video=yes\ncopy_shot=no\nagent_capture=yes\nmicrophone_volume=loud\n")
     assert v == Values {}
+    assert parse("microphone_volume=999\n").microphone_volume == MAX_VOLUME
 }
 
 test "settings accept Windows-style paths" {
@@ -115,12 +118,12 @@ test "a key the desktop uses moves to the next spare one until there is none, an
     let third = Shortcut { mods: CTRL | SHIFT, key: 0x31 }
     let v = Values { quick_key: Shortcut { mods: 0, key: PRINT_SCREEN }, full_key: Shortcut { mods: CTRL, key: PRINT_SCREEN } }
     let moved = move_key(v, v.quick_key) ?? v
-    assert moved == Values { quick_key: second, ..v }
-    assert move_key(moved, second) == .Some(Values { quick_key: third, ..v })
-    assert move_key(Values { quick_key: third, ..v }, third) == .None
-    assert move_key(v, v.full_key) == .Some(Values { full_key: Shortcut { mods: CTRL | SHIFT, key: 0x32 }, ..v })
+    assert moved == Values { quick_key: second, ..v.clone() }
+    assert move_key(moved, second) == .Some(Values { quick_key: third, ..v.clone() })
+    assert move_key(Values { quick_key: third, ..v.clone() }, third) == .None
+    assert move_key(v, v.full_key) == .Some(Values { full_key: Shortcut { mods: CTRL | SHIFT, key: 0x32 }, ..v.clone() })
     assert is_usable(second) && is_usable(third)
-    let chosen = Values { full_key: second, ..v }
+    let chosen = Values { full_key: second, ..v.clone() }
     assert move_key(chosen, v.quick_key) == .Some(Values { quick_key: third, full_key: second })
     let f9 = Shortcut { mods: 0, key: 0x78 }
     assert move_key(Values { quick_key: second, full_key: f9 }, f9) == .None

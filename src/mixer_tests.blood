@@ -7,6 +7,26 @@ test "two sources add up and loud peaks clip instead of wrapping" {
     assert m.take(2) == [105, -95, 32767, -32768]
 }
 
+test "gain changes only what is added with it" {
+    let m = Mixer { gain: 4.0 }
+    m.add(0, [100, -100])
+    m.gain = 0.5
+    m.add(0, [1000, 1000])
+    m.gain = 1.0
+    m.add(0, [5, 5])
+    assert m.take(1) == [905, 105]
+}
+
+test "live sound starts with silence once, goes on without any, and drops what would come too late" {
+    let p = Pace {}
+    let ms: i64 = 10_000
+    assert p.next(5000 * ms, 480) == (1920, 480)
+    for i in 1i64..100 { assert p.next((5000 + i * 10) * ms, 480) == (0, 480) }
+    assert p.next(5990 * ms, 9600) == (0, 7200 - 2400)
+    assert p.next(5990 * ms, 480) == (0, 0)
+    assert p.next(7000 * ms, 480) == (1920, 480)
+}
+
 test "gaps become silence and the clock never slips" {
     let m = Mixer {}
     m.add(3, [7, 8])

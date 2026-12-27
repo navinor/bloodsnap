@@ -6,8 +6,8 @@ const SWITCH_H: i32 = 32
 
 priv fn switches() -> Vec<ui.Action> {
     match std.os.target() {
-        .Windows => [.Hdr, .SystemSound, .Microphone, .AutoCopy, .CopyShot, .AgentCapture]
-        _ => [.SystemSound, .Microphone, .AutoCopy, .CopyShot, .AgentCapture]
+        .Windows => [.Hdr, .SystemSound, .MicrophonePage, .AutoCopy, .CopyShot, .AgentCapture]
+        _ => [.SystemSound, .MicrophonePage, .AutoCopy, .CopyShot, .AgentCapture]
     }
 }
 
@@ -82,7 +82,7 @@ pub fn paint_settings(a: App) needs { Running } fails { os.Failed } {
 }
 
 pub fn change_setting(mut a: App, action: ui.Action) needs { Running } {
-    let v = a.settings
+    let v = a.settings.clone()
     match action {
         .Preset { quality } => v.quality = quality
         .Fps { value } => v.fps = value
@@ -92,6 +92,7 @@ pub fn change_setting(mut a: App, action: ui.Action) needs { Running } {
         .Hdr => v.hdr = !v.hdr
         .SystemSound => v.system_sound = !v.system_sound
         .Microphone => v.microphone = !v.microphone
+        .Device { index } => v.microphone_id = if index == 0 { "" } else { (a.page ?? return).list[index - 1].id.clone() }
         .AutoCopy => v.copy_video = !v.copy_video
         .CopyShot => v.copy_shot = !v.copy_shot
         .AgentCapture => v.agent_capture = !v.agent_capture
@@ -105,7 +106,7 @@ priv fn store(mut a: App, v: settings.Values) -> bool needs { Running } {
         complain(a, "Could not save settings to ${a.settings_path}")
         return false
     }
-    a.settings = v
+    a.settings = v.clone()
     true
 }
 
@@ -123,7 +124,7 @@ priv fn hear(mut a: App, keys: settings.Shortcut, down: bool) needs { Running } 
 /// Registers the shortcuts at the start. On Linux, one that the desktop uses moves to a free key.
 pub fn start_shortcuts(mut a: App, desktop: str) needs { Running } {
     a.desktop_sets_keys = !os.Desktop.shortcut_help().is_empty()
-    let v = a.settings
+    let v = a.settings.clone()
     let moved = ""
     let stuck = ""
     while os.Desktop.use_shortcuts(a.tray, v) is .Some(taken) {
@@ -145,7 +146,7 @@ pub fn start_shortcuts(mut a: App, desktop: str) needs { Running } {
         if old != now { moved.push("Your desktop uses ${settings.shortcut_name(old)}, so ${if quick { "quick copy" } else { "full capture" }} is now ${settings.shortcut_name(now)}.\n") }
     }
     let place = if desktop.contains("GNOME") { "Settings > Keyboard > View and Customize Shortcuts > Screenshots" } else { "your desktop's keyboard settings" }
-    a.settings = v
+    a.settings = v.clone()
     let _ = store(mut a, v)
     complain(a, "${moved}To use the old key, turn it off in $place, then pick it in Bloodsnap's settings.${if stuck.is_empty() { "" } else { "\n\n$stuck" }}")
 }
@@ -154,11 +155,11 @@ pub fn set_shortcut(mut a: App, keys: settings.Shortcut) needs { Running } {
     let .Some(.Shortcut { quick, .. }) = a.listening else { return }
     if !settings.is_usable(keys) { return }
     a.listening = .None
-    let old = a.settings
+    let old = a.settings.clone()
     let v = settings.with_shortcut(old, quick, keys)
     let other = if quick { v.full_key } else { v.quick_key }
     // Of two taken keys, every system reports the quick one. So the new key goes there first, and the answer is about it.
-    if os.Desktop.use_shortcuts(a.tray, settings.Values { quick_key: keys, full_key: other, ..v }) == .Some(keys) {
+    if os.Desktop.use_shortcuts(a.tray, settings.Values { quick_key: keys, full_key: other, ..v.clone() }) == .Some(keys) {
         let _ = os.Desktop.use_shortcuts(a.tray, old)
         complain(a, "${settings.shortcut_name(keys)} is already used by another app")
     } else if !store(mut a, v) {

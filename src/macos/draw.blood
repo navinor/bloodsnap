@@ -150,6 +150,7 @@ priv fn symbol_name(code: u32) -> str {
         0xe713 => "gearshape"
         0xe706 => "sun.max"
         0xe767 => "speaker.wave.2"
+        0xe7f6 => "headphones"
         0xe720 => "mic"
         0xe16b => "doc.on.doc"
         0xe7c4 => "photo.on.rectangle"
