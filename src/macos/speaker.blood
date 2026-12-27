@@ -50,7 +50,8 @@ pub fn Output.play(mut o: Output, samples: Vec<i16>) -> bool needs { Streaming, 
     defer Runtime.pool_pop(pool)
     // The engine stops by itself when the speakers change.
     if Speaking.is_running(id(o.engine)) == 0 { return false }
-    let (lead, n) = o.pace.next(os.Clock.now(), (samples.len() / 2).to_i64())
+    let ready = (samples.len() / 2).to_i64()
+    let (lead, n) = o.pace.next(os.Clock.now(), ready)
     if n <= 0 { return true }
     let frames = lead + n
     let buffer = Speaking.init_buffer(Sharing.alloc(Speaking.buffer_class()), o.format, frames.to_u32())
@@ -60,7 +61,7 @@ pub fn Output.play(mut o: Output, samples: Vec<i16>) -> bool needs { Streaming, 
     for side in 0u64..2 {
         let to = std.ffi.MutPtr.from_raw<f32>(sides.read_at(side))
         for i in 0..lead { to.write_at(i.to_u64(), 0.0) }
-        for i in 0..n { to.write_at((lead + i).to_u64(), samples[i.to_u64() * 2 + side].to_f32() / 32768.0) }
+        for i in 0..n { to.write_at((lead + i).to_u64(), samples[(ready - n + i).to_u64() * 2 + side].to_f32() / 32768.0) }
     }
     Speaking.schedule(id(o.player), buffer, 0)
     release(buffer)

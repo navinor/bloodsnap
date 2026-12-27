@@ -728,9 +728,9 @@ def only(levels, *wanted):
     return min(there) > -40 and all(level < max(there) - 25 for i, level in enumerate(levels) if i not in wanted)
 
 
-def silence(path):
-    """The seconds without sound."""
-    said = sh("ffmpeg", "-i", path, "-map", "0:a", "-af", "silencedetect=noise=-50dB:d=0.02", "-f", "null", "-").stderr.decode()
+def silence(path, hz):
+    """The seconds without that tone."""
+    said = sh("ffmpeg", "-i", path, "-map", "0:a", "-af", f"bandpass=f={hz}:width_type=h:w=200,bandpass=f={hz}:width_type=h:w=200,silencedetect=noise=-50dB:d=0.02", "-f", "null", "-").stderr.decode()
     return [(float(a), float(b)) for a, b in re.findall(r"silence_start: ([-\d.]+)\n.*silence_end: ([\d.]+)", said)]
 
 
@@ -769,7 +769,7 @@ def microphone():
         sh("ffmpeg", "-loglevel", "error", "-y", "-f", "pulse", "-i", "speakers.monitor", "-t", "2", room)
     listen()
     shot("35-listening")
-    levels, gaps = heard(room), silence(room)
+    levels, gaps = heard(room), silence(room, 2500)
     check("Listen plays the chosen microphone through the speakers, without gaps", only(levels, 0, 2) and levels[2] > -21.7 and not gaps, f"{levels} dB, silent {gaps}")
     ours = [part.split()[0] for part in text("pactl", "list", "sink-inputs").split("Sink Input #") if "Bloodsnap" in part]
     sh("pacmd", "kill-sink-input", *ours)
@@ -809,7 +809,7 @@ def microphone():
     wait_until(viewable, 10)
     levels = heard(copied_file())
     loud = levels[2]
-    check("the app records the speakers and the chosen microphone only", only(levels, 0, 2), f"{levels} dB, silent {silence(copied_file())}")
+    check("the app records the speakers and the chosen microphone only", only(levels, 0, 2), f"{levels} dB, silent {silence(copied_file(), 2500)}")
     keys("Escape")
     keys("Escape")
 
@@ -817,13 +817,13 @@ def microphone():
     check("also as JSON", json.loads(bsnap("microphones", "--json")[1]) == [{"microphone": "Desk"}, {"microphone": "Headset"}])
     def record(*args):
         return bsnap("record", "--seconds", "2", "--region", "0,0,100,100", "-o", film, *args)
-    check("--sound records the speakers only", record("--sound")[0] == 0 and only(heard(film), 0), f"{heard(film)} dB, silent {silence(film)}")
-    check("--microphone records that one only", record("--microphone", "Desk", "--volume", "100")[0] == 0 and only(heard(film), 1), f"{heard(film)} dB, silent {silence(film)}")
+    check("--sound records the speakers only", record("--sound")[0] == 0 and only(heard(film), 0), f"{heard(film)} dB, silent {silence(film, 440)}")
+    check("--microphone records that one only", record("--microphone", "Desk", "--volume", "100")[0] == 0 and only(heard(film), 1), f"{heard(film)} dB, silent {silence(film, 1000)}")
     plain = heard(film)[1]
     record("--microphone", "Desk", "--volume", "10")
-    check("--volume 10 makes it 20 dB quieter", abs(plain - heard(film)[1] - 20) < 3, f"{plain} {heard(film)[1]} dB, silent {silence(film)}")
+    check("--volume 10 makes it 20 dB quieter", abs(plain - heard(film)[1] - 20) < 3, f"{plain} {heard(film)[1]} dB, silent {silence(film, 1000)}")
     record("--microphone", "default", "--sound")
-    check("\"default\" is the one from the settings, with its volume", only(heard(film), 0, 2) and abs(heard(film)[2] - loud) < 3, f"{heard(film)} dB, the app {loud} dB, silent {silence(film)}")
+    check("\"default\" is the one from the settings, with its volume", only(heard(film), 0, 2) and abs(heard(film)[2] - loud) < 3, f"{heard(film)} dB, the app {loud} dB, silent {silence(film, 2500)}")
     check("a recording with sound has the asked length", abs(probe(film)[1] - 2) < 0.05, probe(film)[1])
     film.unlink()
     code, said, errors = record("--microphone", "Attic")

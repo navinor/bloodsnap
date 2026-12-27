@@ -17,7 +17,7 @@ pub fn position(clock: i64, next: i64) -> i64 {
     if (at - next).abs() < JITTER { next } else { at }
 }
 
-/// How many samples of silence and then of the `ready` ones to play now.
+/// How many samples of silence and then of the newest of the `ready` ones to play now.
 pub fn Pace.next(mut p: Pace, now: i64, ready: i64) -> (i64, i64) {
     if ready == 0 { return (0, 0) }
     let waiting = p.sent - (now - p.began) * 48 / 10_000

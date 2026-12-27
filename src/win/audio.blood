@@ -122,7 +122,8 @@ pub fn open_output() -> Output needs { Listening } fails { os.Failed } {
 
 pub fn Output.play(mut o: Output, samples: Vec<i16>) -> bool needs { Listening } {
     let pace = o.pace
-    let (lead, n) = pace.next(win.now(), (samples.len() / 2).to_i64())
+    let ready = (samples.len() / 2).to_i64()
+    let (lead, n) = pace.next(win.now(), ready)
     if n <= 0 { return true }
     let at: u64 = 0
     let code = com.Call.o1(com.method(o.render, 3), o.render, (lead + n).to_u64(), mut at)
@@ -130,7 +131,7 @@ pub fn Output.play(mut o: Output, samples: Vec<i16>) -> bool needs { Listening }
     o.pace = pace
     let to = std.ffi.MutPtr.from_raw<i16>(at)
     for i in 0..lead * 2 { to.write_at(i.to_u64(), 0) }
-    for i in 0..n * 2 { to.write_at((lead * 2 + i).to_u64(), samples[i.to_u64()]) }
+    for i in 0..n * 2 { to.write_at((lead * 2 + i).to_u64(), samples[((ready - n) * 2 + i).to_u64()]) }
     com.Call.r2(com.method(o.render, 4), o.render, (lead + n).to_u64(), 0) >= 0
 }
 

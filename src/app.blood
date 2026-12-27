@@ -613,6 +613,7 @@ pub fn key(mut a: App, code: u32, mods: u32) needs { Running } fails { os.Failed
         if typing { finish_draft(mut a) } else if a.page.is_some() {
             act(mut a, .Back)?
         } else if a.mode == .Settings && a.picture != 0 {
+            a.focus = .None
             act(mut a, .Settings)?
         } else { close(mut a) }
     } else if code == 9 {

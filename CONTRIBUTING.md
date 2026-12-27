@@ -240,7 +240,7 @@ Plays a clip with sound in the trim window.
 | `microphones() -> Vec<Microphone>` | Every connected microphone. `id` stays the same after a restart, and `name` is what the system shows people. |
 | `is_asking(i) -> bool` | True while the system asks the person whether we may use the microphone. The default body returns false. |
 | `open_output() -> Output` | The speakers, for sound that plays at once. |
-| `play(mut o, samples) -> bool` | Never waits. Drops what would come more than about 150 ms late, so what people hear stays close to the microphone. Returns false if the speakers are gone, and the caller opens them again. |
+| `play(mut o, samples) -> bool` | Never waits. Keeps only the newest samples if more than about 150 ms would wait, so what people hear stays close to the microphone. Returns false if the speakers are gone, and the caller opens them again. |
 | `close_output(o)` | |
 | `drain(mut i, mut m, origin, keep) -> bool` | Never waits. Takes all sound captured so far. With `keep`, adds it to `m` at `mixer.position(time - origin, next)`, where `next` follows the previous piece. Without `keep`, drops it. Returns false if the device is gone, and the caller opens it again. |
 | `close(i)` | |

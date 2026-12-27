@@ -162,7 +162,7 @@ pub fn play_now(s: Stream, samples: Vec<i16>) -> bool needs { Sounding } {
     if Pulse.stream_state(s.stream) != STREAM_READY { return false }
     let n = std.num.min(Pulse.room(s.stream) / 4 * 2, samples.len())
     let bytes: Vec<u8> = []
-    for i in 0..n {
+    for i in samples.len() - n..samples.len() {
         let v = samples[i].to_i32()
         bytes.push((v & 0xff).to_u8())
         bytes.push((v >> 8 & 0xff).to_u8())

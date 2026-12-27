@@ -35,9 +35,12 @@ pub fn open_page(mut a: App) needs { Running } {
 }
 
 pub fn close_page(mut a: App) needs { Running } {
-    a.focus = .None
     let .Some(p) = a.page.take() else { return }
-    a.sliding = false
+    a.focus = .None
+    if a.sliding {
+        a.sliding = false
+        let _ = store(mut a, a.settings.clone())
+    }
     if p.input is .Some(i) { os.Audio.close(i) }
     if p.speakers is .Some(o) { os.Audio.close_output(o) }
 }
@@ -71,13 +74,16 @@ pub fn page_tick(mut a: App) -> u32 needs { Running } {
     let .Some(held) = a.page.take() else { return 0 }
     let p = held
     p.sound.base = std.num.max(p.sound.base, (os.Clock.now() - p.opened) * 48 / 10_000 - LONGEST_WAIT)
+    let is_lost = false
     if p.input is .Some(i) {
         let input = i
         p.sound.gain = a.settings.microphone_volume.to_f32() / 100.0
-        let is_there = os.Audio.drain(mut input, mut p.sound, p.opened, true)
-        p.input = if is_there { .Some(input) } else {
+        is_lost = !os.Audio.drain(mut input, mut p.sound, p.opened, true)
+        p.input = .Some(input)
+        if is_lost {
             os.Audio.close(input)
-            (try os.Audio.open(record.chosen(a.settings.microphone_id))).ok()
+            p.input = (try os.Audio.open(record.chosen(a.settings.microphone_id))).ok()
+            p.list = os.Audio.microphones()
         }
     }
     // Our overlay would cover the system's question.
@@ -106,6 +112,7 @@ pub fn page_tick(mut a: App) -> u32 needs { Running } {
         a.dirty = true
     }
     a.page = .Some(p)
+    if is_lost { layout(mut a) }
     HEAR_EVERY
 }
 
