@@ -73,6 +73,30 @@ step 5-microphones
 drive click 512 276
 step 5-another-microphone
 grep -q "microphone_id=." "$settings" || fail "the chosen microphone was not saved"
+
+# The speakers and the microphone are the same device. At 200 % a short sound gets louder and louder, but only while the page plays it.
+pop() { afplay /System/Library/Sounds/Pop.aiff; }
+loudest() { step "$1"; pixels "the red end of the level in $1" "$out/$1.png" 720 460 12 12 255 59 48 40 "$2" 144; }
+drive click 732 412
+pop
+sleep 3
+loudest 5-not-played 0
+drive click 512 503
+pop
+sleep 3
+loudest 5-played 60
+drive sound "BlackHole 16ch" > /dev/null
+sleep 4
+loudest 5-other-speakers 0
+drive sound "BlackHole 2ch" > /dev/null
+sleep 2
+pop
+sleep 3
+loudest 5-speakers-again 60
+drive click 512 503
+sleep 3
+loudest 5-played-no-more 0
+drive click 512 412
 drive key 53
 step 5-settings-again
 drive click 582 614

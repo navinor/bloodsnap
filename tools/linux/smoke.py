@@ -771,6 +771,11 @@ def microphone():
     shot("35-listening")
     levels, gaps = heard(room), silence(room)
     check("Listen plays the chosen microphone through the speakers, without gaps", only(levels, 0, 2) and levels[2] > -21.7 and not gaps, f"{levels} dB, silent {gaps}")
+    ours = [part.split()[0] for part in text("pactl", "list", "sink-inputs").split("Sink Input #") if "Bloodsnap" in part]
+    sh("pacmd", "kill-sink-input", *ours)
+    time.sleep(1)
+    listen()
+    check("it goes on after the speakers went away", len(ours) == 1 and ours[0] not in text("pactl", "list", "short", "sink-inputs").split() and only(heard(room), 0, 2), f"{ours} {heard(room)} dB")
     click(640, 431)
     time.sleep(0.5)
     listen()
