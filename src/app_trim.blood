@@ -288,7 +288,10 @@ priv fn export(mut a: App, temp_only: bool) needs { Running } {
         .Ok(j) => c.job = .Some(j)
         .Err(e) => {
             a.export_temp = false
+            a.clip = .Some(c)
+            layout(mut a)
             complain(a, "Could not export the video: ${os.reason(e.what, e.code)}")
+            return
         }
     }
     a.clip = .Some(c)
