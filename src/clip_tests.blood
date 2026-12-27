@@ -53,6 +53,14 @@ test "gif frame pacing keeps variable frame gaps as proportionally long delays" 
     let third = p.arrive(5_000_000)
     assert third.keep && third.emit && third.delay == 30
     assert p.tail(5_200_000) == .Some(10)
+
+    let q = new_gif_pacing(0, 60, 15)
+    let kept: i64 = 0
+    for i in 0..150 {
+        let t = (i.to_i64() * 1000 / 60) * 10_000
+        if q.arrive(t).keep { kept += 1 }
+    }
+    assert kept == 38
 }
 
 priv fn open_clip(g: os.Device, path: str) -> Clip needs { Clipping } fails { os.Failed } {

@@ -199,7 +199,7 @@ pub fn GifPacing.arrive(mut p: GifPacing, time: i64) -> GifTurn {
     p.pending = true
     p.pending_time = time
     let elapsed = std.num.max(time - p.start_time, 0)
-    let slot = (elapsed * p.target_fps) / 10_000_000 + 1
+    let slot = ((elapsed + p.half_src) * p.target_fps) / 10_000_000 + 1
     p.next_time = p.start_time + slot * 10_000_000 / p.target_fps
     GifTurn { keep: true, emit, delay }
 }
