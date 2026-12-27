@@ -10,7 +10,11 @@ const QUIT: u8 = 'q'
 const OPEN_LINE: i32 = 0x80802
 const PRIVATE: u32 = 384
 
-priv fn line_path(name: str) -> str needs { std.sys.Env } { "${std.sys.Env.var("XDG_RUNTIME_DIR") ?? "/tmp"}/${name.replace("\\", "_").replace("/", "_")}" }
+priv fn line_path(name: str) -> str needs { std.sys.Env } {
+    let runtime = std.sys.Env.var("XDG_RUNTIME_DIR") ?? ""
+    let dir = if runtime.is_empty() { "/tmp" } else { runtime }
+    "$dir/${name.replace("\\", "_").replace("/", "_")}"
+}
 
 priv fn open_line(path: str) -> i32 needs { C } {
     let at = heap_text(path)
@@ -20,8 +24,12 @@ priv fn open_line(path: str) -> i32 needs { C } {
 
 pub fn spawn_recorder(spec_path: str, stop: str) -> Recorder needs { Memory, Processes, std.sys.Env, std.sys.Process } fails { os.Failed } {
     let path = heap_text(line_path(stop))
+    errdefer C.free(path)
     if C.make_fifo(path, PRIVATE) != 0 { fail os.Failed { what: "recorder signal", code: 0 } }
+    errdefer { let _ = Spawn.unlink(path) }
     let line = C.open_at(path, OPEN_LINE)
+    if line < 0 { fail os.Failed { what: "recorder signal", code: 0 } }
+    errdefer shut(line)
     let me = std.sys.Process.self_path() ?? fail os.Failed { what: "executable path", code: 0 }
     let around = environment()
     around.push("$STOP_KEY=${stop_key()}")
@@ -52,14 +60,17 @@ pub fn forget_recorder(r: Recorder) needs { Processes, std.sys.Fs } {
     C.free(r.path)
 }
 
-pub fn hear_stop(line: i32, ms: u32) -> bool needs { Eventful } {
-    if line == 0 {
+pub fn hear_stop(stop: u64, ms: u32) -> bool needs { Eventful } {
+    if stop == 0 {
         wait_for(ms.to_i32(), -1)
         return false
     }
+    let line = (stop - 1).to_i32()
     if ms > 0 { wait_for(ms.to_i32(), line) }
     let letter: [u8; 1] = [0]
-    if C.read(line, mut letter, 1) != 1 { return false }
+    let n = C.read(line, mut letter, 1)
+    while n < 0 && interrupted() { n = C.read(line, mut letter, 1) }
+    if n != 1 { return false }
     if letter[0] == QUIT { Memory.push(.Quit) }
     letter[0] == STOP
 }

@@ -21,10 +21,8 @@ pub extern service Windows {
     fn takes_keys() -> std.ffi.CFn<fn(u64, u64) -> u8>
     @objc_class("NSObject") fn object_class() -> Id
     @objc_class("NSPanel") fn panel_class() -> Id
-    @objc_class("NSColor") fn color_class() -> Id
     @objc_class("CALayer") fn layer_class() -> Id
     @objc_class("CATransaction") fn transaction_class() -> Id
-    @objc("alloc") fn alloc(c: Id) -> Id
     @objc("initWithContentRect:styleMask:backing:defer:") fn init(o: Id, move r: Rect, style: u64, backing: u64, later: u8) -> u64
     @objc("setReleasedWhenClosed:") fn release_when_closed(o: Id, on: u8)
     @objc("setLevel:") fn set_level(o: Id, level: i64)
@@ -101,7 +99,7 @@ pub layer os.Overlay.MacOs: os.Overlay needs { Showing, os.Gpu } {
         let pool = Runtime.pool_push()
         defer Runtime.pool_pop(pool)
         let d = display_at(displays(), geo.Point { x: area.x + area.w / 2, y: area.y + area.h / 2 })
-        let made = Windows.init(Windows.alloc(panel_class()), flipped(d.to_points(area)), NONACTIVATING, BUFFERED, 0)
+        let made = Windows.init(Kit.alloc(panel_class()), flipped(d.to_points(area)), NONACTIVATING, BUFFERED, 0)
         if made == 0 { fail os.Failed { what: "window", code: 0 } }
         let w = id(made)
         errdefer release(made)
@@ -109,7 +107,7 @@ pub layer os.Overlay.MacOs: os.Overlay needs { Showing, os.Gpu } {
         Windows.set_level(w, ABOVE_ALL)
         Windows.set_opaque(w, 0)
         Windows.set_shadow(w, 0)
-        Windows.set_background(w, Windows.clear_color(Windows.color_class()))
+        Windows.set_background(w, Windows.clear_color(Kit.color_class()))
         Windows.hide_when_inactive(w, 0)
         Windows.accept_moves(w, 1)
         Windows.ignore_mouse(w, if click_through { 1 } else { 0 })
@@ -181,6 +179,7 @@ pub layer os.Overlay.MacOs: os.Overlay needs { Showing, os.Gpu } {
         let pool = Runtime.pool_push()
         defer Runtime.pool_pop(pool)
         let d = display_at(displays(), geo.Point { x: to.x + to.w / 2, y: to.y + to.h / 2 })
+        Windows.set_scale(id(s.macos.layer), d.scale)
         Windows.set_frame(id(s.macos.window), flipped(d.to_points(to)), 0)
         Windows.show(id(s.macos.window))
     }

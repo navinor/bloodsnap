@@ -29,9 +29,8 @@ cp -R dist "$work/dist"
 bash tools/macos/package.sh || fail "the first build could not be signed"
 first=$(needs) first_hash=$(hash)
 echo "it needs: $first"
-needs | csreq -r- -b "$out/requirement.bin"
 tccutil reset ScreenCapture $id
-sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" "INSERT OR REPLACE INTO access (service,client,client_type,auth_value,auth_reason,auth_version,csreq,flags) VALUES ('kTCCServiceScreenCapture','$id',0,2,4,1,X'$(xxd -p "$out/requirement.bin" | tr -d '\n')',0)"
+grant_screen_permission "$app" "$id" 2
 captures 1-first-build
 
 sed -i '' 's/NUMBER: str = "[0-9.]*"/NUMBER: str = "99.0.0"/' src/version.blood

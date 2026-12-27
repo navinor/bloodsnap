@@ -15,6 +15,8 @@ pub struct Clip {
     strip: u64
     strip_picture: u64
     job: Option<Job> = .None
+    gif_job: Option<GifJob> = .None
+    gif_bytes: Vec<u8> = []
 }
 
 @derive(Copy)
@@ -61,22 +63,6 @@ pub fn cut_sound_at(s: video.Sound, r: Range, fps: i64) -> video.Sound {
     video.Sound { samples: s.samples.slice(((a - first) * 2).to_u64(), ((b - first) * 2).to_u64()), time: a - from }
 }
 
-pub fn cut_sound(s: video.Sound, r: Range) -> video.Sound { cut_sound_at(s, r, video.FPS) }
-
-pub fn open(g: os.Device, path: str) -> Clip needs { Clipping } fails { os.Failed } {
-    let r = os.Video.open(g, path)?
-    defer os.Video.close(r)
-    let fps = std.num.max(r.fps, 1)
-    let count = std.num.max((r.length * fps + 5_000_000) / 10_000_000, 1)
-    let strip = thumbs(g, r)?
-    let p = os.Playback.open(g, path, r.w, r.h, fps)?
-    errdefer os.Playback.close(p)
-    Clip {
-        path: path.clone(), player: p, range: Range { start: 0, end: count, count }, fps,
-        strip, strip_picture: os.Gpu.picture(g, strip)?,
-    }
-}
-
 pub fn open_recorded(g: os.Device, path: str, w: i32, h: i32, count: i64, fps: i64, strip: u64, first_frame: u64) -> Clip needs { Clipping } fails { os.Failed } {
     errdefer os.Gpu.release(strip)
     defer os.Gpu.release(first_frame)
@@ -93,50 +79,12 @@ pub fn open_recorded(g: os.Device, path: str, w: i32, h: i32, count: i64, fps: i
     }
 }
 
-priv fn thumbs(g: os.Device, r: os.Reader) -> u64 needs { Clipping } fails { os.Failed } {
-    let strip = os.Gpu.texture(g, THUMB_W * THUMBS, THUMB_H)?
-    let tex = os.Gpu.texture(g, r.w, r.h)?
-    defer os.Gpu.release(tex)
-    let picture = os.Gpu.picture(g, tex)?
-    defer os.Gpu.release(picture)
-    os.Gpu.begin(g, strip)?
-    os.Draw.clear(g, 0x2b3338, 1.0)
-    os.Gpu.end(g)?
-    let shape = THUMB_W.to_f32() / THUMB_H.to_f32()
-    let w = std.num.min(r.w.to_f32(), r.h.to_f32() * shape)
-    let h = w / shape
-    let x = (r.w.to_f32() - w) / 2.0
-    let y = (r.h.to_f32() - h) / 2.0
-    let last_time: i64 = -1
-    for n in 0..THUMBS.to_i64() {
-        let want = r.length * n / THUMBS.to_i64()
-        if last_time < 0 || want > last_time + 20_000_000 { os.Video.seek(r, want)? }
-        let picked: Option<video.Frame> = .None
-        while true {
-            let .Some(f) = os.Video.next_frame(r)? else { break }
-            if f.time >= want || want == 0 {
-                picked = .Some(f)
-                last_time = f.time
-                break
-            }
-            os.Video.release_frame(f)
-        }
-        let .Some(f) = picked else { break }
-        defer os.Video.release_frame(f)
-        os.Video.show(r, f, g, tex)?
-        os.Gpu.begin(g, strip)?
-        let to = geo.Rect { x: n.to_i32() * THUMB_W, y: 0, w: THUMB_W, h: THUMB_H }
-        os.Draw.image(g, picture, draw.rectf(to), draw.RectF { l: x, t: y, r: x + w, b: y + h }, true)
-        os.Gpu.end(g)?
-    }
-    strip
-}
-
-pub fn Clip.close(c: Clip) needs { Clipping } {
+pub fn Clip.close(mut c: Clip) needs { Clipping } {
     if c.job is .Some(j) {
         os.Video.abandon(j.writer)
         j.close()
     }
+    if c.gif_job.take() is .Some(j) { j.close() }
     os.Playback.close(c.player)
     os.Gpu.release(c.strip_picture)
     os.Gpu.release(c.strip)
@@ -154,15 +102,11 @@ pub fn Clip.export_step(mut c: Clip, g: os.Device, shot: geo.Rect, list: Vec<mar
 
 pub fn Clip.progress(c: Clip) -> i64 {
     if c.job is .Some(j) { return j.done * 100 / std.num.max(j.range.end - j.range.start, 1) }
+    if c.gif_job is .Some(j) {
+        if j.sampling { return 0 }
+        return j.done * 100 / std.num.max(j.range.end - j.range.start, 1)
+    }
     100
-}
-
-pub fn begin_export(g: os.Device, from: str, to: str, range: Range, shot: geo.Rect) -> Job needs { Clipping } fails { os.Failed } {
-    begin_export_with_quality(g, from, to, range, shot, .Balanced)?
-}
-
-pub fn begin_export_with_quality(g: os.Device, from: str, to: str, range: Range, shot: geo.Rect, quality: settings.Quality) -> Job needs { Clipping } fails { os.Failed } {
-    begin_export_configured(g, from, to, range, shot, settings.Values { quality })?
 }
 
 pub fn begin_export_configured(g: os.Device, from: str, to: str, range: Range, shot: geo.Rect, prefs: settings.Values) -> Job needs { Clipping } fails { os.Failed } {
@@ -227,71 +171,238 @@ priv fn sound(mut j: Job, until: i64) needs { Clipping } fails { os.Failed } {
     }
 }
 
-priv fn gif_delay(index: u64, fps: i64) -> u16 {
-    let k = index.to_i64()
-    let prev = (k * 100 + fps / 2) / fps
-    let next = ((k + 1) * 100 + fps / 2) / fps
-    std.num.max(next - prev, 1).to_u16()
+@derive(Copy)
+pub struct GifPacing {
+    start_time: i64
+    target_fps: i64
+    half_src: i64
+    next_time: i64
+    pending: bool = false
+    pending_time: i64 = 0
+}
+
+@derive(Copy)
+pub struct GifTurn { keep: bool, emit: bool, delay: u16 }
+
+pub fn new_gif_pacing(start_time: i64, fps: i64, target_fps: i64) -> GifPacing {
+    GifPacing { start_time, target_fps, half_src: 5_000_000 / std.num.max(fps, 1), next_time: start_time }
+}
+
+priv fn gif_delay_ns(ns: i64) -> u16 {
+    std.num.clamp((ns * 100 + 5_000_000) / 10_000_000, 1, 65535).to_u16()
+}
+
+pub fn GifPacing.arrive(mut p: GifPacing, time: i64) -> GifTurn {
+    if time + p.half_src < p.next_time { return GifTurn { keep: false, emit: false, delay: 0 } }
+    let emit = p.pending
+    let delay = if p.pending { gif_delay_ns(time - p.pending_time) } else { 0 }
+    p.pending = true
+    p.pending_time = time
+    let elapsed = std.num.max(time - p.start_time, 0)
+    let slot = ((elapsed + p.half_src) * p.target_fps) / 10_000_000 + 1
+    p.next_time = p.start_time + slot * 10_000_000 / p.target_fps
+    GifTurn { keep: true, emit, delay }
+}
+
+pub fn GifPacing.tail(p: GifPacing, end: i64) -> Option<u16> {
+    if !p.pending { return .None }
+    .Some(gif_delay_ns(std.num.max(end - p.pending_time, 10_000_000 / p.target_fps)))
+}
+
+pub struct GifJob {
+    reader: os.Reader
+    texture: u64
+    picture: u64
+    rendered: u64
+    crop: geo.Rect
+    size: gif.Size
+    list: Vec<marks.Mark>
+    unit: f32
+    range: Range
+    fps: i64
+    target_fps: i64
+    hist: Vec<u32>
+    span: i64
+    samples: i64
+    start_time: i64
+    end_time: i64
+    pacing: GifPacing
+    at_sample: i64 = 0
+    last_sampled: i64 = -1
+    writer: Option<gif.Writer> = .None
+    pending_pixels: Vec<u8> = []
+    accepted: i64 = 0
+    done: i64 = 0
+    sampling: bool = true
+    data: Vec<u8> = []
+}
+
+pub fn begin_gif(g: os.Device, path: str, range: Range, fps: i64, crop: geo.Rect, list: Vec<marks.Mark>, unit: f32, prefs: settings.Values) -> GifJob needs { Clipping } fails { os.Failed } {
+    let rate = std.num.max(fps, 1)
+    let size = gif.size_for(crop.w, crop.h, prefs.gif_max_dim)
+    let reader = os.Video.open(g, path)?
+    errdefer os.Video.close(reader)
+    let texture = os.Gpu.texture(g, reader.w, reader.h)?
+    errdefer os.Gpu.release(texture)
+    let picture = os.Gpu.picture(g, texture)?
+    errdefer os.Gpu.release(picture)
+    let rendered = os.Gpu.texture(g, size.w, size.h)?
+    errdefer os.Gpu.release(rendered)
+    let target_fps = std.num.clamp(prefs.gif_fps, 1, rate)
+    let start_time = video.frame_time_at(range.start, rate)
+    let end_time = video.frame_time_at(range.end, rate)
+    let span = std.num.max(range.end - range.start, 1)
+    let samples = std.num.min(span, 8)
+    GifJob {
+        reader, texture, picture, rendered, crop, size, list: list.clone(), unit, range, fps: rate, target_fps,
+        hist: gif.new_histogram(), span, samples, start_time, end_time,
+        pacing: new_gif_pacing(start_time, rate, target_fps),
+    }
+}
+
+priv fn GifJob.close(j: GifJob) needs { Clipping } {
+    os.Gpu.release(j.rendered)
+    os.Gpu.release(j.picture)
+    os.Gpu.release(j.texture)
+    os.Video.close(j.reader)
+}
+
+priv fn GifJob.emit(mut j: GifJob, delay: u16) {
+    let pixels = std.mem.replace(mut j.pending_pixels, Vec.new<u8>())
+    if j.writer.take() is .Some(w) {
+        let writer = w
+        writer.frame_exact(pixels, delay)
+        j.writer = .Some(writer)
+    }
+}
+
+priv fn GifJob.start_encoding(mut j: GifJob) needs { Clipping } fails { os.Failed } {
+    let hist = std.mem.replace(mut j.hist, Vec.new<u32>())
+    let palette = gif.build_palette(hist)
+    os.Video.seek(j.reader, j.start_time)?
+    j.writer = .Some(gif.start_with_palette(j.size.w, j.size.h, palette))
+    j.pacing = new_gif_pacing(j.start_time, j.fps, j.target_fps)
+    j.sampling = false
+}
+
+priv fn GifJob.sample_step(mut j: GifJob, g: os.Device) -> bool needs { Clipping } fails { os.Failed } {
+    if j.at_sample >= j.samples {
+        j.start_encoding()?
+        return false
+    }
+    let at = j.range.start + j.span * j.at_sample / j.samples
+    if j.last_sampled < 0 || at > j.last_sampled + j.fps * 2 {
+        os.Video.seek(j.reader, video.frame_time_at(at, j.fps))?
+    }
+    let picked: Option<video.Frame> = .None
+    while true {
+        let .Some(f) = os.Video.next_frame(j.reader)? else { break }
+        let n = (f.time * j.fps + 5_000_000) / 10_000_000
+        if n >= at {
+            picked = .Some(f)
+            j.last_sampled = n
+            break
+        }
+        os.Video.release_frame(f)
+    }
+    j.at_sample += 1
+    if picked is .Some(f) {
+        defer os.Video.release_frame(f)
+        os.Video.show(j.reader, f, g, j.texture)?
+        output.paint_scaled(g, j.rendered, j.picture, j.crop, j.size.w, j.size.h, j.list, j.unit)?
+        let pixels = os.Gpu.read(g, j.rendered, j.size.w, j.size.h)?
+        gif.sample(mut j.hist, pixels)
+    } else {
+        j.at_sample = j.samples
+    }
+    if j.at_sample >= j.samples { j.start_encoding()? }
+    false
+}
+
+priv fn GifJob.finish(mut j: GifJob) -> Vec<u8> needs { Clipping } fails { os.Failed } {
+    if j.accepted == 0 {
+        fail os.Failed { what: "no frames in the selected range", code: 0 }
+    }
+    if j.pacing.tail(j.end_time) is .Some(delay) { j.emit(delay) }
+    if j.writer.take() is .Some(w) {
+        let writer = w
+        writer.finish()
+    } else {
+        Vec.new<u8>()
+    }
+}
+
+pub fn GifJob.step(mut j: GifJob, g: os.Device) -> bool needs { Clipping } fails { os.Failed } {
+    if j.sampling { return j.sample_step(g)? }
+    let next = os.Video.next_frame(j.reader)?
+    if next is .Some(f) {
+        let n = (f.time * j.fps + 5_000_000) / 10_000_000
+        if n >= j.range.end {
+            os.Video.release_frame(f)
+            j.data = j.finish()?
+            return true
+        }
+        defer os.Video.release_frame(f)
+        if n >= j.range.start {
+            j.done = std.num.max(j.done, n - j.range.start + 1)
+            let turn = j.pacing.arrive(f.time)
+            if turn.keep {
+                if turn.emit { j.emit(turn.delay) }
+                os.Video.show(j.reader, f, g, j.texture)?
+                output.paint_scaled(g, j.rendered, j.picture, j.crop, j.size.w, j.size.h, j.list, j.unit)?
+                j.pending_pixels = os.Gpu.read(g, j.rendered, j.size.w, j.size.h)?
+                j.accepted += 1
+            }
+        }
+        return false
+    }
+    j.data = j.finish()?
+    true
+}
+
+pub fn Clip.gif_step(mut c: Clip, g: os.Device) -> bool needs { Clipping } fails { os.Failed } {
+    let .Some(held) = c.gif_job.take() else { return true }
+    let j = held
+    let failed: Option<os.Failed> = .None
+    let done = false
+    try {
+        done = j.step(g)?
+    } catch {
+        os.Failed { what, code } => failed = .Some(os.Failed { what: what.clone(), code })
+    }
+    if failed is .Some(e) {
+        j.close()
+        fail os.Failed { what: e.what.clone(), code: e.code }
+    }
+    if done {
+        c.gif_bytes = std.mem.replace(mut j.data, Vec.new<u8>())
+        j.close()
+        return true
+    }
+    c.gif_job = .Some(j)
+    false
 }
 
 pub fn make_gif(g: os.Device, path: str, range: Range, fps: i64, crop: geo.Rect, list: Vec<marks.Mark>, unit: f32, prefs: settings.Values, is_stopped: () -> bool) -> Vec<u8> needs { Clipping } fails { os.Failed } {
-    let size = gif.size_for(crop.w, crop.h, prefs.gif_max_dim)
-    let reader = os.Video.open(g, path)?
-    defer os.Video.close(reader)
-    let texture = os.Gpu.texture(g, reader.w, reader.h)?
-    defer os.Gpu.release(texture)
-    let picture = os.Gpu.picture(g, texture)?
-    defer os.Gpu.release(picture)
-    let rendered = os.Gpu.texture(g, size.w, size.h)?
-    defer os.Gpu.release(rendered)
-    let hist = gif.new_histogram()
-    let span = std.num.max(range.end - range.start, 1)
-    let samples = std.num.min(span, 8)
-    let last_sampled: i64 = -1
-    for s in 0..samples {
-        let at = range.start + span * s / samples
-        if last_sampled < 0 || at > last_sampled + fps * 2 {
-            os.Video.seek(reader, video.frame_time_at(at, fps))?
+    let j = begin_gif(g, path, range, fps, crop, list, unit, prefs)?
+    let done = false
+    while !done {
+        if is_stopped() {
+            j.close()
+            fail os.Failed { what: "stopped", code: 0 }
         }
-        let picked: Option<video.Frame> = .None
-        while true {
-            let .Some(f) = os.Video.next_frame(reader)? else { break }
-            let n = (f.time * fps + 5_000_000) / 10_000_000
-            if n >= at {
-                picked = .Some(f)
-                last_sampled = n
-                break
-            }
-            os.Video.release_frame(f)
+        let failed: Option<os.Failed> = .None
+        try {
+            done = j.step(g)?
+        } catch {
+            os.Failed { what, code } => failed = .Some(os.Failed { what: what.clone(), code })
         }
-        let .Some(f) = picked else { break }
-        defer os.Video.release_frame(f)
-        os.Video.show(reader, f, g, texture)?
-        output.paint_scaled(g, rendered, picture, crop, size.w, size.h, list, unit)?
-        gif.sample(mut hist, os.Gpu.read(g, rendered, size.w, size.h)?)
-    }
-    let palette = gif.build_palette(hist)
-    let target_fps = std.num.clamp(prefs.gif_fps, 1, fps)
-    let start_time = video.frame_time_at(range.start, fps)
-    let half_src = 5_000_000 / std.num.max(fps, 1)
-    os.Video.seek(reader, start_time)?
-    let writer = gif.start_with_palette(size.w, size.h, gif_delay(0, target_fps), palette)
-    let emitted: u64 = 0
-    let next_time = start_time
-    while true {
-        if is_stopped() { fail os.Failed { what: "stopped", code: 0 } }
-        let .Some(f) = os.Video.next_frame(reader)? else { break }
-        defer os.Video.release_frame(f)
-        let n = (f.time * fps + 5_000_000) / 10_000_000
-        if n >= range.end { break }
-        if n >= range.start && f.time + half_src >= next_time {
-            os.Video.show(reader, f, g, texture)?
-            output.paint_scaled(g, rendered, picture, crop, size.w, size.h, list, unit)?
-            writer.frame_exact(os.Gpu.read(g, rendered, size.w, size.h)?, gif_delay(emitted, target_fps))
-            emitted += 1
-            next_time = start_time + emitted.to_i64() * 10_000_000 / target_fps
+        if failed is .Some(e) {
+            j.close()
+            fail os.Failed { what: e.what.clone(), code: e.code }
         }
     }
-    if emitted == 0 { fail os.Failed { what: "no frames in the selected range", code: 0 } }
-    writer.finish()
+    let out = std.mem.replace(mut j.data, Vec.new<u8>())
+    j.close()
+    out
 }

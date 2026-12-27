@@ -228,10 +228,6 @@ priv fn chevron(g: os.Device, tip: draw.PointF, way: f32, s: f32) needs { os.Dra
 
 pub fn two(n: i64) -> str { if n < 10 { "0$n" } else { "$n" } }
 
-pub fn three(n: i64) -> str {
-    if n < 10 { "00$n" } else if n < 100 { "0$n" } else { "$n" }
-}
-
 pub fn clock(ticks: i64) -> str {
     let s = ticks / 10_000_000
     if s >= 3600 { "${s / 3600}:${two(s / 60 % 60)}:${two(s % 60)}" } else { "${s / 60}:${two(s % 60)}" }

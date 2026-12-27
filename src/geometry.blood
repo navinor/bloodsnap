@@ -9,7 +9,7 @@ pub struct Point { x: i32, y: i32 }
 pub struct Rect { x: i32, y: i32, w: i32, h: i32 }
 
 @derive(Copy, Eq, Show)
-pub enum Grip { Move, N, S, W, E, NW, NE, SW, SE }
+pub enum Grip { N, S, W, E, NW, NE, SW, SE }
 
 pub fn Rect.right(r: Rect) -> i32 { r.x + r.w }
 pub fn Rect.bottom(r: Rect) -> i32 { r.y + r.h }

@@ -42,7 +42,7 @@ pub fn stretch(move m: Mark, from: geo.Point, p: geo.Point) -> Mark {
 pub fn is_blank(m: Mark) -> bool {
     match m {
         .Arrow { from, to, .. } => from == to
-        .Box { rect, .. } => rect.w < 3 && rect.h < 3
+        .Box { rect, .. } => rect.w < 3 || rect.h < 3
         .Blur(rect) => rect.w < 3 && rect.h < 3
         .Text { text, .. } => text.is_empty()
         _ => false
@@ -56,7 +56,11 @@ pub fn draw_one(g: os.Device, m: Mark, picture: u64, unit: f32) needs { os.Draw 
             os.Draw.curve(g, points, w, color, if highlight { 0.42 } else { 1.0 })?
         }
         .Arrow { from, to, color } => arrow(g, draw.center(from), draw.center(to), color, unit)
-        .Box { rect, color } => os.Draw.outline(g, rect.inset(ui.px(2, unit)), 2.0 * unit, 3.0 * unit, color, 1.0)
+        .Box { rect, color } => {
+            if rect.is_empty() { return }
+            let pad = std.num.min(ui.px(2, unit), std.num.min(rect.w - 1, rect.h - 1) / 2)
+            os.Draw.outline(g, rect.inset(pad), 2.0 * unit, 3.0 * unit, color, 1.0)
+        }
         .Text { at, text, color } => os.Draw.note(g, text, at, 20.0 * unit, color)?
         .Blur(rect) => os.Draw.blur(g, picture, rect, 12.0 * unit)?
         .Crop(_) => {}

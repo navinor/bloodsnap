@@ -3,7 +3,6 @@
 # The permission database is only edited here, on a throwaway CI machine. The app never touches it.
 source "$(dirname "$0")/checks.sh"
 id=io.github.navinor.bloodsnap
-allow_screen() { sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" "INSERT OR REPLACE INTO access (service,client,client_type,auth_value,auth_reason,auth_version,csreq,flags) VALUES ('kTCCServiceScreenCapture','$id',0,2,4,1,X'$(xxd -p "$out/requirement.bin" | tr -d '\n')',0)"; }
 running() { pgrep -x bloodsnap > /dev/null || fail "the app is not running: $1"; }
 quit() { killall bloodsnap; sleep 1; }
 
@@ -19,8 +18,7 @@ step 3-message-closed 2
 same "messages after Esc" "$(windows 8)" 0
 running "after the message"
 
-codesign -d -r- "$app" 2> /dev/null | sed -n 's/^.*designated => //p' | csreq -r- -b "$out/requirement.bin"
-allow_screen
+grant_screen_permission "$app" "$id" 2
 sleep 1
 drive key 18 cmd shift
 drive await

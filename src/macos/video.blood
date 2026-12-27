@@ -131,7 +131,7 @@ priv fn create_with(path: str, w: i32, h: i32, fps: i64, codec: settings.Codec, 
     let pool = Runtime.pool_push()
     defer Runtime.pool_pop(pool)
     let error: u64 = 0
-    let file = Movies.new_file(Sharing.alloc(Movies.writer_class()), Session.file(Session.url_class(), text(path)), constant(c"AVFileTypeMPEG4"), mut error)
+    let file = Movies.new_file(Kit.alloc(Movies.writer_class()), Session.file(Session.url_class(), text(path)), constant(c"AVFileTypeMPEG4"), mut error)
     if file == 0 { fail os.Failed { what: "video file", code: if error != 0 { Errors.code(id(error)).to_i32() } else { 0 } } }
     errdefer release(file)
     let picture = Movies.input(Movies.writer_input_class(), constant(c"AVMediaTypeVideo"), picture_choices(w, h, fps, codec, quality))
@@ -144,7 +144,9 @@ priv fn create_with(path: str, w: i32, h: i32, fps: i64, codec: settings.Codec, 
     // The time scale tells the frame rate to the reader, because a recording can leave out any frame.
     Movies.set_time_scale(picture, fps.to_i32())
     let frames = Movies.adaptor(Movies.adaptor_class(), picture.raw(), bgra_choices())
+    if frames == 0 { fail os.Failed { what: "video encoder", code: 0 } }
     if Movies.start_writing(id(file)) == 0 { fail os.Failed { what: "video encoder", code: error_code(id(file)) } }
+    errdefer Movies.cancel(id(file))
     Movies.start_at(id(file), MediaTime { value: 0, scale: fps.to_i32() })
     let format: u64 = 0
     let shape = SoundFormat { rate: video.RATE.to_f64(), kind: LINEAR, flags: PACKED_INTEGERS, packet: 4, packet_frames: 1, frame: 4, channels: 2, bits: 16 }
@@ -199,10 +201,10 @@ priv fn open_reader(asset: u64, kind: u64, look: u64, from: i64) -> (u64, u64) n
     let tracks = Movies.tracks(id(asset), kind)
     if Sharing.count(tracks) == 0 { return (0, 0) }
     let error: u64 = 0
-    let reader = Movies.new_reader(Sharing.alloc(Movies.reader_class()), asset, mut error)
+    let reader = Movies.new_reader(Kit.alloc(Movies.reader_class()), asset, mut error)
     if reader == 0 { fail os.Failed { what: "opening the video", code: if error != 0 { Errors.code(id(error)).to_i32() } else { 0 } } }
     errdefer release(reader)
-    let out = Movies.new_output(Sharing.alloc(Movies.reader_output_class()), Sharing.at(tracks, 0).raw(), look)
+    let out = Movies.new_output(Kit.alloc(Movies.reader_output_class()), Sharing.at(tracks, 0).raw(), look)
     errdefer release(out)
     Movies.set_copies(id(out), 0)
     Movies.add_output(id(reader), out)

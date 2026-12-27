@@ -68,7 +68,7 @@ pub fn display_filter(shared: u64, display: u32) -> u64 needs { Capturing } fail
     for i in 0..Sharing.count(list) {
         let d = Sharing.at(list, i)
         if Sharing.display_id(d) == display {
-            return Sharing.whole_display(Sharing.alloc(Sharing.filter_class()), d.raw(), own.raw(), Sharing.new_list(Sharing.list_class()).raw())
+            return Sharing.whole_display(Kit.alloc(Sharing.filter_class()), d.raw(), own.raw(), Sharing.new_list(Sharing.list_class()).raw())
         }
     }
     fail os.Failed { what: SCREEN_GONE, code: 0 }
@@ -84,7 +84,7 @@ priv fn take_still(monitor: u64) -> os.Still needs { Capturing } fails { os.Fail
     defer release(shared)
     let filter = display_filter(shared, d.id)?
     defer release(filter)
-    let look = Sharing.make(Sharing.settings_class())
+    let look = Kit.make(Sharing.settings_class())
     defer release(look.raw())
     Sharing.set_width(look, d.area.w.to_u64())
     Sharing.set_height(look, d.area.h.to_u64())
@@ -189,5 +189,5 @@ pub layer os.Screen.MacOs: os.Screen needs { Streaming, Session } {
 
     fn has_ended(s: os.Session) -> bool { has_stopped(s.macos.sink) }
 
-    fn stop(s: os.Session) { s.macos.stop() }
+    fn stop(s: os.Session) { stop_stream(s.macos.stream, s.macos.sink, s.macos.look) }
 }

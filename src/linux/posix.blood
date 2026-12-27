@@ -38,6 +38,7 @@ pub extern service C {
     fn write(fd: i32, @ptr data: [u8], n: u64) -> i64 = "write"
     fn write_from(fd: i32, data: u64, n: u64) -> i64 = "write"
     fn close(fd: i32) -> i32 = "close"
+    fn errno_location() -> u64 = "__errno_location"
     fn file_of(uri: u64, host: u64, error: u64) -> u64 = "g_filename_from_uri"
     fn free_text(p: u64) = "g_free"
     fn set_locale(kind: i32, name: std.ffi.CStr) -> u64 = "setlocale"
@@ -55,6 +56,10 @@ pub fn ticks() -> i64 needs { C } {
     let t = Timespec {}
     let _ = C.clock(MONOTONIC, mut t)
     t.s * 10_000_000 + t.ns / 100
+}
+
+pub fn interrupted() -> bool needs { C, std.Unsafe } {
+    std.ffi.Ptr.from_raw<i32>(C.errno_location()).read() == std.os.EINTR
 }
 
 pub fn text_at(p: u64) -> str needs { std.Unsafe } {

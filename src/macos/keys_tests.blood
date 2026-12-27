@@ -18,6 +18,14 @@ test "a layout that moves letters has each letter in one place only" {
     assert key_on(dvorak, 6) == 0 && key_on(dvorak, 1) == 0
 }
 
+test "typing keeps surrogate pairs, skips lone surrogates and maps delete to backspace" {
+    let none: Vec<u32> = []
+    assert typed_units([0xd83d, 0xde00]) == [0x1f600]
+    assert typed_units([0xd83d, 0x61]) == [0x61]
+    assert typed_units([0xdc00]) == none
+    assert typed_units([0x7f, 0x61]) == [0x8, 0x61]
+}
+
 test "a layout that types digits with Shift still has them as shortcuts, next to a keypad" {
     let french = typing([(0, 0x51), (12, 0x41), (6, 0x57), (13, 0x5a), (82, 0x30), (83, 0x31), (84, 0x32)])
     assert key_on(french, 18) == 0x31 && key_on(french, 19) == 0x32 && key_on(french, 29) == 0x30

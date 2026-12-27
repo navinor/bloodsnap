@@ -140,6 +140,16 @@ test "a blur past the edge of a cropped picture follows the crop" {
     }
 }
 
+@tag("macos")
+test "signed 16, 24 and 32 bit sound becomes float samples" {
+    assert pcm_samples(b"\x00\x40", 16) == [0.5]
+    assert pcm_samples(b"\x00\x80", 16) == [-1.0]
+    assert pcm_samples(b"\x00\x00\x40", 24) == [0.5]
+    assert pcm_samples(b"\x00\x00\x80", 24) == [-1.0]
+    assert pcm_samples(b"\x00\x00\x00\x40", 32) == [0.5]
+    assert pcm_samples(b"\x00\x00\x00\x80", 32) == [-1.0]
+}
+
 priv fn near(a: u32, b: u32) -> bool {
     for shift in [0u32, 8, 16] {
         if (((a >> shift) & 255).to_i32() - ((b >> shift) & 255).to_i32()).abs() > 12 { return false }

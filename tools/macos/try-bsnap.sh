@@ -77,7 +77,9 @@ for how in INT TERM HUP QUIT; do
 done
 run record --seconds 2 --region 520,120,400,300 -o "$made/film.gif"
 same "the path of the GIF" "$said" "$made/film.gif"
-drive gif "$made/film.gif" "$made/gif"
+read -r size frames < <(drive gif "$made/film.gif")
+same "GIF size" "$size" 400x300
+within "GIF frames" "$frames" 2 120
 busy=$("$bsnap" windows | awk -F'\t' '$2 == "520,120,400,300" { print $1; exit }')
 "$bsnap" record --seconds 30 --window "$busy" -o "$made/ended.mp4" --json > "$out/ended.txt" 2> "$out/ended-errors.txt" & recording=$!
 sleep 4
@@ -106,17 +108,15 @@ no_permission() {
   grep -q "the app that runs bsnap" "$out/$1.txt" && grep -qE "^code 1 after [0-9] s" "$out/$1.txt" || fail "$1 has no clear message, another code or takes too long"
   [ ! -e "$made/$1.png" ] && [ ! -e "$made/$1.mp4" ] || fail "$1 made a file"
 }
-codesign -d -r- /System/Applications/Utilities/Terminal.app 2> /dev/null | sed -n 's/^.*designated => //p' | csreq -r- -b "$out/requirement.bin"
-answer() { sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" "INSERT OR REPLACE INTO access (service,client,client_type,auth_value,auth_reason,auth_version,csreq,flags) VALUES ('kTCCServiceScreenCapture','com.apple.Terminal',0,$1,4,1,X'$(xxd -p "$out/requirement.bin" | tr -d '\n')',0)"; }
 sudo tccutil reset ScreenCapture com.apple.Terminal
 no_permission never-asked shot -o "$made/never-asked.png"
 killall Terminal
-answer 0
+grant_screen_permission /System/Applications/Utilities/Terminal.app com.apple.Terminal 0
 sleep 1
 no_permission refused shot --window "$window" -o "$made/refused.png"
 no_permission refused-recording record --seconds 2 -o "$made/refused-recording.mp4"
 killall Terminal
-answer 2
+grant_screen_permission /System/Applications/Utilities/Terminal.app com.apple.Terminal 2
 sleep 1
 terminal allowed shot --window "$window" -o "$made/allowed.png"
 grep -q "^code 0" "$out/allowed.txt" || fail "Terminal with permission"

@@ -7,9 +7,7 @@ pub struct Writer {
     data: Vec<u8>
     w: i32
     h: i32
-    delay: u16
     palette: Vec<u8>
-    palette_len: u64
     lut: Vec<u8>
     prev: Vec<u8> = []
     last_delay_at: Option<u64> = .None
@@ -46,8 +44,6 @@ pub fn size_for(w: i32, h: i32, max_dim: i32) -> Size {
     let scale = max_dim.to_f32() / longest.to_f32()
     Size { w: std.num.max((w.to_f32() * scale).round().to_i32(), 1), h: std.num.max((h.to_f32() * scale).round().to_i32(), 1) }
 }
-
-pub fn size(w: i32, h: i32) -> Size { size_for(w, h, 1280) }
 
 pub fn new_histogram() -> Vec<u32> { Vec.filled<u32>(HIST_LEN, 0) }
 
@@ -168,10 +164,10 @@ priv fn measure_box(buckets: Vec<Bucket>, start: u64, end: u64) -> ColorBox {
     ColorBox { start, end, score: span * total, axis }
 }
 
-pub fn start_with_palette(w: i32, h: i32, delay: u16, colors: Vec<u8>) -> Writer {
+pub fn start_with_palette(w: i32, h: i32, colors: Vec<u8>) -> Writer {
     let pal = if colors.len() >= 768 { colors } else { default_palette() }
     let e = Writer {
-        data: [], w, h, delay, palette: pal.clone(), palette_len: MAX_COLORS,
+        data: [], w, h, palette: pal.clone(),
         lut: Vec.filled<u8>(HIST_LEN, TRANSPARENT),
     }
     let header: [u8; 6] = [71, 73, 70, 56, 57, 97]
@@ -209,7 +205,7 @@ priv fn map_pixel(mut e: Writer, r: u8, g: u8, b: u8) -> u8 {
     let tb = (b5 * 255 / 31).to_i32()
     let best: u8 = 0
     let best_dist: i32 = 0x7fff_ffff
-    for i in 0..e.palette_len {
+    for i in 0..MAX_COLORS {
         let dr = e.palette[i * 3].to_i32() - tr
         let dg = e.palette[i * 3 + 1].to_i32() - tg
         let db = e.palette[i * 3 + 2].to_i32() - tb
@@ -419,21 +415,12 @@ priv fn Lzw.finish(move l: Lzw) -> Vec<u8> {
     move l.data
 }
 
-test "gif emits a looping indexed animation" {
-    let pixels: [u8; 16] = [0, 0, 255, 255, 0, 255, 0, 255, 255, 0, 0, 255, 255, 255, 255, 255]
-    let e = start_with_palette(2, 2, 7, default_palette())
-    e.frame_exact(pixels.to_vec(), 7)
-    let out = e.finish()
-    assert out[0] == 71 && out[1] == 73 && out[2] == 70
-    assert out[out.len() - 1] == 59
-    assert out.len() > 800
-}
-
-test "gif collapses identical frames into one extended delay and crops partial deltas" {
-    let e = start_with_palette(8, 8, 7, default_palette())
+test "gif emits a looping indexed animation with extended delays and cropped deltas" {
+    let e = start_with_palette(8, 8, default_palette())
     let a = Vec.filled<u8>(8 * 8 * 4, 255)
     e.frame_exact(a, 7)
     let after_one = e.data.len()
+    assert e.prev[0] == 215 && e.prev[63] == 215
     e.frame_exact(a, 7)
     assert e.data.len() == after_one
     let b = a.clone()
@@ -441,8 +428,14 @@ test "gif collapses identical frames into one extended delay and crops partial d
     b[1] = 0
     b[2] = 0
     e.frame_exact(b, 7)
+    assert e.prev[0] == 0 && e.prev[63] == 215
     let out = e.finish()
     assert out.len() > after_one && out.len() < after_one + 40
+    assert out[0] == 71 && out[1] == 73 && out[2] == 70 && out[3] == 56 && out[4] == 57 && out[5] == 97
+    assert out[out.len() - 1] == 59
+    let ext: [u8; 19] = [33, 255, 11, 78, 69, 84, 83, 67, 65, 80, 69, 50, 46, 48, 3, 1, 0, 0, 0]
+    for i in 0..19 { assert out[781 + i] == ext[i] }
+    assert out[808] == 44 && out[813] == 8 && out[815] == 8
 }
 
 test "adaptive palette preserves exact screen colors" {
@@ -451,10 +444,19 @@ test "adaptive palette preserves exact screen colors" {
     sample(mut hist, pixels)
     let pal = build_palette(hist)
     assert pal.len() == 768
-    let e = start_with_palette(2, 1, 7, pal)
+    assert (pal[0].to_i32() - 0x1e).abs() <= 8
+    assert (pal[1].to_i32() - 0x20).abs() <= 8
+    assert (pal[2].to_i32() - 0x28).abs() <= 8
+    assert (pal[3].to_i32() - 0x4c).abs() <= 8
+    assert (pal[4].to_i32() - 0xc2).abs() <= 8
+    assert (pal[5].to_i32() - 0xff).abs() <= 8
+    let e = start_with_palette(2, 1, pal)
     e.frame_exact(pixels, 7)
+    assert e.prev[0] == 0 && e.prev[1] == 1
     let out = e.finish()
-    assert out[0] == 71 && out[1] == 73 && out[2] == 70
+    assert out[0] == 71 && out[1] == 73 && out[2] == 70 && out[3] == 56 && out[4] == 57 && out[5] == 97
+    assert out[13] == pal[0] && out[14] == pal[1] && out[15] == pal[2]
+    assert out[16] == pal[3] && out[17] == pal[4] && out[18] == pal[5]
 }
 
 test "size_for scales down to the configured max dimension or preserves original" {
@@ -468,6 +470,4 @@ test "size_for scales down to the configured max dimension or preserves original
     assert portrait.w == 720 && portrait.h == 1280
     let small = size_for(800, 600, 1280)
     assert small.w == 800 && small.h == 600
-    let compat = size(3840, 2160)
-    assert compat.w == 1280 && compat.h == 720
 }

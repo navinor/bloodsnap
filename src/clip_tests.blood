@@ -31,15 +31,48 @@ test "sound is cut on the exact sample of the first and last frame" {
         samples.push(i.to_i16())
     }
     let whole = video.Sound { samples, time: 0 }
-    let part = cut_sound(whole, range(2, 4))
+    let part = cut_sound_at(whole, range(2, 4), 60)
     assert part.time == 0
     assert part.samples.len() == 3200
     assert part.samples[0] == 1600 && part.samples[3199] == 3199
-    assert cut_sound(whole, range(60, 90)).samples.is_empty()
+    assert cut_sound_at(whole, range(60, 90), 60).samples.is_empty()
     let part30 = cut_sound_at(whole, range(1, 2), 30)
     assert part30.time == 0
     assert part30.samples.len() == 3200
     assert part30.samples[0] == 1600 && part30.samples[3199] == 3199
+}
+
+test "gif frame pacing keeps variable frame gaps as proportionally long delays" {
+    let p = new_gif_pacing(0, 60, 10)
+    let first = p.arrive(0)
+    assert first.keep && !first.emit
+    assert !p.arrive(250_000).keep
+    assert !p.arrive(800_000).keep
+    let second = p.arrive(2_000_000)
+    assert second.keep && second.emit && second.delay == 20
+    let third = p.arrive(5_000_000)
+    assert third.keep && third.emit && third.delay == 30
+    assert p.tail(5_200_000) == .Some(10)
+
+    let q = new_gif_pacing(0, 60, 15)
+    let kept: i64 = 0
+    for i in 0..150 {
+        let t = (i.to_i64() * 1000 / 60) * 10_000
+        if q.arrive(t).keep { kept += 1 }
+    }
+    assert kept == 38
+}
+
+priv fn open_clip(g: os.Device, path: str) -> Clip needs { Clipping } fails { os.Failed } {
+    let r = os.Video.open(g, path)?
+    defer os.Video.close(r)
+    let fps = std.num.max(r.fps, 1)
+    let count = std.num.max((r.length * fps + 5_000_000) / 10_000_000, 1)
+    let strip = os.Gpu.texture(g, THUMB_W * THUMBS, THUMB_H)?
+    os.Gpu.begin(g, strip)?
+    os.Draw.clear(g, 0x2b3338, 1.0)
+    os.Gpu.end(g)?
+    open_recorded(g, path, r.w, r.h, count, fps, strip, 0)?
 }
 
 priv fn write_sample(g: os.Device, path: str) needs { Clipping } fails { os.Failed } {
@@ -68,7 +101,7 @@ test "an export holds exactly the chosen frames, cropped" {
             let base = std.text.replace(dir.path(), "/", "\\")
             write_sample(g, "$base\\a.mp4")?
             let shot = geo.Rect { x: 100, y: 50, w: 320, h: 200 }
-            let j = begin_export(g, "$base\\a.mp4", "$base\\b.mp4", Range { start: 25, end: 70, count: 90 }, shot)?
+            let j = begin_export_configured(g, "$base\\a.mp4", "$base\\b.mp4", Range { start: 25, end: 70, count: 90 }, shot, settings.Values {})?
             while !j.step(g, shot, [], 1.0)? {}
             let r = os.Video.open(g, "$base\\b.mp4")?
             assert r.w == 320 && r.h == 200
@@ -100,9 +133,22 @@ test "an export that fails while finishing is released once when the clip closes
             let base = std.text.replace(dir.path(), "/", "\\")
             write_sample(g, "$base\\a.mp4")?
             let shot = geo.Rect { x: 0, y: 0, w: 320, h: 200 }
-            let c = open(g, "$base\\a.mp4")?
-            c.job = .Some(begin_export(g, "$base\\a.mp4", "$base\\b.mp4", Range { start: 0, end: 0, count: 90 }, shot)?)
+            let c = open_clip(g, "$base\\a.mp4")?
+            c.job = .Some(begin_export_configured(g, "$base\\a.mp4", "$base\\b.mp4", Range { start: 0, end: 0, count: 90 }, shot, settings.Values {})?)
             assert (try c.export_step(g, shot, [], 1.0)).is_err()
+            c.gif_job = .Some(begin_gif(g, "$base\\a.mp4", Range { start: 0, end: 0, count: 90 }, 60, shot, [], 1.0, settings.Values {})?)
+            let gif_failed = false
+            while true {
+                match try c.gif_step(g) {
+                    .Ok(true) => break
+                    .Ok(false) => {}
+                    .Err(_) => {
+                        gif_failed = true
+                        break
+                    }
+                }
+            }
+            assert gif_failed && c.gif_job.is_none()
             c.close()
         }
     }

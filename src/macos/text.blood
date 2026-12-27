@@ -27,6 +27,9 @@ pub extern service Typing {
     @c_symbol("bloodsnap_no_text")
     fn nothing() -> std.ffi.CFn<fn(u64, u64) -> u64>
     @target(os: "macos")
+    @c_symbol("bloodsnap_empty_array")
+    fn empty_array() -> std.ffi.CFn<fn(u64, u64) -> u64>
+    @target(os: "macos")
     @c_symbol("bloodsnap_text_place")
     fn place() -> std.ffi.CFn<fn(u64, u64, u64, u64, u64) -> Rect>
     @target(os: "macos")
@@ -60,7 +63,8 @@ const MARKED: u64 = 1
 const BUSY: u64 = 2
 const TYPED: u64 = 3
 const CURSOR: u64 = 4
-const LETTERS_AT: u64 = 8
+const MARKED_UNITS: u64 = 8
+const LETTERS_AT: u64 = 9
 const LETTER_ROOM: u64 = 512
 const NOWHERE_IN_TEXT: u64 = 0x7fff_ffff_ffff_ffff
 const BACKSPACE: u64 = 8
@@ -81,8 +85,14 @@ priv fn replace_marked(view: u64, s: u64, marked: bool) needs { Texting } {
     for _ in 0..held(view, MARKED) { add_unit(view, BACKSPACE) }
     let words = if Typing.has(id(s), Windows.selector(c"string")) != 0 { Typing.plain(id(s)) } else { s }
     let units = typed_units(text_units(id(words)))
-    for u in units { add_unit(view, u.to_u64()) }
+    let width: u64 = 0
+    for u in units {
+        add_unit(view, u.to_u64())
+        let step: u64 = if u >= 0x10000 { 2 } else { 1 }
+        width += step
+    }
     hold(view, MARKED, if marked { units.len() } else { 0 })
+    hold(view, MARKED_UNITS, if marked { width } else { 0 })
     if held(view, BUSY) == 0 { send_units(view, false) }
 }
 
@@ -104,7 +114,12 @@ pub fn mark_text(me: u64, name: u64, s: u64, selected: u64, length: u64, at: u64
 
 @target(os = "macos")
 @c_fn("bloodsnap_unmark_text")
-pub fn unmark_text(me: u64, name: u64) { provide { std.Unsafe, Runtime, Session, Samples, Windows, Typing } { hold(me, MARKED, 0) } }
+pub fn unmark_text(me: u64, name: u64) {
+    provide { std.Unsafe, Runtime, Session, Samples, Windows, Typing } {
+        hold(me, MARKED, 0)
+        hold(me, MARKED_UNITS, 0)
+    }
+}
 
 @target(os = "macos")
 @c_fn("bloodsnap_is_marked")
@@ -117,19 +132,25 @@ pub fn is_marked(me: u64, name: u64) -> u8 {
 pub fn marked_span(me: u64, name: u64) -> Span {
     provide { std.Unsafe, Runtime, Session, Samples, Windows, Typing } {
         let n = held(me, MARKED)
-        Span { at: if n == 0 { NOWHERE_IN_TEXT } else { 0 }, n }
+        Span { at: if n == 0 { NOWHERE_IN_TEXT } else { 0 }, n: held(me, MARKED_UNITS) }
     }
 }
 
 @target(os = "macos")
 @c_fn("bloodsnap_selected_span")
 pub fn selected_span(me: u64, name: u64) -> Span {
-    provide { std.Unsafe, Runtime, Session, Samples, Windows, Typing } { Span { at: held(me, MARKED), n: 0 } }
+    provide { std.Unsafe, Runtime, Session, Samples, Windows, Typing } { Span { at: held(me, MARKED_UNITS), n: 0 } }
 }
 
 @target(os = "macos")
 @c_fn("bloodsnap_no_text")
 pub fn no_text(me: u64, name: u64) -> u64 { 0 }
+
+@target(os = "macos")
+@c_fn("bloodsnap_empty_array")
+pub fn empty_array(me: u64, name: u64) -> u64 {
+    provide { Collections } { Collections.empty_array(Collections.array_class()).raw() }
+}
 
 @target(os = "macos")
 @c_fn("bloodsnap_text_place")
@@ -165,7 +186,7 @@ priv fn view_class() -> Id needs { Texting } {
     let _ = Windows.add_method(class, Windows.selector(c"hasMarkedText"), Typing.is_marked().raw(), c"B@:")
     let _ = Windows.add_method(class, Windows.selector(c"markedRange"), Typing.marked().raw(), c"{_NSRange=QQ}@:")
     let _ = Windows.add_method(class, Windows.selector(c"selectedRange"), Typing.selected().raw(), c"{_NSRange=QQ}@:")
-    let _ = Windows.add_method(class, Windows.selector(c"validAttributesForMarkedText"), Typing.nothing().raw(), c"@@:")
+    let _ = Windows.add_method(class, Windows.selector(c"validAttributesForMarkedText"), Typing.empty_array().raw(), c"@@:")
     let _ = Windows.add_method(class, Windows.selector(c"attributedSubstringForProposedRange:actualRange:"), Typing.nothing().raw(), c"@@:{_NSRange=QQ}^{_NSRange=QQ}")
     let _ = Windows.add_method(class, Windows.selector(c"characterIndexForPoint:"), Typing.nothing().raw(), c"Q@:{CGPoint=dd}")
     let _ = Windows.add_method(class, Windows.selector(c"firstRectForCharacterRange:actualRange:"), Typing.place().raw(), c"{CGRect={CGPoint=dd}{CGSize=dd}}@:{_NSRange=QQ}^{_NSRange=QQ}")
@@ -201,6 +222,7 @@ pub fn type_key(view: Id, event: Id) -> bool needs { Texting, Collections } {
 pub fn stop_marking(view: Id) needs { Texting } {
     if held(view.raw(), MARKED) == 0 { return }
     hold(view.raw(), MARKED, 0)
+    hold(view.raw(), MARKED_UNITS, 0)
     Typing.discard(id(Typing.context(view)))
 }
 

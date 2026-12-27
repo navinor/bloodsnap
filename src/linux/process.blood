@@ -14,6 +14,7 @@ pub extern service Spawn {
     fn kill(pid: i32, signal: i32) -> i32 = "kill"
     fn pipe(mut fds: std.sys.PipePair, flags: i32) -> i32 = "pipe2"
     fn fcntl(fd: i32, command: i32, v: i32) -> i32 = "fcntl"
+    fn unlink(path: u64) -> i32 = "unlink"
 }
 
 pub bundle Processes = { C, Spawn, std.Unsafe }
@@ -25,7 +26,7 @@ const PIPE_BYTES: i32 = 1_048_576
 const NO_HANG: i32 = 1
 const CHILD_FD: i32 = 3
 
-pub fn read_file(path: std.ffi.CStr) -> Vec<u8> needs { C } {
+pub fn read_file(path: std.ffi.CStr) -> Vec<u8> needs { C, std.Unsafe } {
     let fd = C.open(path, CLOSE_ON_EXEC)
     if fd < 0 { return [] }
     let out = read_all(fd)
@@ -33,18 +34,19 @@ pub fn read_file(path: std.ffi.CStr) -> Vec<u8> needs { C } {
     out
 }
 
-pub fn read_all(fd: i32) -> Vec<u8> needs { C } {
-    let out: Vec<u8> = []
+pub fn read_all(fd: i32) -> Vec<u8> needs { C, std.Unsafe } {
+    let out = std.bytes.Bytes.new()
     let part = Vec.filled<u8>(65536, 0)
     while true {
         let n = C.read(fd, mut part, 65536)
+        if n < 0 && interrupted() { continue }
         if n <= 0 { break }
-        for i in 0..n.to_u64() { out.push(part[i]) }
+        out.push_bytes(part.view_of()[0..n.to_u64()])
     }
-    out
+    out.into_vec()
 }
 
-pub fn environment() -> Vec<str> needs { C } {
+pub fn environment() -> Vec<str> needs { C, std.Unsafe } {
     let out: Vec<str> = []
     let now = std.bytes.Bytes.new()
     for b in read_file(c"/proc/self/environ") {
@@ -58,10 +60,10 @@ pub fn environment() -> Vec<str> needs { C } {
     out
 }
 
-priv fn pipe(feed: bool) -> std.sys.PipePair needs { Processes } fails { os.Failed } {
+priv fn pipe() -> std.sys.PipePair needs { Processes } fails { os.Failed } {
     let p = std.sys.PipePair { read: -1, write: -1 }
     if Spawn.pipe(mut p, CLOSE_ON_EXEC) != 0 { fail os.Failed { what: "pipe", code: 0 } }
-    if feed { let _ = Spawn.fcntl(p.write, SET_PIPE_SIZE, PIPE_BYTES) }
+    let _ = Spawn.fcntl(p.write, SET_PIPE_SIZE, PIPE_BYTES)
     p
 }
 
@@ -70,8 +72,8 @@ pub fn start_process(args: Vec<str>, feed: bool, listen: bool, alive: bool) -> P
 
 pub fn start_process_in(around: Vec<str>, args: Vec<str>, feed: bool, listen: bool, alive: bool) -> Process needs { Processes } fails { os.Failed } {
     let none = std.sys.PipePair { read: -1, write: -1 }
-    let input = if feed { pipe(true)? } else { none }
-    let output = if listen || alive { pipe(true)? } else { none }
+    let input = if feed { pipe()? } else { none }
+    let output = if listen || alive { pipe()? } else { none }
     let actions = std.sys.SpawnActions { words: [0; 12] }
     let _ = Spawn.actions_init(mut actions)
     if feed { let _ = Spawn.actions_dup(mut actions, input.read, 0) } else { let _ = Spawn.actions_open(mut actions, 0, c"/dev/null", 0, 0) }
@@ -100,7 +102,9 @@ pub fn shut(fd: i32) needs { C } { if fd >= 0 { let _ = C.close(fd) } }
 /// Waits for the process and tells whether it ended well.
 pub fn join_process(p: Process) -> bool needs { Processes } {
     let status = std.sys.SpawnStatus { value: -1 }
-    Spawn.wait(p.pid, mut status, 0) == p.pid && status.value == 0
+    let got = Spawn.wait(p.pid, mut status, 0)
+    while got == -1 && interrupted() { got = Spawn.wait(p.pid, mut status, 0) }
+    got == p.pid && status.value == 0
 }
 
 pub fn stop_process(p: Process) needs { Processes } {

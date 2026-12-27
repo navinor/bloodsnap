@@ -92,6 +92,7 @@ pub fn set_object(me: u64, key: com.Guid, v: u64) needs { Media } fails { os.Fai
 priv fn new_type(major: u32, sub: u32) -> u64 needs { Media } fails { os.Failed } {
     let t: u64 = 0
     com.ok(Mf.media_type(mut t), "media type")?
+    errdefer com.release(t)
     com.ok(Mf.set_guid(com.method(t, 24), t, MAJOR, media(major)), "media type")?
     com.ok(Mf.set_guid(com.method(t, 24), t, SUBTYPE, media(sub)), "media type")?
     t
@@ -152,14 +153,6 @@ priv fn quality_score(q: settings.Quality) -> u64 {
         .Balanced => 68
         .High => 82
     }
-}
-
-pub fn create(g: gpu.Device, path: str, w: i32, h: i32) -> Writer needs { Media } fails { os.Failed } {
-    create_with_quality(g, path, w, h, .Balanced)?
-}
-
-pub fn create_with_quality(g: gpu.Device, path: str, w: i32, h: i32, q: settings.Quality) -> Writer needs { Media } fails { os.Failed } {
-    create_configured(g, path, w, h, settings.Values { quality: q })?
 }
 
 pub fn create_configured(g: gpu.Device, path: str, w: i32, h: i32, prefs: settings.Values) -> Writer needs { Media } fails { os.Failed } {
@@ -376,8 +369,8 @@ pub fn Reader.show(r: Reader, f: Frame, g: gpu.Device, texture: u64) needs { Med
     let max: u32 = 0
     let used: u32 = 0
     com.ok(Mf.lock(com.method(buffer, 3), buffer, mut data, mut max, mut used), "decoded frame")?
-    let bw = if r.buf_w > 0 { r.buf_w } else { r.w }
-    let bh = if r.buf_h > 0 { r.buf_h } else { r.h }
+    let bw = r.buf_w
+    let bh = r.buf_h
     let calc = (used.to_i32() * 2 / std.num.max(bh * 3, 1)).to_u32()
     let uploaded = try convert.upload_nv12(g, bw, bh, data, if calc >= bw.to_u32() { calc } else { bw.to_u32() })
     let _ = com.Call.r0(com.method(buffer, 4), buffer)

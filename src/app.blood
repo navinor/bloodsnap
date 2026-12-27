@@ -63,7 +63,6 @@ pub struct App {
     temp_clip: str = ""
     clipboard_file: str = ""
     clipboard_touched: bool = false
-    delegate_record: bool = false
     record_request: Option<RecordRequest> = .None
     settings: settings.Values = settings.Values {}
     settings_path: str = ""
@@ -107,41 +106,33 @@ pub fn close(mut a: App) needs { Running } {
     close_page(mut a)
     if a.recorder.take() is .Some(held) {
         held.abandon()
-        let _ = remove_quiet(held.path)
+        let _ = output.remove_quiet(held.path)
     }
-    if a.clip.take() is .Some(c) {
+    if a.clip.take() is .Some(held) {
+        let c = held
         let unfinished = c.job.is_some()
         c.close()
-        if unfinished { let _ = remove_quiet(a.out) }
+        if unfinished { let _ = output.remove_quiet(a.out) }
     }
     if !a.temp_clip.is_empty() && a.temp_clip != a.clipboard_file {
-        let _ = remove_quiet(a.temp_clip)
+        let _ = output.remove_quiet(a.temp_clip)
     }
     drop_picture(mut a)
     let clipboard_file = a.clipboard_file.clone()
     a = App {
         g: a.g, ink: a.ink, settings: a.settings, settings_path: a.settings_path.clone(), tray: a.tray,
-        clipboard_file, clipboard_touched: a.clipboard_touched, delegate_record: a.delegate_record, desktop_sets_keys: a.desktop_sets_keys,
+        clipboard_file, clipboard_touched: a.clipboard_touched, desktop_sets_keys: a.desktop_sets_keys,
     }
 }
 
 pub fn track_clipboard(mut a: App, temp_path: str) needs { Running } {
     if !a.clipboard_file.is_empty() && a.clipboard_file != temp_path && a.clipboard_file != a.temp_clip {
-        let _ = remove_quiet(a.clipboard_file)
+        let _ = output.remove_quiet(a.clipboard_file)
     }
     a.clipboard_file = temp_path.clone()
     a.clipboard_touched = true
     let keep = if !temp_path.is_empty() { temp_path } else { a.temp_clip.clone() }
     let _ = output.cleanup_other_temp(keep)
-}
-
-priv fn remove_quiet(path: str) -> bool needs { std.sys.Fs } {
-    try {
-        std.sys.Fs.remove(path)?
-        true
-    } catch {
-        std.sys.IoError { .. } => false
-    }
 }
 
 priv fn close_surfaces(mut a: App) needs { Running } {
@@ -161,7 +152,7 @@ priv fn drop_picture(mut a: App) needs { Running } {
     a.hdr_still = 0
 }
 
-pub fn tick(mut a: App) -> u32 needs { Running } fails { os.Failed, std.sys.IoError } {
+pub fn tick(mut a: App) -> u32 needs { Running } fails { os.Failed } {
     match a.mode {
         .Countdown => countdown_tick(mut a)?
         .Record => record_tick(mut a)?
@@ -184,7 +175,7 @@ pub fn layout(mut a: App) {
     match a.mode {
         .Idle => {}
         .Pick | .Settings => {
-            if a.picture != 0 && !(a.mode == .Pick && a.quick_shot) {
+            if !(a.mode == .Pick && a.quick_shot) {
                 let p = ui.row([.Shot, .Record, .Settings, .Line, .Full, .Close], s)
                 let x = (a.area.w - p.rect.w) / 2
                 a.panels.push(p.at(x + a.bar.x, ui.px(12, s) + a.bar.y))
@@ -366,7 +357,7 @@ pub fn pointer_down(mut a: App) needs { Running } {
     }
 }
 
-pub fn pointer_up(mut a: App) needs { Running } fails { os.Failed, std.sys.IoError } {
+pub fn pointer_up(mut a: App) needs { Running } fails { os.Failed } {
     a.dirty = true
     a.bar_from = .None
     a.bar_moving = false
@@ -393,9 +384,9 @@ pub fn pointer_up(mut a: App) needs { Running } fails { os.Failed, std.sys.IoErr
         if a.recording {
             let .Some(r) = picked else { return }
             if !dragged {
-                if window is .Some(w) { begin_or_request_recording(mut a, .Window(w.handle), w.rect)? }
+                if window is .Some(w) { begin_or_request_recording(mut a, .Window(w.handle), w.rect) }
             } else {
-                begin_or_request_recording(mut a, .Monitor(a.monitor), r)?
+                begin_or_request_recording(mut a, .Monitor(a.monitor), r)
             }
             return
         }
@@ -420,19 +411,15 @@ pub fn pointer_up(mut a: App) needs { Running } fails { os.Failed, std.sys.IoErr
     }
 }
 
-priv fn begin_or_request_recording(mut a: App, source: os.Source, wanted: geo.Rect) needs { Running } fails { os.Failed, std.sys.IoError } {
-    if a.delegate_record {
-        let r = if source is .Monitor(_) { geo.at_least(wanted, video.MIN_W, video.MIN_H, a.area) } else { wanted }
-        let dpi = std.num.max((a.scale * 96.0).round().to_i32(), 96).to_u32()
-        let req = RecordRequest { monitor: a.monitor, screen: a.screen, area: a.area, dpi, source, wanted: r }
-        close(mut a)
-        a.record_request = .Some(req)
-        return
-    }
-    start_recording(mut a, source, wanted)?
+priv fn begin_or_request_recording(mut a: App, source: os.Source, wanted: geo.Rect) needs { Running } {
+    let r = if source is .Monitor(_) { geo.at_least(wanted, video.MIN_W, video.MIN_H, a.area) } else { wanted }
+    let dpi = std.num.max((a.scale * 96.0).round().to_i32(), 96).to_u32()
+    let req = RecordRequest { monitor: a.monitor, screen: a.screen, area: a.area, dpi, source, wanted: r }
+    close(mut a)
+    a.record_request = .Some(req)
 }
 
-pub fn handle_input(mut a: App, e: os.Event) needs { Running } fails { os.Failed, std.sys.IoError } {
+pub fn handle_input(mut a: App, e: os.Event) needs { Running } fails { os.Failed } {
     if a.mode == .Idle { return }
     match e {
         .Move(p) => pointer_move(mut a, p)
@@ -472,9 +459,9 @@ pub fn take(mut a: App, r: geo.Rect) {
     layout(mut a)
 }
 
-priv fn is_exporting(a: App) -> bool { a.clip is .Some(c) && c.job.is_some() }
+priv fn is_exporting(a: App) -> bool { a.clip is .Some(c) && (c.job.is_some() || c.gif_job.is_some()) }
 
-pub fn act(mut a: App, action: ui.Action) needs { Running } fails { os.Failed, std.sys.IoError } {
+pub fn act(mut a: App, action: ui.Action) needs { Running } fails { os.Failed } {
     if is_exporting(a) && action != .Close { return }
     match action {
         .Shot | .Record => {
@@ -506,7 +493,7 @@ pub fn act(mut a: App, action: ui.Action) needs { Running } fails { os.Failed, s
             if a.recording {
                 let mon = a.monitor
                 let area = a.area
-                begin_or_request_recording(mut a, .Monitor(mon), area)?
+                begin_or_request_recording(mut a, .Monitor(mon), area)
             } else {
                 take(mut a, a.area)
             }
@@ -572,7 +559,10 @@ priv fn with_recorder(mut a: App, action: ui.Action) needs { Running } {
     let r = held
     match action {
         .Sound => r.sound_on = !r.sound_on
-        .Mic => { let _ = try r.toggle_microphone() }
+        .Mic => {
+            let toggled = try r.toggle_microphone()
+            if toggled is .Err(_) { r.microphone = .None }
+        }
         _ => r.toggle_pause()
     }
     a.recorder = .Some(r)
@@ -622,7 +612,7 @@ priv fn save(a: App) -> bool needs { Running } {
 
 pub fn complain(a: App, text: str) needs { os.Desktop } { os.Desktop.alert(a.overlay, text) }
 
-pub fn key(mut a: App, code: u32, mods: u32) needs { Running } fails { os.Failed, std.sys.IoError } {
+pub fn key(mut a: App, code: u32, mods: u32) needs { Running } fails { os.Failed } {
     let typing = a.draft is .Some(.Text { .. })
     if a.draft is .Some(.Text { text, .. }) && (code == 37 || code == 39) {
         a.caret = if code == 37 { left_of(text, a.caret) } else { right_of(text, a.caret) }
@@ -634,7 +624,7 @@ pub fn key(mut a: App, code: u32, mods: u32) needs { Running } fails { os.Failed
     if code == 27 {
         if typing { finish_draft(mut a) } else if a.page.is_some() {
             act(mut a, .Back)?
-        } else if a.mode == .Settings && a.picture != 0 {
+        } else if a.mode == .Settings {
             a.focus = .None
             act(mut a, .Settings)?
         } else { close(mut a) }
@@ -672,9 +662,16 @@ pub fn typed(mut a: App, unit: u32) {
             if unit >= 0xd800 && unit < 0xdc00 {
                 a.high = unit
             } else if unit >= 0xdc00 && unit < 0xe000 {
-                added = std.text.from_scalar(0x10000 + ((a.high - 0xd800) << 10) + (unit - 0xdc00))
-            } else if unit >= 32 && unit != 127 {
-                added = std.text.from_scalar(unit)
+                let high = a.high
+                a.high = 0
+                if high >= 0xd800 && high < 0xdc00 {
+                    added = std.text.from_scalar(0x10000 + ((high - 0xd800) << 10) + (unit - 0xdc00))
+                }
+            } else {
+                a.high = 0
+                if unit >= 32 && unit != 127 {
+                    added = std.text.from_scalar(unit)
+                }
             }
             let from = if unit == 8 { left_of(old, a.caret) } else { a.caret }
             let text = "${old[..from]}$added${old[a.caret..]}"

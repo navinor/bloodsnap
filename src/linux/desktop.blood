@@ -203,8 +203,10 @@ pub fn reveal(path: str) needs { Bus } {
 
 pub fn user_folder(kind: os.Folder) -> str needs { std.sys.Env, std.sys.Fs } fails { os.Failed } {
     let home = std.sys.Env.var("HOME") ?? fail os.Failed { what: "home folder", code: 0 }
+    let data = std.sys.Env.var("XDG_DATA_HOME") ?? ""
+    let app_data = if data.is_empty() { "$home/.local/share" } else { data }
     let path = match kind {
-        .AppData => std.sys.Env.var("XDG_DATA_HOME") ?? "$home/.local/share"
+        .AppData => app_data
         .Pictures => configured_folder(home, "XDG_PICTURES_DIR") ?? "$home/Pictures"
         .Videos => configured_folder(home, "XDG_VIDEOS_DIR") ?? "$home/Videos"
     }
@@ -213,8 +215,9 @@ pub fn user_folder(kind: os.Folder) -> str needs { std.sys.Env, std.sys.Fs } fai
 }
 
 priv fn configured_folder(home: str, name: str) -> Option<str> needs { std.sys.Env, std.sys.Fs } {
-    let config = std.sys.Env.var("XDG_CONFIG_HOME") ?? "$home/.config"
-    folder_from(std.sys.Fs.read_text("$config/user-dirs.dirs") ?? return .None, home, name)
+    let config = std.sys.Env.var("XDG_CONFIG_HOME") ?? ""
+    let dir = if config.is_empty() { "$home/.config" } else { config }
+    folder_from(std.sys.Fs.read_text("$dir/user-dirs.dirs") ?? return .None, home, name)
 }
 
 /// Reads a line such as `XDG_PICTURES_DIR="$HOME/Pictures"` from `user-dirs.dirs`.
@@ -222,7 +225,7 @@ pub fn folder_from(text: str, home: str, name: str) -> Option<str> {
     for line in text.lines() {
         let pair = std.text.split_once(line, "=") ?? continue
         if pair.before.trim() != name { continue }
-        let quoted = std.text.replace(pair.after, "\"", "")
+        let quoted = std.text.replace(pair.after.trim(), "\"", "")
         let path = std.text.replace(quoted, "$$HOME", home)
         let end = path.len()
         while end > 1 && path.byte(end - 1) == '/' { end -= 1 }

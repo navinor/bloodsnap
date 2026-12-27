@@ -34,7 +34,11 @@ pub fn Mixer.add(mut m: Mixer, at: i64, samples: Vec<i16>) {
         let to = start + i.to_i64()
         if to < 0 { continue }
         let k = to.to_u64()
-        while m.sum.len() <= k { m.sum.push(0) }
+        let from = m.sum.len()
+        if from <= k {
+            m.sum.reserve(k + 1 - from)
+            for _ in from..k + 1 { m.sum.push(0) }
+        }
         m.sum[k] += (samples[i].to_f32() * m.gain).round().to_i32()
     }
 }

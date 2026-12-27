@@ -69,6 +69,13 @@ recorded() {
 }
 copied() { drive board "$out/none.png" | sed -n 's/^files: \["\(.*\)"\]$/\1/p'; }
 
+# Lets macOS act as if the signed tool or app bundle in $1 has or lacks Screen Recording permission.
+grant_screen_permission() {
+  local target=$1 client=$2 value=$3
+  codesign -d -r- "$target" 2> /dev/null | sed -n 's/^.*designated => //p' | csreq -r- -b "$out/requirement.bin"
+  sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" "INSERT OR REPLACE INTO access (service,client,client_type,auth_value,auth_reason,auth_version,csreq,flags) VALUES ('kTCCServiceScreenCapture','$client',0,$value,4,1,X'$(xxd -p "$out/requirement.bin" | tr -d '\n')',0)"
+}
+
 start_app() {
   "$app" 2>> "$out/app.txt" &
   pid=$!

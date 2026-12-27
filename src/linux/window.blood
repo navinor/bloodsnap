@@ -102,18 +102,29 @@ pub fn open_pane(area: geo.Rect, click_through: bool) -> Pane needs { Running } 
     let setup = WindowSetup { events: WINDOW_EVENTS, colormap: x.argb_map }
     let window = X.create_window(x.raw, x.root, area.x, area.y, area.w.to_u32(), area.h.to_u32(), 0, 32, 1, x.argb, WINDOW_FIELDS, setup)
     if window == 0 { fail os.Failed { what: "window", code: 0 } }
+    errdefer { let _ = X.destroy_window(x.raw, window) }
     let pen = Shm.new_gc(x.raw, window, 0, 0)
+    errdefer { let _ = Shm.free_gc(x.raw, pen) }
     let picture = Cairo.image_over(shared.pixels, ARGB, area.w, area.h, shared.stride)
+    errdefer Cairo.drop_surface(picture)
     let typing = if x.im == 0 || click_through { 0 } else { X.create_ic(x.im, c"inputStyle", IM_STYLE, c"clientWindow", window, 0) }
+    errdefer if typing != 0 { X.destroy_ic(typing) }
     if click_through { Shape.rectangles(x.raw, window, SHAPE_INPUT, 0, 0, 0, 0, SHAPE_SET, 0) }
     let p = Pane { window, pen, picture, shared, typing, click_through }
     remember(p)?
+    let now = Memory.get()
+    let shape = X.font_cursor(x.raw, CURSORS[cursor_index(now.cursor)])
+    let _ = X.define_cursor(x.raw, window, shape)
+    let _ = X.free_cursor(x.raw, shape)
     p
 }
 
 pub fn close_pane(p: Pane) needs { Running } {
     let x = Memory.get().x
     forget(p)
+    let s = Memory.get()
+    s.cursor = .Arrow
+    Memory.set(s)
     if p.typing != 0 { X.destroy_ic(p.typing) }
     Cairo.drop_surface(p.picture)
     let _ = Shm.free_gc(x.raw, p.pen)
@@ -182,12 +193,8 @@ pub fn take_input() needs { Running } {
 
 const CURSORS: [u32; 9] = [68, 60, 34, 152, 52, 134, 136, 108, 116]
 
-pub fn use_cursor(c: os.Cursor) needs { Running } {
-    let s = Memory.get()
-    if s.cursor == c { return }
-    s.cursor = c
-    Memory.set(s)
-    let i: u64 = match c {
+priv fn cursor_index(c: os.Cursor) -> u64 {
+    match c {
         .Arrow => 0
         .Hand => 1
         .Cross => 2
@@ -198,7 +205,14 @@ pub fn use_cursor(c: os.Cursor) needs { Running } {
         .WestEast => 7
         .NorthSouth => 8
     }
-    let shape = X.font_cursor(s.x.raw, CURSORS[i])
+}
+
+pub fn use_cursor(c: os.Cursor) needs { Running } {
+    let s = Memory.get()
+    if s.cursor == c { return }
+    s.cursor = c
+    Memory.set(s)
+    let shape = X.font_cursor(s.x.raw, CURSORS[cursor_index(c)])
     for p in s.shown { if p.window != 0 { let _ = X.define_cursor(s.x.raw, p.window, shape) } }
     let _ = X.free_cursor(s.x.raw, shape)
 }

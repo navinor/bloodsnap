@@ -11,6 +11,7 @@ pub extern service Kit {
     @objc_class("CIImage") fn filter_image_class() -> Id
     @objc_class("CIContext") fn filter_context_class() -> Id
     @objc("alloc") fn alloc(c: Id) -> Id
+    @objc("new") fn make(c: Id) -> Id
     @objc("systemFontOfSize:weight:") fn system_font(c: Id, size: f64, weight: f64) -> u64
     @objc("controlAccentColor") fn accent_color(c: Id) -> Id
     @objc("sRGBColorSpace") fn srgb(c: Id) -> u64

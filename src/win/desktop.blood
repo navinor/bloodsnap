@@ -35,7 +35,14 @@ pub fn start(session: bool) -> Option<u64> needs { com.Windows, Thunks } fails {
         let users: [u32; 2] = [0; 2]
         if Api.console_users(mut users, 2) == 1 { let _ = Api.free_console() }
         instance = Api.create_mutex(0, 0, wide(INSTANCE))
-        if instance == 0 || Api.last_error() == 183 { return .None }
+        if instance == 0 { return .None }
+        if Api.last_error() == 183 {
+            let _ = Api.close_handle(instance)
+            return .None
+        }
+    }
+    errdefer {
+        if instance != 0 { let _ = Api.close_handle(instance) }
     }
     com.ok(com.Call.ro_init(0), "Windows runtime")?
     let _ = Api.fine_timer(1)
@@ -53,6 +60,7 @@ priv fn register_class(class_name: str) needs { Api, Thunks, std.Unsafe } {
         size: 80, style: 0, proc: Thunks.window_proc().raw(), class_extra: 0, window_extra: 0,
         instance: Api.module(0), icon, cursor: 0, background: 0, menu: 0, name: at, small_icon: icon,
     })
+    let _ = Api.global_free(at)
 }
 
 pub fn open_tray(instance: u64) -> Tray needs { Api } fails { os.Failed } {
@@ -195,22 +203,25 @@ pub fn wait(ms: u32) needs { Api } {
     if ms == os.FOREVER { let _ = Api.wait_message() } else { let _ = Api.wait_input(0, 0, 0, ms, 0x4ff) }
 }
 
-pub fn wait_child(g: gpu.Device, c: Child) needs { com.Windows } {
+priv fn wait_idle(g: gpu.Device, handles: [u64], count: u32, message: bool) needs { com.Windows } {
     let _ = Api.coarse_timer(1)
-    if Api.wait_handles(1, [c.process], 0, IDLE_AFTER, 0x4ff) == WAIT_TIMEOUT {
+    if Api.wait_handles(count, handles, 0, IDLE_AFTER, 0x4ff) == WAIT_TIMEOUT {
         gpu.trim(g)
         let _ = Api.trim_memory(-1, -1, -1)
-        let _ = Api.wait_handles(1, [c.process], 0, WAIT_INFINITE, 0x4ff)
+        if message {
+            let _ = Api.wait_message()
+        } else {
+            let _ = Api.wait_handles(count, handles, 0, WAIT_INFINITE, 0x4ff)
+        }
     }
     let _ = Api.fine_timer(1)
 }
 
+pub fn wait_child(g: gpu.Device, c: Child) needs { com.Windows } {
+    wait_idle(g, [c.process], 1, false)
+}
+
 pub fn rest(g: gpu.Device) needs { com.Windows } {
-    let _ = Api.coarse_timer(1)
-    if Api.wait_input(0, 0, 0, IDLE_AFTER, 0x4ff) == WAIT_TIMEOUT {
-        gpu.trim(g)
-        let _ = Api.trim_memory(-1, -1, -1)
-        let _ = Api.wait_message()
-    }
-    let _ = Api.fine_timer(1)
+    let none: Vec<u64> = []
+    wait_idle(g, none, 0, true)
 }

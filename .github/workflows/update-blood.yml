@@ -29,7 +29,13 @@ jobs:
             echo "Nothing to do: using $current, latest is $latest"
             exit 0
           fi
-          sed -i "s/${current//./\\.}/$latest/g" package.blood README.md
+          escaped=${current//./\\.}
+          sed -i "s/\(toolchain: \"\)$escaped\"/\1$latest\"/" package.blood
+          sed -i \
+            -e "s/\(badge\/blood-\)$escaped-/\1$latest-/" \
+            -e "s/\(alt=\"Blood \)$escaped\"/\1$latest\"/" \
+            -e "s/\(\[Blood\](https:\/\/github\.com\/anomalyco\/blood) \`\)$escaped\`/\1$latest\`/" \
+            README.md
           git switch -c "$branch"
           git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -am "Update Blood to $latest"
           git push origin "$branch"

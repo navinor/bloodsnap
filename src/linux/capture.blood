@@ -306,10 +306,11 @@ priv fn window_frame(s: State, area: geo.Rect, pen: u64) -> bool needs { Capturi
     if frame.is_empty() { return false }
     clear(pen, 0, 1.0)
     let content = geo.intersect(area, geo.Rect { x: 0, y: 0, ..frame })
-    let inside = geo.intersect(content.offset(frame.x + a.border, frame.y + a.border), geo.Rect { x: 0, y: 0, w: a.w, h: a.h })
+    let raw = content.offset(frame.x + a.border, frame.y + a.border)
+    let inside = geo.intersect(raw, geo.Rect { x: 0, y: 0, w: a.w, h: a.h })
     let pixmap = Composite.name_pixmap(s.x.raw, live.top)
     defer drop_pixmap(s.x, pixmap)
-    if !grab_again(pixmap, a.visual, a.depth, inside, pen, content.x - area.x, content.y - area.y)? { return false }
+    if !grab_again(pixmap, a.visual, a.depth, inside, pen, content.x - area.x + inside.x - raw.x, content.y - area.y + inside.y - raw.y)? { return false }
     let on_screen = frame_of(live.source)
     draw_pointer(s.x, area.offset(on_screen.x, on_screen.y), pen)?
     true
@@ -320,7 +321,7 @@ priv fn drop_pixmap(d: XDisplay, pixmap: u64) needs { Shape } { let _ = Shape.fr
 priv fn draw_pointer(d: XDisplay, on_screen: geo.Rect, pen: u64) needs { Capturing } fails { os.Failed } {
     let at = Composite.pointer(d.raw)
     if at == 0 { return }
-    defer drop_pointer(at)
+    defer { let _ = X.free(at) }
     let p = std.ffi.Ptr.from_raw<PointerImage>(at).read()
     if p.w == 0 || p.h == 0 { return }
     let r = geo.Rect { x: p.x.to_i32() - p.hot_x.to_i32(), y: p.y.to_i32() - p.hot_y.to_i32(), w: p.w.to_i32(), h: p.h.to_i32() }
@@ -334,5 +335,3 @@ priv fn draw_pointer(d: XDisplay, on_screen: geo.Rect, pen: u64) needs { Capturi
     draw_picture(pen, picture, Area { x: (r.x - on_screen.x).to_f64(), y: (r.y - on_screen.y).to_f64(), ..whole }, whole, false)
     Cairo.drop_surface(picture)
 }
-
-priv fn drop_pointer(at: u64) needs { X } { let _ = X.free(at) }

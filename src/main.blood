@@ -17,7 +17,7 @@ priv fn collect_if_done(mut a: app.App, mut child: Option<worker.Child>) needs {
     }
 }
 
-priv fn handle(mut a: app.App, mut child: Option<worker.Child>, e: os.Event) -> bool needs { app.Running } fails { os.Failed, std.sys.IoError } {
+priv fn handle(mut a: app.App, mut child: Option<worker.Child>, e: os.Event) -> bool needs { app.Running } fails { os.Failed } {
     match e {
         .Quit => return false
         .Shortcut { quick, keys } => {
@@ -27,10 +27,6 @@ priv fn handle(mut a: app.App, mut child: Option<worker.Child>, e: os.Event) -> 
             } else if a.mode == .Idle {
                 a.quick_shot = quick
                 start(mut a)?
-            } else if a.mode == .Countdown {
-                app.close(mut a)
-            } else if a.mode == .Record {
-                app.stop_recording(mut a)?
             } else {
                 app.set_shortcut(mut a, keys)
             }
@@ -71,7 +67,7 @@ priv fn turn(mut a: app.App, mut child: Option<worker.Child>) -> bool needs { ap
         }
     } else if a.dirty && a.mode != .Idle {
         app.paint(mut a)?
-    } else if a.mode is .Countdown | .Record | .Trim || a.page.is_some() {
+    } else if a.page.is_some() {
         os.Desktop.wait(wait)
     } else if a.mode == .Idle {
         os.Desktop.rest(a.g, if child is .Some(c) { .Some(c.process) } else { .None })
@@ -92,7 +88,7 @@ priv fn run() needs { app.Running, std.sys.Env } fails { os.Failed } {
     let _ = output.cleanup_other_temp(clipboard_file)
     let settings_path = output.app_dir("settings.ini")?
     let g = os.Gpu.open()?
-    let a = app.App { g, settings: settings.load(settings_path), settings_path, clipboard_file, tray: os.Desktop.open_tray(instance)?, delegate_record: true }
+    let a = app.App { g, settings: settings.load(settings_path), settings_path, clipboard_file, tray: os.Desktop.open_tray(instance)? }
     let child: Option<worker.Child> = .None
     app.start_shortcuts(mut a, std.sys.Env.var("XDG_CURRENT_DESKTOP") ?? "")
     let running = true

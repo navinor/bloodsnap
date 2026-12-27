@@ -25,7 +25,7 @@ pub struct Recorder {
     hdr: bool = false
 }
 
-pub struct Finished { path: str, w: i32, h: i32, frames: i64, fps: i64 = video.FPS, hdr: bool = false, strip: u64, first_frame: u64 }
+pub struct Finished { path: str, w: i32, h: i32, frames: i64, fps: i64 = video.FPS, strip: u64, first_frame: u64 }
 
 @derive(Copy)
 pub struct Clock { origin: i64 = 0, paused: Option<i64> = .None, seen: i64 = 0 }
@@ -53,8 +53,6 @@ pub fn Clock.skip_sleep(mut c: Clock, now: i64) {
 }
 
 pub fn frames_due_at(elapsed: i64, fps: i64) -> i64 { elapsed * fps / 10_000_000 + 1 }
-
-pub fn frames_due(elapsed: i64) -> i64 { frames_due_at(elapsed, video.FPS) }
 
 pub fn start(g: os.Device, source: os.Source, wanted: geo.Rect, path: str, prefs: settings.Values) -> Recorder needs { Recording } fails { os.Failed } {
     let session = os.Screen.start(g, source, prefs.hdr)?
@@ -140,7 +138,6 @@ pub fn Recorder.step(mut r: Recorder, g: os.Device) needs { Recording } fails { 
 }
 
 priv fn capture_thumb(mut r: Recorder, g: os.Device) needs { Recording } fails { os.Failed } {
-    if r.thumb_buf == 0 || r.latest == 0 { return }
     if r.thumb_count >= THUMB_SLOTS {
         for i in 1..clip.THUMBS {
             let from = geo.Rect { x: i * 2 * clip.THUMB_W, y: 0, w: clip.THUMB_W, h: clip.THUMB_H }
@@ -171,7 +168,7 @@ priv fn build_strip(r: Recorder, g: os.Device) -> u64 needs { Recording } fails 
     os.Gpu.begin(g, strip)?
     os.Draw.clear(g, 0x2b3338, 1.0)
     os.Gpu.end(g)?
-    if r.thumb_buf != 0 && r.thumb_count > 0 {
+    if r.thumb_count > 0 {
         for n in 0..clip.THUMBS {
             let slot = if r.thumb_count == 1 { 0 } else { n * (r.thumb_count - 1) / (clip.THUMBS - 1) }
             let from = geo.Rect { x: slot * clip.THUMB_W, y: 0, w: clip.THUMB_W, h: clip.THUMB_H }
@@ -233,20 +230,21 @@ pub fn Recorder.abandon(r: Recorder) needs { Recording } {
 pub fn Recorder.finish(mut r: Recorder, g: os.Device) -> Finished needs { Recording } fails { os.Failed } {
     stop_inputs(r)
     let writer = r.writer
+    let thumb_buf = r.thumb_buf
+    let first_frame = r.first_frame
+    let latest = r.latest
     errdefer os.Video.abandon(writer)
-    if r.latest != 0 && r.thumb_count < THUMB_SLOTS {
+    errdefer os.Gpu.release(thumb_buf)
+    errdefer os.Gpu.release(first_frame)
+    errdefer os.Gpu.release(latest)
+    if latest != 0 && r.thumb_count < THUMB_SLOTS {
         capture_thumb(mut r, g)?
     }
     let strip = build_strip(r, g)?
-    let first_frame = r.first_frame
-    r.first_frame = 0
-    os.Gpu.release(r.thumb_buf)
-    r.thumb_buf = 0
     errdefer os.Gpu.release(strip)
-    errdefer os.Gpu.release(first_frame)
     if r.frames > 0 { sound(mut r, r.frames * video.RATE / r.fps)? }
-    os.Gpu.release(r.latest)
-    r.latest = 0
     os.Video.finish(writer)?
-    Finished { path: r.path.clone(), w: r.area.w, h: r.area.h, frames: r.frames, fps: r.fps, hdr: r.hdr, strip, first_frame }
+    os.Gpu.release(thumb_buf)
+    os.Gpu.release(latest)
+    Finished { path: r.path.clone(), w: r.area.w, h: r.area.h, frames: r.frames, fps: r.fps, strip, first_frame }
 }

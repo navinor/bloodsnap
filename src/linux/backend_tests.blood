@@ -65,7 +65,7 @@ test "a trimmed export keeps picture and sound together and has every frame" {
             let to = "${dir.path()}/to.mp4"
             make_clip(from)?
             let g = os.Gpu.open()?
-            let job = clip.begin_export(g, from, to, clip.Range { start: 90, end: 210, count: 240 }, geo.Rect { x: 10, y: 10, w: 200, h: 100 })?
+            let job = clip.begin_export_configured(g, from, to, clip.Range { start: 90, end: 210, count: 240 }, geo.Rect { x: 10, y: 10, w: 200, h: 100 }, settings.Values {})?
             while !job.step(g, geo.Rect { x: 10, y: 10, w: 200, h: 100 }, [], 1.0)? {}
             let r = os.Video.open(g, to)?
             assert r.w == 200 && r.h == 100 && r.fps == 60

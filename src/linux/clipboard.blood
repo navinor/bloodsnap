@@ -42,22 +42,10 @@ pub fn hand_over(path: str) -> bool needs { Memory, Xlib } {
     let _ = X.set_property(s.x.raw, main, atom(s.x, c"_BLOODSNAP_COPY"), atom(s.x, c"UTF8_STRING"), 8, REPLACE_PROPERTY, std.bytes.of_str(path), path.len().to_i32())
     let _ = X.flush(s.x.raw)
     for _ in 0..HAND_OVER_TRIES {
-        if property_text(s.x, main, c"_BLOODSNAP_COPY").is_empty() { return true }
+        if text_property(s.x, main, c"_BLOODSNAP_COPY").is_empty() { return true }
         let _ = C.sleep(10_000)
     }
     false
-}
-
-pub fn property_text(d: XDisplay, w: u64, name: std.ffi.CStr) -> str needs { Xlib } {
-    let kind: u64 = 0
-    let format: i32 = 0
-    let n: u64 = 0
-    let left: u64 = 0
-    let data: u64 = 0
-    if X.property(d.raw, w, atom(d, name), 0, 4096, 0, 0, mut kind, mut format, mut n, mut left, mut data) != 0 || data == 0 { return "" }
-    let out = if format == 8 { text_at(data) } else { "" }
-    let _ = X.free(data)
-    out
 }
 
 pub fn file_uri(path: str) -> str {
@@ -184,11 +172,11 @@ pub fn property_changed(e: XEvent) needs { Memory, Xlib } {
     let is_deleted = low(e.words[7]) == DELETED
     if w == s.app && !is_deleted {
         if name == atom(d, c"_BLOODSNAP_COPY") {
-            let _ = copy_bytes(std.bytes.of_str(property_text(d, w, c"_BLOODSNAP_COPY")), true)
+            let _ = copy_bytes(std.bytes.of_str(text_property(d, w, c"_BLOODSNAP_COPY")), true)
             let _ = X.delete_property(d.raw, w, name)
             let _ = X.flush(d.raw)
         }
-        if name == atom(d, c"_BLOODSNAP_OPEN") { hear_other(property_text(d, w, c"_BLOODSNAP_OPEN")) }
+        if name == atom(d, c"_BLOODSNAP_OPEN") { hear_other(text_property(d, w, c"_BLOODSNAP_OPEN")) }
         return
     }
     if !is_deleted { return }
@@ -211,7 +199,7 @@ pub fn copied_file() -> str needs { Memory, Xlib } {
     let _ = X.convert(s.x.raw, clipboard(s.x), atom(s.x, c"text/uri-list"), into, s.app, 0)
     let .Some(e) = serve_until(SELECTION_NOTIFY, ASK_MS) else { return "" }
     if e.words[7] == 0 { return "" }
-    let list = property_text(s.x, s.app, c"_BLOODSNAP_PASTE")
+    let list = text_property(s.x, s.app, c"_BLOODSNAP_PASTE")
     let _ = X.delete_property(s.x.raw, s.app, into)
     for line in list.lines() { return path_of(line.trim()) }
     ""

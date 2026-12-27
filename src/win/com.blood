@@ -11,7 +11,6 @@ pub extern service Call {
     @indirect fn r1(f: u64, me: u64, a: u64) -> i32
     @indirect fn r2(f: u64, me: u64, a: u64, b: u64) -> i32
     @indirect fn r3(f: u64, me: u64, a: u64, b: u64, c: u64) -> i32
-    @indirect fn r4(f: u64, me: u64, a: u64, b: u64, c: u64, d: u64) -> i32
     @indirect fn o0(f: u64, me: u64, mut out: u64) -> i32
     @indirect fn o1(f: u64, me: u64, a: u64, mut out: u64) -> i32
     @indirect fn o2(f: u64, me: u64, a: u64, b: u64, mut out: u64) -> i32
@@ -52,13 +51,11 @@ pub fn activation(name: str, id: Guid) -> u64 needs { Windows } fails { os.Faile
     let s: u64 = 0
     let w = win.wide(name)
     ok(Call.make_string(w, (w.len() - 1).to_u32(), mut s), name)?
-    defer free(s)
+    defer { let _ = Call.free_string(s) }
     let out: u64 = 0
     ok(Call.factory(s, id, mut out), name)?
     out
 }
-
-priv fn free(s: u64) needs { Windows } { let _ = Call.free_string(s) }
 
 pub fn close(me: u64) needs { Windows } {
     let c = query(me, guid(0x30d5a829, 0x7fa4, 0x4026, [0x83, 0xbb, 0xd7, 0x5b, 0xae, 0x4e, 0xa9, 0x9e]), "IClosable") ?? 0

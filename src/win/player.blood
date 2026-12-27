@@ -1,14 +1,14 @@
 namespace player
 
 @derive(Copy)
-pub struct Player { engine: u64 = 0, texture: u64 = 0, w: i32 = 0, h: i32 = 0, fps: i64 = video.FPS }
+pub struct Player { engine: u64 = 0, texture: u64 = 0, listener: u64 = 0, w: i32 = 0, h: i32 = 0, fps: i64 = video.FPS }
 
 @derive(Copy)
 @repr(C)
 pub struct Target { l: i32, t: i32, r: i32, b: i32 }
 
 pub extern service Engine {
-    fn alloc_text(s: u64) -> u64 = "SysAllocString"
+    fn alloc_text(@ptr s: [u16]) -> u64 = "SysAllocString"
     fn free_text(s: u64) = "SysFreeString"
     @indirect fn seconds(f: u64, me: u64) -> f64
     @indirect fn seek(f: u64, me: u64, at: f64) -> i32
@@ -27,6 +27,7 @@ pub extern service Listener {
 
 pub bundle Playing = { video.Media, Engine, Listener }
 
+@target(os = "windows")
 @c_fn("bloodsnap_listener_query")
 pub fn listener_query(me: u64, id: u64, out: u64) -> i32 {
     provide { std.Unsafe } {
@@ -37,9 +38,11 @@ pub fn listener_query(me: u64, id: u64, out: u64) -> i32 {
     }
 }
 
+@target(os = "windows")
 @c_fn("bloodsnap_listener_count")
 pub fn listener_count(me: u64) -> u32 { 1 }
 
+@target(os = "windows")
 @c_fn("bloodsnap_listener_event")
 pub fn listener_event(me: u64, event: u32, a: u64, b: u32) -> i32 { 0 }
 
@@ -58,19 +61,6 @@ priv fn listener() -> u64 needs { Playing } {
     at
 }
 
-priv fn text(s: str) -> u64 needs { Playing } {
-    let units = win.wide(s)
-    let at = win.Api.global_alloc(0, units.len() * 2)
-    for i in 0..units.len() { std.ffi.MutPtr.from_raw<u16>(at).write_at(i, units[i]) }
-    let out = Engine.alloc_text(at)
-    let _ = win.Api.global_free(at)
-    out
-}
-
-pub fn open(g: gpu.Device, path: str, w: i32, h: i32) -> Player needs { Playing } fails { os.Failed } {
-    open_fps(g, path, w, h, video.FPS)?
-}
-
 pub fn open_fps(g: gpu.Device, path: str, w: i32, h: i32, fps: i64) -> Player needs { Playing } fails { os.Failed } {
     video.start_media()?
     errdefer video.stop_media()
@@ -82,7 +72,9 @@ pub fn open_fps(g: gpu.Device, path: str, w: i32, h: i32, fps: i64) -> Player ne
     defer com.release(attrs)
     let m = video.manager(g)?
     defer com.release(m)
-    video.set_object(attrs, CALLBACK, listener())?
+    let hook = listener()
+    errdefer { let _ = win.Api.global_free(hook) }
+    video.set_object(attrs, CALLBACK, hook)?
     video.set_object(attrs, DEVICE, m)?
     video.set(attrs, FORMAT, 87)?
     let engine: u64 = 0
@@ -91,16 +83,17 @@ pub fn open_fps(g: gpu.Device, path: str, w: i32, h: i32, fps: i64) -> Player ne
         let _ = com.Call.r0(com.method(engine, 42), engine)
         com.release(engine)
     }
-    let source = text(path)
+    let source = Engine.alloc_text(win.wide(path))
     defer Engine.free_text(source)
     com.ok(com.Call.r1(com.method(engine, 6), engine, source), "playing the video")?
     let rate = if fps > 0 { fps } else { video.FPS }
-    Player { engine, texture: gpu.texture(g, w, h)?, w, h, fps: rate }
+    Player { engine, texture: gpu.texture(g, w, h)?, listener: hook, w, h, fps: rate }
 }
 
 pub fn Player.close(p: Player) needs { Playing } {
     let _ = com.Call.r0(com.method(p.engine, 42), p.engine)
     com.release(p.engine)
+    if p.listener != 0 { let _ = win.Api.global_free(p.listener) }
     com.release(p.texture)
     video.stop_media()
 }

@@ -49,11 +49,19 @@ if [ -n "${MACOS_CERTIFICATE:-}" ]; then
   echo "$MACOS_CERTIFICATE" | base64 -D > .build/signing.p12
   security import .build/signing.p12 -k "$keychain" -P "$MACOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign > /dev/null
   security set-key-partition-list -S apple-tool:,apple: -s -k "" "$keychain" > /dev/null
-  security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+  existing=()
+  while IFS= read -r line; do
+    line=${line#"${line%%[![:space:]]*}"}
+    line=${line#\"}
+    line=${line%\"}
+    if [ -n "$line" ]; then existing+=("$line"); fi
+  done < <(security list-keychains -d user)
+  security list-keychains -d user -s "$keychain" "${existing[@]+"${existing[@]}"}"
   identity=$(security find-identity "$keychain" | sed -n 's/.*) \([0-9A-F]\{40\}\) .*/\1/p' | head -1)
 fi
 codesign --force --sign "$identity" --identifier io.github.navinor.bsnap "$app/Contents/MacOS/bsnap"
 codesign --force --sign "$identity" "$app"
 codesign --verify --strict "$app"
-ditto -c -k --keepParent "$app" "dist/Bloodsnap-v$version-macos-arm64.zip"
-(cd dist && shasum -a 256 ./*.zip)
+zip="dist/Bloodsnap-v$version-macos-arm64.zip"
+ditto -c -k --keepParent "$app" "$zip"
+shasum -a 256 "$zip"

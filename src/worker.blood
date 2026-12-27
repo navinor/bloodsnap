@@ -133,7 +133,13 @@ pub fn load_spec(path: str) -> Spec needs { std.sys.Fs } fails { os.Failed } {
 pub fn save_outcome(path: str, o: Outcome) needs { std.sys.Fs } {
     if path.is_empty() { return }
     let normalized = normalize(path)
-    let _ = try std.sys.Fs.write(normalized, std.bytes.of_str(format_outcome(o)))
+    let written = try {
+        std.sys.Fs.write(normalized, std.bytes.of_str(format_outcome(o)))?
+        true
+    } catch {
+        std.sys.IoError { .. } => false
+    }
+    if !written { return }
 }
 
 pub fn load_outcome(path: str) -> Option<Outcome> needs { std.sys.Fs } {
@@ -141,11 +147,6 @@ pub fn load_outcome(path: str) -> Option<Outcome> needs { std.sys.Fs } {
     let normalized = normalize(path)
     let bytes = std.sys.Fs.read_regular_bounded(normalized, 16384) ?? return .None
     parse_outcome(bytes.into_str_lossy())
-}
-
-priv fn remove_quiet(path: str) needs { std.sys.Fs } {
-    if path.is_empty() { return }
-    let _ = try std.sys.Fs.remove(normalize(path))
 }
 
 pub fn spawn(req: app.RecordRequest, ink: u32, settings_path: str) -> Child needs { app.Running } fails { os.Failed, std.sys.IoError } {
@@ -167,15 +168,15 @@ pub fn spawn(req: app.RecordRequest, ink: u32, settings_path: str) -> Child need
         stop_event: stop_event.clone(),
         result_path: result_path.clone(),
     })?
-    errdefer remove_quiet(spec_path)
+    errdefer { let _ = output.remove_quiet(spec_path) }
     Child { process: os.Worker.spawn(spec_path, stop_event)?, spec_path, result_path }
 }
 
 pub fn Child.collect(c: Child) -> Option<Outcome> needs { os.Worker, std.sys.Fs } {
     os.Worker.close(c.process)
     let outcome = load_outcome(c.result_path)
-    remove_quiet(c.spec_path)
-    remove_quiet(c.result_path)
+    let _ = output.remove_quiet(c.spec_path)
+    let _ = output.remove_quiet(c.result_path)
     outcome
 }
 
@@ -193,12 +194,12 @@ pub fn apply_outcome_state(mut a: app.App, outcome: Option<Outcome>) -> Option<s
 
 pub fn apply_outcome(mut a: app.App, outcome: Option<Outcome>) needs { app.Running } {
     if apply_outcome_state(mut a, outcome) is .Some(old) {
-        remove_quiet(old)
+        let _ = output.remove_quiet(old)
     }
     let _ = output.cleanup_other_temp(a.clipboard_file)
 }
 
-priv fn handle_stop(mut a: app.App) needs { app.Running } fails { os.Failed, std.sys.IoError } {
+priv fn handle_stop(mut a: app.App) needs { app.Running } fails { os.Failed } {
     if a.mode == .Countdown {
         app.close(mut a)
     } else if a.mode == .Record {

@@ -99,8 +99,18 @@ pub fn to_clipboard(hwnd: u64, image: Image) needs { Saving } fails { os.Failed 
         win.Api.sleep(5)
     }
     let _ = win.Api.empty_clipboard()
-    let _ = win.Api.set_clipboard(win.Api.clipboard_format(win.wide("PNG")), memory(.None, file))
-    let _ = win.Api.set_clipboard(8, memory(.Some(head), flipped))
+    let png = memory(.None, file)
+    if win.Api.set_clipboard(win.Api.clipboard_format(win.wide("PNG")), png) == 0 {
+        let _ = win.Api.global_free(png)
+        let _ = win.Api.close_clipboard()
+        fail os.Failed { what: "the clipboard rejected the image", code: 0 }
+    }
+    let bitmap = memory(.Some(head), flipped)
+    if win.Api.set_clipboard(8, bitmap) == 0 {
+        let _ = win.Api.global_free(bitmap)
+        let _ = win.Api.close_clipboard()
+        fail os.Failed { what: "the clipboard rejected the image", code: 0 }
+    }
     let _ = win.Api.close_clipboard()
 }
 
@@ -135,31 +145,25 @@ pub fn copied_file() -> str needs { win.Api } {
     path
 }
 
-pub fn file_to_clipboard(hwnd: u64, path: str) -> bool needs { win.Api, com.Call, std.Unsafe } {
-    try {
-        let mem = file_list(path)
-        let tries: u64 = 0
-        while win.Api.open_clipboard(hwnd) == 0 {
-            tries += 1
-            if tries > 40 {
-                let _ = win.Api.global_free(mem)
-                fail os.Failed { what: "the clipboard is busy", code: 0 }
-            }
-            win.Api.sleep(5)
-        }
-        let _ = win.Api.empty_clipboard()
-        if win.Api.set_clipboard(15, mem) == 0 {
-            let _ = win.Api.close_clipboard()
+pub fn file_to_clipboard(hwnd: u64, path: str) -> bool needs { win.Api, std.Unsafe } {
+    let mem = file_list(path)
+    let tries: u64 = 0
+    while win.Api.open_clipboard(hwnd) == 0 {
+        tries += 1
+        if tries > 40 {
             let _ = win.Api.global_free(mem)
-            fail os.Failed { what: "the clipboard rejected the video", code: 0 }
+            return false
         }
-        let _ = win.Api.close_clipboard()
-        true
-    } catch {
-        os.Failed { what, code } => {
-            false
-        }
+        win.Api.sleep(5)
     }
+    let _ = win.Api.empty_clipboard()
+    if win.Api.set_clipboard(15, mem) == 0 {
+        let _ = win.Api.close_clipboard()
+        let _ = win.Api.global_free(mem)
+        return false
+    }
+    let _ = win.Api.close_clipboard()
+    true
 }
 
 pub fn folder(kind: os.Folder) -> str needs { com.Windows } fails { os.Failed } {
