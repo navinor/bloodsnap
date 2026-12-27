@@ -90,8 +90,8 @@ pub fn change_setting(mut a: App, action: ui.Action) needs { Running } {
         .GifFps { value } => v.gif_fps = value
         .GifSize { max_dim } => v.gif_max_dim = max_dim
         .Hdr => v.hdr = !v.hdr
-        .SystemSound => v.system_sound = !v.system_sound
-        .Microphone => v.microphone = !v.microphone
+        .SystemSound | .Sound => v.system_sound = !v.system_sound
+        .Microphone | .Mic => v.microphone = !v.microphone
         .Device { index } => v.microphone_id = if index == 0 { "" } else { (a.page ?? return).list[index - 1].id.clone() }
         .AutoCopy => v.copy_video = !v.copy_video
         .CopyShot => v.copy_shot = !v.copy_shot

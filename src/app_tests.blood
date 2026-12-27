@@ -257,3 +257,26 @@ test "typing and Backspace work where the caret is" {
         }
     }
 }
+
+@tag("windows")
+test "speakers and microphone can be chosen before a recording, wherever the bar is" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { win.Backend, Upload } {
+            let _ = com.Call.ro_init(0)
+            let dir = std.r#test.TempDir.with_prefix("bloodsnap")?
+            defer std.r#test.TempDir.close_quiet(move dir)
+            let a = staged(os.Gpu.open()?, noise(900, 700), 900, 700)?
+            a.settings_path = "${dir.path()}/settings.ini"
+            assert ui.rect_of(a.panels, .Sound).is_none()
+            act(mut a, .Record)?
+            press(mut a, .Sound)?
+            press(mut a, .Mic)?
+            let kept = settings.load(a.settings_path)
+            assert !kept.system_sound && kept.microphone && a.mode == .Pick
+            a.bar = geo.Point { x: 0, y: 600 }
+            layout(mut a)
+            for p in a.panels { assert geo.intersect(a.area, p.rect) == p.rect }
+            assert geo.intersect(a.panels[0].rect, a.panels[1].rect).is_empty()
+        }
+    }
+}

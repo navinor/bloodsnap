@@ -43,6 +43,10 @@ pub fn scene(a: App, fade: f32) needs { Running } fails { os.Failed } {
 
 priv fn off(a: App) -> Vec<ui.Action> {
     let out: Vec<ui.Action> = []
+    if a.mode == .Pick {
+        if !a.settings.system_sound { out.push(.Sound) }
+        if !a.settings.microphone { out.push(.Mic) }
+    }
     if a.recorder is .Some(r) {
         if !r.sound_on || r.system.is_none() { out.push(.Sound) }
         if r.microphone.is_none() { out.push(.Mic) }
