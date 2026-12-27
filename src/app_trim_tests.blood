@@ -268,7 +268,7 @@ test "Trim matches both passes at fractional edges and outside a crop" {
                     os.Draw.clear(g, DIM, 0.72 * 0.5)
                     os.Draw.image(g, picture, draw.rectf(view), draw.rectf(bounds), scale != 1.0)
                     if shot != bounds { os.Draw.fill(g, view, DIM, 0.6) }
-                    paint_edit(a)?
+                    paint_edit(a, false)?
                     os.Gpu.end(g)?
                     let expected = linux.read_image(target)
                     os.Gpu.begin(g, target)?
