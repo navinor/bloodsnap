@@ -66,7 +66,8 @@ Output
   microphones       one name on each line
   shot, record      the full path of the file, once it is complete
   With --json, screens, windows and microphones print a list of objects, shot and record print one.
-  "seconds" is the real length of a recording. It is shorter than N if the window closed early.
+  "seconds" is the real length of a recording. It is shorter than N if the window closed
+  or someone stopped the recording.
 
 Good to know
   Captures have to be allowed once, for people and agents alike: "Let agents capture screen and sound"
@@ -79,9 +80,11 @@ Good to know
   row or column of an odd size. It has 60 frames a second. A GIF has 15, is at most 1280 pixels
   wide or high, and takes extra time after the recording.
   Minimized windows can't be captured and aren't listed.
-  Nothing on the screen shows that bsnap captures it.
+  Nothing on the screen shows that bsnap captures it, except on GNOME with Wayland: there the top bar
+  has an orange button while bsnap records, and a click on it stops the recording.
   On macOS and on GNOME with Wayland, the system asks the person for permission the first time.
-  On Wayland, only GNOME works, and only screens, shot --screen and shot --region.
+  On Wayland, only GNOME works, and only for screens and regions, not for windows. GNOME asks for each
+  screen once before its first recording, and someone has to choose that screen and share it.
 
 Exit codes
   0  done
@@ -372,7 +375,10 @@ priv fn film(mut f: record.Recorder, g: os.Device, seconds: i64, w: std.sys.Sign
         if f.frames == 0 && os.Clock.now() - started > PATIENCE { break }
         os.Desktop.wait(std.num.min(f.wait(), 50))
     }
-    if f.frames == 0 { fail refuse("There was no picture to record") }
+    if f.frames == 0 {
+        f.step(g)?
+        fail refuse("There was no picture to record")
+    }
 }
 
 priv fn make_film(r: Request) needs { app.Running, std.sys.Signals, std.sys.Stdio } fails { os.Failed, std.sys.IoError } {
@@ -393,7 +399,7 @@ priv fn make_film(r: Request) needs { app.Running, std.sys.Signals, std.sys.Stdi
     os.pass(filmed)?
     let done = f.finish(g)?
     let seconds = (done.frames * 100 / done.fps).to_f64() / 100.0
-    if done.frames < r.seconds * done.fps { std.sys.Stdio.eprintln("bsnap: The recording ended after $seconds seconds, because its window or screen is gone") }
+    if done.frames < r.seconds * done.fps { std.sys.Stdio.eprintln("bsnap: The recording ended after $seconds seconds, because its window or screen is gone or someone stopped it") }
     let size = gif.Size { w: done.w, h: done.h }
     let gif_part = part_of(path, "gif")
     let is_gif = ends_like(path, "gif")
@@ -416,8 +422,8 @@ priv fn act(r: Request) needs { app.Running, std.sys.Env, std.sys.Signals, std.s
     }
     let _ = os.Desktop.start(true)?
     let on_wayland = std.os.target() is .Linux && std.sys.Env.var("WAYLAND_DISPLAY").is_some()
-    if on_wayland && (r.action is .Windows | .Record || r.target is .Window(_)) {
-        fail refuse("On Wayland, bsnap can only take a picture of a screen or a region. For windows and recordings, log out and choose an X11 (Xorg) session on the login screen")
+    if on_wayland && (r.action == .Windows || r.target is .Window(_)) {
+        fail refuse("On Wayland, GNOME shows no app the windows of others, so bsnap can only capture a screen or a region. For windows, log out and choose an X11 (Xorg) session on the login screen")
     }
     match r.action {
         .Screens => list_screens(r.json)?

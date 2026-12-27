@@ -4,7 +4,9 @@ import os
 import re
 import shutil
 import subprocess
+import signal
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -848,6 +850,19 @@ def scaled(wanted, works):
         stream, length = about(videos()[0])
         far = likeness(videos()[0], ["-ss", "0"], crop(before, 400, 200, 600, 400, "part"), "first")
         check("and shows the region", (stream["width"], stream["height"]) == (600, 400) and far < 0.02, f"{stream} {far:.4f}")
+        while windows():
+            keys("Escape")
+        move(5, 795)
+        allow_commands()
+
+        def answer(p):
+            check("GNOME asks for bsnap too", wait_until(asks_for_screen))
+            time.sleep(1.5)
+            click(1850, 378)
+
+        made = film("--seconds", 1, "--region", "400,200,600,400", "-o", FILM, during=answer)
+        far = likeness(FILM, ["-ss", "0"], crop(before, 400, 200, 600, 400, "part"), "bsnap") if FILM.exists() else 1
+        check("bsnap record shows the region too", made[0] == 0 and far < 0.02, f"{made} {far:.4f}")
     else:
         wait_until(message)
         time.sleep(0.5)
@@ -858,6 +873,18 @@ def scaled(wanted, works):
         check("Return closes it", not windows(), windows())
         again("--record")
         check("nor a wrong recording", wait_until(message) and message() == reason and not asks_for_screen(), windows())
+        keys("Return")
+        allow_commands()
+
+        def answer(p):
+            check("GNOME asks for bsnap", wait_until(asks_for_screen))
+            time.sleep(1.5)
+            shot("asked")
+            x, y, w = shell("(r => [r.x, r.y, r.width])(global.get_window_actors().find(a => a.meta_window.get_title() === 'Share Screen').meta_window.get_frame_rect())")
+            click((x + w - 44) * wanted, (y + 23) * wanted)
+
+        nothing_left(film("--seconds", 1, "-o", FILM, during=answer), "scales a screen in fractions")
+        nothing_left(film("--seconds", 1, "-o", FILM, during=asks_nothing), "scales a screen in fractions")
 
 
 def takes_pictures(quick, full, first=""):
@@ -960,15 +987,19 @@ def bsnap(*args):
     return p.returncode, p.stdout.decode(), p.stderr.decode()
 
 
+def allow_commands():
+    settings = HOME / ".local/share/Bloodsnap/settings.ini"
+    settings.parent.mkdir(parents=True, exist_ok=True)
+    settings.write_text("agent_capture=on\n")
+
+
 def command_line():
     """bsnap, without the app. GNOME asks the person before the first picture."""
     out = HOME / "made.png"
     check("screens lists both, the main one first", bsnap("screens") == (0, "1\t0,0,1280,800\n2\t1280,0,1600,900\n", ""), bsnap("screens"))
     code, said, errors = bsnap("shot", "-o", out)
     check("without the switch it refuses and GNOME asks nothing", code == 1 and said == "" and "Captures from the command line are off" in errors and not is_asking(), errors)
-    settings = HOME / ".local/share/Bloodsnap/settings.ini"
-    settings.parent.mkdir(parents=True, exist_ok=True)
-    settings.write_text("agent_capture=on\n")
+    allow_commands()
     first = subprocess.Popen(["/usr/bin/bsnap", "shot", "-o", out], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     check("GNOME asks for the permission", wait_until(is_asking))
     time.sleep(1)
@@ -999,9 +1030,9 @@ def command_line():
         check(f"{name} has the exact pixels", p.returncode == 0 and size(out) == f"{w}x{h}" and same == 0, f"{size(out)} {same} {p.stderr.read().decode()}")
     check("it doesn't ask again", not asked)
     kept = out.read_bytes()
-    for args in (["windows"], ["shot", "--window", "1", "-o", out], ["record", "--seconds", "1", "-o", HOME / "made.mp4"]):
+    for args in (["windows"], ["shot", "--window", "1", "-o", out], ["record", "--seconds", "1", "--window", "1", "-o", HOME / "made.mp4"]):
         code, said, errors = bsnap(*args)
-        check(f"bsnap {args[0]} {args[1] if len(args) > 1 else ''} is refused", code == 1 and said == "" and errors.startswith("bsnap: On Wayland, bsnap can only"), errors)
+        check(f"bsnap {args[0]} {args[1] if len(args) > 1 else ''} is refused", code == 1 and said == "" and errors.startswith("bsnap: On Wayland, GNOME shows no app the windows of others"), errors)
     allow("no")
     began = time.time()
     code, said, errors = bsnap("shot", "-o", out)
@@ -1009,18 +1040,193 @@ def command_line():
     check("no failure left a file or a window", out.read_bytes() == kept and not list(HOME.glob("made.mp4*")) and not list(HOME.glob("made.png.*")) and not windows() and not is_asking())
 
 
+FILM = HOME / "made.mp4"
+appeared = set()
+
+
+def x11_windows():
+    return {f[0] for f in re.findall(r"(0x[0-9a-f]+) .*?\s(\d+)x(\d+)\+", text("xwininfo", "-root", "-children")) if int(f[1]) > 1}
+
+
+def film(*args, during=lambda p: None):
+    """Runs bsnap record while a thread notes every new window."""
+    known = x11_windows()
+    p = subprocess.Popen(["/usr/bin/bsnap", "record", *map(str, args)], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+
+    def look():
+        while p.poll() is None:
+            appeared.update(x11_windows() - known)
+            time.sleep(0.05)
+
+    watcher = threading.Thread(target=look)
+    watcher.start()
+    during(p)
+    said, errors = p.communicate(timeout=60)
+    watcher.join()
+    return p.returncode, said, errors
+
+
+def choose(x):
+    """Shares one of two screens: the first one is at 484, the second one at 757."""
+    time.sleep(1.5)
+    click(x, 450)
+    click(925, 189)
+
+
+def shares(x, name):
+    def answer(p):
+        check(f"GNOME asks {name}", wait_until(asks_for_screen))
+        choose(x)
+    return answer
+
+
+def asks_nothing(p):
+    asked = False
+    while p.poll() is None:
+        asked = asked or asks_for_screen()
+        time.sleep(0.05)
+    check("GNOME asks nothing", not asked)
+
+
+def nothing_left(made, reason):
+    code, said, errors = made
+    left = [p.name for p in HOME.glob("made*")]
+    check(f"it ends with a reason and leaves nothing: {reason}", code == 1 and said == "" and errors.startswith("bsnap: ") and reason in errors and not left, f"{made} {left}")
+
+
+def film_made():
+    """bsnap record, without the app."""
+    nothing_left(film("--seconds", 1, "-o", FILM, during=asks_nothing), "Captures from the command line are off")
+    allow_commands()
+    sh("pkill", "nautilus")
+    # GNOME turns them off without a graphics card, but the question fades out on a real computer.
+    shell("imports.gi.St.Settings.get().uninhibit_animations()")
+    check("GNOME animates its windows", shell("imports.gi.St.Settings.get().enable_animations"))
+    move(1000, 700)
+    time.sleep(1.5)
+    before = shot("before")
+
+    def first(p):
+        check("GNOME asks for the screen", wait_until(asks_for_screen))
+        time.sleep(1.5)
+        shot("asked")
+        choose(484)
+
+    def looks_right(name, area, seconds):
+        stream, length = about(FILM)
+        x, y, w, h = area
+        check(f"{name} has the exact size and length", (stream["width"], stream["height"], int(stream["nb_read_frames"])) == (w, h, seconds * 60) and abs(length - seconds) < 0.05, f"{stream} {length}")
+        top = max(40 - y, 0)
+        want = crop(before, x, y + top, w, h - top, "want")
+        for at, second in (("first", ["-ss", "0"]), ("last", ["-sseof", "-0.1"])):
+            frame = HOME / "frame.png"
+            sh("ffmpeg", "-loglevel", "error", "-y", *second, "-i", FILM, "-update", "1", "-frames:v", "1", frame)
+            shutil.copy(frame, OUT / f"{PART}-{name}-{at}.png")
+            found = subprocess.run(["compare", "-metric", "MAE", crop(frame, 0, top, w, h - top, "got"), want, "null:"], capture_output=True, text=True).stderr
+            check(f"{name}: the {at} frame shows only what was on the screen", float(re.search(r"\((.*)\)", found)[1]) < 0.025, found)
+
+    region = ("--region", "300,180,600,400")
+    check("it prints only the path", film("--seconds", 3, *region, "-o", FILM, during=first) == (0, f"{FILM}\n", ""))
+    looks_right("region", (300, 180, 600, 400), 3)
+    check("it works again", film("--seconds", 1, *region, "-o", FILM, during=asks_nothing)[0] == 0)
+    looks_right("again", (300, 180, 600, 400), 1)
+    check("the second screen works", film("--seconds", 2, "--screen", 2, "-o", FILM, during=shares(757, "for the second screen"))[0] == 0)
+    looks_right("second", (1280, 0, 1600, 900), 2)
+    check("the first screen needs no new answer", film("--seconds", 1, "-o", FILM, during=asks_nothing)[0] == 0)
+    looks_right("whole", (0, 0, 1280, 800), 1)
+    gif = HOME / "made.gif"
+    made = film("--seconds", 2, "--region", "1400,100,300,200", "-o", gif, "--json", during=asks_nothing)
+    stream, length = about(gif)
+    check("a GIF works", made[0] == 0 and json.loads(made[1])["seconds"] == 2 and (stream["width"], stream["height"]) == (300, 200) and abs(length - 2) < 0.15, f"{made} {stream} {length}")
+    check("only the finished files are there", sorted(p.name for p in HOME.glob("made*")) == ["made.gif", "made.mp4"], list(HOME.glob("made*")))
+    check("bsnap never opened a window", not appeared, appeared)
+
+
+def film_ended():
+    """bsnap record ends early."""
+    allow_commands()
+
+    def after_question(then):
+        def answer(p):
+            check("GNOME asks", wait_until(asks_for_screen))
+            time.sleep(1.5)
+            then(p)
+        return answer
+
+    def after(seconds, then):
+        def act(p):
+            time.sleep(seconds)
+            then(p)
+        return act
+
+    long = ("--seconds", 20, "-o", FILM)
+    nothing_left(film(*long, during=after_question(lambda p: click(357, 189))), "Nobody shared the screen")
+    nothing_left(film(*long, during=after_question(lambda p: choose(757))), "needs screen 1 from the left, with 1280 x 800")
+    check("and GNOME doesn't ask again", not asks_for_screen())
+    began = []
+
+    def interrupt(p):
+        began.append(time.time())
+        p.send_signal(signal.SIGINT)
+
+    nothing_left(film(*long, during=after_question(interrupt)), "stopped")
+    check("Ctrl+C ends an open question at once", time.time() - began[0] < 2 and wait_until(lambda: not asks_for_screen(), 3), f"{time.time() - began[0]:.1f} s")
+    # GNOME 46's portal can crash when an app ends with an open question, and starts again: https://gitlab.gnome.org/GNOME/xdg-desktop-portal-gnome/-/blob/46.0/src/screencast.c#L210
+    time.sleep(3)
+
+    def share_then_stop(p):
+        choose(484)
+        time.sleep(3)
+        check("it records", list(HOME.glob("made*")) and p.poll() is None)
+        p.send_signal(signal.SIGINT)
+
+    nothing_left(film(*long, during=after_question(share_then_stop)), "stopped")
+    for i in range(4):
+        nothing_left(film(*long, during=after(2.5, lambda p: p.send_signal((signal.SIGTERM, signal.SIGINT)[i % 2]))), "stopped")
+    made = film(*long, during=after(4, lambda p: stop_in_gnome()))
+    length = about(FILM)[1]
+    check("GNOME's Stop keeps what was recorded", made[0] == 0 and made[1] == f"{FILM}\n" and "someone stopped it" in made[2] and 1.5 < length < 5, f"{made} {length}")
+    check("bsnap never opened a window", not appeared, appeared)
+
+
+def film_beside():
+    """The app and bsnap each keep their own permission."""
+    allow("yes")
+    allow_commands()
+    start_quietly()
+
+    def app_records(asks):
+        asked = record_region()
+        check(f"the app's recording {'asks' if asks else 'asks nothing'}", asked == asks)
+        if asks:
+            choose(484)
+        time.sleep(4)
+        again("--copy")
+        check("and works", trimming())
+        keys("Escape")
+        keys("Escape")
+        wait_until(lambda: processes() == 1)
+
+    app_records(True)
+    check("bsnap works beside it", film("--seconds", 1, "-o", FILM, during=shares(484, "for bsnap too"))[0] == 0)
+    app_records(False)
+    check("and again", film("--seconds", 1, "-o", FILM, during=asks_nothing)[0] == 0)
+    app_records(False)
+
+
 ALL = {
+    "film_made": film_made, "film_ended": film_ended, "film_beside": film_beside,
     "region": region, "cancelled": cancelled, "full": full, "again_quietly": again_quietly, "paused": paused, "edge": edge, "other_screen": other_screen, "pace": pace, "missing": missing, "cut": cut, "blank": blank, "hint": hint, "sound": sound,
     "command_line": command_line,
     "question": question, "question_alone": question, "denied": denied, "denied_alone": denied, "gone": lambda: gone(1), "gone_left": lambda: gone(0), "follows": follows, "nameless_alone": nameless, "cold": cold, "refused": refused, "screenshots": screenshots, "two": lambda: screenshots((1600, 900, 1280, 0)),
-    "double": lambda: scaled(2.0, True), "fraction": lambda: scaled(1.25, False), "custom": custom, "portal": portal, "portal_refused": portal_refused,
+    "double": lambda: scaled(2.0, True), "fraction": lambda: scaled(1.25, False), "fraction_old": lambda: scaled(1.25, False), "custom": custom, "portal": portal, "portal_refused": portal_refused,
 }
 
 
 def main():
-    arrange({"double": 2.0, "fraction": 1.25}.get(PART, 1.0))
+    arrange({"double": 2.0, "fraction": 1.25, "fraction_old": 1.25}.get(PART, 1.0))
     connect_input()
-    if PART not in ("double", "fraction") and not PART.endswith("alone"):
+    if PART not in ("double", "fraction", "fraction_old") and not PART.endswith("alone"):
         native_window()
     try:
         ALL[PART]()

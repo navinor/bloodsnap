@@ -30,13 +30,15 @@ const INPUT_SIDE: i32 = 0
 const CONNECT_AND_MAP: u32 = 5
 const CORRUPTED_OR_EMPTY: i32 = 3
 const UNCONNECTED: i32 = 0
+const STREAMING: i32 = 3
 const POINTER_IN_PICTURE: i64 = 2
 const CANCELLED: u64 = 1
 const UNTIL_REVOKED: i64 = 2
 const NEW_FILE: i32 = 0x8_00c1
 
 /// A `spa_pod` that asks for raw video as BGRx: https://docs.pipewire.org/page_spa_pod.html
-const WANTED_FORMAT: [u32; 22] = [80, 15, 0x4_0003, 3, 1, 0, 4, 3, 2, 0, 2, 0, 4, 3, 1, 0, 0x2_0001, 0, 4, 3, 8, 0]
+/// Its last two numbers become the width and the height.
+const WANTED_FORMAT: [u32; 28] = [104, 15, 0x4_0003, 3, 1, 0, 4, 3, 2, 0, 2, 0, 4, 3, 1, 0, 0x2_0001, 0, 4, 3, 8, 0, 0x2_0003, 0, 8, 10, 0, 0]
 
 pub bundle Casting = { Eventful, Pipe, std.sys.Env, std.sys.Fs, std.sys.Process }
 
@@ -47,15 +49,18 @@ pub fn share_screen(area: geo.Rect) -> Cast needs { Casting } fails { os.Failed 
     let library = C.load(c"libpipewire-0.3.so.0", LOAD_NOW)
     if library == 0 { fail os.Failed { what: "Recording on Wayland needs PipeWire. Install libpipewire-0.3", code: 0 } }
     let s = Memory.get()
+    let in_app = has_windows(s)
     for p in s.shown { if p.window != 0 { let _ = X.unmap(s.x.raw, p.window) } }
     let _ = X.sync(s.x.raw, 0)
-    let kept = "${user_folder(.AppData)?}/Bloodsnap/screen ${area.x} ${area.y} ${area.w} ${area.h}"
+    let kept = "${user_folder(.AppData)?}/Bloodsnap/${if in_app { "" } else { "bsnap " }}screen ${area.x} ${area.y} ${area.w} ${area.h}"
     let token = std.sys.Fs.read_text(kept) ?? ""
     let _ = try std.sys.Fs.remove(kept)
-    if token.is_empty() && !has_bar(s) { alert("GNOME records every window, so this recording has no bar. To stop it:\n\n${stop_way()}\n\nOr click the orange button in GNOME's top bar.") }
+    if in_app && token.is_empty() && !has_bar(s) { alert("GNOME records every window, so this recording has no bar. To stop it:\n\n${stop_way()}\n\nOr click the orange button in GNOME's top bar.") }
     if try_share(library, area, kept, token)? is .Some(c) { return shown_again(c) }
-    alert("That is a different screen. The recording needs ${name_of(area)}")
-    if try_share(library, area, kept, "")? is .Some(c) { return shown_again(c) }
+    if in_app {
+        alert("That is a different screen. The recording needs ${name_of(area)}")
+        if try_share(library, area, kept, "")? is .Some(c) { return shown_again(c) }
+    }
     fail os.Failed { what: "Nothing was recorded, because the recording needs ${name_of(area)}", code: 0 }
 }
 
@@ -68,6 +73,12 @@ priv fn stop_way() -> str needs { std.sys.Env, std.sys.Process } {
 pub fn stop_hint() -> str needs { std.sys.Env } {
     let key = std.sys.Env.var(STOP_KEY) ?? ""
     if key.is_empty() { "Click the orange button in GNOME's top bar to stop" } else { "$key to stop" }
+}
+
+/// `bsnap` has none, and must not open any.
+priv fn has_windows(s: State) -> bool {
+    for p in s.shown { if p.window != 0 { return true } }
+    false
 }
 
 priv fn has_bar(s: State) -> bool {
@@ -125,13 +136,13 @@ priv fn try_share(library: u64, area: geo.Rect, kept: str, token: str) -> Option
     let code = result_of(streams)
     let next = text_in(streams, "restore_token")
     Dbus.drop_message(streams)
-    if code == CANCELLED { fail os.Failed { what: "", code: 0 } }
+    if code == CANCELLED { fail os.Failed { what: if has_windows(Memory.get()) { "" } else { "Nobody shared the screen, so nothing was recorded" }, code: 0 } }
     if source.node == 0 { fail os.Failed { what: "GNOME didn't allow the recording", code: 0 } }
     if !is_same_screen(source.area, area, monitor_list(Memory.get().x)) {
         close_bus(c)
         return .None
     }
-    let out = open_stream(library, c, source.node, open_remote(c, session)?)?
+    let out = open_stream(library, c, source.node, open_remote(c, session)?, area)?
     keep_token(kept, next)
     .Some(out)
 }
@@ -161,7 +172,7 @@ pub fn is_same_screen(shared: geo.Rect, wanted: geo.Rect, screens: Vec<geo.Rect>
     geo.Rect { x: shared.x * k, y: shared.y * k, w: shared.w * k, h: shared.h * k } == wanted
 }
 
-priv fn open_stream(library: u64, c: u64, node: u32, fd: i32) -> Cast needs { Casting } fails { os.Failed } {
+priv fn open_stream(library: u64, c: u64, node: u32, fd: i32, area: geo.Rect) -> Cast needs { Casting } fails { os.Failed } {
     let out = Cast { library }
     errdefer close_cast(out)
     let _ = Pipe.r2(part(out, c"pw_init"), 0, 0)
@@ -175,9 +186,12 @@ priv fn open_stream(library: u64, c: u64, node: u32, fd: i32) -> Cast needs { Ca
     if core == 0 { fail os.Failed { what: "PipeWire connection", code: 0 } }
     out.stream = Pipe.stream(part(out, c"pw_stream_new"), core, c"Bloodsnap", 0)
     if out.stream == 0 { fail os.Failed { what: "PipeWire stream", code: 0 } }
-    let format = C.allocate(22, 4)
+    let format = C.allocate(28, 4)
     defer C.free(format)
-    for i in 0u64..22 { std.ffi.MutPtr.from_raw<u32>(format).write_at(i, WANTED_FORMAT[i]) }
+    let fields = std.ffi.MutPtr.from_raw<u32>(format)
+    for i in 0u64..28 { fields.write_at(i, WANTED_FORMAT[i]) }
+    fields.write_at(26, area.w.to_u32())
+    fields.write_at(27, area.h.to_u32())
     let params = C.allocate(1, 8)
     defer C.free(params)
     std.ffi.MutPtr.from_raw<u64>(params).write(format)
@@ -196,7 +210,7 @@ priv fn cast_answer(c: u64, question: u32, ms: i64) -> u64 needs { Bus } fails {
     fail no_portal()
 }
 
-priv fn no_answer() -> os.Failed { os.Failed { what: "GNOME didn't answer the request for a recording", code: 0 } }
+priv fn no_answer() -> os.Failed needs { C } { os.Failed { what: if is_interrupted() { "stopped" } else { "GNOME didn't answer the request for a recording" }, code: 0 } }
 
 priv fn no_portal() -> os.Failed { os.Failed { what: "This desktop has no screen recording portal. Install xdg-desktop-portal-gnome", code: 0 } }
 
@@ -304,11 +318,16 @@ pub fn rows_in(buffer: u64, w: i32, h: i32) -> Option<Rows> needs { std.Unsafe }
 }
 
 /// Whether PipeWire has gone or gave up the stream. A screen on which nothing moves keeps its stream.
-pub fn is_stream_dead(c: Cast) -> bool needs { C, Pipe } {
+pub fn is_stream_dead(c: Cast) -> bool needs { C, Pipe } { stream_state(c) <= UNCONNECTED }
+
+/// Whether GNOME and we agreed on a format. The size is part of it.
+pub fn is_streaming(c: Cast) -> bool needs { C, Pipe } { stream_state(c) == STREAMING }
+
+priv fn stream_state(c: Cast) -> i32 needs { C, Pipe } {
     let _ = Pipe.r1(part(c, c"pw_thread_loop_lock"), c.runner)
     let state = Pipe.state(part(c, c"pw_stream_get_state"), c.stream, 0)
     let _ = Pipe.r1(part(c, c"pw_thread_loop_unlock"), c.runner)
-    state <= UNCONNECTED
+    state
 }
 
 /// GNOME closes the session when the person stops sharing in its top bar.

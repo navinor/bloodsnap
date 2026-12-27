@@ -12,6 +12,8 @@ const MOTION_EVENTS: i64 = 0x40
 const POINTER_TRIES: i32 = 50
 const FOCUS_US: u32 = 300_000
 const SESSION_MS: i64 = 3000
+/// HUP, INT, QUIT and TERM
+const STOP_SIGNALS: u64 = 0x4007
 const LOOKUP_MS: i32 = 3000
 const APP: str = "io.github.navinor.bloodsnap"
 const SHORTCUTS: std.ffi.CStr = c"org.freedesktop.portal.GlobalShortcuts"
@@ -141,10 +143,17 @@ priv fn ask_portal(c: u64, interface: std.ffi.CStr, member: std.ffi.CStr, body: 
     question
 }
 
-/// The portal's result or error, or 0 if none comes within `ms`.
+/// Whether a signal such as `Ctrl+C` waits. Only `bsnap` holds them back, so elsewhere none ever waits.
+priv fn is_interrupted() -> bool needs { C } {
+    let set: [u64; 16] = [0; 16]
+    let _ = C.waiting_signals(mut set)
+    set[0] & STOP_SIGNALS != 0
+}
+
+/// The portal's result or error, or 0 if none comes within `ms` or a signal does.
 priv fn portal_answer(c: u64, question: u32, ms: i64) -> u64 needs { Bus } {
     let until = ticks() + ms * 10_000
-    while ticks() < until && Dbus.read_write(c, 50) != 0 {
+    while ticks() < until && !is_interrupted() && Dbus.read_write(c, 50) != 0 {
         while true {
             let m = Dbus.pop(c)
             if m == 0 { break }
