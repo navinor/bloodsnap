@@ -198,20 +198,20 @@ pub fn microphone_panel(a: App, list: Vec<os.Microphone>) -> ui.Panel {
     let s = a.scale
     let w = ui.px(PANEL_W, s)
     let end = devices_end(list)
-    let h = ui.px(end + 178, s)
+    let h = ui.px(end + 144, s)
     let left = ui.px(20, s)
     let inner_w = w - ui.px(40, s)
     let row_h = ui.px(32, s)
     let wide = geo.Rect { x: ui.px(10, s), y: ui.px(54, s), w: w - ui.px(20, s), h: ui.px(30, s) }
     let buttons: Vec<ui.Button> = [
         ui.Button { action: .Back, rect: geo.Rect { x: ui.px(12, s), y: ui.px(13, s), w: ui.px(32, s), h: row_h } },
+        ui.Button { action: .Listen, rect: geo.Rect { x: w - ui.px(50, s), y: ui.px(13, s), w: ui.px(38, s), h: row_h } },
         ui.Button { action: .Microphone, rect: wide },
     ]
     for i in 0..device_rows(list) {
         buttons.push(ui.Button { action: .Device { index: i }, rect: geo.Rect { x: left, y: ui.px(DEVICES_Y + DEVICE_H * i.to_i32(), s), w: inner_w, h: row_h } })
     }
     buttons.push(ui.Button { action: .Volume, rect: geo.Rect { x: left, y: ui.px(end + 32, s), w: inner_w, h: ui.px(24, s) } })
-    buttons.push(ui.Button { action: .Listen, rect: geo.Rect { y: ui.px(end + 136, s), ..wide } })
     let y = if a.picture == 0 { (a.area.h - h) / 2 } else { ui.px(66, s) }
     ui.Panel { rect: geo.Rect { x: 0, y: 0, w, h }, buttons, column: false }.at((a.area.w - w) / 2, y)
 }

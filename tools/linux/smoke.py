@@ -765,7 +765,7 @@ def microphone():
     running.pop().kill()
     click(750, 340)
     room = RUN / "speakers.wav"
-    click(640, 447)
+    click(849, 95)
     time.sleep(1)
     def listen():
         sh("ffmpeg", "-loglevel", "error", "-y", "-f", "pulse", "-i", "speakers.monitor", "-t", "2", room)
@@ -778,11 +778,11 @@ def microphone():
     time.sleep(1)
     listen()
     check("it goes on after the speakers went away", len(ours) == 1 and ours[0] not in [line.split()[0] for line in text("pactl", "list", "short", "sink-inputs").splitlines()] and only(heard(room), 0, 2), f"{ours} {heard(room)} dB")
-    click(640, 447)
+    click(849, 95)
     time.sleep(0.5)
     listen()
     check("and stops", only(heard(room), 0), f"{heard(room)} dB")
-    click(640, 447)
+    click(849, 95)
     keys("Escape")
     time.sleep(0.5)
     listen()

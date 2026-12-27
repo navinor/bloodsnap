@@ -80,7 +80,8 @@ pub fn icon(a: Action) -> u32 {
         .Crop => 0xe7a8
         .Settings => 0xe713
         .Hdr => 0xe706
-        .SystemSound | .Listen => 0xe767
+        .SystemSound => 0xe767
+        .Listen => 0xe7f6
         .Microphone | .MicrophonePage => 0xe720
         .CopyVideo => 0xe16b
         .CopyGif => 0xe7c4
@@ -125,7 +126,6 @@ pub fn label(a: Action) -> str {
         .CopyShot => "Copy screenshots automatically"
         .AgentCapture => "Let agents capture screen and sound"
         .MicrophonePage => "Microphone"
-        .Listen => "Listen to it (use headphones)"
         .Shortcut { keys, .. } => if keys.key == 0 { "Set in your desktop's settings" } else { settings.shortcut_name(keys) }
         _ => ""
     }
@@ -278,7 +278,7 @@ priv fn button(g: os.Device, b: Button, column: bool, look: Look) needs { os.Dra
             os.Draw.label(g, if active { "Press keys, like ${settings.shortcut_name(EXAMPLE)}" } else { label(b.action) }, r, 13.0 * s, 600, if active { 0x101820 } else { 0xf2f2f2 })?
         }
         .Volume => {}
-        .Hdr | .SystemSound | .Microphone | .Listen | .CopyShot | .AutoCopy | .AgentCapture => {
+        .Hdr | .SystemSound | .Microphone | .CopyShot | .AutoCopy | .AgentCapture => {
             if hover { os.Draw.fill_round(g, r, radius, 0xffffff, 0.06) }
             os.Draw.icon(g, icon(b.action), geo.Rect { w: px(38, s), ..r }, 16.0 * s, 0xdedede)?
             let text = geo.Rect { x: r.x + px(42, s), w: r.w - px(110, s), ..r }

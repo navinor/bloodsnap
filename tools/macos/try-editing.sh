@@ -81,7 +81,7 @@ drive click 730 412
 pop
 sleep 3
 loudest 5-not-played 0 0
-drive click 512 519
+drive click 721 95
 pop
 sleep 3
 loudest 5-played 60 144
@@ -93,7 +93,7 @@ sleep 2
 pop
 sleep 3
 loudest 5-speakers-again 60 144
-drive click 512 519
+drive click 721 95
 sleep 3
 loudest 5-played-no-more 0 0
 drive click 512 412
