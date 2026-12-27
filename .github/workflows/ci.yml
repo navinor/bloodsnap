@@ -6,7 +6,16 @@ on:
     tags: ['v*.*.*']
     paths-ignore: ['**.md', 'docs/**']
   pull_request:
-    paths-ignore: ['**.md', 'docs/**']
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - '.github/ISSUE_TEMPLATE/**'
+      - '.github/workflows/linux.yml'
+      - '.github/workflows/macos.yml'
+      - 'src/linux/**'
+      - 'tools/linux/**'
+      - 'src/macos/**'
+      - 'tools/macos/**'
 
 permissions:
   contents: read
