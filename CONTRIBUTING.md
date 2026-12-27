@@ -240,7 +240,7 @@ Plays a clip with sound in the trim window.
 | `microphones() -> Vec<Microphone>` | Every connected microphone. `id` stays the same after a restart, and `name` is what the system shows people. |
 | `is_asking(i) -> bool` | True while the system asks the person whether we may use the microphone. The default body returns false. |
 | `open_output() -> Output` | The speakers, for sound that plays at once. |
-| `play(mut o, samples)` | Never waits. Drops what would come more than about 150 ms late, so what people hear stays close to the microphone. |
+| `play(mut o, samples) -> bool` | Never waits. Drops what would come more than about 150 ms late, so what people hear stays close to the microphone. Returns false if the speakers are gone, and the caller opens them again. |
 | `close_output(o)` | |
 | `drain(mut i, mut m, origin, keep) -> bool` | Never waits. Takes all sound captured so far. With `keep`, adds it to `m` at `mixer.position(time - origin, next)`, where `next` follows the previous piece. Without `keep`, drops it. Returns false if the device is gone, and the caller opens it again. |
 | `close(i)` | |
@@ -271,7 +271,7 @@ If `open` fails, the recording goes on without that sound.
 #### Events
 
 - `Move`, `Down`, `Up`: the left button and the pointer, relative to the overlay under it, in physical pixels. Keep sending them while the button is held outside the overlay.
-- `Key { code, mods, down }`: `code` is a Windows virtual-key number, on every system. The app uses Esc 27, Tab 9, Enter 13, Space 32, `C` 67, `S` 83 and `Z` 90, and `settings.key_name` has all keys a shortcut can use. `mods` combines `settings.CTRL`, `ALT` and `SHIFT`. On macOS, Command is `CTRL`, Option is `ALT`, and the Control key is `CONTROL`. Shared code shows them as `Cmd+`, `Option+` and `Control+`. Send repeats while a key is held.
+- `Key { code, mods, down }`: `code` is a Windows virtual-key number, on every system. The app uses Esc 27, Tab 9, Enter 13, Space 32, Left 37, Right 39, `C` 67, `S` 83 and `Z` 90, and `settings.key_name` has all keys a shortcut can use. `mods` combines `settings.CTRL`, `ALT` and `SHIFT`. On macOS, Command is `CTRL`, Option is `ALT`, and the Control key is `CONTROL`. Shared code shows them as `Cmd+`, `Option+` and `Control+`. Send repeats while a key is held.
 - `Typed { unit }`: text from the keyboard layout, as a Unicode scalar value. Backspace is 8. It comes after its `Key`.
 - `Shortcut { quick, keys }`: a global shortcut. `quick` is true for `quick_key`. Holding the keys sends it once.
 - `Tray { command }`: a click in the menu. Double-clicking the icon sends `Capture`, except on macOS, where one click opens the menu and no double-click is expected.

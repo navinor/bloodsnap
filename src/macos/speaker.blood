@@ -11,6 +11,10 @@ pub extern service Speaking {
     @objc("initStandardFormatWithSampleRate:channels:") fn init_format(o: Id, rate: f64, channels: u32) -> u64
     @objc("attachNode:") fn attach(o: Id, node: u64)
     @objc("mainMixerNode") fn mixer(o: Id) -> u64
+    @objc("outputNode") fn output(o: Id) -> u64
+    @objc("outputFormatForBus:") fn format_of(o: Id, bus: u64) -> u64
+    @objc("channelCount") fn channel_count(o: Id) -> u32
+    @objc("isRunning") fn is_running(o: Id) -> u8
     @objc("connect:to:format:") fn connect(o: Id, from: u64, to: u64, format: u64)
     @objc("startAndReturnError:") fn start(o: Id, mut error: u64) -> u8
     @objc("stop") fn stop(o: Id)
@@ -26,6 +30,9 @@ pub fn open_output() -> os.Output needs { Streaming, Speaking } fails { os.Faile
     defer Runtime.pool_pop(pool)
     let engine = Sharing.make(Speaking.engine_class()).raw()
     errdefer release(engine)
+    // Without speakers, starting the engine raises an exception.
+    let speakers = Speaking.format_of(id(Speaking.output(id(engine))), 0)
+    if speakers == 0 || Speaking.channel_count(id(speakers)) == 0 { fail os.Failed { what: "speakers", code: 0 } }
     let player = Sharing.make(Speaking.node_class()).raw()
     errdefer release(player)
     let format = Speaking.init_format(Sharing.alloc(Speaking.format_class()), video.RATE.to_f64(), 2)
@@ -38,14 +45,16 @@ pub fn open_output() -> os.Output needs { Streaming, Speaking } fails { os.Faile
     os.Output { macos: Output { engine, player, format } }
 }
 
-pub fn Output.play(mut o: Output, samples: Vec<i16>) needs { Streaming, Speaking, os.Clock } {
+pub fn Output.play(mut o: Output, samples: Vec<i16>) -> bool needs { Streaming, Speaking, os.Clock } {
     let pool = Runtime.pool_push()
     defer Runtime.pool_pop(pool)
+    // The engine stops by itself when the speakers change.
+    if Speaking.is_running(id(o.engine)) == 0 { return false }
     let (lead, n) = o.pace.next(os.Clock.now(), (samples.len() / 2).to_i64())
-    if n <= 0 { return }
+    if n <= 0 { return true }
     let frames = lead + n
     let buffer = Speaking.init_buffer(Sharing.alloc(Speaking.buffer_class()), o.format, frames.to_u32())
-    if buffer == 0 { return }
+    if buffer == 0 { return false }
     Speaking.set_length(id(buffer), frames.to_u32())
     let sides = std.ffi.Ptr.from_raw<u64>(Speaking.channels(id(buffer)))
     for side in 0u64..2 {
@@ -55,6 +64,7 @@ pub fn Output.play(mut o: Output, samples: Vec<i16>) needs { Streaming, Speaking
     }
     Speaking.schedule(id(o.player), buffer, 0)
     release(buffer)
+    true
 }
 
 pub fn Output.close(o: Output) needs { Streaming, Speaking } {

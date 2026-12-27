@@ -484,12 +484,15 @@ pub fn act(mut a: App, action: ui.Action) needs { Running } fails { os.Failed, s
         }
         .Listen => switch_listening(mut a)
         .Shortcut { .. } => if a.desktop_sets_keys { complain(a, os.Desktop.shortcut_help()) } else { a.listening = .Some(action) }
-        .Full => if a.recording {
-            let mon = a.monitor
-            let area = a.area
-            begin_or_request_recording(mut a, .Monitor(mon), area)?
-        } else {
-            take(mut a, a.area)
+        .Full => {
+            close_page(mut a)
+            if a.recording {
+                let mon = a.monitor
+                let area = a.area
+                begin_or_request_recording(mut a, .Monitor(mon), area)?
+            } else {
+                take(mut a, a.area)
+            }
         }
         .Close => close(mut a)
         .Pen | .Highlighter | .Arrow | .Box | .Text | .Blur | .Crop => {

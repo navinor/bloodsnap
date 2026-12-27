@@ -60,7 +60,7 @@ pub fn source_found(c: u64, source: u64, end: i32, list: u64) {
         let from = std.ffi.Ptr.from_raw<u64>(source)
         let to = std.ffi.MutPtr.from_raw<u64>(list)
         to.write_at(1 + n * 2, C.copy_text(from.read()))
-        to.write_at(2 + n * 2, C.copy_text(from.read_at(2)))
+        to.write_at(2 + n * 2, C.copy_text(if from.read_at(2) != 0 { from.read_at(2) } else { from.read() }))
         to.write(n + 1)
     }
 }
@@ -71,13 +71,15 @@ pub fn microphone_list() -> Vec<os.Microphone> needs { Sounding } {
     let s = connect() ?? return out
     let list = C.allocate(1 + SOURCES * 2, 8)
     let question = Pulse.sources(s.context, PulseCallbacks.source(), list)
-    for _ in 0..READY_TRIES {
-        let _ = Pulse.step(s.loop_at, 0, 0)
-        if Pulse.question_state(question) != ASKING { break }
-        let _ = C.sleep(1000)
+    if question != 0 {
+        for _ in 0..READY_TRIES {
+            let _ = Pulse.step(s.loop_at, 0, 0)
+            if Pulse.question_state(question) != ASKING { break }
+            let _ = C.sleep(1000)
+        }
+        Pulse.cancel(question)
+        Pulse.drop_question(question)
     }
-    Pulse.cancel(question)
-    Pulse.drop_question(question)
     close_sound(s)
     let at = std.ffi.Ptr.from_raw<u64>(list)
     for i in 0..at.read() {
@@ -155,9 +157,9 @@ pub fn speak(ahead: u32, before: u32) -> Stream needs { Sounding } fails { os.Fa
     s
 }
 
-pub fn play_now(s: Stream, samples: Vec<i16>) needs { Sounding } {
+pub fn play_now(s: Stream, samples: Vec<i16>) -> bool needs { Sounding } {
     while Pulse.step(s.loop_at, 0, 0) > 0 {}
-    if Pulse.stream_state(s.stream) != STREAM_READY { return }
+    if Pulse.stream_state(s.stream) != STREAM_READY { return false }
     let n = std.num.min(Pulse.room(s.stream) / 4 * 2, samples.len())
     let bytes: Vec<u8> = []
     for i in 0..n {
@@ -166,6 +168,7 @@ pub fn play_now(s: Stream, samples: Vec<i16>) needs { Sounding } {
         bytes.push((v >> 8 & 0xff).to_u8())
     }
     if n > 0 { let _ = Pulse.write(s.stream, bytes, n * 2, 0, 0, 0) }
+    true
 }
 
 pub fn close_sound(s: Stream) needs { Sounding } {

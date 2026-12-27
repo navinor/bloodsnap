@@ -219,7 +219,7 @@ pub layer os.Audio.Linux: os.Audio needs { Sounding } {
     fn open(from: os.Ear) -> os.Input fails { os.Failed } { os.Input { linux: listen(from)? } }
     fn microphones() -> Vec<os.Microphone> { microphone_list() }
     fn open_output() -> os.Output fails { os.Failed } { os.Output { linux: speak(LIVE_AHEAD, LIVE_BEFORE)? } }
-    fn play(mut o: os.Output, samples: Vec<i16>) { play_now(o.linux, samples) }
+    fn play(mut o: os.Output, samples: Vec<i16>) -> bool { play_now(o.linux, samples) }
     fn close_output(o: os.Output) { close_sound(o.linux) }
     fn drain(mut i: os.Input, mut m: mixer.Mixer, origin: i64, keep: bool) -> bool { drain_sound(mut i.linux, mut m, origin, keep) }
     fn close(i: os.Input) { close_sound(i.linux) }

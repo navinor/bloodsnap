@@ -423,9 +423,9 @@ pub layer os.Audio.MacOs: os.Audio needs { Streaming, Session, Speaking, os.Cloc
     fn open(from: os.Ear) -> os.Input fails { os.Failed } { open_input(from)? }
     fn microphones() -> Vec<os.Microphone> { microphone_list() }
     fn open_output() -> os.Output fails { os.Failed } { open_output()? }
-    fn play(mut o: os.Output, samples: Vec<i16>) { o.macos.play(samples) }
+    fn play(mut o: os.Output, samples: Vec<i16>) -> bool { o.macos.play(samples) }
     fn close_output(o: os.Output) { o.macos.close() }
-    fn is_asking(i: os.Input) -> bool { i.macos.question is .Some(r) && !r.has_answer() }
+    fn is_asking(i: os.Input) -> bool { i.macos.question.is_some() }
 
     // After an answer the shared code opens the input again: with Allow that works, and without it the microphone is off.
     fn drain(mut i: os.Input, mut m: mixer.Mixer, origin: i64, keep: bool) -> bool {

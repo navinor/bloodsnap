@@ -19,6 +19,8 @@ const DEVICES: u64 = 10
 const DEVICE_H: i32 = 36
 const HEAR_EVERY: u32 = 10
 const PAINT_EVERY: i64 = 400_000
+/// Half a second. Sound that comes later than this, such as after the computer slept, is dropped.
+const LONGEST_WAIT: i64 = 24000
 /// The level is in decibels below the loudest possible sound.
 const QUIETEST: f32 = -60.0
 const FALL_A_SECOND: f32 = 40.0
@@ -33,8 +35,8 @@ pub fn open_page(mut a: App) needs { Running } {
 }
 
 pub fn close_page(mut a: App) needs { Running } {
-    let .Some(p) = a.page.take() else { return }
     a.focus = .None
+    let .Some(p) = a.page.take() else { return }
     a.sliding = false
     if p.input is .Some(i) { os.Audio.close(i) }
     if p.speakers is .Some(o) { os.Audio.close_output(o) }
@@ -68,6 +70,7 @@ pub fn switch_listening(mut a: App) needs { Running } {
 pub fn page_tick(mut a: App) -> u32 needs { Running } {
     let .Some(held) = a.page.take() else { return 0 }
     let p = held
+    p.sound.base = std.num.max(p.sound.base, (os.Clock.now() - p.opened) * 48 / 10_000 - LONGEST_WAIT)
     if p.input is .Some(i) {
         let input = i
         p.sound.gain = a.settings.microphone_volume.to_f32() / 100.0
@@ -86,8 +89,10 @@ pub fn page_tick(mut a: App) -> u32 needs { Running } {
     let samples = p.sound.take(p.sound.base + (p.sound.sum.len() / 2).to_i64())
     if p.speakers is .Some(o) {
         let out = o
-        os.Audio.play(mut out, samples)
-        p.speakers = .Some(out)
+        p.speakers = if os.Audio.play(mut out, samples) { .Some(out) } else {
+            os.Audio.close_output(out)
+            (try os.Audio.open_output()).ok()
+        }
     }
     let peak: i32 = 0
     for v in samples { peak = std.num.max(peak, v.to_i32().abs()) }

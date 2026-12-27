@@ -197,8 +197,8 @@ pub service Audio {
     /// True while the system asks the person whether we may use the microphone.
     fn is_asking(i: Input) -> bool { false }
     fn open_output() -> Output fails { Failed }
-    /// Never waits. Sound that would come too late is dropped.
-    fn play(mut o: Output, samples: Vec<i16>)
+    /// Never waits. Sound that would come too late is dropped. False if the speakers are gone.
+    fn play(mut o: Output, samples: Vec<i16>) -> bool
     fn close_output(o: Output)
     fn drain(mut i: Input, mut m: mixer.Mixer, origin: i64, keep: bool) -> bool
     fn close(i: Input)

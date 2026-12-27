@@ -51,8 +51,8 @@ second later. A GIF has no sound.
   --sound           record what the speakers play, from every app
   --microphone NAME record a microphone, by its name in "bsnap microphones", or "default" for the one
                     that is chosen in Bloodsnap's settings
-  --volume PERCENT  make the microphone louder or quieter, 0 to 200. Without it, bsnap takes the
-                    volume from Bloodsnap's settings
+  --volume PERCENT  make the microphone louder or quieter, 0 to 200. It needs --microphone. Without
+                    it, bsnap takes the volume from Bloodsnap's settings
 
 Options
   -o FILE           where to write. A file that is already there is replaced. Without -o, bsnap picks
@@ -245,16 +245,29 @@ priv fn list_microphones(json: bool) needs { os.Audio, std.sys.Stdio } fails { s
 priv fn heard(r: Request, chosen: settings.Values) -> settings.Values needs { os.Audio } fails { os.Failed } {
     let id = chosen.microphone_id.clone()
     if !r.microphone.is_empty() && r.microphone != "default" {
-        id = ""
-        for m in os.Audio.microphones() { if m.name == r.microphone { id = m.id.clone() } }
-        if id.is_empty() { fail refuse("There is no microphone \"${r.microphone}\". \"bsnap microphones\" lists them") }
+        let same = [m.id.clone() for m in os.Audio.microphones() if m.name == r.microphone]
+        if same.is_empty() { fail refuse("There is no microphone \"${r.microphone}\". \"bsnap microphones\" lists them") }
+        if same.len() > 1 { fail refuse("${same.len()} microphones are called \"${r.microphone}\". Choose one in Bloodsnap's settings, and use --microphone default") }
+        id = same[0].clone()
     }
     settings.Values { system_sound: r.sound, microphone: !r.microphone.is_empty(), microphone_id: id, microphone_volume: r.volume ?? chosen.microphone_volume }
 }
 
+/// Why a sound that the command asks for is missing, or an empty text.
+priv fn missing_sound(f: record.Recorder, r: Request) -> str {
+    if r.sound && f.system.is_none() { return "There is no sound output to record. Leave out --sound to record without it" }
+    if !r.microphone.is_empty() && f.microphone.is_none() { return "That microphone gives no sound. Check that it is connected, and that the system lets the app that runs bsnap use it" }
+    ""
+}
+
+priv fn need_sound(f: record.Recorder, r: Request) fails { os.Failed } {
+    let why = missing_sound(f, r)
+    if !why.is_empty() { fail refuse(why) }
+}
+
 /// Someone who asks for sound must not get a silent file.
 priv fn wait_for_sound(mut f: record.Recorder, g: os.Device, r: Request, w: std.sys.SignalWatcher) needs { app.Running, std.sys.Signals } fails { os.Failed } {
-    if r.sound && f.system.is_none() { fail refuse("There is no sound output to record. Leave out --sound to record without it") }
+    if !r.sound && r.microphone.is_empty() { return }
     let started = os.Clock.now()
     while f.microphone is .Some(i) && os.Audio.is_asking(i) {
         go_on(w)?
@@ -262,7 +275,7 @@ priv fn wait_for_sound(mut f: record.Recorder, g: os.Device, r: Request, w: std.
         f.warmup(g)?
         os.Desktop.wait(50)
     }
-    if !r.sound && r.microphone.is_empty() { return }
+    need_sound(f, r)?
     // The first moments of a new sound stream come in uneven pieces.
     let opened = os.Clock.now()
     while os.Clock.now() - opened < SOUND_SETTLES {
@@ -270,7 +283,7 @@ priv fn wait_for_sound(mut f: record.Recorder, g: os.Device, r: Request, w: std.
         f.warmup(g)?
         os.Desktop.wait(5)
     }
-    if !r.microphone.is_empty() && f.microphone.is_none() { fail refuse("That microphone gives no sound. Check that it is connected, and that the system lets the app that runs bsnap use it") }
+    need_sound(f, r)?
 }
 
 @derive(Copy)
@@ -397,6 +410,7 @@ priv fn make_film(r: Request) needs { app.Running, std.sys.Signals, std.sys.Stdi
     }
     if filmed.is_err() { f.abandon() }
     os.pass(filmed)?
+    if !missing_sound(f, r).is_empty() { std.sys.Stdio.eprintln("bsnap: Part of the sound is missing, because the speakers or the microphone went away") }
     let done = f.finish(g)?
     let seconds = (done.frames * 100 / done.fps).to_f64() / 100.0
     if done.frames < r.seconds * done.fps { std.sys.Stdio.eprintln("bsnap: The recording ended after $seconds seconds, because its window or screen is gone or someone stopped it") }
