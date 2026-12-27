@@ -1,0 +1,525 @@
+const fs = require("node:fs");
+const path = require("node:path");
+
+const COMMENT_MARKER = "<!-- bloodsnap-perf-report -->";
+const MAX_COMMENT_CHARS = 60_000;
+const MAX_METRIC_VALUE = 1_000_000_000;
+
+const SUITES = {
+  windows: {
+    workflowName: "CI",
+    artifactName: "perf-windows",
+    fileName: "perf-windows.json",
+    title: "Windows",
+    requiredIds: [
+      "win-bloodsnap-bytes",
+      "win-bsnap-bytes",
+      "win-setup-bytes",
+      "win-zip-bytes",
+      "edit-pointer-move-paints",
+      "x11-paused-snapshots",
+      "win-idle-ram-kb",
+      "win-bsnap-shot-full-ms",
+      "win-bsnap-shot-region-ms",
+    ],
+  },
+  linux: {
+    workflowName: "Linux",
+    artifactName: "perf-linux",
+    fileName: "perf-linux.json",
+    title: "Linux",
+    requiredIds: [
+      "linux-bloodsnap-bytes",
+      "linux-bsnap-bytes",
+      "linux-deb-bytes",
+      "edit-pointer-move-paints",
+      "x11-paused-snapshots",
+      "trim-backdrop-draws",
+      "edit-opaque-image-draws",
+      "edit-opaque-dim-pixels",
+      "mp4-crop-decode-bytes",
+      "linux-edit-4k-paint-us",
+      "linux-trim-4k-paint-us",
+      "linux-mp4-crop-export-ms",
+    ],
+  },
+};
+
+const GROUPS = [
+  { id: "sizes", label: "Binary and package sizes" },
+  { id: "counters", label: "Deterministic work counters" },
+  { id: "runtime", label: "Runtime and timings" },
+];
+
+const ID_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
+const LABEL_RE = /^[A-Za-z0-9][A-Za-z0-9 .,/()_-]{0,79}$/;
+const VALID_GROUPS = new Set(["sizes", "counters", "runtime"]);
+const VALID_UNITS = new Set(["bytes", "kb", "count", "us", "ms"]);
+const VALID_KINDS = new Set(["deterministic", "timed"]);
+
+function coverageMarker(sha, coverage) {
+  return `<!-- bloodsnap-perf-coverage:${sha}:${coverage.windows ? 1 : 0}${coverage.linux ? 1 : 0} -->`;
+}
+
+function parseCoverage(body, sha) {
+  if (!body || !sha) return null;
+  const escaped = sha.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const match = new RegExp(`<!-- bloodsnap-perf-coverage:${escaped}:([01])([01]) -->`).exec(body);
+  if (!match) return null;
+  return { windows: match[1] === "1", linux: match[2] === "1" };
+}
+
+function shouldPreserveExisting(incoming, existing, conclusion) {
+  if (!existing) return false;
+  const incomingCount = Number(incoming.windows) + Number(incoming.linux);
+  const existingCount = Number(existing.windows) + Number(existing.linux);
+  if (incomingCount < existingCount) return true;
+  const drops = (existing.windows && !incoming.windows) || (existing.linux && !incoming.linux);
+  return drops && conclusion !== "success";
+}
+
+function assertExactKeys(obj, expected, label) {
+  if (obj === null || typeof obj !== "object" || Array.isArray(obj)) {
+    throw new Error(`${label} must be an object`);
+  }
+  const actual = Object.keys(obj).sort();
+  const wanted = [...expected].sort();
+  if (actual.length !== wanted.length || actual.some((k, i) => k !== wanted[i])) {
+    throw new Error(`${label} has unexpected keys: ${actual.join(", ")}`);
+  }
+}
+
+function assertSafeMetricInt(val, label) {
+  if (!Number.isSafeInteger(val) || val < 0 || val > MAX_METRIC_VALUE) {
+    throw new Error(`${label} must be an integer in 0..${MAX_METRIC_VALUE}`);
+  }
+}
+
+const SEED_BASELINE_DIR = path.join(__dirname, "baseline-v1.1.0");
+const SEED_BASELINE_LABEL = "v1.1.0";
+
+function validateReport(raw, expectedPlatform, { allowNullObserved = false } = {}) {
+  assertExactKeys(raw, ["schemaVersion", "platform", "metrics"], "report");
+  if (raw.schemaVersion !== 1) {
+    throw new Error(`Unsupported schemaVersion: ${raw.schemaVersion}`);
+  }
+  if (raw.platform !== expectedPlatform) {
+    throw new Error(`Expected platform ${expectedPlatform}, got ${raw.platform}`);
+  }
+  if (!Array.isArray(raw.metrics) || raw.metrics.length === 0 || raw.metrics.length > 50) {
+    throw new Error("report.metrics must be a non-empty array of at most 50 entries");
+  }
+
+  const seen = new Set();
+  const byId = new Map();
+  for (let i = 0; i < raw.metrics.length; i++) {
+    const m = raw.metrics[i];
+    const tag = `metrics[${i}]`;
+    assertExactKeys(m, ["id", "group", "label", "unit", "observed", "ceiling", "kind"], tag);
+    if (typeof m.id !== "string" || !ID_RE.test(m.id)) {
+      throw new Error(`${tag}.id is invalid`);
+    }
+    if (seen.has(m.id)) {
+      throw new Error(`Duplicate metric id: ${m.id}`);
+    }
+    seen.add(m.id);
+    if (!VALID_GROUPS.has(m.group)) throw new Error(`${tag}.group is invalid`);
+    if (typeof m.label !== "string" || !LABEL_RE.test(m.label)) {
+      throw new Error(`${tag}.label is invalid`);
+    }
+    if (!VALID_UNITS.has(m.unit)) throw new Error(`${tag}.unit is invalid`);
+    if (!VALID_KINDS.has(m.kind)) throw new Error(`${tag}.kind is invalid`);
+    if (!(allowNullObserved && m.observed === null)) {
+      assertSafeMetricInt(m.observed, `${tag}.observed`);
+    }
+    if (m.ceiling !== null) {
+      assertSafeMetricInt(m.ceiling, `${tag}.ceiling`);
+    }
+    byId.set(m.id, m);
+  }
+
+  for (const requiredId of SUITES[expectedPlatform].requiredIds) {
+    if (!byId.has(requiredId)) {
+      throw new Error(`Missing required ${expectedPlatform} metric: ${requiredId}`);
+    }
+  }
+  return raw;
+}
+
+function readReportFile(dir, platform, options = {}) {
+  if (!dir) return null;
+  const fullPath = path.join(dir, SUITES[platform].fileName);
+  if (!fs.existsSync(fullPath)) return null;
+  const parsed = JSON.parse(fs.readFileSync(fullPath, "utf8"));
+  return validateReport(parsed, platform, options);
+}
+
+function readSeedBaseline(platform) {
+  return readReportFile(SEED_BASELINE_DIR, platform, { allowNullObserved: true });
+}
+
+function formatValue(val, unit) {
+  if (val === null || val === undefined) return "-";
+  if (unit === "bytes") {
+    if (val >= 1_048_576) return `${(val / 1_048_576).toFixed(2)} MB`;
+    if (val >= 1024) return `${(val / 1024).toFixed(1)} KB`;
+    return `${val} B`;
+  }
+  if (unit === "kb") {
+    if (val >= 1024) return `${(val / 1024).toFixed(2)} MB`;
+    return `${val} KB`;
+  }
+  if (unit === "us") {
+    if (val >= 1000) return `${(val / 1000).toFixed(2)} ms`;
+    return `${val} us`;
+  }
+  if (unit === "ms") return `${val} ms`;
+  return val.toLocaleString("en-US");
+}
+
+function formatDelta(observed, baseline, unit) {
+  if (baseline === null || baseline === undefined) return "n/a";
+  const diff = observed - baseline;
+  if (diff === 0) return "0";
+  const sign = diff > 0 ? "+" : "-";
+  const absFormatted = formatValue(Math.abs(diff), unit);
+  if (baseline === 0) return `${sign}${absFormatted}`;
+  const pct = (diff / baseline) * 100;
+  const pctSign = pct > 0 ? "+" : "";
+  return `${sign}${absFormatted} (${pctSign}${pct.toFixed(1)}%)`;
+}
+
+function evaluateMetric(prMetric, baseMetric) {
+  const { observed, ceiling, kind, unit } = prMetric;
+  if (ceiling !== null && observed > ceiling) {
+    return { level: "fail", text: "OVER BUDGET" };
+  }
+  if (!baseMetric || baseMetric.observed === null || baseMetric.observed === undefined) {
+    return { level: "ok", text: "OK" };
+  }
+  const diff = observed - baseMetric.observed;
+  const ratio = baseMetric.observed > 0 ? diff / baseMetric.observed : diff > 0 ? 1 : 0;
+
+  if (kind === "deterministic") {
+    if (unit === "count" && diff > 0) {
+      return { level: "fail", text: "REGRESSION" };
+    }
+    if (unit === "bytes" && diff > 4096 && ratio > 0.01) {
+      return { level: "fail", text: "REGRESSION" };
+    }
+    if (diff < 0 && (unit === "count" || (Math.abs(diff) > 4096 && ratio <= -0.01))) {
+      return { level: "improved", text: "IMPROVED" };
+    }
+    return { level: "ok", text: "OK" };
+  }
+
+  const minNoise = unit === "ms" ? 5 : unit === "us" ? 500 : unit === "kb" ? 128 : 0;
+  if (diff >= minNoise && ratio > 0.2) {
+    return { level: "warn", text: "SLOWER" };
+  }
+  if (diff <= -minNoise && ratio < -0.15) {
+    return { level: "improved", text: "FASTER" };
+  }
+  return { level: "ok", text: "OK" };
+}
+
+function shortSha(sha) {
+  return sha ? sha.slice(0, 7) : "none";
+}
+
+function renderReport({ prSha, suites }) {
+  const coverage = {
+    windows: Boolean(suites.windows && suites.windows.pr),
+    linux: Boolean(suites.linux && suites.linux.pr),
+  };
+
+  let failCount = 0;
+  let warnCount = 0;
+  let improvedCount = 0;
+  const sections = [];
+
+  for (const platform of ["windows", "linux"]) {
+    const entry = suites[platform];
+    if (!entry || !entry.pr) continue;
+    const suiteMeta = SUITES[platform];
+    const baseById = new Map((entry.baseline ? entry.baseline.metrics : []).map((m) => [m.id, m]));
+    const baseNote = entry.baseline
+      ? entry.baselineLabel
+        ? `\`${entry.baselineLabel}\` seed baseline`
+        : entry.matchesBase
+          ? `base \`${shortSha(entry.baselineSha)}\``
+          : `latest master \`${shortSha(entry.baselineSha)}\` (exact PR base unavailable)`
+      : "no master baseline yet";
+    const baseCol = entry.baselineLabel || "Master";
+
+    const lines = [`### ${suiteMeta.title} (vs ${baseNote})`];
+    for (const group of GROUPS) {
+      const groupMetrics = entry.pr.metrics.filter((m) => m.group === group.id);
+      if (groupMetrics.length === 0) continue;
+      lines.push("");
+      lines.push(`**${group.label}**`);
+      lines.push("");
+      lines.push(`| Metric | ${baseCol} | PR | Delta | Budget | Status |`);
+      lines.push("|---|---:|---:|---:|---:|---|");
+      for (const m of groupMetrics) {
+        const base = baseById.get(m.id) || null;
+        const baseObserved = base ? base.observed : null;
+        const status = evaluateMetric(m, base);
+        if (status.level === "fail") failCount++;
+        else if (status.level === "warn") warnCount++;
+        else if (status.level === "improved") improvedCount++;
+        const budgetText = m.ceiling !== null ? formatValue(m.ceiling, m.unit) : "-";
+        const baseText = baseObserved !== null ? formatValue(baseObserved, m.unit) : "-";
+        const prText = formatValue(m.observed, m.unit);
+        const deltaText = formatDelta(m.observed, baseObserved, m.unit);
+        lines.push(`| \`${m.label}\` | ${baseText} | ${prText} | ${deltaText} | ${budgetText} | ${status.text} |`);
+      }
+    }
+    sections.push(lines.join("\n"));
+  }
+
+  let headline = "All tracked metrics within budget";
+  if (failCount > 0) {
+    headline = `Regression detected (${failCount} over budget or deterministic regression)`;
+  } else if (warnCount > 0) {
+    headline = `Timing warning (${warnCount} timed metric slower by >20%)`;
+  } else if (improvedCount > 0) {
+    headline = `Within budget (${improvedCount} improved)`;
+  }
+
+  const missing = [];
+  if (!coverage.windows) missing.push("Windows");
+  if (!coverage.linux) missing.push("Linux");
+  const coverageLine = missing.length > 0
+    ? `Commit \`${shortSha(prSha)}\`. Pending or skipped: ${missing.join(", ")}.`
+    : `Commit \`${shortSha(prSha)}\`. Windows and Linux suites reported.`;
+
+  const body = [
+    COMMENT_MARKER,
+    coverageMarker(prSha, coverage),
+    `## Bloodsnap Performance Report: ${headline}`,
+    "",
+    coverageLine,
+    "",
+    ...sections,
+    "",
+    "_Deterministic metrics (sizes and work counters) flag regressions directly. Timed metrics run on shared GitHub VMs and warn above +20%._",
+  ].join("\n");
+
+  if (body.length > MAX_COMMENT_CHARS) {
+    return body.slice(0, MAX_COMMENT_CHARS - 24) + "\n\n_(truncated)_";
+  }
+  return body;
+}
+
+async function runHasArtifact(github, owner, repo, runId, artifactName) {
+  const { data } = await github.rest.actions.listWorkflowRunArtifacts({
+    owner,
+    repo,
+    run_id: runId,
+    per_page: 50,
+  });
+  return data.artifacts.some((a) => a.name === artifactName && !a.expired);
+}
+
+async function findWorkflowId(github, owner, repo, workflowName) {
+  const { data } = await github.rest.actions.listRepoWorkflows({ owner, repo, per_page: 50 });
+  const wf = data.workflows.find((w) => w.name === workflowName);
+  return wf ? wf.id : null;
+}
+
+async function findPrRunWithArtifact(github, owner, repo, workflowName, headSha, artifactName, triggeringRun) {
+  if (triggeringRun.name === workflowName) {
+    const has = await runHasArtifact(github, owner, repo, triggeringRun.id, artifactName);
+    return has ? triggeringRun.id : null;
+  }
+  const wfId = await findWorkflowId(github, owner, repo, workflowName);
+  if (!wfId) return null;
+  const { data } = await github.rest.actions.listWorkflowRuns({
+    owner,
+    repo,
+    workflow_id: wfId,
+    event: "pull_request",
+    head_sha: headSha,
+    status: "completed",
+    per_page: 10,
+  });
+  for (const run of data.workflow_runs) {
+    if (await runHasArtifact(github, owner, repo, run.id, artifactName)) {
+      return run.id;
+    }
+  }
+  return null;
+}
+
+async function findBaselineRun(github, owner, repo, workflowName, defaultBranch, baseSha, artifactName) {
+  const wfId = await findWorkflowId(github, owner, repo, workflowName);
+  if (!wfId) return null;
+  const { data } = await github.rest.actions.listWorkflowRuns({
+    owner,
+    repo,
+    workflow_id: wfId,
+    branch: defaultBranch,
+    event: "push",
+    status: "completed",
+    per_page: 25,
+  });
+  const candidates = data.workflow_runs.filter((r) => r.conclusion === "success");
+  const exact = candidates.find((r) => r.head_sha === baseSha);
+  if (exact && (await runHasArtifact(github, owner, repo, exact.id, artifactName))) {
+    return { runId: exact.id, sha: exact.head_sha, matchesBase: true };
+  }
+  for (const run of candidates) {
+    if (await runHasArtifact(github, owner, repo, run.id, artifactName)) {
+      return { runId: run.id, sha: run.head_sha, matchesBase: run.head_sha === baseSha };
+    }
+  }
+  return null;
+}
+
+async function resolvePullRequest(github, owner, repo, workflowRun) {
+  const linked = workflowRun.pull_requests && workflowRun.pull_requests[0];
+  if (linked) {
+    const { data } = await github.rest.pulls.get({ owner, repo, pull_number: linked.number });
+    return data;
+  }
+  const prs = await github.paginate(github.rest.pulls.list, {
+    owner,
+    repo,
+    state: "open",
+    per_page: 100,
+  });
+  return prs.find((p) => p.head && p.head.sha === workflowRun.head_sha) || null;
+}
+
+async function resolve({ github, context, core }) {
+  const { owner, repo } = context.repo;
+  const wfRun = context.payload.workflow_run;
+  const defaultBranch = context.payload.repository.default_branch;
+
+  const pr = await resolvePullRequest(github, owner, repo, wfRun);
+  if (!pr) {
+    core.info(`No open PR found for head SHA ${wfRun.head_sha}; skipping.`);
+    core.setOutput("publish", "false");
+    return;
+  }
+  if (pr.head.sha !== wfRun.head_sha) {
+    core.info(`PR #${pr.number} moved to ${pr.head.sha} (run was ${wfRun.head_sha}); skipping stale run.`);
+    core.setOutput("publish", "false");
+    return;
+  }
+
+  const winPrRunId = await findPrRunWithArtifact(github, owner, repo, SUITES.windows.workflowName, pr.head.sha, SUITES.windows.artifactName, wfRun);
+  const linuxPrRunId = await findPrRunWithArtifact(github, owner, repo, SUITES.linux.workflowName, pr.head.sha, SUITES.linux.artifactName, wfRun);
+
+  if (!winPrRunId && !linuxPrRunId) {
+    core.info("No perf artifacts found for this PR SHA; skipping.");
+    core.setOutput("publish", "false");
+    return;
+  }
+
+  const winBase = winPrRunId
+    ? await findBaselineRun(github, owner, repo, SUITES.windows.workflowName, defaultBranch, pr.base.sha, SUITES.windows.artifactName)
+    : null;
+  const linuxBase = linuxPrRunId
+    ? await findBaselineRun(github, owner, repo, SUITES.linux.workflowName, defaultBranch, pr.base.sha, SUITES.linux.artifactName)
+    : null;
+
+  core.setOutput("publish", "true");
+  core.setOutput("pull_number", String(pr.number));
+  core.setOutput("pr_sha", pr.head.sha);
+  core.setOutput("pr_conclusion", wfRun.conclusion || "");
+
+  core.setOutput("win_pr_run_id", winPrRunId ? String(winPrRunId) : "");
+  core.setOutput("win_base_run_id", winBase ? String(winBase.runId) : "");
+  core.setOutput("win_base_sha", winBase ? winBase.sha : "");
+  core.setOutput("win_base_matches", winBase && winBase.matchesBase ? "true" : "false");
+
+  core.setOutput("linux_pr_run_id", linuxPrRunId ? String(linuxPrRunId) : "");
+  core.setOutput("linux_base_run_id", linuxBase ? String(linuxBase.runId) : "");
+  core.setOutput("linux_base_sha", linuxBase ? linuxBase.sha : "");
+  core.setOutput("linux_base_matches", linuxBase && linuxBase.matchesBase ? "true" : "false");
+}
+
+async function publish({ github, context, core }) {
+  const { owner, repo } = context.repo;
+  const prNumber = Number(process.env.PR_NUMBER);
+  const prSha = process.env.PR_SHA || "";
+  const prConclusion = process.env.PR_CONCLUSION || "";
+
+  const winPr = readReportFile(process.env.WIN_PR_DIR, "windows");
+  const winBaseArtifact = readReportFile(process.env.WIN_BASE_DIR, "windows");
+  const winSeed = winBaseArtifact ? null : readSeedBaseline("windows");
+  const linuxPr = readReportFile(process.env.LINUX_PR_DIR, "linux");
+  const linuxBaseArtifact = readReportFile(process.env.LINUX_BASE_DIR, "linux");
+  const linuxSeed = linuxBaseArtifact ? null : readSeedBaseline("linux");
+
+  if (!winPr && !linuxPr) {
+    core.info("No validated perf reports on disk; skipping comment update.");
+    return;
+  }
+
+  const incomingCoverage = { windows: Boolean(winPr), linux: Boolean(linuxPr) };
+  const comments = await github.paginate(github.rest.issues.listComments, {
+    owner,
+    repo,
+    issue_number: prNumber,
+    per_page: 100,
+  });
+  const existing = comments.find((c) => c.body && c.body.includes(COMMENT_MARKER));
+  if (existing) {
+    const prevCoverage = parseCoverage(existing.body, prSha);
+    if (shouldPreserveExisting(incomingCoverage, prevCoverage, prConclusion)) {
+      core.info("Existing comment for this SHA has broader coverage; preserving it.");
+      return;
+    }
+  }
+
+  const body = renderReport({
+    prSha,
+    suites: {
+      windows: winPr
+        ? {
+            pr: winPr,
+            baseline: winBaseArtifact || winSeed,
+            baselineSha: winBaseArtifact ? process.env.WIN_BASE_SHA || "" : "",
+            baselineLabel: winBaseArtifact ? "" : SEED_BASELINE_LABEL,
+            matchesBase: winBaseArtifact ? process.env.WIN_BASE_MATCHES === "true" : false,
+          }
+        : null,
+      linux: linuxPr
+        ? {
+            pr: linuxPr,
+            baseline: linuxBaseArtifact || linuxSeed,
+            baselineSha: linuxBaseArtifact ? process.env.LINUX_BASE_SHA || "" : "",
+            baselineLabel: linuxBaseArtifact ? "" : SEED_BASELINE_LABEL,
+            matchesBase: linuxBaseArtifact ? process.env.LINUX_BASE_MATCHES === "true" : false,
+          }
+        : null,
+    },
+  });
+
+  if (existing) {
+    await github.rest.issues.updateComment({ owner, repo, comment_id: existing.id, body });
+    core.info(`Updated perf report comment ${existing.id} on PR #${prNumber}`);
+  } else {
+    const { data } = await github.rest.issues.createComment({ owner, repo, issue_number: prNumber, body });
+    core.info(`Created perf report comment ${data.id} on PR #${prNumber}`);
+  }
+}
+
+module.exports = {
+  COMMENT_MARKER,
+  SUITES,
+  coverageMarker,
+  evaluateMetric,
+  formatDelta,
+  formatValue,
+  parseCoverage,
+  publish,
+  readSeedBaseline,
+  renderReport,
+  resolve,
+  shouldPreserveExisting,
+  validateReport,
+};

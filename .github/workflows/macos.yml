@@ -11,26 +11,31 @@ on:
       - '.github/ISSUE_TEMPLATE/**'
       - '.github/workflows/ci.yml'
       - '.github/workflows/linux.yml'
+      - '.github/workflows/perf-report.yml'
       - '.github/workflows/update-blood.yml'
+      - '.github/scripts/**'
       - 'src/win/**'
       - 'tools/*.ps1'
       - 'tools/installer.iss'
       - 'src/linux/**'
       - 'tools/linux/**'
+  schedule:
+    - cron: '0 7 * * *'
   workflow_dispatch:
 
 permissions:
   contents: read
+  pull-requests: read
 
 concurrency:
   group: macos-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  # Accepted PR tradeoff for GitHub's 5-concurrent-macOS-runner limit and macos-15 pool scarcity:
-  # PRs run 3 macOS VMs: full sharded E2E on macOS 26 (core + audio) and a fast smoke shard on macOS 15
-  # (check, unit tests, signing, BlackHole, screenshots, and recording).
-  # Pushes to master and workflow_dispatch run all 4 shards (core + audio on both macOS 15 and macOS 26).
+  # GitHub limits public repos to 5 concurrent macOS VMs, and macos-15 has the longest queue.
+  # Shared-code PRs run 1 macos-26 smoke VM; macOS-touching PRs and pushes to master run
+  # macos-26 (core + audio, 2 VMs). Nightly schedules, workflow_dispatch, and PRs labeled
+  # full-macos run all 4 shards (core + audio on both macos-26 and macos-15).
   plan:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -38,14 +43,43 @@ jobs:
       matrix: ${{ steps.matrix.outputs.value }}
     steps:
       - id: matrix
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-        run: |
-          if [ "$EVENT_NAME" = "pull_request" ]; then
-            echo 'value={"include":[{"os":"macos-26","shard":"core"},{"os":"macos-26","shard":"audio"},{"os":"macos-15","shard":"smoke"}]}' >> "$GITHUB_OUTPUT"
-          else
-            echo 'value={"include":[{"os":"macos-26","shard":"core"},{"os":"macos-26","shard":"audio"},{"os":"macos-15","shard":"core"},{"os":"macos-15","shard":"audio"}]}' >> "$GITHUB_OUTPUT"
-          fi
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
+        with:
+          script: |
+            const full = [
+              { os: "macos-26", shard: "core" },
+              { os: "macos-26", shard: "audio" },
+              { os: "macos-15", shard: "core" },
+              { os: "macos-15", shard: "audio" },
+            ];
+            const macos26 = [
+              { os: "macos-26", shard: "core" },
+              { os: "macos-26", shard: "audio" },
+            ];
+            const smoke = [{ os: "macos-26", shard: "smoke" }];
+
+            let include = macos26;
+            if (context.eventName === "schedule" || context.eventName === "workflow_dispatch") {
+              include = full;
+            } else if (context.eventName === "pull_request") {
+              const pr = context.payload.pull_request;
+              const labels = (pr.labels || []).map((l) => l.name);
+              if (labels.includes("full-macos")) {
+                include = full;
+              } else {
+                const files = await github.paginate(github.rest.pulls.listFiles, {
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  pull_number: pr.number,
+                  per_page: 100,
+                });
+                const touchesMacos = files.some((f) =>
+                  /^(src\/macos\/|tools\/macos\/|\.github\/workflows\/macos\.yml$)/.test(f.filename)
+                );
+                include = touchesMacos ? macos26 : smoke;
+              }
+            }
+            core.setOutput("value", JSON.stringify({ include }));
 
   app:
     name: app (${{ matrix.os }}, ${{ matrix.shard }})
@@ -100,7 +134,7 @@ jobs:
 
       - name: Test
         if: matrix.shard == 'core' || matrix.shard == 'smoke'
-        run: blood test --skip-tag gpu --skip-tag windows --skip-tag linux --skip-tag displays --show-output
+        run: blood test --skip-tag gpu --skip-tag windows --skip-tag linux --skip-tag displays --skip-tag perf --show-output
 
       - name: Save compiled code
         if: matrix.shard == 'core' && github.ref == 'refs/heads/master'
@@ -137,6 +171,9 @@ jobs:
       # Loopback sound devices, so that a played sound comes in as the microphone.
       - name: Add two microphones
         if: ${{ !cancelled() && (matrix.shard == 'audio' || matrix.shard == 'smoke') }}
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
         run: |
           brew install --quiet blackhole-2ch blackhole-16ch
           sudo killall coreaudiod
@@ -228,7 +265,7 @@ jobs:
         run: bash tools/macos/try-permission.sh "$PWD/dist/Bloodsnap.app" "$PWD/out/permission" "$PWD/drive"
 
       - name: Use bsnap, from Terminal too
-        if: ${{ !cancelled() && matrix.shard == 'audio' }}
+        if: ${{ !cancelled() && (matrix.shard == 'audio' || matrix.shard == 'smoke') }}
         run: bash tools/macos/try-bsnap.sh "$PWD/dist/Bloodsnap.app/Contents/MacOS/bloodsnap" "$PWD/out/bsnap" "$PWD/drive"
 
       - name: Look for crashes

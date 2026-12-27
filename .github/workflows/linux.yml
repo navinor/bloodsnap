@@ -100,10 +100,14 @@ jobs:
         run: blood check
 
       - name: Test
-        run: blood test --skip-tag gpu --skip-tag windows --skip-tag macos
+        run: blood test --skip-tag gpu --skip-tag windows --skip-tag macos --skip-tag perf
 
       - name: Package
         run: bash tools/linux/package.sh
+
+      - name: Measure Linux performance
+        if: github.ref_type != 'tag'
+        run: python3 tools/linux/perf.py
 
       - name: Save compiled code
         if: github.ref == 'refs/heads/master'
@@ -111,6 +115,13 @@ jobs:
         with:
           path: ~/blood-store
           key: ${{ steps.store.outputs.cache-primary-key }}
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.ref_type != 'tag'
+        with:
+          name: perf-linux
+          path: perf-out/perf-linux.json
+          retention-days: 30
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

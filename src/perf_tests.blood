@@ -1,0 +1,251 @@
+namespace app
+
+@derive(Copy)
+priv struct PerfCounters { images: i64 = 0, dim_pixels: i64 = 0, snapshots: i64 = 0 }
+
+priv service PerfCount {
+    fn reset()
+    fn add_image()
+    fn add_dim_pixels(n: i64)
+    fn add_snapshot()
+    fn images() -> i64
+    fn dim_pixels() -> i64
+    fn snapshots() -> i64
+}
+
+priv layer PerfCount.Live: PerfCount {
+    let cell: std.sync.Mutex<PerfCounters> = std.sync.Mutex.new(PerfCounters {})
+    fn reset() { cell.with { mut c => c = PerfCounters {} } }
+    fn add_image() { cell.with { mut c => c.images += 1 } }
+    fn add_dim_pixels(n: i64) { cell.with { mut c => c.dim_pixels += n } }
+    fn add_snapshot() { cell.with { mut c => c.snapshots += 1 } }
+    fn images() -> i64 { cell.with { mut c => c.images } }
+    fn dim_pixels() -> i64 { cell.with { mut c => c.dim_pixels } }
+    fn snapshots() -> i64 { cell.with { mut c => c.snapshots } }
+}
+
+priv layer os.Draw.PerfCount: os.Draw needs { PerfCount } {
+    fn clear(g: os.Device, c: u32, a: f32) { }
+    fn fill(g: os.Device, r: geo.Rect, c: u32, a: f32) {
+        if c == DIM { PerfCount.add_dim_pixels(r.w.to_i64() * r.h.to_i64()) }
+    }
+    fn outline(g: os.Device, r: geo.Rect, radius: f32, w: f32, c: u32, a: f32) { }
+    fn fill_round(g: os.Device, r: geo.Rect, radius: f32, c: u32, a: f32) { }
+    fn dot(g: os.Device, p: draw.PointF, radius: f32, c: u32, a: f32) { }
+    fn ring(g: os.Device, p: draw.PointF, radius: f32, w: f32, c: u32, a: f32) { }
+    fn line(g: os.Device, a: draw.PointF, b: draw.PointF, w: f32, c: u32, alpha: f32) { }
+    fn curve(g: os.Device, points: Vec<geo.Point>, w: f32, c: u32, a: f32) fails { os.Failed } { }
+    fn image(g: os.Device, picture: u64, to: draw.RectF, from: draw.RectF, smooth: bool) { PerfCount.add_image() }
+    fn blur(g: os.Device, picture: u64, r: geo.Rect, sigma: f32) fails { os.Failed } { }
+    fn place(g: os.Device, scale: f32, x: f32, y: f32) { }
+    fn clip(g: os.Device, r: geo.Rect) { }
+    fn unclip(g: os.Device) { }
+    fn label(g: os.Device, s: str, r: geo.Rect, size: f32, weight: u32, c: u32) fails { os.Failed } { }
+    fn caption(g: os.Device, s: str, r: geo.Rect, size: f32, weight: u32, c: u32) fails { os.Failed } { }
+    fn icon(g: os.Device, code: u32, r: geo.Rect, size: f32, c: u32) fails { os.Failed } { }
+    fn note(g: os.Device, s: str, at: geo.Point, size: f32, c: u32) fails { os.Failed } { }
+    fn measure(g: os.Device, s: str, size: f32, weight: u32) -> draw.PointF fails { os.Failed } { draw.PointF { x: 0.0, y: 0.0 } }
+}
+
+priv layer os.Clock.PerfStub: os.Clock {
+    fn now() -> i64 { 10_000_000 }
+    fn sleep(ms: u32) { }
+}
+
+priv layer os.Gpu.PerfStub: os.Gpu {
+    fn open() -> os.Device fails { os.Failed } { os.Device { accent: 0 } }
+    fn close(g: os.Device) { }
+    fn is_lost(g: os.Device) -> bool { false }
+    fn texture(g: os.Device, w: i32, h: i32) -> u64 fails { os.Failed } { 1 }
+    fn picture(g: os.Device, texture: u64) -> u64 fails { os.Failed } { texture }
+    fn release(handle: u64) { }
+    fn copy(g: os.Device, to: u64, x: i32, y: i32, from: u64, r: geo.Rect) { }
+    fn read(g: os.Device, texture: u64, w: i32, h: i32) -> Vec<u8> fails { os.Failed } { [] }
+    fn begin(g: os.Device, texture: u64) fails { os.Failed } { }
+    fn end(g: os.Device) fails { os.Failed } { }
+}
+
+priv layer os.Screen.PerfCount: os.Screen needs { PerfCount } {
+    fn pointer() -> geo.Point { geo.Point { x: 0, y: 0 } }
+    fn monitor_at(p: geo.Point) -> os.Monitor { os.Monitor { handle: 0, area: geo.Rect { x: 0, y: 0, w: 1920, h: 1080 } } }
+    fn monitors() -> Vec<os.Monitor> { [] }
+    fn still(g: os.Device, monitor: u64, hdr: bool) -> os.Still fails { os.Failed } {
+        os.Still { texture: 1, area: geo.Rect { x: 0, y: 0, w: 1920, h: 1080 } }
+    }
+    fn windows(screen: geo.Rect) -> Vec<windows.Window> { [] }
+    fn window_frame(handle: u64) -> geo.Rect { geo.Rect { x: 0, y: 0, w: 0, h: 0 } }
+    fn title(handle: u64) -> str { "" }
+    fn is_minimized(handle: u64) -> bool { false }
+    fn is_open(handle: u64) -> bool { true }
+    fn start(g: os.Device, source: os.Source, hdr: bool) -> os.Session fails { os.Failed } { os.Session { x11: true, w: 100, h: 100 } }
+    fn pace(s: os.Session, fps: i64) { }
+    fn newest(s: os.Session, g: os.Device, area: geo.Rect) -> Option<u64> fails { os.Failed } {
+        PerfCount.add_snapshot()
+        .None
+    }
+    fn stop(s: os.Session) { }
+}
+
+priv layer os.Video.PerfStub: os.Video {
+    fn create(g: os.Device, path: str, w: i32, h: i32, prefs: settings.Values) -> os.Writer fails { os.Failed } { os.Writer { fps: 60 } }
+    fn write_frame(w: os.Writer, g: os.Device, texture: u64, n: i64) fails { os.Failed } { }
+    fn write_sound(w: os.Writer, samples: Vec<i16>, at: i64) fails { os.Failed } { }
+    fn finish(w: os.Writer) fails { os.Failed } { }
+    fn abandon(w: os.Writer) { }
+    fn open(g: os.Device, path: str) -> os.Reader fails { os.Failed } { os.Reader { w: 1920, h: 1080, length: 0, fps: 60 } }
+    fn seek(r: os.Reader, time: i64) fails { os.Failed } { }
+    fn next_frame(r: os.Reader) -> Option<video.Frame> fails { os.Failed } { .None }
+    fn next_sound(r: os.Reader) -> Option<video.Sound> fails { os.Failed } { .None }
+    fn show(r: os.Reader, f: video.Frame, g: os.Device, texture: u64) fails { os.Failed } { }
+    fn release_frame(f: video.Frame) { }
+    fn close(r: os.Reader) { }
+}
+
+priv layer os.Audio.PerfStub: os.Audio {
+    fn open(from: os.Ear) -> os.Input fails { os.Failed } { os.Input {} }
+    fn microphones() -> Vec<os.Microphone> { [] }
+    fn open_output() -> os.Output fails { os.Failed } { os.Output {} }
+    fn play(mut o: os.Output, samples: Vec<i16>) -> bool { false }
+    fn close_output(o: os.Output) { }
+    fn drain(mut i: os.Input, mut m: mixer.Mixer, origin: i64, keep: bool) -> bool { false }
+    fn close(i: os.Input) { }
+}
+
+priv fn emit_perf(id: str, value: i64) needs { std.sys.Stdio } {
+    let _ = try std.sys.Stdio.write_out(std.bytes.of_str("PERF_METRIC $id $value\n"))
+}
+
+priv fn median_i64(mut xs: Vec<i64>) -> i64 {
+    let n = xs.len()
+    if n == 0 { return 0 }
+    for i in 1u64..n {
+        let key = xs[i]
+        let j = i
+        while j > 0 && xs[j - 1] > key {
+            xs[j] = xs[j - 1]
+            j -= 1
+        }
+        xs[j] = key
+    }
+    xs[n / 2]
+}
+
+@tag("perf")
+test "perf: shared deterministic work counters" {
+    provide { std.sys.Host } {
+        provide { PerfCount.Live } {
+            provide { os.Clock.PerfStub, os.Gpu.PerfStub, os.Draw.PerfCount, os.Screen.PerfCount, os.Video.PerfStub, os.Audio.PerfStub } {
+                let shot = geo.Rect { x: 100, y: 100, w: 400, h: 300 }
+                let a = App { g: os.Device { accent: 0 }, mode: .Edit, shot, panels: [ui.row([.Pen], 1.0)] }
+                let paints: i64 = 0
+                for i in 0i32..24 {
+                    a.dirty = false
+                    track_pointer(mut a, geo.Point { x: 150 + i * 5, y: 200 })
+                    if a.dirty { paints += 1 }
+                }
+                emit_perf("edit-pointer-move-paints", paints)
+                assert paints == 0
+
+                PerfCount.reset()
+                let r = record.Recorder {
+                    session: os.Session { x11: true, w: 100, h: 100 }, source: .Monitor(0),
+                    area: geo.Rect { x: 0, y: 0, w: 100, h: 100 }, writer: os.Writer { fps: 60 },
+                    path: "", latest: 1, frames: 1, clock: record.Clock { origin: 1_000_000 },
+                }
+                r.toggle_pause()
+                for _ in 0..20 { r.step(os.Device { accent: 0 })? }
+                let snaps = PerfCount.snapshots()
+                emit_perf("x11-paused-snapshots", snaps)
+                assert snaps == 0
+            }
+        }
+    }
+}
+
+@tag("perf")
+@tag("linux")
+test "perf: linux paint counters and timings" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { linux.Backend, PerfCount.Live } {
+            let g = os.Gpu.open()?
+            defer os.Gpu.close(g)
+
+            let full_4k = geo.Rect { x: 0, y: 0, w: 3840, h: 2160 }
+            let half_4k = geo.Rect { x: 960, y: 540, w: 1920, h: 1080 }
+            let trim_fit = geo.fit(3840, 2160, geo.Rect { x: 70, y: 28, w: 1780, h: 972 })
+
+            provide { os.Draw.PerfCount } {
+                PerfCount.reset()
+                let edit_app = App { g, mode: .Edit, area: full_4k, bounds: full_4k, shot: half_4k, still: 1, picture: 1 }
+                scene(edit_app, 1.0)?
+                let edit_images = PerfCount.images()
+                let edit_dim_px = PerfCount.dim_pixels()
+                emit_perf("edit-opaque-image-draws", edit_images)
+                emit_perf("edit-opaque-dim-pixels", edit_dim_px)
+                assert edit_images == 1
+                assert edit_dim_px == 6_220_800
+
+                PerfCount.reset()
+                let trim_app = App { g, mode: .Trim, area: geo.Rect { x: 0, y: 0, w: 1920, h: 1080 }, bounds: full_4k, shot: full_4k, picture: 1, fit: trim_fit }
+                scene(trim_app, 1.0)?
+                let trim_images = PerfCount.images()
+                emit_perf("trim-backdrop-draws", trim_images)
+                assert trim_images == 1
+            }
+
+            let crop_shot = geo.Rect { x: 11, y: 13, w: 640, h: 360 }
+            let source_reader = os.Reader { linux: 1, w: 1920, h: 1080, fps: 60, length: 0 }
+            let cropped = if clip.can_crop(1920, 1080, crop_shot, []) { os.Video.crop(source_reader, crop_shot) } else { source_reader }
+            let decode_bytes = cropped.w.to_i64() * cropped.h.to_i64() * 4
+            emit_perf("mp4-crop-decode-bytes", decode_bytes)
+            assert decode_bytes == 921_600
+
+            let still_4k = os.Gpu.texture(g, 3840, 2160)?
+            defer os.Gpu.release(still_4k)
+            let pic_4k = os.Gpu.picture(g, still_4k)?
+            defer os.Gpu.release(pic_4k)
+            let target_4k = linux.new_image(3840, 2160, linux.ARGB)?
+            defer os.Gpu.release(target_4k)
+            let edit_live = App { g, mode: .Edit, area: full_4k, bounds: full_4k, shot: half_4k, still: still_4k, picture: pic_4k }
+            let edit_us: Vec<i64> = []
+            for i in 0..17 {
+                let t0 = os.Clock.now()
+                os.Gpu.begin(g, target_4k)?
+                scene(edit_live, 1.0)?
+                os.Gpu.end(g)?
+                let t1 = os.Clock.now()
+                if i >= 2 { edit_us.push((t1 - t0) / 10) }
+            }
+            emit_perf("linux-edit-4k-paint-us", median_i64(mut edit_us))
+
+            let target_1080 = linux.new_image(1920, 1080, linux.ARGB)?
+            defer os.Gpu.release(target_1080)
+            let trim_live = App { g, mode: .Trim, area: geo.Rect { x: 0, y: 0, w: 1920, h: 1080 }, bounds: full_4k, shot: full_4k, picture: pic_4k, fit: trim_fit }
+            let trim_us: Vec<i64> = []
+            for i in 0..17 {
+                let t0 = os.Clock.now()
+                os.Gpu.begin(g, target_1080)?
+                scene(trim_live, 1.0)?
+                os.Gpu.end(g)?
+                let t1 = os.Clock.now()
+                if i >= 2 { trim_us.push((t1 - t0) / 10) }
+            }
+            emit_perf("linux-trim-4k-paint-us", median_i64(mut trim_us))
+
+            let dir = std.r#test.TempDir.with_prefix("bloodsnap-perf")?
+            defer std.r#test.TempDir.close_quiet(move dir)
+            let from = "${dir.path()}/in.mp4"
+            write_video(g, from, 1920, 1080, 30, 60)?
+            let export_ms: Vec<i64> = []
+            for i in 0..3 {
+                let to = "${dir.path()}/out-$i.mp4"
+                let t0 = os.Clock.now()
+                let job = clip.begin_export_configured(g, from, to, clip.Range { start: 0, end: 30, count: 30 }, crop_shot, settings.Values {}, [])?
+                while !job.step(g, 1.0)? {}
+                let t1 = os.Clock.now()
+                export_ms.push((t1 - t0) / 10_000)
+            }
+            emit_perf("linux-mp4-crop-export-ms", median_i64(mut export_ms))
+        }
+    }
+}
