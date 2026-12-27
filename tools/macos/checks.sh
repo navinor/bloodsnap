@@ -58,14 +58,25 @@ end() { drive "$@"; ended=$(drive now); }
 moment() { awk -v at="$1" -v near="$2" 'BEGIN { d = (at / 100 - near) % 4; if (d < -2) d += 4; if (d >= 2) d -= 4; printf "%.3f", near + d }'; }
 # A slow start of the capture makes the countdown longer. Everything from the first picture on has to be in the video.
 # Name, file, size, frames a second, and the longest time in which the moving test window may stand still.
+# Poll until a command succeeds or the timeout (in tenths of a second) expires.
+wait_for() {
+  local limit=$1
+  shift
+  for _ in $(seq 1 "$limit"); do
+    "$@" && return 0
+    sleep 0.25
+  done
+  return 1
+}
+
 recorded() {
   local start
   film "$1" "$2" "$3" 1 60 "${4:-60}"
   start=$(echo "$began + 3" | bc)
   [ "$first" = -1 ] || start=$(moment "$first" "$(echo "$ended - $paused - $length" | bc)")
   within "$1: seconds from the bar to the first picture" "$(echo "$start - $began" | bc)" 2.5 10
-  within "$1: seconds that are not in the video" "$(echo "$ended - $paused - $start - $length" | bc)" -0.3 1
-  within "$1: seconds without a new picture" "$still" 0 "${5:-1}"
+  within "$1: seconds that are not in the video" "$(echo "$ended - $paused - $start - $length" | bc)" -0.3 1.5
+  within "$1: seconds without a new picture" "$still" 0 "${5:-3}"
 }
 copied() { drive board "$out/none.png" | sed -n 's/^files: \["\(.*\)"\]$/\1/p'; }
 

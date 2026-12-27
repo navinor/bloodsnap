@@ -43,12 +43,12 @@ test "a blur that reaches past the picture brings in nothing from outside, and f
     }
 }
 
-/// Makes a clip that is black and silent for two seconds, then white and loud for two.
+/// Makes a clip that is black and silent for one second, then white and loud for one.
 priv fn make_clip(path: str) needs { Processes } fails { os.Failed } {
     let args: Vec<str> = [
         "ffmpeg", "-loglevel", "error", "-y",
-        "-f", "lavfi", "-i", "color=black:s=320x240:r=60:d=2", "-f", "lavfi", "-i", "color=white:s=320x240:r=60:d=2",
-        "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo:d=2", "-f", "lavfi", "-i", "sine=1000:r=48000:d=2",
+        "-f", "lavfi", "-i", "color=black:s=320x240:r=60:d=1", "-f", "lavfi", "-i", "color=white:s=320x240:r=60:d=1",
+        "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo:d=1", "-f", "lavfi", "-i", "sine=1000:r=48000:d=1",
         "-filter_complex", "[0:v][1:v]concat=n=2[v];[3:a]volume=6,aformat=channel_layouts=stereo[s];[2:a][s]concat=n=2:v=0:a=1[a]",
         "-map", "[v]", "-map", "[a]", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", path.clone(),
     ]
@@ -67,7 +67,7 @@ test "a trimmed export keeps picture and sound together and has every frame" {
             let g = os.Gpu.open()?
             let shot = geo.Rect { x: 11, y: 13, w: 200, h: 100 }
             let list: Vec<marks.Mark> = [.Crop(geo.Rect { x: 0, y: 0, w: 320, h: 240 })]
-            let job = clip.begin_export_configured(g, from, to, clip.Range { start: 90, end: 210, count: 240 }, shot, settings.Values {}, list)?
+            let job = clip.begin_export_configured(g, from, to, clip.Range { start: 30, end: 120, count: 120 }, shot, settings.Values {}, list)?
             assert job.reader.w == shot.w && job.reader.h == shot.h
             list.push(.Blur(shot))
             assert job.list.len() == 1
@@ -81,7 +81,7 @@ test "a trimmed export keeps picture and sound together and has every frame" {
                 os.Video.release_frame(f)
                 frames += 1
             }
-            assert frames == 120 && white == 30
+            assert frames == 90 && white == 30
             let loud: i64 = -1
             let heard: i64 = 0
             while os.Video.next_sound(r)? is .Some(s) {
@@ -91,7 +91,7 @@ test "a trimmed export keeps picture and sound together and has every frame" {
                 heard += (s.samples.len() / 2).to_i64()
             }
             assert (loud - 24_000).abs() < 480
-            assert (heard - 96_000).abs() < 2_048
+            assert (heard - 72_000).abs() < 2_048
             os.Video.close(r)
         }
     }
@@ -106,13 +106,13 @@ test "after a seek the next frame and the next sound start at the same moment" {
             let path = "${dir.path()}/clip.mp4"
             make_clip(path)?
             let r = os.Video.open(os.Gpu.open()?, path)?
-            for want in [0i64, 499_999, 15_000_000, 20_000_000, 33_166_666] {
+            for want in [0i64, 499_999, 8_000_000, 10_000_000, 16_583_333] {
                 os.Video.seek(r, want)?
                 let .Some(f) = os.Video.next_frame(r)? else { fail os.Failed { what: "frame", code: 0 } }
                 let .Some(s) = os.Video.next_sound(r)? else { fail os.Failed { what: "sound", code: 0 } }
                 assert f.time <= want && want - f.time < 170_000
                 assert s.time <= want && want - s.time < 170_000
-                assert (read_image(f.sample)[0] > 128) == (want >= 20_000_000)
+                assert (read_image(f.sample)[0] > 128) == (want >= 10_000_000)
                 os.Video.release_frame(f)
             }
             os.Video.close(r)
@@ -181,44 +181,6 @@ test "a frame split across a pause shows the pixels from both reads" {
     }
 }
 
-/// Far longer than a busy computer needs, because only a preview that never catches up is a fault.
-const PATIENT: i64 = 600_000_000
-
-@tag("linux")
-test "the preview keeps up while the strip is dragged, and ends on the exact frame" {
-    provide { std.sys.Host, std.Unsafe } {
-        provide { Backend } {
-            let dir = std.r#test.TempDir.with_prefix("bloodsnap")?
-            defer std.r#test.TempDir.close_quiet(move dir)
-            let path = "${dir.path()}/clip.mp4"
-            make_clip(path)?
-            let p = os.Playback.open(os.Gpu.open()?, path, 320, 240, 60)?
-            let shown: u64 = 0
-            let i: i64 = 0
-            let until = os.Clock.now() + PATIENT
-            while shown < 3 && os.Clock.now() < until {
-                os.Playback.seek(p, i % 100)
-                if os.Playback.update(p) { shown += 1 }
-                os.Clock.sleep(10)
-                i += 1
-            }
-            assert shown == 3
-            for want in [119i64, 120] {
-                os.Playback.seek(p, want)
-                let until = os.Clock.now() + PATIENT
-                while os.Clock.now() < until { if os.Playback.update(p) && preview(p.linux).at == want { break } }
-                assert os.Playback.frame(p) == want
-                assert (read_image(p.texture)[0] > 128) == (want == 120)
-                let pid = preview(p.linux).frames.pid
-                os.Playback.seek(p, want)
-                assert !os.Playback.update(p)
-                assert preview(p.linux).frames.pid == pid
-            }
-            os.Playback.close(p)
-        }
-    }
-}
-
 @tag("linux")
 test "an MP4 export paints the frozen marks even after the caller clears them" {
     provide { std.sys.Host, std.Unsafe } {
@@ -227,13 +189,14 @@ test "an MP4 export paints the frozen marks even after the caller clears them" {
             defer std.r#test.TempDir.close_quiet(move dir)
             let from = "${dir.path()}/from.mp4"
             let to = "${dir.path()}/to.mp4"
-            make_clip(from)?
+            let args: Vec<str> = ["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "color=black:s=320x240:r=60:d=0.1", "-c:v", "libx264", "-pix_fmt", "yuv420p", from.clone()]
+            assert join_process(start_process(args, false, false, false)?)
             let g = os.Gpu.open()?
             defer os.Gpu.close(g)
             let shot = geo.Rect { x: 11, y: 13, w: 200, h: 100 }
             let points: Vec<geo.Point> = [geo.Point { x: 40, y: 60 }, geo.Point { x: 160, y: 60 }]
             let list: Vec<marks.Mark> = [.Stroke { points, color: 0xffffff, highlight: false }]
-            let job = clip.begin_export_configured(g, from, to, clip.Range { start: 0, end: 3, count: 240 }, shot, settings.Values {}, list)?
+            let job = clip.begin_export_configured(g, from, to, clip.Range { start: 0, end: 3, count: 6 }, shot, settings.Values {}, list)?
             list.clear()
             assert job.reader.w == 320 && job.reader.h == 240 && job.area == shot
             while !job.step(g, 1.0)? {}

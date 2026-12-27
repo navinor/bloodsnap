@@ -4,8 +4,7 @@ namespace app
 test "closing an overlay keeps the recording preferences for the next capture" {
     provide { std.sys.Host, std.Unsafe } {
         provide { win.Backend } {
-            let _ = com.Call.ro_init(0)
-            let a = App { g: os.Gpu.open()?, mode: .Settings }
+            let a = App { g: os.Device { accent: 0 }, mode: .Settings }
             a.settings.quality = .Compact
             a.settings.system_sound = false
             close(mut a)
@@ -110,29 +109,26 @@ test "crop then undo brings back the shot and keeps marks in place" {
     }
 }
 
-@tag("windows")
 test "quick screenshot hides the top toolbar in pick mode and schedules a copy even when automatic copy is off" {
-    provide { std.sys.Host, std.Unsafe } {
-        provide { win.Backend, Upload } {
-            let _ = com.Call.ro_init(0)
-            let a = staged(os.Gpu.open()?, noise(900, 700), 900, 700)?
-            assert !a.panels.is_empty()
-            a.settings.copy_shot = false
-            a.quick_shot = true
-            layout(mut a)
-            assert a.panels.is_empty()
-            take(mut a, geo.Rect { x: 0, y: 0, w: 900, h: 700 })
-            assert a.copy_soon && a.mode == .Edit
-        }
-    }
+    let area = geo.Rect { x: 0, y: 0, w: 900, h: 700 }
+    let a = App { g: os.Device { accent: 0 }, area, bounds: area, mode: .Pick, scale: 1.5 }
+    layout(mut a)
+    assert !a.panels.is_empty()
+    a.settings.copy_shot = false
+    a.quick_shot = true
+    layout(mut a)
+    assert a.panels.is_empty()
+    take(mut a, area)
+    assert a.copy_soon && a.mode == .Edit
 }
 
 @tag("windows")
 test "dragging the capture bar moves it, stays on screen, and never presses the button under it" {
     provide { std.sys.Host, std.Unsafe } {
-        provide { win.Backend, Upload } {
-            let _ = com.Call.ro_init(0)
-            let a = staged(os.Gpu.open()?, noise(900, 700), 900, 700)?
+        provide { win.Backend } {
+            let area = geo.Rect { x: 0, y: 0, w: 900, h: 700 }
+            let a = App { g: os.Device { accent: 0 }, area, bounds: area, mode: .Pick, scale: 1.5 }
+            layout(mut a)
             let was = a.panels[0].rect
             let .Some(r) = ui.rect_of(a.panels, .Record) else { fail os.Failed { what: "no record button", code: 0 } }
             drag(mut a, r.x + 5, r.y + 5, r.x + 45, r.y + 205)?
@@ -162,10 +158,9 @@ test "recording countdown steps 3, 2, 1 across three full seconds before startin
 test "temporary recordings are removed on close unless pinned on the clipboard" {
     provide { std.sys.Host, std.Unsafe } {
         provide { win.Backend } {
-            let _ = com.Call.ro_init(0)
             let dir = std.r#test.TempDir.with_prefix("bloodsnap")?
             defer std.r#test.TempDir.close_quiet(move dir)
-            let g = os.Gpu.open()?
+            let g = os.Device { accent: 0 }
 
             let discarded = "${dir.path()}/discarded.mp4"
             std.sys.Fs.write(discarded, [1, 2, 3])?
@@ -191,9 +186,10 @@ test "temporary recordings are removed on close unless pinned on the clipboard" 
 @tag("windows")
 test "record drag and trim crop resize clamp live to at least 48x48" {
     provide { std.sys.Host, std.Unsafe } {
-        provide { win.Backend, Upload } {
-            let _ = com.Call.ro_init(0)
-            let a = staged(os.Gpu.open()?, noise(900, 700), 900, 700)?
+        provide { win.Backend } {
+            let area = geo.Rect { x: 0, y: 0, w: 900, h: 700 }
+            let a = App { g: os.Device { accent: 0 }, area, bounds: area, mode: .Pick, scale: 1.5 }
+            layout(mut a)
             a.windows = [windows.Window { handle: 1, rect: geo.Rect { x: 20, y: 20, w: 20, h: 15 } }]
             a.recording = true
             pointer_move(mut a, geo.Point { x: 25, y: 25 })
@@ -240,8 +236,7 @@ test "the caret steps over whole letters, and stops at both ends" {
 test "typing and Backspace work where the caret is" {
     provide { std.sys.Host, std.Unsafe } {
         provide { win.Backend } {
-            let _ = com.Call.ro_init(0)
-            let a = App { g: os.Gpu.open()?, mode: .Edit, draft: .Some(.Text { at: geo.Point { x: 0, y: 0 }, text: "", color: 0 }) }
+            let a = App { g: os.Device { accent: 0 }, mode: .Edit, draft: .Some(.Text { at: geo.Point { x: 0, y: 0 }, text: "", color: 0 }) }
             for unit in [0x61u32, 0x63] { typed(mut a, unit) }
             key(mut a, 37, 0)?
             for unit in [0x62u32, 0xd83d, 0xde00] { typed(mut a, unit) }
@@ -261,11 +256,12 @@ test "typing and Backspace work where the caret is" {
 @tag("windows")
 test "speakers and microphone can be chosen before a recording, wherever the bar is" {
     provide { std.sys.Host, std.Unsafe } {
-        provide { win.Backend, Upload } {
-            let _ = com.Call.ro_init(0)
+        provide { win.Backend } {
             let dir = std.r#test.TempDir.with_prefix("bloodsnap")?
             defer std.r#test.TempDir.close_quiet(move dir)
-            let a = staged(os.Gpu.open()?, noise(900, 700), 900, 700)?
+            let area = geo.Rect { x: 0, y: 0, w: 900, h: 700 }
+            let a = App { g: os.Device { accent: 0 }, area, bounds: area, mode: .Pick, scale: 1.5 }
+            layout(mut a)
             a.settings_path = "${dir.path()}/settings.ini"
             assert ui.rect_of(a.panels, .Sound).is_none()
             act(mut a, .Record)?

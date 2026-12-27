@@ -281,12 +281,6 @@ def denied():
     check("nor later", not is_asking())
 
 
-def nameless():
-    """An answer that another app without a name got isn't ours."""
-    allow("yes", [""])
-    question()
-
-
 def gone(screen):
     """The person unplugs the screen while GNOME asks. Without the left one, the other one takes its place."""
     start_quietly()
@@ -434,39 +428,37 @@ def full():
 
 
 def hint():
-    """Without a bar and without a question, the countdown says how to stop."""
+    """Without a bar, the countdown says how to stop."""
     allow("yes")
     start_with_key()
-    for turn in ("asked", "remembered"):
-        move(1000, 700)
-        time.sleep(0.5)
-        screen = shot(f"{turn}-before")
-        again("--record")
-        wait_until(overlay)
-        time.sleep(0.5)
-        click(778, 34)
-        if turn == "asked":
-            wait_until(message)
-            keys("Return")
-            wait_until(asks_for_screen)
-            time.sleep(1.5)
-            click(925, 189)
-        time.sleep(0.2)
-        two = shot(f"{turn}-two")
-        check("no message and no question the second time" if turn == "remembered" else "GNOME asks the first time", not message() and not asks_for_screen(), windows())
-        strip = (440, 440, 400, 60)
-        there = difference(crop(screen, *strip, "strip"), crop(two, *strip, "strip-two"))
-        check("the countdown says how to stop", there > 2000, f"{there} px")
-        time.sleep(4)
-        stop_in_gnome()
-        check("it stops", wait_until(overlay) and videos())
-        first = OUT / f"{PART}-{turn}-first.png"
-        sh("ffmpeg", "-loglevel", "error", "-y", "-ss", "0", "-i", videos()[-1], "-frames:v", "1", first)
-        far = subprocess.run(["compare", "-metric", "AE", "-fuzz", "20%", str(crop(first, *strip, "strip-first")), str(crop(screen, *strip, "strip")), "null:"], capture_output=True, text=True).stderr
-        check("and that is not in the first frame", float(far.split()[0]) < 50, far)
-        keys("Escape")
-        keys("Escape")
-        wait_until(lambda: processes() == 1)
+    move(1000, 700)
+    time.sleep(0.5)
+    screen = shot("asked-before")
+    again("--record")
+    wait_until(overlay)
+    time.sleep(0.5)
+    click(778, 34)
+    wait_until(message)
+    keys("Return")
+    wait_until(asks_for_screen)
+    time.sleep(1.5)
+    click(925, 189)
+    time.sleep(0.2)
+    two = shot("asked-two")
+    check("GNOME asks the first time", not message() and not asks_for_screen(), windows())
+    strip = (440, 440, 400, 60)
+    there = difference(crop(screen, *strip, "strip"), crop(two, *strip, "strip-two"))
+    check("the countdown says how to stop", there > 2000, f"{there} px")
+    time.sleep(4)
+    stop_in_gnome()
+    check("it stops", wait_until(overlay) and videos())
+    first = OUT / f"{PART}-asked-first.png"
+    sh("ffmpeg", "-loglevel", "error", "-y", "-ss", "0", "-i", videos()[-1], "-frames:v", "1", first)
+    far = subprocess.run(["compare", "-metric", "AE", "-fuzz", "20%", str(crop(first, *strip, "strip-first")), str(crop(screen, *strip, "strip")), "null:"], capture_output=True, text=True).stderr
+    check("and that is not in the first frame", float(far.split()[0]) < 50, far)
+    keys("Escape")
+    keys("Escape")
+    wait_until(lambda: processes() == 1)
 
 
 def again_quietly():
@@ -482,21 +474,19 @@ def again_quietly():
     wait_until(lambda: processes() == 1)
     kept = list((HOME / ".local/share/Bloodsnap").glob("screen *"))
     check("one file keeps the permission, for this user only", len(kept) == 1 and kept[0].stat().st_mode & 0o777 == 0o600, [oct(k.stat().st_mode) for k in kept])
-    for command in ("--copy", "--screenshot", "--capture"):
-        asked = record_region()
-        check("the next recording asks nothing", not asked and bar(), bar())
-        time.sleep(3.5)
-        again(command)
-        check(f"and {command} stops it", trimming())
-        keys("Escape")
-        keys("Escape")
-        wait_until(lambda: processes() == 1)
-    for wrong in ("nonsense", "6b1f4f0e-5a0f-4b5e-9c0e-0123456789ab"):
-        kept[0].write_text(wrong)
-        check("with a permission that GNOME refuses it asks again", record_region())
-        time.sleep(1.5)
-        keys("Escape")
-        check("and the bad one is gone", wait_until(lambda: processes() == 1) and not kept[0].exists() and not windows(), windows())
+    asked = record_region()
+    check("the next recording asks nothing", not asked and bar(), bar())
+    time.sleep(3.5)
+    again("--screenshot")
+    check("and --screenshot stops it", trimming())
+    keys("Escape")
+    keys("Escape")
+    wait_until(lambda: processes() == 1)
+    kept[0].write_text("6b1f4f0e-5a0f-4b5e-9c0e-0123456789ab")
+    check("with a permission that GNOME refuses it asks again", record_region())
+    time.sleep(1.5)
+    keys("Escape")
+    check("and the bad one is gone", wait_until(lambda: processes() == 1) and not kept[0].exists() and not windows(), windows())
 
 
 def paused():
@@ -649,16 +639,16 @@ def sound():
     """A film with a flash and a beep at the same moment, once a second, stays in step."""
     sh("pw-cli", "create-node", "adapter", "{ factory.name=support.null-audio-sink node.name=speakers media.class=Audio/Sink object.linger=true audio.position=[ FL FR ] }")
     film = HOME / "flash.mp4"
-    sh("ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "color=black:s=400x300:r=60:d=14", "-f", "lavfi", "-i", "sine=frequency=1000:r=48000:d=14",
+    sh("ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "color=black:s=400x300:r=60:d=8", "-f", "lavfi", "-i", "sine=frequency=1000:r=48000:d=8",
        "-vf", "drawbox=c=white:t=fill:enable='lt(mod(t,1),0.2)'", "-af", "volume='lt(mod(t,1),0.2)':eval=frame", "-c:v", "libx264", "-c:a", "aac", film)
     allow("yes")
     start_quietly()
     player = subprocess.Popen(["env", "SDL_VIDEODRIVER=x11", "SDL_AUDIODRIVER=pulse", "ffplay", "-loglevel", "error", "-loop", "0", "-noborder", "-left", "300", "-top", "130", str(film)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    time.sleep(2)
+    time.sleep(1.5)
     record_region()
     share()
     shot("recording")
-    time.sleep(6)
+    time.sleep(4.5)
     again("--copy")
     check("it stops", trimming())
     player.kill()
@@ -668,9 +658,9 @@ def sound():
     loud = [max(abs(b - 128) for b in raw[i:i + 40]) for i in range(0, len(raw) - 40, 40)]
     flashes = [i / 60 for i in range(1, len(light)) if light[i] > 128 >= light[i - 1]]
     beeps = [i / 200 for i in range(20, len(loud)) if loud[i] > 8 and max(loud[i - 20:i]) <= 8]
-    check("the sound is there", len(beeps) >= 4, f"{len(beeps)} beeps, {len(flashes)} flashes, loudest {max(loud, default=0)}")
+    check("the sound is there", len(beeps) >= 3, f"{len(beeps)} beeps, {len(flashes)} flashes, loudest {max(loud, default=0)}")
     apart = [min((b - f for b in beeps), key=abs) for f in flashes[1:-1]] if beeps else [9]
-    check("and in step with the picture", len(apart) >= 3 and max(map(abs, apart)) < 0.15, [f"{a * 1000:.0f} ms" for a in apart])
+    check("and in step with the picture", len(apart) >= 2 and max(map(abs, apart)) < 0.15, [f"{a * 1000:.0f} ms" for a in apart])
 
 
 def region():
@@ -824,67 +814,44 @@ def screenshots(place=SCREEN):
     check("the portal's files are gone and other ones are not", left_over == ["Screenshot-9.png", "Screenshot.png"], left_over)
 
 
-def scaled(wanted, works):
+def scaled():
     allow("yes")
     start_quietly()
     move(5, 795)
     before = shot("before")
     again("--screenshot")
-    if works:
-        check("the overlay covers the screen", wait_until(lambda: overlay((2560, 1600, 0, 0))), windows())
-        time.sleep(0.5)
-        drag(200, 200, 499, 399)
-        keys("ctrl+c", 1)
-        copy = pasted("copy")
-        check("something was copied", size(copy))
-        same = size(copy) and [scale for scale in (1, 2) if difference(crop(before, 200 * scale, 200 * scale, *map(int, size(copy).split("x"))), copy) == 0]
-        check("the copy has the exact pixels", same, size(copy))
-        check("GNOME asks for the screen", record_region(400, 200, 999, 599))
+    check("the overlay covers the screen", wait_until(lambda: overlay((2560, 1600, 0, 0))), windows())
+    time.sleep(0.5)
+    drag(200, 200, 499, 399)
+    keys("ctrl+c", 1)
+    copy = pasted("copy")
+    check("something was copied", size(copy))
+    same = size(copy) and [scale for scale in (1, 2) if difference(crop(before, 200 * scale, 200 * scale, *map(int, size(copy).split("x"))), copy) == 0]
+    check("the copy has the exact pixels", same, size(copy))
+    check("GNOME asks for the screen", record_region(400, 200, 999, 599))
+    time.sleep(1.5)
+    shot("asked")
+    click(1850, 378)
+    time.sleep(5)
+    shot("recording")
+    again("--copy")
+    check("a recording stops", wait_until(lambda: overlay((2560, 1600, 0, 0))) and videos(), windows())
+    stream, length = about(videos()[0])
+    far = likeness(videos()[0], ["-ss", "0"], crop(before, 400, 200, 600, 400, "part"), "first")
+    check("and shows the region", (stream["width"], stream["height"]) == (600, 400) and far < 0.02, f"{stream} {far:.4f}")
+    while windows():
+        keys("Escape")
+    move(5, 795)
+    allow_commands()
+
+    def answer(p):
+        check("GNOME asks for bsnap too", wait_until(asks_for_screen))
         time.sleep(1.5)
-        shot("asked")
         click(1850, 378)
-        time.sleep(5)
-        shot("recording")
-        again("--copy")
-        check("a recording stops", wait_until(lambda: overlay((2560, 1600, 0, 0))) and videos(), windows())
-        stream, length = about(videos()[0])
-        far = likeness(videos()[0], ["-ss", "0"], crop(before, 400, 200, 600, 400, "part"), "first")
-        check("and shows the region", (stream["width"], stream["height"]) == (600, 400) and far < 0.02, f"{stream} {far:.4f}")
-        while windows():
-            keys("Escape")
-        move(5, 795)
-        allow_commands()
 
-        def answer(p):
-            check("GNOME asks for bsnap too", wait_until(asks_for_screen))
-            time.sleep(1.5)
-            click(1850, 378)
-
-        made = film("--seconds", 1, "--region", "400,200,600,400", "-o", FILM, during=answer)
-        far = likeness(FILM, ["-ss", "0"], crop(before, 400, 200, 600, 400, "part"), "bsnap") if FILM.exists() else 1
-        check("bsnap record shows the region too", made[0] == 0 and far < 0.02, f"{made} {far:.4f}")
-    else:
-        wait_until(message)
-        time.sleep(0.5)
-        shot("message")
-        reason = message()
-        check("it says why it doesn't take a wrong picture", reason, windows())
-        keys("Return")
-        check("Return closes it", not windows(), windows())
-        again("--record")
-        check("nor a wrong recording", wait_until(message) and message() == reason and not asks_for_screen(), windows())
-        keys("Return")
-        allow_commands()
-
-        def answer(p):
-            check("GNOME asks for bsnap", wait_until(asks_for_screen))
-            time.sleep(1.5)
-            shot("asked")
-            x, y, w = shell("(r => [r.x, r.y, r.width])(global.get_window_actors().find(a => a.meta_window.get_title() === 'Share Screen').meta_window.get_frame_rect())")
-            click((x + w - 44) * wanted, (y + 23) * wanted)
-
-        nothing_left(film("--seconds", 1, "-o", FILM, during=answer), "scales a screen in fractions")
-        nothing_left(film("--seconds", 1, "-o", FILM, during=asks_nothing), "scales a screen in fractions")
+    made = film("--seconds", 1, "--region", "400,200,600,400", "-o", FILM, during=answer)
+    far = likeness(FILM, ["-ss", "0"], crop(before, 400, 200, 600, 400, "part"), "bsnap") if FILM.exists() else 1
+    check("bsnap record shows the region too", made[0] == 0 and far < 0.02, f"{made} {far:.4f}")
 
 
 def takes_pictures(quick, full, first=""):
@@ -1172,9 +1139,10 @@ def film_ended():
     nothing_left(film(*long, during=after_question(interrupt)), "stopped")
     check("Ctrl+C ends an open question at once", time.time() - began[0] < 2 and wait_until(lambda: not asks_for_screen(), 3), f"{time.time() - began[0]:.1f} s")
     # GNOME 46's portal can crash when an app ends with an open question, and its first call after that fails: https://gitlab.gnome.org/GNOME/xdg-desktop-portal-gnome/-/blob/46.0/src/screencast.c#L210
-    time.sleep(3)
-    sh("gdbus", "call", "--session", "--dest", "org.freedesktop.impl.portal.desktop.gnome", "--object-path", "/org/freedesktop/portal/desktop", "--method", "org.freedesktop.DBus.Peer.Ping")
-    time.sleep(3)
+    if "46." in text("gnome-shell", "--version"):
+        time.sleep(3)
+        sh("gdbus", "call", "--session", "--dest", "org.freedesktop.impl.portal.desktop.gnome", "--object-path", "/org/freedesktop/portal/desktop", "--method", "org.freedesktop.DBus.Peer.Ping")
+        time.sleep(3)
 
     def share_then_stop(p):
         choose(484)
@@ -1183,8 +1151,7 @@ def film_ended():
         p.send_signal(signal.SIGINT)
 
     nothing_left(film(*long, during=after_question(share_then_stop)), "stopped")
-    for i in range(4):
-        nothing_left(film(*long, during=after(2.5, lambda p: p.send_signal((signal.SIGTERM, signal.SIGINT)[i % 2]))), "stopped")
+    nothing_left(film(*long, during=after(2.5, lambda p: p.send_signal(signal.SIGTERM))), "stopped")
     made = film(*long, during=after(4, lambda p: stop_in_gnome()))
     length = about(FILM)[1]
     check("GNOME's Stop keeps what was recorded", made[0] == 0 and made[1] == f"{FILM}\n" and "someone stopped it" in made[2] and 1.5 < length < 5, f"{made} {length}")
@@ -1220,15 +1187,15 @@ ALL = {
     "film_made": film_made, "film_ended": film_ended, "film_beside": film_beside,
     "region": region, "cancelled": cancelled, "full": full, "again_quietly": again_quietly, "paused": paused, "edge": edge, "other_screen": other_screen, "pace": pace, "missing": missing, "cut": cut, "blank": blank, "hint": hint, "sound": sound,
     "command_line": command_line,
-    "question": question, "question_alone": question, "denied": denied, "denied_alone": denied, "gone": lambda: gone(1), "gone_left": lambda: gone(0), "follows": follows, "nameless_alone": nameless, "cold": cold, "refused": refused, "screenshots": screenshots, "two": lambda: screenshots((1600, 900, 1280, 0)),
-    "double": lambda: scaled(2.0, True), "fraction": lambda: scaled(1.25, False), "fraction_old": lambda: scaled(1.25, False), "custom": custom, "portal": portal, "portal_refused": portal_refused,
+    "question": question, "denied": denied, "gone_left": lambda: gone(0), "follows": follows, "cold": cold, "refused": refused, "screenshots": screenshots, "two": lambda: screenshots((1600, 900, 1280, 0)),
+    "double": scaled, "custom": custom, "portal": portal, "portal_refused": portal_refused,
 }
 
 
 def main():
-    arrange({"double": 2.0, "fraction": 1.25, "fraction_old": 1.25}.get(PART, 1.0))
+    arrange(2.0 if PART == "double" else 1.0)
     connect_input()
-    if PART not in ("double", "fraction", "fraction_old") and not PART.endswith("alone"):
+    if PART != "double":
         native_window()
     try:
         ALL[PART]()

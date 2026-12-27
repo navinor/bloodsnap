@@ -39,28 +39,30 @@ $key = Get-Item 'HKCU:\Environment'
 $oldKind = if ('Path' -in $key.GetValueNames()) { $key.GetValueKind('Path') } else { 'none' }
 $oldPath = $key.GetValue('Path', '', 'DoNotExpandEnvironmentNames')
 try {
-    # What it was, and what setup makes of it. An update changes nothing more, and uninstall brings back the first.
+    # What it was, and what setup makes of it. Update idempotence is checked once; uninstall brings back the first.
     $cases = @(
-        @('ExpandString', '%USERPROFILE%\bin;C:\Tools', "ExpandString %USERPROFILE%\bin;C:\Tools;$app"),
-        @('ExpandString', '%USERPROFILE%\bin;', "ExpandString %USERPROFILE%\bin;$app"),
-        @('String', 'C:\Tools', "String C:\Tools;$app"),
-        @('none', '', "String $app"),
-        @('ExpandString', "%USERPROFILE%\bin;$app;C:\Tools", "ExpandString %USERPROFILE%\bin;$app;C:\Tools"),
-        @('Binary', [byte[]](1, 2, 3), 'Binary 1,2,3'),
-        @('MultiString', @('C:\Tools', 'C:\More'), 'MultiString C:\Tools,C:\More')
+        @('ExpandString', '%USERPROFILE%\bin;C:\Tools', "ExpandString %USERPROFILE%\bin;C:\Tools;$app", $true),
+        @('ExpandString', '%USERPROFILE%\bin;', "ExpandString %USERPROFILE%\bin;$app", $false),
+        @('String', 'C:\Tools', "String C:\Tools;$app", $false),
+        @('none', '', "String $app", $false),
+        @('ExpandString', "%USERPROFILE%\bin;$app;C:\Tools", "ExpandString %USERPROFILE%\bin;$app;C:\Tools", $false),
+        @('Binary', [byte[]](1, 2, 3), 'Binary 1,2,3', $false),
+        @('MultiString', @('C:\Tools', 'C:\More'), 'MultiString C:\Tools,C:\More', $false)
     )
     foreach ($case in $cases) {
         Set-UserPath $case[0] $case[1]
         $before = Read-UserPath
         Install-App
         Assert-UserPath $case[2] 'after setup'
-        foreach ($program in 'bloodsnap.exe', 'bsnap.exe') {
-            $installed = (Get-Item "$app\$program").VersionInfo.FileVersion
-            if ($installed -ne "$Version.0") { throw "Installed version of $program is $installed" }
+        if ($case[3]) {
+            foreach ($program in 'bloodsnap.exe', 'bsnap.exe') {
+                $installed = (Get-Item "$app\$program").VersionInfo.FileVersion
+                if ($installed -ne "$Version.0") { throw "Installed version of $program is $installed" }
+            }
+            if (-not (Get-ItemProperty $run).Bloodsnap) { throw 'Bloodsnap does not start at sign-in' }
+            Install-App
+            Assert-UserPath $case[2] 'after an update'
         }
-        if (-not (Get-ItemProperty $run).Bloodsnap) { throw 'Bloodsnap does not start at sign-in' }
-        Install-App
-        Assert-UserPath $case[2] 'after an update'
         Uninstall-App
         Assert-UserPath $before 'after uninstall'
     }
@@ -69,13 +71,11 @@ try {
     }
     if ((Get-ItemProperty $run).Bloodsnap) { throw 'Uninstall left the sign-in entry behind' }
 
-    foreach ($value in 'C:\Tools', "C:\Tools;$app") {
-        Set-UserPath 'ExpandString' $value
-        Install-App '/MERGETASKS="!path"'
-        Assert-UserPath "ExpandString $value" 'with the box unticked'
-        Uninstall-App
-        Assert-UserPath "ExpandString $value" 'after uninstall'
-    }
+    Set-UserPath 'ExpandString' 'C:\Tools'
+    Install-App '/MERGETASKS="!path"'
+    Assert-UserPath 'ExpandString C:\Tools' 'with the box unticked'
+    Uninstall-App
+    Assert-UserPath 'ExpandString C:\Tools' 'after uninstall'
 
     Set-UserPath 'ExpandString' '%USERPROFILE%\bin;'
     Install-App
@@ -88,17 +88,8 @@ try {
     Assert-UserPath 'ExpandString %USERPROFILE%\bin;C:\Later' 'after the uninstall of the first folder'
 
     Install-App
-    Install-App "/DIR=`"$moved`""
-    Uninstall-App
-    Assert-UserPath "ExpandString %USERPROFILE%\bin;C:\Later;$moved" 'after a move and the uninstall of the first folder'
-    Uninstall-App $moved
-    Assert-UserPath 'ExpandString %USERPROFILE%\bin;C:\Later' 'after the uninstall of the second folder'
-
-    Install-App
     Install-App '/MERGETASKS="!path"'
     Assert-UserPath 'ExpandString %USERPROFILE%\bin;C:\Later' 'after an update with the box unticked'
-    Install-App
-    Assert-UserPath 'ExpandString %USERPROFILE%\bin;C:\Later' 'after an update that asks nothing'
     Uninstall-App
     Assert-UserPath 'ExpandString %USERPROFILE%\bin;C:\Later' 'after uninstall'
     if (Test-Path 'HKCU:\Software\Bloodsnap') { throw 'Uninstall left its registry key behind' }

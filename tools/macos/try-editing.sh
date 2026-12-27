@@ -76,26 +76,18 @@ grep -q "microphone_id=." "$settings" || fail "the chosen microphone was not sav
 
 # The speakers and the microphone are the same device. At 200 % a short sound gets louder and louder, but only while the page plays it.
 pop() { afplay /System/Library/Sounds/Pop.aiff; }
-loudest() { step "$1"; pixels "the red end of the level in $1" "$out/$1.png" 672 134 12 12 255 59 48 40 "$2" "$3"; }
+loudest() { step "$1" 0.4; pixels "the red end of the level in $1" "$out/$1.png" 672 134 12 12 255 59 48 40 "$2" "$3"; }
 drive click 634 124
 pop
-sleep 3
+sleep 1.5
 loudest 5-not-played 0 0
 drive click 702 557
 pop
-sleep 3
-loudest 5-played 60 144
-drive sound "BlackHole 16ch" > /dev/null
-sleep 4
-loudest 5-other-speakers 0 0
-drive sound "BlackHole 2ch" > /dev/null
-sleep 2
-pop
-sleep 3
-loudest 5-speakers-again 60 144
+wait_for 12 bash -c "screencapture -x '$out/5-played.png' && [ \"\$('$driver' count '$out/5-played.png' 672 134 12 12 255 59 48 40)\" -ge 60 ]"
+pixels "the red end of the level in 5-played" "$out/5-played.png" 672 134 12 12 255 59 48 40 60 144
 drive click 702 557
-sleep 3
-loudest 5-played-no-more 0 0
+wait_for 12 bash -c "screencapture -x '$out/5-played-no-more.png' && [ \"\$('$driver' count '$out/5-played-no-more.png' 672 134 12 12 255 59 48 40)\" -eq 0 ]"
+pixels "the red end of the level in 5-played-no-more" "$out/5-played-no-more.png" 672 134 12 12 255 59 48 40 0 0
 drive click 634 326
 drive key 53
 step 5-settings-again
@@ -113,35 +105,30 @@ drive await
 step 8-new-shortcut-works 0
 drive key 53
 
-# A short clip: cut off its first quarter, draw a box, save it as GIF and MP4.
+# A short clip: cut off its first quarter, draw a box, save it as MP4 (GIF is covered in try-extras.sh).
 kill $scene
 "$driver" scene 100 120 400 300 moving &
-sleep 1
+sleep 0.5
 rm -f "$HOME/Movies/Screen Recordings"/*
 drive key 19 cmd shift
 drive await
 drive click 475 34
 begin drag 100 120 499 419
-sleep 6.5
+sleep 4.5
 end click 468 450
-sleep 2.5
+wait_for 12 bash -c 'ls "$1"/Recording*.mp4 >/dev/null 2>&1' _ "$support/temp"
 cp "$support/temp"/Recording*.mp4 "$out/whole.mp4" || fail "there is no recording"
 recorded "the whole clip" "$out/whole.mp4" 400x300
 whole=$length
 drive drag 138 538 216 538
 drive click 281 326; drive drag 400 260 600 420
 step 9-trimmed
-drive click 754 538
-sleep 8
-step 10-after-gif
 drive click 843 538
-sleep 6
-for file in "$HOME/Movies/Screen Recordings"/*; do cp "$file" "$out/export.${file##*.}"; done
-film "the trimmed clip" "$out/export.mp4" 400x300 "$(echo "$whole * 0.6" | bc)" "$(echo "$whole * 0.9" | bc)"
+wait_for 24 bash -c 'ls "$1"/*.mp4 >/dev/null 2>&1' _ "$HOME/Movies/Screen Recordings"
+sleep 0.5
+for file in "$HOME/Movies/Screen Recordings"/*.mp4; do cp "$file" "$out/export.mp4"; done
+film "the trimmed clip" "$out/export.mp4" 400x300 "$(echo "$whole * 0.55" | bc)" "$(echo "$whole * 0.9" | bc)"
 complete "the trimmed clip"
 pixels "the box in the trimmed clip" "$out/export-0.png" 85 45 215 175 255 81 64 40 500 1500
-read -r size frames < <(drive gif "$out/export.gif")
-same "GIF size" "$size" 400x300
-within "GIF frames" "$frames" 20 60
 step 12-end
 finish

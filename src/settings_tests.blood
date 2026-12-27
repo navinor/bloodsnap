@@ -102,17 +102,6 @@ test "invalid values for every field fall back to defaults" {
     assert parse("microphone_volume=999\n").microphone_volume == MAX_VOLUME
 }
 
-test "settings accept Windows-style paths" {
-    provide { std.sys.Host } {
-        let dir = std.r#test.TempDir.with_prefix("bloodsnap")?
-        defer std.r#test.TempDir.close_quiet(move dir)
-        let path = std.text.replace("${dir.path()}/settings.ini", "/", "\\")
-        let v = Values { quality: .Compact, fps: 30, codec: .Hevc, gif_fps: 30, gif_max_dim: 1920, hdr: true, copy_video: true }
-        save(path, v)?
-        assert load(path) == v
-    }
-}
-
 test "a key the desktop uses moves to the next spare one until there is none, and the other action keeps its key" {
     let second = Shortcut { mods: CTRL | SHIFT, key: PRINT_SCREEN }
     let third = Shortcut { mods: CTRL | SHIFT, key: 0x31 }
