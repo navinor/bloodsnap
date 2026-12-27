@@ -23,7 +23,7 @@ pub struct Session { win: capture.Session = capture.Session {}, macos: macos.Cap
 pub struct Writer { win: video.Writer = video.Writer {}, linux: u64 = 0, macos: macos.Writer = macos.Writer {}, fps: i64 }
 
 @derive(Copy)
-pub struct Reader { win: video.Reader = video.Reader {}, linux: u64 = 0, macos: macos.Reader = macos.Reader {}, w: i32, h: i32, length: i64, fps: i64 }
+pub struct Reader { win: video.Reader = video.Reader {}, linux: u64 = 0, linux_crop: Option<geo.Rect> = .None, macos: macos.Reader = macos.Reader {}, w: i32, h: i32, length: i64, fps: i64 }
 
 @derive(Copy)
 pub struct Player { win: player.Player = player.Player {}, linux: u64 = 0, macos: macos.Player = macos.Player {}, texture: u64, w: i32, h: i32 }

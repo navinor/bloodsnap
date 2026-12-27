@@ -20,7 +20,7 @@ pub struct Clip {
 }
 
 @derive(Copy)
-pub struct Job { reader: os.Reader, writer: os.Writer, range: Range, fps: i64 = video.FPS, frame: u64, picture: u64, done: i64 = 0, sound: i64 = 0, sound_over: bool = false }
+pub struct Job { reader: os.Reader, writer: os.Writer, area: geo.Rect, range: Range, fps: i64 = video.FPS, frame: u64, picture: u64, done: i64 = 0, sound: i64 = 0, sound_over: bool = false }
 
 pub bundle Clipping = { os.Gpu, os.Draw, os.Video, os.Playback }
 
@@ -110,7 +110,27 @@ pub fn Clip.progress(c: Clip) -> i64 {
 }
 
 pub fn begin_export_configured(g: os.Device, from: str, to: str, range: Range, shot: geo.Rect, prefs: settings.Values) -> Job needs { Clipping } fails { os.Failed } {
-    let reader = os.Video.open(g, from)?
+    start_export(g, os.Video.open(g, from)?, to, range, shot, prefs)?
+}
+
+pub fn export_reader(r: os.Reader, shot: geo.Rect, list: Vec<marks.Mark>) -> os.Reader {
+    if r.linux == 0 || shot.is_empty() { return r }
+    let full = geo.Rect { x: 0, y: 0, w: r.w, h: r.h }
+    if shot == full || geo.intersect(full, shot) != shot { return r }
+    // Crop history draws nothing. Painted marks can need pixels outside the shot.
+    for m in list {
+        if m is .Crop(_) { continue }
+        return r
+    }
+    os.Reader { w: shot.w, h: shot.h, linux_crop: .Some(shot), ..r }
+}
+
+pub fn begin_export_with_marks(g: os.Device, from: str, to: str, range: Range, shot: geo.Rect, prefs: settings.Values, list: Vec<marks.Mark>) -> Job needs { Clipping } fails { os.Failed } {
+    let reader = export_reader(os.Video.open(g, from)?, shot, list)
+    start_export(g, reader, to, range, shot, prefs)?
+}
+
+priv fn start_export(g: os.Device, reader: os.Reader, to: str, range: Range, shot: geo.Rect, prefs: settings.Values) -> Job needs { Clipping } fails { os.Failed } {
     errdefer os.Video.close(reader)
     let fps = std.num.max(reader.fps, 1)
     os.Video.seek(reader, video.frame_time_at(range.start, fps))?
@@ -119,7 +139,9 @@ pub fn begin_export_configured(g: os.Device, from: str, to: str, range: Range, s
     errdefer os.Video.abandon(writer)
     let frame = os.Gpu.texture(g, reader.w, reader.h)?
     errdefer os.Gpu.release(frame)
-    Job { reader, writer, range, fps, frame, picture: os.Gpu.picture(g, frame)? }
+    // A keyboard export can start mid-drag. Keep the writer and paint area in sync.
+    let area = if reader.linux_crop.is_some() { geo.Rect { x: 0, y: 0, ..shot } } else { shot }
+    Job { reader, writer, area, range, fps, frame, picture: os.Gpu.picture(g, frame)? }
 }
 
 priv fn Job.close(j: Job) needs { Clipping } {
@@ -128,7 +150,7 @@ priv fn Job.close(j: Job) needs { Clipping } {
     os.Video.close(j.reader)
 }
 
-pub fn Job.step(mut j: Job, g: os.Device, shot: geo.Rect, list: Vec<marks.Mark>, unit: f32) -> bool needs { Clipping } fails { os.Failed } {
+pub fn Job.step(mut j: Job, g: os.Device, _shot: geo.Rect, list: Vec<marks.Mark>, unit: f32) -> bool needs { Clipping } fails { os.Failed } {
     let next = os.Video.next_frame(j.reader)?
     let n = if next is .Some(f) { (f.time * j.fps + 5_000_000) / 10_000_000 } else { j.range.end }
     if n >= j.range.end {
@@ -142,9 +164,9 @@ pub fn Job.step(mut j: Job, g: os.Device, shot: geo.Rect, list: Vec<marks.Mark>,
         defer os.Video.release_frame(f)
         if n >= j.range.start {
             os.Video.show(j.reader, f, g, j.frame)?
-            let out = os.Gpu.texture(g, shot.w, shot.h)?
+            let out = os.Gpu.texture(g, j.area.w, j.area.h)?
             defer os.Gpu.release(out)
-            output.paint(g, out, j.picture, shot, list, unit)?
+            output.paint(g, out, j.picture, j.area, list, unit)?
             while j.done <= n - j.range.start {
                 os.Video.write_frame(j.writer, g, out, j.done)?
                 j.done += 1

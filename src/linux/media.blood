@@ -6,7 +6,7 @@ pub struct Encoder { frames: Process, sound: Process, heard: i64 = 0, fps: i64, 
 
 @derive(Copy)
 @repr(C)
-pub struct Decoder { frames: Process = Process {}, sound: Process = Process {}, path: u64, w: i32, h: i32, fps: i64, n: i64 = 0, heard: i64 = 0 }
+pub struct Decoder { frames: Process = Process {}, sound: Process = Process {}, path: u64, fps: i64, n: i64 = 0, heard: i64 = 0 }
 
 pub struct Clip { w: i32, h: i32, fps: i64, length: i64, has_sound: bool }
 
@@ -262,7 +262,7 @@ pub fn probe(path: str) -> Clip needs { Processes } fails { os.Failed } {
 
 pub fn start_decoder(path: str) -> os.Reader needs { Processes } fails { os.Failed } {
     let c = probe(path)?
-    let at = put(Decoder { path: heap_text(path), w: c.w, h: c.h, fps: c.fps, heard: if c.has_sound { 0 } else { -1 } })
+    let at = put(Decoder { path: heap_text(path), fps: c.fps, heard: if c.has_sound { 0 } else { -1 } })
     os.Reader { linux: at, w: c.w, h: c.h, length: c.length, fps: c.fps }
 }
 
@@ -281,8 +281,14 @@ pub fn drop_decoder(at: u64) needs { Processes } {
 /// Starts half a frame early, so rounding never skips the wanted frame, and numbers the frames so `ffmpeg` never repeats one.
 /// Since 7.1 `setpts` forgets the rate and `ffmpeg` assumes 25, so `-r` states it: https://github.com/FFmpeg/FFmpeg/blob/n7.1/libavfilter/setpts.c#L157
 pub fn frames_from(path: str, n: i64, fps: i64) -> Process needs { Processes } fails { os.Failed } {
+    frames_in(path, n, fps, .None)?
+}
+
+priv fn frames_in(path: str, n: i64, fps: i64, crop: Option<geo.Rect>) -> Process needs { Processes } fails { os.Failed } {
+    // Convert first so odd crop origins don't shift subsampled chroma.
+    let crop_filter = if crop is .Some(r) { ",crop=${r.w}:${r.h}:${r.x}:${r.y}" } else { "" }
     let from = std.num.max(n.to_f64() - 0.5, 0.0) / fps.to_f64()
-    start_process(["ffmpeg", "-loglevel", "error", "-ss", "$from", "-i", path.clone(), "-map", "0:v:0", "-vf", "scale=in_color_matrix=bt709:in_range=tv,format=bgr0,setpts=N/$fps/TB", "-r", "$fps", "-f", "rawvideo", "pipe:1"], false, true, false)?
+    start_process(["ffmpeg", "-loglevel", "error", "-ss", "$from", "-i", path.clone(), "-map", "0:v:0", "-vf", "scale=in_color_matrix=bt709:in_range=tv,format=bgr0$crop_filter,setpts=N/$fps/TB", "-r", "$fps", "-f", "rawvideo", "pipe:1"], false, true, false)?
 }
 
 pub fn sound_from(path: str, position: i64) -> Process needs { Processes } fails { os.Failed } {
@@ -300,14 +306,15 @@ pub fn seek_decoder(at: u64, time: i64) needs { Processes } {
     keep_decoder(at, d)
 }
 
-pub fn decode_frame(at: u64) -> Option<video.Frame> needs { Processes, Cairo } fails { os.Failed } {
+pub fn decode_frame(r: os.Reader) -> Option<video.Frame> needs { Processes, Cairo } fails { os.Failed } {
+    let at = r.linux
     let d = decoder(at)
     let fresh = d.frames.pid == 0
-    if fresh { d.frames = frames_from(text_at(d.path), d.n, d.fps)? }
+    if fresh { d.frames = frames_in(text_at(d.path), d.n, d.fps, r.linux_crop)? }
     errdefer if fresh { stop_process(d.frames) }
-    let s = new_image(d.w, d.h, RGB)?
+    let s = new_image(r.w, r.h, RGB)?
     Cairo.flush(s)
-    let size = d.w.to_u64() * d.h.to_u64() * 4
+    let size = r.w.to_u64() * r.h.to_u64() * 4
     let got: u64 = 0
     while got < size {
         let n = C.read_to(d.frames.from, Cairo.data(s) + got, size - got)

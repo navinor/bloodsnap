@@ -65,8 +65,11 @@ test "a trimmed export keeps picture and sound together and has every frame" {
             let to = "${dir.path()}/to.mp4"
             make_clip(from)?
             let g = os.Gpu.open()?
-            let job = clip.begin_export_configured(g, from, to, clip.Range { start: 90, end: 210, count: 240 }, geo.Rect { x: 10, y: 10, w: 200, h: 100 }, settings.Values {})?
-            while !job.step(g, geo.Rect { x: 10, y: 10, w: 200, h: 100 }, [], 1.0)? {}
+            let shot = geo.Rect { x: 11, y: 13, w: 200, h: 100 }
+            let list: Vec<marks.Mark> = [.Crop(geo.Rect { x: 0, y: 0, w: 320, h: 240 })]
+            let job = clip.begin_export_with_marks(g, from, to, clip.Range { start: 90, end: 210, count: 240 }, shot, settings.Values {}, list)?
+            assert job.reader.w == shot.w && job.reader.h == shot.h
+            while !job.step(g, shot, list, 1.0)? {}
             let r = os.Video.open(g, to)?
             assert r.w == 200 && r.h == 100 && r.fps == 60
             let frames: i64 = 0
@@ -145,6 +148,90 @@ test "the preview keeps up while the strip is dragged, and ends on the exact fra
                 assert (read_image(p.texture)[0] > 128) == (want == 120)
             }
             os.Playback.close(p)
+        }
+    }
+}
+
+test "only unpainted in-bounds MP4 crops shrink the Linux reader" {
+    let r = os.Reader { linux: 1, w: 320, h: 240, fps: 60, length: 0 }
+    let full = geo.Rect { x: 0, y: 0, w: 320, h: 240 }
+    let shot = geo.Rect { x: 11, y: 13, w: 200, h: 100 }
+    assert clip.export_reader(r, shot, []).linux_crop.is_some()
+    assert clip.export_reader(r, full, []).linux_crop.is_none()
+    assert clip.export_reader(r, shot.offset(120, 0), []).linux_crop.is_none()
+    assert clip.export_reader(r, shot, [.Blur(shot), .Crop(full)]).linux_crop.is_none()
+}
+
+@tag("linux")
+test "odd crop origins preserve the full decoder's BGR pixels" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { Backend } {
+            let dir = std.r#test.TempDir.with_prefix("bloodsnap")?
+            defer std.r#test.TempDir.close_quiet(move dir)
+            let path = "${dir.path()}/pattern.mp4"
+            let args: Vec<str> = ["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=s=96x64:r=60:d=0.1", "-c:v", "libx264", path.clone()]
+            assert join_process(start_process(args, false, false, false)?)
+            let g = os.Gpu.open()?
+            let full = os.Video.open(g, path)?
+            defer os.Video.close(full)
+            let shot = geo.Rect { x: 11, y: 13, w: 64, h: 32 }
+            let crop = clip.export_reader(os.Video.open(g, path)?, shot, [])
+            defer os.Video.close(crop)
+            for _ in 0..3 {
+                let .Some(a) = os.Video.next_frame(full)? else { fail os.Failed { what: "full frame", code: 0 } }
+                defer os.Video.release_frame(a)
+                let .Some(b) = os.Video.next_frame(crop)? else { fail os.Failed { what: "crop", code: 0 } }
+                defer os.Video.release_frame(b)
+                assert a.time == b.time
+                let pixels = read_image(a.sample)
+                let part = read_image(b.sample)
+                for y in 0u64..32 {
+                    for x in 0u64..64 {
+                        for c in 0u64..3 {
+                            assert part[(y * 64 + x) * 4 + c] == pixels[((y + 13) * 96 + x + 11) * 4 + c]
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@tag("linux")
+test "Ctrl+S during a crop drag keeps the original area through MP4 rendering" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { Backend } {
+            let dir = std.r#test.TempDir.with_prefix("bloodsnap")?
+            defer std.r#test.TempDir.close_quiet(move dir)
+            let path = "${dir.path()}/corners.mp4"
+            let pattern = "color=black:s=320x240:r=60:d=0.1,drawbox=x=10:y=12:w=20:h=20:c=white:t=fill,drawbox=x=152:y=122:w=20:h=20:c=gray:t=fill"
+            let args: Vec<str> = ["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", pattern, "-c:v", "libx264", path.clone()]
+            assert join_process(start_process(args, false, false, false)?)
+            let g = os.Gpu.open()?
+            let player = os.Playback.open(g, path, 320, 240, 60)?
+            defer os.Playback.close(player)
+            let bounds = geo.Rect { x: 0, y: 0, w: 320, h: 240 }
+            let before = geo.Rect { x: 11, y: 13, w: 280, h: 128 }
+            let shot = geo.Rect { w: 160, ..before }
+            let c = clip.Clip { path, player, range: clip.Range { start: 0, end: 6, count: 6 }, strip: 0, strip_picture: 0 }
+            let a = app.App { g, mode: .Trim, bounds, area: geo.Rect { x: 0, y: 0, w: 1280, h: 800 }, shot, before, grip: .Some(.E), down: .Some(geo.Point { x: 290, y: 70 }), clip: .Some(c) }
+            app.key(mut a, 83, settings.CTRL)?
+            // Continue the drag without moving a desktop cursor.
+            a.shot = geo.resize(before, .E, geo.Point { x: 310, y: 70 }, bounds)
+            app.pointer_up(mut a)?
+            assert a.shot.w == 300 && a.marks.len() == 1
+            let .Some(edit) = a.clip.take() else { assert false; return }
+            assert edit.job.is_some()
+            while !edit.export_step(g, a.shot, a.marks, 1.0)? {}
+            let r = os.Video.open(g, a.out)?
+            defer os.Video.close(r)
+            assert r.w == shot.w && r.h == shot.h
+            let .Some(f) = os.Video.next_frame(r)? else { fail os.Failed { what: "export", code: 0 } }
+            defer os.Video.release_frame(f)
+            let pixels = read_image(f.sample)
+            assert red_at(pixels, 160, 12, 12) > 220
+            let gray = red_at(pixels, 160, 152, 120)
+            assert gray > 90 && gray < 165
         }
     }
 }

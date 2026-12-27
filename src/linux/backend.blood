@@ -197,7 +197,7 @@ pub layer os.Video.Linux: os.Video needs { Memory, Processes, Painting, std.sys.
     fn abandon(w: os.Writer) { drop_encoder(w.linux) }
     fn open(g: os.Device, path: str) -> os.Reader fails { os.Failed } { start_decoder(path)? }
     fn seek(r: os.Reader, time: i64) { seek_decoder(r.linux, time) }
-    fn next_frame(r: os.Reader) -> Option<video.Frame> fails { os.Failed } { decode_frame(r.linux)? }
+    fn next_frame(r: os.Reader) -> Option<video.Frame> fails { os.Failed } { decode_frame(r)? }
     fn next_sound(r: os.Reader) -> Option<video.Sound> fails { os.Failed } { decode_sound(r.linux)? }
     fn show(r: os.Reader, f: video.Frame, g: os.Device, texture: u64) { copy_part(texture, 0, 0, f.sample, geo.Rect { x: 0, y: 0, w: r.w, h: r.h }) }
     fn release_frame(f: video.Frame) { Cairo.drop_surface(f.sample) }

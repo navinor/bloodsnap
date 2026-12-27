@@ -284,7 +284,7 @@ priv fn export(mut a: App, temp_only: bool) needs { Running } {
         }
     }
     a.out = out
-    let started = try clip.begin_export_configured(a.g, c.path, a.out, c.range, geo.even(a.shot), a.settings)
+    let started = try clip.begin_export_with_marks(a.g, c.path, a.out, c.range, geo.even(a.shot), a.settings, a.marks)
     if started is .Ok(j) { c.job = .Some(j) } else { a.export_temp = false }
     a.clip = .Some(c)
     layout(mut a)
