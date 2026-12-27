@@ -464,6 +464,8 @@ function renderReport({ prSha, suites }) {
 
   lines.push("");
   lines.push(`_${ICON.improved} improved · ${ICON.same} around the same · ${ICON.regression} regression or over budget_`);
+  lines.push("");
+  lines.push("_Note: Timings run on shared, software-rendered GitHub CI VMs, so absolute numbers are inflated relative to real hardware; use them for regression tracking rather than real-world benchmarks._");
 
   const body = lines.join("\n");
   if (body.length > MAX_COMMENT_CHARS) {

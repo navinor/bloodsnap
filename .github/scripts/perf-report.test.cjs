@@ -142,4 +142,5 @@ test("committed v1.1.0 seed baselines validate across all three platforms", () =
   assert.match(body, /\| \*\*Warm capture latency\*\* \|/);
   assert.match(body, /\| \*\*App binary size\*\* \|/);
   assert.match(body, /\| macOS bloodsnap \| 701\.2 KB \| 701\.2 KB \| 0 \| 〜 \|/);
+  assert.match(body, /shared, software-rendered GitHub CI VMs/);
 });
