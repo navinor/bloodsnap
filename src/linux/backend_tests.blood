@@ -330,21 +330,22 @@ test "Ctrl+S during a crop drag keeps the original area through MP4 rendering" {
             let c = clip.Clip { path, player, range: clip.Range { start: 0, end: 6, count: 6 }, strip: 0, strip_picture: 0 }
             let a = app.App { g, mode: .Trim, bounds, area: geo.Rect { x: 0, y: 0, w: 1280, h: 800 }, shot, before, grip: .Some(.E), down: .Some(geo.Point { x: 290, y: 70 }), clip: .Some(c) }
             app.key(mut a, 83, settings.CTRL)?
-            // Continue the drag without moving a desktop cursor.
+            assert a.shot == before && a.grip.is_none() && a.down.is_none()
+            // Mutate the selection after export starts to verify the job keeps its frozen area.
             a.shot = geo.resize(before, .E, geo.Point { x: 310, y: 70 }, bounds)
             app.pointer_up(mut a)?
-            assert a.shot.w == 300 && a.marks.len() == 1
+            assert a.shot.w == 300 && a.marks.is_empty() && a.history.is_empty()
             let .Some(edit) = a.clip.take() else { assert false; return }
             assert edit.job.is_some()
             while !edit.export_step(g, 1.0)? {}
             let r = os.Video.open(g, a.out)?
             defer os.Video.close(r)
-            assert r.w == shot.w && r.h == shot.h
+            assert r.w == before.w && r.h == before.h
             let .Some(f) = os.Video.next_frame(r)? else { fail os.Failed { what: "export", code: 0 } }
             defer os.Video.release_frame(f)
             let pixels = read_image(f.sample)
-            assert red_at(pixels, 160, 12, 12) > 220
-            let gray = red_at(pixels, 160, 152, 120)
+            assert red_at(pixels, before.w.to_u64(), 12, 12) > 220
+            let gray = red_at(pixels, before.w.to_u64(), 152, 120)
             assert gray > 90 && gray < 165
         }
     }
