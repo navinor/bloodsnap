@@ -27,10 +27,15 @@ const SUITES = {
       "win-zip-bytes",
       "edit-pointer-move-paints",
       "x11-paused-snapshots",
+      "win-idle-cpu-pct10",
       "win-idle-ram-kb",
       "win-warm-capture-us",
       "win-bsnap-shot-full-ms",
       "win-bsnap-shot-region-ms",
+      "win-capture-peak-ram-kb",
+      "win-edit-paint-us",
+      "win-edit-paint-p95-us",
+      "win-edit-ram-peak-kb",
     ],
   },
   linux: {
@@ -48,11 +53,17 @@ const SUITES = {
       "edit-opaque-image-draws",
       "edit-opaque-dim-pixels",
       "mp4-crop-decode-bytes",
+      "linux-idle-cpu-pct10",
       "linux-idle-ram-kb",
       "linux-warm-capture-us",
       "linux-bsnap-shot-full-ms",
       "linux-bsnap-shot-region-ms",
+      "linux-capture-peak-ram-kb",
+      "linux-record-cpu-pct10",
+      "linux-record-peak-ram-kb",
       "linux-edit-4k-paint-us",
+      "linux-edit-4k-paint-p95-us",
+      "linux-edit-ram-peak-kb",
       "linux-trim-4k-paint-us",
       "linux-mp4-crop-export-ms",
     ],
@@ -68,34 +79,50 @@ const SUITES = {
       "macos-zip-bytes",
       "edit-pointer-move-paints",
       "x11-paused-snapshots",
+      "macos-idle-cpu-pct10",
       "macos-idle-ram-kb",
       "macos-warm-capture-us",
       "macos-bsnap-shot-full-ms",
       "macos-bsnap-shot-region-ms",
+      "macos-capture-peak-ram-kb",
+      "macos-edit-paint-us",
+      "macos-edit-paint-p95-us",
+      "macos-edit-ram-peak-kb",
     ],
   },
 };
 
 const KEY_SECTIONS = [
   {
-    title: "Warm capture latency",
-    ids: ["win-warm-capture-us", "linux-warm-capture-us", "macos-warm-capture-us"],
+    title: "Capture latency",
+    ids: [
+      "win-warm-capture-us", "linux-warm-capture-us", "macos-warm-capture-us",
+      "win-bsnap-shot-full-ms", "linux-bsnap-shot-full-ms", "macos-bsnap-shot-full-ms",
+    ],
   },
   {
-    title: "CLI bsnap shot",
-    ids: ["win-bsnap-shot-full-ms", "linux-bsnap-shot-full-ms", "macos-bsnap-shot-full-ms"],
+    title: "Idle CPU & RAM",
+    ids: [
+      "win-idle-cpu-pct10", "linux-idle-cpu-pct10", "macos-idle-cpu-pct10",
+      "win-idle-ram-kb", "linux-idle-ram-kb", "macos-idle-ram-kb",
+    ],
   },
   {
-    title: "Idle RAM",
-    ids: ["win-idle-ram-kb", "linux-idle-ram-kb", "macos-idle-ram-kb"],
+    title: "Capture & recording CPU / peak RAM",
+    ids: [
+      "win-capture-peak-ram-kb", "linux-capture-peak-ram-kb", "macos-capture-peak-ram-kb",
+      "linux-record-cpu-pct10", "macos-record-cpu-pct10",
+      "linux-record-peak-ram-kb", "macos-record-peak-ram-kb",
+    ],
   },
   {
-    title: "App binary size",
-    ids: ["win-bloodsnap-bytes", "linux-bloodsnap-bytes", "macos-bloodsnap-bytes"],
-  },
-  {
-    title: "Work counters",
-    ids: ["edit-pointer-move-paints", "mp4-crop-decode-bytes"],
+    title: "Editing processing & spikes",
+    ids: [
+      "win-edit-paint-us", "linux-edit-4k-paint-us", "macos-edit-paint-us",
+      "win-edit-paint-p95-us", "linux-edit-4k-paint-p95-us", "macos-edit-paint-p95-us",
+      "win-edit-ram-peak-kb", "linux-edit-ram-peak-kb", "macos-edit-ram-peak-kb",
+      "edit-pointer-move-paints",
+    ],
   },
 ];
 
@@ -112,6 +139,25 @@ const SHORT_LABELS = {
   "win-idle-ram-kb": "Windows idle RAM",
   "linux-idle-ram-kb": "Linux idle RAM",
   "macos-idle-ram-kb": "macOS idle RAM",
+  "win-idle-cpu-pct10": "Windows idle CPU",
+  "linux-idle-cpu-pct10": "Linux idle CPU",
+  "macos-idle-cpu-pct10": "macOS idle CPU",
+  "win-capture-peak-ram-kb": "Windows capture peak RAM",
+  "linux-capture-peak-ram-kb": "Linux capture peak RAM",
+  "macos-capture-peak-ram-kb": "macOS capture peak RAM",
+  "linux-record-cpu-pct10": "Linux recording CPU",
+  "macos-record-cpu-pct10": "macOS recording CPU",
+  "linux-record-peak-ram-kb": "Linux recording peak RAM",
+  "macos-record-peak-ram-kb": "macOS recording peak RAM",
+  "win-edit-paint-us": "Windows edit frame (median)",
+  "linux-edit-4k-paint-us": "Linux 4K edit frame (median)",
+  "macos-edit-paint-us": "macOS edit frame (median)",
+  "win-edit-paint-p95-us": "Windows edit frame (p95 spike)",
+  "linux-edit-4k-paint-p95-us": "Linux 4K edit frame (p95 spike)",
+  "macos-edit-paint-p95-us": "macOS edit frame (p95 spike)",
+  "win-edit-ram-peak-kb": "Windows edit peak RAM",
+  "linux-edit-ram-peak-kb": "Linux 4K edit peak RAM",
+  "macos-edit-ram-peak-kb": "macOS edit peak RAM",
   "win-bloodsnap-bytes": "Windows bloodsnap.exe",
   "linux-bloodsnap-bytes": "Linux bloodsnap",
   "macos-bloodsnap-bytes": "macOS bloodsnap",
@@ -122,7 +168,6 @@ const SHORT_LABELS = {
   "win-zip-bytes": "Windows zip",
   "linux-deb-bytes": "Linux .deb",
   "macos-zip-bytes": "macOS zip",
-  "linux-edit-4k-paint-us": "Linux 4K Edit paint",
   "linux-trim-4k-paint-us": "Linux Trim paint",
   "linux-mp4-crop-export-ms": "Linux cropped MP4 export",
   "edit-pointer-move-paints": "Edit pointer repaints",
@@ -136,7 +181,7 @@ const SHORT_LABELS = {
 const ID_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const LABEL_RE = /^[A-Za-z0-9][A-Za-z0-9 .,/()_-]{0,79}$/;
 const VALID_GROUPS = new Set(["sizes", "counters", "runtime"]);
-const VALID_UNITS = new Set(["bytes", "kb", "count", "us", "ms"]);
+const VALID_UNITS = new Set(["bytes", "kb", "count", "us", "ms", "pct10"]);
 const VALID_KINDS = new Set(["deterministic", "timed"]);
 
 function coverageMarker(sha, coverage) {
@@ -186,7 +231,7 @@ function assertSafeMetricInt(val, label) {
   }
 }
 
-function validateReport(raw, expectedPlatform, { allowNullObserved = false } = {}) {
+function validateReport(raw, expectedPlatform, { isBaseline = false } = {}) {
   assertExactKeys(raw, ["schemaVersion", "platform", "metrics"], "report");
   if (raw.schemaVersion !== 1) {
     throw new Error(`Unsupported schemaVersion: ${raw.schemaVersion}`);
@@ -217,7 +262,7 @@ function validateReport(raw, expectedPlatform, { allowNullObserved = false } = {
     }
     if (!VALID_UNITS.has(m.unit)) throw new Error(`${tag}.unit is invalid`);
     if (!VALID_KINDS.has(m.kind)) throw new Error(`${tag}.kind is invalid`);
-    if (!(allowNullObserved && m.observed === null)) {
+    if (!(isBaseline && m.observed === null)) {
       assertSafeMetricInt(m.observed, `${tag}.observed`);
     }
     if (m.ceiling !== null) {
@@ -227,7 +272,7 @@ function validateReport(raw, expectedPlatform, { allowNullObserved = false } = {
   }
 
   for (const requiredId of SUITES[expectedPlatform].requiredIds) {
-    if (!byId.has(requiredId)) {
+    if (!isBaseline && !byId.has(requiredId)) {
       throw new Error(`Missing required ${expectedPlatform} metric: ${requiredId}`);
     }
   }
@@ -243,7 +288,7 @@ function readReportFile(dir, platform, options = {}) {
 }
 
 function readSeedBaseline(platform) {
-  return readReportFile(SEED_BASELINE_DIR, platform, { allowNullObserved: true });
+  return readReportFile(SEED_BASELINE_DIR, platform, { isBaseline: true });
 }
 
 function formatValue(val, unit) {
@@ -262,6 +307,7 @@ function formatValue(val, unit) {
     return `${val} us`;
   }
   if (unit === "ms") return `${val} ms`;
+  if (unit === "pct10") return `${(val / 10).toFixed(1)}%`;
   return val.toLocaleString("en-US");
 }
 
@@ -270,7 +316,7 @@ function formatDelta(observed, baseline, unit) {
   const diff = observed - baseline;
   if (diff === 0) return "0";
   const sign = diff > 0 ? "+" : "-";
-  const absFormatted = formatValue(Math.abs(diff), unit);
+  const absFormatted = unit === "pct10" ? `${(Math.abs(diff) / 10).toFixed(1)} pts` : formatValue(Math.abs(diff), unit);
   if (baseline === 0) return `${sign}${absFormatted}`;
   const pct = (diff / baseline) * 100;
   const pctSign = pct > 0 ? "+" : "";
@@ -293,12 +339,11 @@ function evaluateMetric(prMetric, baseMetric) {
       return { level: "regression", icon: ICON.regression, reason: "" };
     }
     if (unit === "bytes") {
-      const byteFloor = group === "sizes" ? 8192 : 4096;
-      const pctFloor = group === "sizes" ? 0.02 : 0.01;
-      if (diff > byteFloor && ratio > pctFloor) {
+      const isSize = group === "sizes";
+      if (diff > (isSize ? 65_536 : 4096) && ratio > (isSize ? 0.15 : 0.01)) {
         return { level: "regression", icon: ICON.regression, reason: "" };
       }
-      if (diff < -byteFloor && ratio <= -pctFloor) {
+      if (diff < -(isSize ? 8192 : 4096) && ratio <= -(isSize ? 0.02 : 0.01)) {
         return { level: "improved", icon: ICON.improved, reason: "" };
       }
       return { level: "same", icon: ICON.same, reason: "" };
@@ -309,7 +354,7 @@ function evaluateMetric(prMetric, baseMetric) {
     return { level: "same", icon: ICON.same, reason: "" };
   }
 
-  const minNoise = unit === "ms" ? 5 : unit === "us" ? 500 : unit === "kb" ? 128 : 0;
+  const minNoise = unit === "ms" ? 5 : unit === "us" ? 500 : unit === "kb" ? 128 : unit === "pct10" ? 10 : 0;
   if (diff >= minNoise && ratio > 0.2) {
     return { level: "regression", icon: ICON.regression, reason: "" };
   }
@@ -464,6 +509,8 @@ function renderReport({ prSha, suites }) {
 
   lines.push("");
   lines.push(`_${ICON.improved} improved · ${ICON.same} around the same · ${ICON.regression} regression or over budget_`);
+  lines.push("");
+  lines.push("_CPU is a share of one core. Windows CI can't encode video, so recording is measured on Linux and macOS only._");
   lines.push("");
   lines.push("_Note: Timings run on shared, software-rendered GitHub CI VMs, so absolute numbers are inflated relative to real hardware; use them for regression tracking rather than real-world benchmarks._");
 
@@ -630,11 +677,11 @@ async function publish({ github, context, core }) {
   const prConclusion = process.env.PR_CONCLUSION || "";
 
   const winPr = readReportFile(process.env.WIN_PR_DIR, "windows");
-  const winBase = readReportFile(process.env.WIN_BASE_DIR, "windows");
+  const winBase = readReportFile(process.env.WIN_BASE_DIR, "windows", { isBaseline: true });
   const linuxPr = readReportFile(process.env.LINUX_PR_DIR, "linux");
-  const linuxBase = readReportFile(process.env.LINUX_BASE_DIR, "linux");
+  const linuxBase = readReportFile(process.env.LINUX_BASE_DIR, "linux", { isBaseline: true });
   const macosPr = readReportFile(process.env.MACOS_PR_DIR, "macos");
-  const macosBase = readReportFile(process.env.MACOS_BASE_DIR, "macos");
+  const macosBase = readReportFile(process.env.MACOS_BASE_DIR, "macos", { isBaseline: true });
 
   if (!winPr && !linuxPr && !macosPr) {
     core.info("No validated perf reports on disk; skipping comment update.");

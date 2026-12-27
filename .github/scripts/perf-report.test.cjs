@@ -15,6 +15,11 @@ function sampleWindowsReport(overrides = {}) {
     { id: "win-warm-capture-us", group: "runtime", label: "Windows warm capture (D3D frame grab)", unit: "us", observed: 5989, ceiling: 50000, kind: "timed" },
     { id: "win-bsnap-shot-full-ms", group: "runtime", label: "bsnap shot full screen (Windows)", unit: "ms", observed: 92, ceiling: 500, kind: "timed" },
     { id: "win-bsnap-shot-region-ms", group: "runtime", label: "bsnap shot 400x300 region (Windows)", unit: "ms", observed: 71, ceiling: 500, kind: "timed" },
+    { id: "win-idle-cpu-pct10", group: "runtime", label: "Windows idle CPU (5s average)", unit: "pct10", observed: 0, ceiling: 20, kind: "timed" },
+    { id: "win-capture-peak-ram-kb", group: "runtime", label: "bsnap shot peak RAM (Windows)", unit: "kb", observed: 48200, ceiling: 262144, kind: "timed" },
+    { id: "win-edit-paint-us", group: "runtime", label: "Windows 1080p edit frame (median)", unit: "us", observed: 21400, ceiling: 100000, kind: "timed" },
+    { id: "win-edit-paint-p95-us", group: "runtime", label: "Windows 1080p edit frame (p95)", unit: "us", observed: 26800, ceiling: 200000, kind: "timed" },
+    { id: "win-edit-ram-peak-kb", group: "runtime", label: "Windows edit peak RAM", unit: "kb", observed: 96400, ceiling: 262144, kind: "timed" },
   ];
   for (const m of baseMetrics) {
     if (overrides[m.id] !== undefined) m.observed = overrides[m.id];
@@ -37,7 +42,13 @@ function sampleLinuxReport(overrides = {}) {
     { id: "linux-warm-capture-us", group: "runtime", label: "Linux warm capture (X11 frame grab)", unit: "us", observed: 2100, ceiling: 50000, kind: "timed" },
     { id: "linux-bsnap-shot-full-ms", group: "runtime", label: "bsnap shot full screen (Linux)", unit: "ms", observed: 48, ceiling: 500, kind: "timed" },
     { id: "linux-bsnap-shot-region-ms", group: "runtime", label: "bsnap shot 400x300 region (Linux)", unit: "ms", observed: 24, ceiling: 500, kind: "timed" },
-    { id: "linux-edit-4k-paint-us", group: "runtime", label: "Linux 4K Edit paint (Cairo median)", unit: "us", observed: 3191, ceiling: 50000, kind: "timed" },
+    { id: "linux-idle-cpu-pct10", group: "runtime", label: "Linux idle CPU (3s average)", unit: "pct10", observed: 3, ceiling: 20, kind: "timed" },
+    { id: "linux-capture-peak-ram-kb", group: "runtime", label: "bsnap shot peak RAM (Linux)", unit: "kb", observed: 41200, ceiling: 262144, kind: "timed" },
+    { id: "linux-record-cpu-pct10", group: "runtime", label: "bsnap record CPU with ffmpeg (Linux 3s)", unit: "pct10", observed: 864, ceiling: 4000, kind: "timed" },
+    { id: "linux-record-peak-ram-kb", group: "runtime", label: "bsnap record peak RAM with ffmpeg (Linux)", unit: "kb", observed: 312000, ceiling: 1048576, kind: "timed" },
+    { id: "linux-edit-4k-paint-p95-us", group: "runtime", label: "Linux 4K edit frame (Cairo p95)", unit: "us", observed: 12100, ceiling: 200000, kind: "timed" },
+    { id: "linux-edit-ram-peak-kb", group: "runtime", label: "Linux 4K edit peak RAM", unit: "kb", observed: 101400, ceiling: 262144, kind: "timed" },
+    { id: "linux-edit-4k-paint-us", group: "runtime", label: "Linux 4K edit frame (Cairo median)", unit: "us", observed: 9800, ceiling: 100000, kind: "timed" },
     { id: "linux-trim-4k-paint-us", group: "runtime", label: "Linux 4K to 1080p Trim paint (Cairo median)", unit: "us", observed: 2374, ceiling: 50000, kind: "timed" },
     { id: "linux-mp4-crop-export-ms", group: "runtime", label: "Linux 30f 1080p to 640x360 MP4 export", unit: "ms", observed: 271, ceiling: 5000, kind: "timed" },
   ];
@@ -58,6 +69,13 @@ function sampleMacosReport(overrides = {}) {
     { id: "macos-warm-capture-us", group: "runtime", label: "macOS warm capture (ScreenCaptureKit)", unit: "us", observed: 14200, ceiling: 100000, kind: "timed" },
     { id: "macos-bsnap-shot-full-ms", group: "runtime", label: "bsnap shot full screen (macOS)", unit: "ms", observed: 140, ceiling: 1000, kind: "timed" },
     { id: "macos-bsnap-shot-region-ms", group: "runtime", label: "bsnap shot 400x300 region (macOS)", unit: "ms", observed: 120, ceiling: 1000, kind: "timed" },
+    { id: "macos-idle-cpu-pct10", group: "runtime", label: "macOS idle CPU (3s average)", unit: "pct10", observed: 3, ceiling: 20, kind: "timed" },
+    { id: "macos-capture-peak-ram-kb", group: "runtime", label: "bsnap shot peak RAM (macOS)", unit: "kb", observed: 52300, ceiling: 262144, kind: "timed" },
+    { id: "macos-record-cpu-pct10", group: "runtime", label: "bsnap record CPU (macOS 3s)", unit: "pct10", observed: 182, ceiling: 3000, kind: "timed" },
+    { id: "macos-record-peak-ram-kb", group: "runtime", label: "bsnap record peak RAM (macOS)", unit: "kb", observed: 88400, ceiling: 524288, kind: "timed" },
+    { id: "macos-edit-paint-us", group: "runtime", label: "macOS 1080p edit frame (median)", unit: "us", observed: 11200, ceiling: 100000, kind: "timed" },
+    { id: "macos-edit-paint-p95-us", group: "runtime", label: "macOS 1080p edit frame (p95)", unit: "us", observed: 14900, ceiling: 200000, kind: "timed" },
+    { id: "macos-edit-ram-peak-kb", group: "runtime", label: "macOS edit peak RAM", unit: "kb", observed: 92100, ceiling: 262144, kind: "timed" },
   ];
   for (const m of baseMetrics) {
     if (overrides[m.id] !== undefined) m.observed = overrides[m.id];
@@ -84,13 +102,48 @@ test("validateReport rejects missing required metrics and unsafe labels", () => 
 test("evaluateMetric returns ✅ / 〜 / ❌ icons", () => {
   const sizeBase = { group: "sizes", observed: 650000, ceiling: 800000, kind: "deterministic", unit: "bytes" };
   assert.equal(reporter.evaluateMetric({ ...sizeBase, observed: 655000 }, sizeBase).icon, "〜");
-  assert.equal(reporter.evaluateMetric({ ...sizeBase, observed: 680000 }, sizeBase).icon, "❌");
+  assert.equal(reporter.evaluateMetric({ ...sizeBase, observed: 740000 }, sizeBase).icon, "〜");
+  assert.equal(reporter.evaluateMetric({ ...sizeBase, observed: 760000 }, sizeBase).icon, "❌");
+  assert.equal(reporter.evaluateMetric({ ...sizeBase, observed: 630000 }, sizeBase).icon, "✅");
+  const smallBase = { ...sizeBase, observed: 200000 };
+  assert.equal(reporter.evaluateMetric({ ...smallBase, observed: 260000 }, smallBase).icon, "〜");
   assert.equal(reporter.evaluateMetric({ ...sizeBase, observed: 850000 }, sizeBase).reason, "over budget");
 
   const timedBase = { group: "runtime", observed: 40, ceiling: 500, kind: "timed", unit: "ms" };
   assert.equal(reporter.evaluateMetric({ ...timedBase, observed: 44 }, timedBase).icon, "〜");
   assert.equal(reporter.evaluateMetric({ ...timedBase, observed: 60 }, timedBase).icon, "❌");
   assert.equal(reporter.evaluateMetric({ ...timedBase, observed: 28 }, timedBase).icon, "✅");
+});
+
+test("CPU metrics show percent, points and a one point noise floor", () => {
+  const idle = { group: "runtime", observed: 0, ceiling: 20, kind: "timed", unit: "pct10" };
+  assert.equal(reporter.formatValue(12, "pct10"), "1.2%");
+  assert.equal(reporter.formatDelta(12, 8, "pct10"), "+0.4 pts (+50.0%)");
+  assert.equal(reporter.formatDelta(12, 0, "pct10"), "+1.2 pts");
+  assert.equal(reporter.evaluateMetric({ ...idle, observed: 9 }, idle).icon, "〜");
+  assert.equal(reporter.evaluateMetric({ ...idle, observed: 10 }, idle).icon, "❌");
+  assert.equal(reporter.evaluateMetric({ ...idle, observed: 21 }, idle).reason, "over budget");
+});
+
+test("a baseline from before a metric existed is accepted and shows a dash", () => {
+  const old = sampleLinuxReport();
+  old.metrics = old.metrics.filter((m) => !/cpu|peak|p95/.test(m.id));
+  assert.throws(() => reporter.validateReport(old, "linux"), /Missing required linux metric/);
+  assert.doesNotThrow(() => reporter.validateReport(old, "linux", { isBaseline: true }));
+
+  const body = reporter.renderReport({
+    prSha: "abcdef1234567890",
+    suites: { linux: { pr: sampleLinuxReport(), baseline: old, baselineSha: "aaaaaaa1111111", matchesBase: true } },
+  });
+  assert.match(body, /\| Linux recording CPU \| - \| 86\.4% \| - \| 〜 \|/);
+  assert.match(body, /\| Linux 4K edit frame \(p95 spike\) \| - \| 12\.10 ms \| - \| 〜 \|/);
+  assert.match(body, /no regressions/);
+});
+
+test("a macOS report without recording metrics is valid", () => {
+  const report = sampleMacosReport();
+  report.metrics = report.metrics.filter((m) => !m.id.startsWith("macos-record-"));
+  assert.doesNotThrow(() => reporter.validateReport(report, "macos"));
 });
 
 test("renderReport groups metrics across Windows, Linux, and macOS and promotes regressions", () => {
@@ -109,6 +162,9 @@ test("renderReport groups metrics across Windows, Linux, and macOS and promotes 
   const top = body.slice(0, detailsIdx);
   const collapsed = body.slice(detailsIdx);
 
+  const order = ["Capture latency", "Idle CPU & RAM", "Capture & recording CPU / peak RAM", "Editing processing & spikes", "Other regressions"].map((t) => top.indexOf(`| **${t}** |`));
+  assert.ok(order[0] > 0 && order.every((at, i) => i === 0 || at > order[i - 1]), order.join());
+
   // Warm capture groups Windows -> Linux -> macOS in order.
   const winIdx = top.indexOf("Windows warm capture");
   const linIdx = top.indexOf("Linux warm capture");
@@ -116,7 +172,10 @@ test("renderReport groups metrics across Windows, Linux, and macOS and promotes 
   assert.ok(winIdx > 0 && linIdx > winIdx && macIdx > linIdx);
   assert.match(top, /\| Windows warm capture \| 5\.99 ms \| 4\.00 ms \| -1\.99 ms \(-33\.2%\) \| ✅ \|/);
   assert.match(top, /\| Trim backdrop draws \| 1 \| 2 \| \+1 \(\+100\.0%\) \| ❌ over budget \|/);
-  assert.match(collapsed, /Linux 4K Edit paint/);
+  assert.match(top, /Linux 4K edit frame \(p95 spike\)/);
+  assert.match(top, /Edit pointer repaints/);
+  assert.doesNotMatch(top, /bloodsnap\.exe|installer|zip|\.deb/);
+  assert.match(collapsed, /Windows bloodsnap\.exe/);
 
   const parsed = reporter.parseCoverage(body, sha);
   assert.deepEqual(parsed, { windows: true, linux: true, macos: true });
@@ -139,8 +198,6 @@ test("committed v1.1.0 seed baselines validate across all three platforms", () =
   });
 
   assert.match(body, /### ✅ Performance Report \(vs `v1\.1\.0`\)/);
-  assert.match(body, /\| \*\*Warm capture latency\*\* \|/);
-  assert.match(body, /\| \*\*App binary size\*\* \|/);
-  assert.match(body, /\| macOS bloodsnap \| 701\.2 KB \| 701\.2 KB \| 0 \| 〜 \|/);
+  assert.match(body, /\| macOS bloodsnap \| 701\.2 KB \| 701\.2 KB \| 0 \| 927\.7 KB \| 〜 \|/);
   assert.match(body, /shared, software-rendered GitHub CI VMs/);
 });

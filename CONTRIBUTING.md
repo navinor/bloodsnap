@@ -48,7 +48,7 @@ The scripts that drive the real app stay away from your desktop:
 - **Linux:** `tools/linux/smoke.sh` uses virtual X11 desktops, and `tools/linux/wayland.sh` runs GNOME on Wayland in a container.
 - **macOS:** `tools/macos/try-*.sh` only run on GitHub's machines, because they empty folders and the clipboard.
 
-Pull requests skip workflows for platforms they cannot affect, run a single macOS 26 smoke shard unless macOS files changed (or the `full-macos` label is set), and post a performance report comment comparing binary sizes, deterministic work counters, and runtime metrics against `master`. Pushes to `master` run Windows, Linux, and both macOS 26 shards; macOS 15 runs nightly and on manual dispatch.
+Pull requests skip workflows for platforms they cannot affect, run a single macOS 26 smoke shard unless macOS files changed (or the `full-macos` label is set), and post a performance report comment comparing capture latency, idle, capture and recording CPU and RAM, and editing spikes against `master`, with binary sizes and work counters folded below. Pushes to `master` run Windows, Linux, and both macOS 26 shards; macOS 15 runs nightly and on manual dispatch.
 
 ## Pull requests
 
