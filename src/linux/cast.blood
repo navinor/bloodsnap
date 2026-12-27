@@ -30,6 +30,7 @@ const INPUT_SIDE: i32 = 0
 const CONNECT_AND_MAP: u32 = 5
 const CORRUPTED_OR_EMPTY: i32 = 3
 const UNCONNECTED: i32 = 0
+const STREAMING: i32 = 3
 const POINTER_IN_PICTURE: i64 = 2
 const CANCELLED: u64 = 1
 const UNTIL_REVOKED: i64 = 2
@@ -319,11 +320,16 @@ pub fn rows_in(buffer: u64, w: i32, h: i32) -> Option<Rows> needs { std.Unsafe }
 }
 
 /// Whether PipeWire has gone or gave up the stream. A screen on which nothing moves keeps its stream.
-pub fn is_stream_dead(c: Cast) -> bool needs { C, Pipe } {
+pub fn is_stream_dead(c: Cast) -> bool needs { C, Pipe } { stream_state(c) <= UNCONNECTED }
+
+/// Whether GNOME and we agreed on a format. The size is part of it.
+pub fn is_streaming(c: Cast) -> bool needs { C, Pipe } { stream_state(c) == STREAMING }
+
+priv fn stream_state(c: Cast) -> i32 needs { C, Pipe } {
     let _ = Pipe.r1(part(c, c"pw_thread_loop_lock"), c.runner)
     let state = Pipe.state(part(c, c"pw_stream_get_state"), c.stream, 0)
     let _ = Pipe.r1(part(c, c"pw_thread_loop_unlock"), c.runner)
-    state <= UNCONNECTED
+    state
 }
 
 /// GNOME closes the session when the person stops sharing in its top bar.

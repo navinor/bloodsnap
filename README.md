@@ -151,11 +151,11 @@ $ bsnap record --seconds 4 --window 4194327 -o calculator.gif --json
 
 `bsnap --help` is the full reference, for you and for your agent: how to pick a screen, GIFs, the output format and the exit codes. Tell your agent to run it first.
 
-- **Nothing on the screen shows that `bsnap` captures it.** Whoever can run it can see what is on your screen, so only let agents use it that you trust with that.
+- **Nothing on the screen shows that `bsnap` captures it**, except on GNOME with Wayland, where the top bar has an orange button during a recording. Whoever can run it can see what is on your screen, so only let agents use it that you trust with that.
 - **Recordings have no sound.**
 - **Servers.** If you set up a machine where nobody can click, put the line `agent_capture=on` into the file `settings.ini`. It is in `%LOCALAPPDATA%\Bloodsnap` on Windows, `~/.local/share/Bloodsnap` on Linux and `~/Library/Application Support/Bloodsnap` on macOS.
 - **Windows.** The installer adds `bsnap` to your PATH if you leave that box ticked. Open a new terminal afterwards.
-- **Linux.** On an X11 session everything works. On GNOME with Wayland, only `bsnap screens` and `bsnap shot` with `--screen` or `--region` do, and GNOME asks you once before the first picture. On GNOME 46, `bsnap` also takes the keyboard for a moment with each picture. The `.deb` installs it. From the `.tar.gz`, link it into a folder on your PATH: `ln -s "$PWD/bsnap" ~/.local/bin/`.
+- **Linux.** On an X11 session everything works. On GNOME with Wayland, everything works except `bsnap windows` and `--window`, because GNOME shows no app the windows of others. GNOME asks you once before the first picture, and once for each screen before its first recording: choose the screen that `bsnap` records and leave "Remember this selection" on. Bloodsnap and `bsnap` ask separately. On GNOME 46, `bsnap` also takes the keyboard for a moment with each picture. The `.deb` installs it. From the `.tar.gz`, link it into a folder on your PATH: `ln -s "$PWD/bsnap" ~/.local/bin/`.
 - **macOS.** It is inside the app: `ln -s /Applications/Bloodsnap.app/Contents/MacOS/bsnap ~/.local/bin/`, if that folder is on your PATH. The permission to record the screen belongs to the app that runs `bsnap`, such as Terminal, not to Bloodsnap. macOS asks you the first time. Until you allow it, `bsnap` ends with an error.
 
 ## Settings

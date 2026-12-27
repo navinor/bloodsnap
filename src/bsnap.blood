@@ -51,8 +51,8 @@ Output
   windows           id, X,Y,W,H, title, with tabs between them
   shot, record      the full path of the file, once it is complete
   With --json, screens and windows print a list of objects, shot and record print one object.
-  "seconds" is the real length of a recording. It is shorter than N if the window closed or
-                    someone stopped the recording.
+  "seconds" is the real length of a recording. It is shorter than N if the window closed
+  or someone stopped the recording.
 
 Good to know
   Captures have to be allowed once, for people and agents alike: "Let agents capture the screen"
@@ -65,11 +65,11 @@ Good to know
   row or column of an odd size. It has 60 frames a second. A GIF has 15, is at most 1280 pixels
   wide or high, and takes extra time after the recording.
   Minimized windows can't be captured and aren't listed.
-  Nothing on the screen shows that bsnap captures it.
+  Nothing on the screen shows that bsnap captures it, except on GNOME with Wayland: there the top bar
+  has an orange button while bsnap records, and a click on it stops the recording.
   On macOS and on GNOME with Wayland, the system asks the person for permission the first time.
   On Wayland, only GNOME works, and only for screens and regions, not for windows. GNOME asks for each
   screen once before its first recording, and someone has to choose that screen and share it.
-  While a recording runs, GNOME's top bar has an orange button that stops it.
 
 Exit codes
   0  done

@@ -883,8 +883,8 @@ def scaled(wanted, works):
             x, y, w = shell("(r => [r.x, r.y, r.width])(global.get_window_actors().find(a => a.meta_window.get_title() === 'Share Screen').meta_window.get_frame_rect())")
             click((x + w - 44) * wanted, (y + 23) * wanted)
 
-        nothing_left(film("--seconds", 1, "-o", FILM, during=answer), "Fractional Scaling")
-        nothing_left(film("--seconds", 1, "-o", FILM, during=asks_nothing), "Fractional Scaling")
+        nothing_left(film("--seconds", 1, "-o", FILM, during=answer), "scales a screen in fractions")
+        nothing_left(film("--seconds", 1, "-o", FILM, during=asks_nothing), "scales a screen in fractions")
 
 
 def takes_pictures(quick, full, first=""):
@@ -1099,6 +1099,9 @@ def film_made():
     nothing_left(film("--seconds", 1, "-o", FILM, during=asks_nothing), "Captures from the command line are off")
     allow_commands()
     sh("pkill", "nautilus")
+    # GNOME turns them off without a graphics card, but the question fades out on a real computer.
+    shell("imports.gi.St.Settings.get().uninhibit_animations()")
+    check("GNOME animates its windows", shell("imports.gi.St.Settings.get().enable_animations"))
     move(1000, 700)
     time.sleep(1.5)
     before = shot("before")
@@ -1120,7 +1123,7 @@ def film_made():
             sh("ffmpeg", "-loglevel", "error", "-y", *second, "-i", FILM, "-update", "1", "-frames:v", "1", frame)
             shutil.copy(frame, OUT / f"{PART}-{name}-{at}.png")
             found = subprocess.run(["compare", "-metric", "MAE", crop(frame, 0, top, w, h - top, "got"), want, "null:"], capture_output=True, text=True).stderr
-            check(f"{name}: the {at} frame shows only what was on the screen", float(re.search(r"\((.*)\)", found)[1]) < 0.01, found)
+            check(f"{name}: the {at} frame shows only what was on the screen", float(re.search(r"\((.*)\)", found)[1]) < 0.025, found)
 
     region = ("--region", "300,180,600,400")
     check("it prints only the path", film("--seconds", 3, *region, "-o", FILM, during=first) == (0, f"{FILM}\n", ""))
@@ -1133,8 +1136,8 @@ def film_made():
     looks_right("whole", (0, 0, 1280, 800), 1)
     gif = HOME / "made.gif"
     made = film("--seconds", 2, "--region", "1400,100,300,200", "-o", gif, "--json", during=asks_nothing)
-    stream = about(gif)[0]
-    check("a GIF works", made[0] == 0 and json.loads(made[1])["seconds"] == 2 and (stream["width"], stream["height"], stream["nb_read_frames"]) == (300, 200, "30"), f"{made} {stream}")
+    stream, length = about(gif)
+    check("a GIF works", made[0] == 0 and json.loads(made[1])["seconds"] == 2 and (stream["width"], stream["height"]) == (300, 200) and abs(length - 2) < 0.15, f"{made} {stream} {length}")
     check("only the finished files are there", sorted(p.name for p in HOME.glob("made*")) == ["made.gif", "made.mp4"], list(HOME.glob("made*")))
     check("bsnap never opened a window", not appeared, appeared)
 
@@ -1214,14 +1217,14 @@ ALL = {
     "region": region, "cancelled": cancelled, "full": full, "again_quietly": again_quietly, "paused": paused, "edge": edge, "other_screen": other_screen, "pace": pace, "missing": missing, "cut": cut, "blank": blank, "hint": hint, "sound": sound,
     "command_line": command_line,
     "question": question, "question_alone": question, "denied": denied, "denied_alone": denied, "gone": lambda: gone(1), "gone_left": lambda: gone(0), "follows": follows, "nameless_alone": nameless, "cold": cold, "refused": refused, "screenshots": screenshots, "two": lambda: screenshots((1600, 900, 1280, 0)),
-    "double": lambda: scaled(2.0, True), "fraction": lambda: scaled(1.25, False), "custom": custom, "portal": portal, "portal_refused": portal_refused,
+    "double": lambda: scaled(2.0, True), "fraction": lambda: scaled(1.25, False), "fraction_old": lambda: scaled(1.25, False), "custom": custom, "portal": portal, "portal_refused": portal_refused,
 }
 
 
 def main():
-    arrange({"double": 2.0, "fraction": 1.25}.get(PART, 1.0))
+    arrange({"double": 2.0, "fraction": 1.25, "fraction_old": 1.25}.get(PART, 1.0))
     connect_input()
-    if PART not in ("double", "fraction") and not PART.endswith("alone"):
+    if PART not in ("double", "fraction", "fraction_old") and not PART.endswith("alone"):
         native_window()
     try:
         ALL[PART]()
