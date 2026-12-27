@@ -213,6 +213,7 @@ MP4 files with one H.264 or HEVC stream and one AAC stream. Sound is 48 kHz, 16-
 | `finish(w)` | Completes the file and frees the writer. If it fails, the writer is still open and the caller calls `abandon`. |
 | `abandon(w)` | Frees the writer. The caller deletes the file. |
 | `open(g, path) -> Reader` | `length` is in 100 ns units, `fps` is rounded. |
+| `crop(r, area) -> Reader` | Before the first seek, return a reader that decodes just the requested area and reports its size. The default keeps the full frame. |
 | `seek(r, time)` | The next frame and the next sound are at or before `time`. |
 | `next_frame(r) -> Option<video.Frame>` | Every frame in order, also those that `leaves_out` skipped, with `time` from the start of the video. `.None` at the end. The caller calls `release_frame`. |
 | `next_sound(r) -> Option<video.Sound>` | The next piece of sound. `time` is in 100 ns units. `.None` at the end or without sound. Reading sound must not lose frames, and the other way round. |

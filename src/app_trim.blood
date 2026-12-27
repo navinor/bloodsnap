@@ -166,7 +166,7 @@ priv fn trim_tick(mut a: App) -> u32 needs { Running } fails { os.Failed } {
         let done = false
         let failed: Option<os.Failed> = .None
         while !done && failed.is_none() && os.Clock.now() < until {
-            try { done = c.export_step(a.g, geo.even(a.shot), a.marks, unit(a))? } catch {
+            try { done = c.export_step(a.g, unit(a))? } catch {
                 os.Failed { what, code } => failed = .Some(os.Failed { what: what.clone(), code })
             }
         }
@@ -284,11 +284,18 @@ priv fn export(mut a: App, temp_only: bool) needs { Running } {
         }
     }
     a.out = out
-    let started = try clip.begin_export_configured(a.g, c.path, a.out, c.range, geo.even(a.shot), a.settings)
-    if started is .Ok(j) { c.job = .Some(j) } else { a.export_temp = false }
+    match try clip.begin_export_configured(a.g, c.path, a.out, c.range, geo.even(a.shot), a.settings, a.marks) {
+        .Ok(j) => c.job = .Some(j)
+        .Err(e) => {
+            a.export_temp = false
+            a.clip = .Some(c)
+            layout(mut a)
+            complain(a, "Could not export the video: ${os.reason(e.what, e.code)}")
+            return
+        }
+    }
     a.clip = .Some(c)
     layout(mut a)
-    if started is .Err(e) { complain(a, "Could not export the video: ${os.reason(e.what, e.code)}") }
 }
 
 priv fn paint_strip(a: App) needs { Running } {
