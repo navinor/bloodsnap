@@ -120,7 +120,7 @@ Windows blocks shortcuts without `Ctrl` or `Alt`, such as plain `PrtSc`, while a
 
 **Screenshots.** Drag a region, click a window, or pick the full screen. Saved files go to `Pictures\Screenshots`.
 
-**Recordings.** Choose Record, then pick a region, window or screen. Recording starts after a three-second countdown. When you stop, trim the clip, crop it or draw on it, then copy or save it as MP4 or GIF. Saved files go to `Videos\Screen Recordings`.
+**Recordings.** Choose Record, turn the speakers and the microphone on or off below it, then pick a region, window or screen. Recording starts after a three-second countdown. When you stop, trim the clip, crop it or draw on it, then copy or save it as MP4 or GIF. Saved files go to `Videos\Screen Recordings`.
 
 Drag the capture bar or the recording bar to move it out of the way.
 

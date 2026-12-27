@@ -188,6 +188,7 @@ pub fn layout(mut a: App) {
                 let p = ui.row([.Shot, .Record, .Settings, .Line, .Full, .Close], s)
                 let x = (a.area.w - p.rect.w) / 2
                 a.panels.push(p.at(x + a.bar.x, ui.px(12, s) + a.bar.y))
+                if a.mode == .Pick && a.recording { add_sound(mut a) }
             }
             if a.mode == .Settings { a.panels.push(if a.page is .Some(p) { microphone_panel(a, p.list) } else { settings_panel(a) }) }
         }
@@ -218,6 +219,17 @@ pub fn layout(mut a: App) {
     }
     a.hover = ui.hit(a.panels, a.pointer)
     a.dirty = true
+}
+
+priv fn add_sound(mut a: App) {
+    let gap = ui.px(10, a.scale)
+    let bar = a.panels[0].rect
+    let .Some(button) = ui.rect_of(a.panels, .Record) else { return }
+    let p = ui.row([.Sound, .Mic], a.scale)
+    let below = bar.bottom() + gap
+    let x = button.x + (button.w - p.rect.w) / 2
+    let y = if below + p.rect.h <= a.area.h { below } else { bar.y - gap - p.rect.h }
+    a.panels.push(p.at(x, y))
 }
 
 priv fn add_tools(mut a: App, view: geo.Rect, bottom: geo.Rect) {
@@ -532,7 +544,7 @@ pub fn act(mut a: App, action: ui.Action) needs { Running } fails { os.Failed, s
                 with_recorder(mut a, action)
             }
         }
-        .Sound | .Mic => with_recorder(mut a, action)
+        .Sound | .Mic => if a.mode == .Pick { change_setting(mut a, action) } else { with_recorder(mut a, action) }
         .Stop => stop_recording(mut a)?
         .Export => {
             finish_draft(mut a)
