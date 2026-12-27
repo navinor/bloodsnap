@@ -23,13 +23,15 @@ pub fn scene(a: App, fade: f32) needs { Running } fails { os.Failed } {
             os.Draw.clear(a.g, DIM, 0.72 * fade)
             os.Draw.image(a.g, a.picture, draw.rectf(a.fit.to_view(a.bounds)), draw.rectf(a.bounds), a.fit.scale != 1.0)
             if a.shot != a.bounds { os.Draw.fill(a.g, a.fit.to_view(a.bounds), DIM, 0.6) }
-            paint_edit(a)?
+            paint_edit(a, false)?
         }
         _ => {
             let whole = draw.rectf(a.area)
             os.Draw.image(a.g, a.picture, whole, whole, false)
-            os.Draw.fill(a.g, a.area, DIM, 0.6 * fade)
-            if a.mode == .Pick { paint_pick(a)? } else if a.mode == .Edit { paint_edit(a)? }
+            let keep_shot = can_keep_shot(a)
+            if keep_shot { dim_outside(a.g, a.area, a.shot, 0.6 * fade) }
+            else { os.Draw.fill(a.g, a.area, DIM, 0.6 * fade) }
+            if a.mode == .Pick { paint_pick(a)? } else if a.mode == .Edit { paint_edit(a, keep_shot)? }
         }
     }
     let look = ui.Look {
@@ -132,13 +134,27 @@ priv fn magnifier(a: App, color: u32) needs { Running } {
     os.Draw.outline(a.g, mid, 0.0, 1.0 * u, color, 1.0)
 }
 
-priv fn paint_edit(a: App) needs { Running } fails { os.Failed } {
+/// Both X11 and portal stills are opaque RGB. Linux Gpu.picture retains that same surface.
+priv fn can_keep_shot(a: App) -> bool {
+    std.os.target() is .Linux && a.mode == .Edit && a.still != 0 && a.picture == a.still &&
+        a.fit.scale == 1.0 && a.fit.x == 0.0 && a.fit.y == 0.0 &&
+        !a.shot.is_empty() && geo.intersect(a.area, a.shot) == a.shot
+}
+
+priv fn dim_outside(g: os.Device, area: geo.Rect, r: geo.Rect, alpha: f32) needs { os.Draw } {
+    if r.y > area.y { os.Draw.fill(g, geo.Rect { h: r.y - area.y, ..area }, DIM, alpha) }
+    if r.bottom() < area.bottom() { os.Draw.fill(g, geo.Rect { y: r.bottom(), h: area.bottom() - r.bottom(), ..area }, DIM, alpha) }
+    if r.x > area.x { os.Draw.fill(g, geo.Rect { x: area.x, w: r.x - area.x, ..r }, DIM, alpha) }
+    if r.right() < area.right() { os.Draw.fill(g, geo.Rect { x: r.right(), w: area.right() - r.right(), ..r }, DIM, alpha) }
+}
+
+priv fn paint_edit(a: App, keep_shot: bool) needs { Running } fails { os.Failed } {
     let g = a.g
     let u = unit(a)
     let r = a.shot
     let smooth = a.fit.scale != 1.0
     os.Draw.place(g, a.fit.scale, a.fit.x, a.fit.y)
-    os.Draw.image(g, a.picture, draw.rectf(r), draw.rectf(r), smooth)
+    if !keep_shot { os.Draw.image(g, a.picture, draw.rectf(r), draw.rectf(r), smooth) }
     os.Draw.clip(g, r)
     for m in a.marks { marks.draw_one(g, m, a.picture, u)? }
     if a.draft is .Some(m) { marks.draw_one(g, m, a.picture, u)? }

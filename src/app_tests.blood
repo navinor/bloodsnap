@@ -311,3 +311,50 @@ test "settings panel shrinks to fit high DPI screens and keeps the 100% layout" 
     let p = settings_panel(a)
     assert p.rect == geo.Rect { x: 400, y: 66, w: 480, h: switches_end() + 126 }
 }
+
+priv fn edit_frame(a: App, fade: f32) -> Vec<u8> needs { Running, linux.Painting } fails { os.Failed } {
+    let frame = linux.new_image(a.area.w, a.area.h, linux.ARGB)?
+    defer linux.Cairo.drop_surface(frame)
+    os.Gpu.begin(a.g, frame)?
+    let drawn = try scene(a, fade)
+    os.Gpu.end(a.g)?
+    os.pass(drawn)?
+    linux.read_image(frame)
+}
+
+@tag("linux")
+test "keeping the opaque edit selection matches dimming and restoring every pixel" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { linux.Backend } {
+            let g = os.Gpu.open()?
+            let area = geo.Rect { x: 0, y: 0, w: 97, h: 73 }
+            let still = os.Gpu.texture(g, area.w, area.h)?
+            defer os.Gpu.release(still)
+            linux.write_image(still, noise(area.w, area.h))
+            let picture = os.Gpu.picture(g, still)?
+            defer os.Gpu.release(picture)
+            let a = App { g, area, picture, mode: .Edit, tool: .Some(.Pen) }
+            a.marks.push(.Box { rect: area.inset(13), color: 0xff0000 })
+            for shot in [area, area.inset(9), geo.Rect { x: 0, y: 17, w: 61, h: 56 }] {
+                a.shot = shot
+                if shot != area {
+                    a.tool = .Some(.Crop)
+                    a.down = .Some(geo.Point { x: 77, y: 63 })
+                    a.pointer = geo.Point { x: 19, y: 23 }
+                }
+                for fade in [0.0f32, 0.37, 1.0] {
+                    a.still = 0
+                    assert !can_keep_shot(a)
+                    let restored = edit_frame(a, fade)?
+                    a.still = still
+                    assert can_keep_shot(a)
+                    assert edit_frame(a, fade)? == restored
+                }
+            }
+            a.fit.x = 1.0
+            assert !can_keep_shot(a)
+            a.fit = geo.Fit { scale: 0.5, x: 0.0, y: 0.0 }
+            assert !can_keep_shot(a)
+        }
+    }
+}
