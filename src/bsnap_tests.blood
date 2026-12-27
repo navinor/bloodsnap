@@ -1,0 +1,149 @@
+namespace bsnap
+
+priv fn refusal(args: Vec<str>) -> str {
+    match try parse(args) {
+        .Ok(_) => ""
+        .Err(e) => e.why.clone()
+    }
+}
+
+test "a full command is read in any order, and negative positions are values" {
+    assert parse(["shot", "--json", "-o", "a.PNG", "--region", "-1920,-10,800,600"])? == Request {
+        action: .Shot, target: .Region(geo.Rect { x: -1920, y: -10, w: 800, h: 600 }), out: "a.PNG", json: true,
+    }
+    assert parse(["record", "--window", "4294967296", "--seconds", "600"])? == Request { action: .Record, target: .Window(4294967296), seconds: 600 }
+    assert parse(["shot"])? == Request { action: .Shot }
+}
+
+test "help wins over everything else on the line" {
+    assert parse(["shot", "--nonsense", "--help"])?.action == .Help
+    assert parse(["-h"])?.action == .Help
+}
+
+test "a command that can't be meant is refused, and the reason names the part that is wrong" {
+    assert refusal([]).contains("command")
+    assert refusal(["snap"]).contains("snap")
+    assert refusal(["shot", "--titel", "x"]).contains("--titel")
+    assert refusal(["shot", "--screen"]).contains("--screen")
+    assert refusal(["shot", "--screen", "0"]).contains("--screen")
+    assert refusal(["shot", "--window", "x"]).contains("--window")
+    assert refusal(["shot", "--screen", "1", "--window", "5"]).contains("one")
+    assert refusal(["windows", "--screen", "1"]).contains("--screen")
+    assert refusal(["shot", "--seconds", "3"]).contains("--seconds")
+    for bad in ["1,2,3", "1,2,3,4,5", "1,2,0,4", "1,2,3,-4", "1,2,3,x", "1,2,3,99999999999", ""] {
+        assert refusal(["shot", "--region", bad.clone()]).contains("--region")
+    }
+}
+
+test "an unset variable after -o is refused, not taken for the default folder" {
+    assert refusal(["shot", "-o", ""]).contains("-o")
+    assert refusal(["record", "--seconds", "1", "-o", ""]).contains("-o")
+}
+
+test "a recording needs a length of 1 to 600 whole seconds and 48 x 48 pixels" {
+    for bad in ["0", "601", "-1", "2.5", ""] { assert refusal(["record", "--seconds", bad.clone()]).contains("600") }
+    assert refusal(["record"]).contains("--seconds")
+    assert refusal(["record", "--seconds", "1", "--region", "0,0,47,48"]).contains("48")
+    assert parse(["record", "--seconds", "1", "--region", "0,0,48,48"])?.seconds == 1
+}
+
+test "the ending of the file has to fit the command" {
+    for bad in ["a", "a.jpg", "a.mp4", ".png", "dir/.png", "--json"] { assert refusal(["shot", "-o", bad.clone()]).contains(".png") }
+    for bad in ["a.png", "mp4", "a.mp4.txt"] { assert refusal(["record", "--seconds", "1", "-o", bad.clone()]).contains(".gif") }
+    for good in ["a.mp4", "a.b.GIF"] { assert parse(["record", "--seconds", "1", "-o", good.clone()])?.out == good }
+}
+
+test "a region belongs to the one screen it lies in, and is refused if it reaches outside" {
+    let main = os.Monitor { handle: 7, area: geo.Rect { x: 0, y: 0, w: 1920, h: 1080 } }
+    let left = os.Monitor { handle: 8, area: geo.Rect { x: -1280, y: 100, w: 1280, h: 720 } }
+    assert holder([main, left], geo.Rect { x: 0, y: 0, w: 1920, h: 1080 }).map({ move m => m.handle }) == .Some(7)
+    assert holder([main, left], geo.Rect { x: -1280, y: 100, w: 1280, h: 720 }).map({ move m => m.handle }) == .Some(8)
+    for r in [
+        geo.Rect { x: -1, y: 200, w: 2, h: 2 },
+        geo.Rect { x: 1900, y: 0, w: 21, h: 10 },
+        geo.Rect { x: -1280, y: 99, w: 10, h: 10 },
+        geo.Rect { x: 2147483647, y: 0, w: 2147483647, h: 1 },
+    ] { assert holder([main, left], r).is_none() }
+}
+
+test "a window title can't break the list into more lines or columns" {
+    assert one_line("a\nb\tc\r\nd") == "a b c  d"
+}
+
+test "a file in a folder that isn't there is refused before anything is captured" {
+    provide { std.sys.Host } {
+        assert (try full_path("a.png")).is_ok()
+        assert (try full_path(os.join("none", "a.png"))).is_err()
+        assert (try full_path(os.join(os.join("none", "more"), "a.png"))).is_err()
+        assert (try full_path(os.join("package.blood", "a.png"))).is_err()
+        let root = if std.os.target() is .Windows { "C:\\a.png" } else { "/a.png" }
+        assert full_path(root)? == root
+    }
+}
+
+/// Stands in for the video encoder, which needs a graphics card. It hangs near the end of a second, and a signal comes at frame 30 of `int.mp4` and `quit.mp4`.
+layer Paper: os.Video needs { win.Api, std.sys.Fs, std.sys.Signals.TestControl } {
+    fn create(g: os.Device, path: str, w: i32, h: i32, prefs: settings.Values) -> os.Writer fails { os.Failed } {
+        std.sys.Fs.write(path, [1]) ?? fail os.Failed { what: "paper", code: 0 }
+        os.Writer { linux: if path.contains("int.mp4") { 1 } else if path.contains("quit.mp4") { 2 } else { 0 }, fps: prefs.fps }
+    }
+    fn write_frame(w: os.Writer, g: os.Device, texture: u64, n: i64) fails { os.Failed } {
+        if n == 30 && w.linux == 1 { std.sys.Signals.Test.inject(.Int) }
+        if n == 30 && w.linux == 2 { std.sys.Signals.Test.inject(.Quit) }
+        if n == 55 { win.Api.sleep(500) }
+    }
+    fn write_sound(w: os.Writer, samples: Vec<i16>, at: i64) fails { os.Failed } { }
+    fn finish(w: os.Writer) fails { os.Failed } { }
+    fn abandon(w: os.Writer) { }
+    fn open(g: os.Device, path: str) -> os.Reader fails { os.Failed } { fail os.Failed { what: "paper", code: 0 } }
+    fn seek(r: os.Reader, time: i64) fails { os.Failed } { }
+    fn next_frame(r: os.Reader) -> Option<video.Frame> fails { os.Failed } { .None }
+    fn next_sound(r: os.Reader) -> Option<video.Sound> fails { os.Failed } { .None }
+    fn show(r: os.Reader, f: video.Frame, g: os.Device, texture: u64) fails { os.Failed } { }
+    fn release_frame(f: video.Frame) { }
+    fn close(r: os.Reader) { }
+}
+
+@tag("windows")
+test "a recording has exactly the asked length, and a signal ends it without a file" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { win.Backend, std.sys.Signals.Test } {
+            provide { Paper } {
+                let _ = os.Desktop.start(true)?
+                let dir = "${output.temp_dir()?}\\bsnap tests"
+                std.sys.Fs.make_dir_all(dir)?
+                make_film(Request { action: .Record, seconds: 1, out: "$dir\\short.mp4" })?
+                assert std.sys.Fs.list(dir)?.len() == 1
+                std.sys.Fs.remove("$dir\\short.mp4")?
+                for name in ["int.mp4", "quit.mp4"] {
+                    let stopped: Option<()> = try make_film(Request { action: .Record, seconds: 3, out: "$dir\\$name" })
+                    assert stopped.is_none()
+                    assert std.sys.Fs.list(dir)?.is_empty()
+                }
+
+                let g = os.Gpu.open()?
+                let w = std.sys.Signals.open([.Int])?
+                defer { std.sys.Signals.close(move w) ?? () }
+                let place = find(.MainScreen)?
+                let f = record.start(g, place.source, place.area, "$dir\\cut.mp4", settings.Values { system_sound: false })?
+                film(mut f, g, 1, w)?
+                assert f.frames == f.fps
+                f.abandon()
+                remove_quiet("$dir\\cut.mp4")
+            }
+        }
+    }
+}
+
+@tag("windows")
+test "a file that can't get its name leaves no empty one with it" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { win.Backend } {
+            let folder = std.path.parent_in(.Windows, output.new_path(false)?)?
+            let before = std.sys.Fs.list(folder)?.len()
+            let made: Option<str> = try publish("$folder\\not there.png", Request { action: .Shot }, "")
+            assert made.is_none()
+            assert std.sys.Fs.list(folder)?.len() == before
+        }
+    }
+}

@@ -134,9 +134,12 @@ pub service Overlay {
 pub service Screen {
     fn pointer() -> geo.Point
     fn monitor_at(p: geo.Point) -> Monitor
+    /// Every monitor, the main one first.
+    fn monitors() -> Vec<Monitor>
     fn still(g: Device, monitor: u64, hdr: bool) -> Still fails { Failed }
     fn windows(screen: geo.Rect) -> Vec<windows.Window>
     fn window_frame(handle: u64) -> geo.Rect
+    fn title(handle: u64) -> str
     fn is_minimized(handle: u64) -> bool
     fn is_open(handle: u64) -> bool
     fn start(g: Device, source: Source, hdr: bool) -> Session fails { Failed }

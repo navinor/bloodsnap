@@ -68,7 +68,7 @@ drive key 19 cmd shift
 drive await
 drive click 570 34
 step 5-settings
-drive click 582 598
+drive click 582 614
 step 6-listening 0.3
 drive key 40 control option
 step 7-new-shortcut

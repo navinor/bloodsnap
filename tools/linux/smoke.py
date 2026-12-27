@@ -3,6 +3,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -149,15 +150,20 @@ def viewable():
     return False
 
 
-def processes():
+def copies():
     """Live copies of the app that belong to this test."""
-    count = 0
+    found = []
     for proc in Path("/proc").glob("[0-9]*"):
         try:
-            count += (proc / "exe").resolve() == EXE and str(HOME).encode() in (proc / "environ").read_bytes()
+            if (proc / "exe").resolve() == EXE and str(HOME).encode() in (proc / "environ").read_bytes():
+                found.append(int(proc.name))
         except OSError:
             pass
-    return count
+    return found
+
+
+def processes():
+    return len(copies())
 
 
 def again(*args):
@@ -278,7 +284,7 @@ def preferences():
     click(592, 200)
     check("a click changes the frame rate", file.exists() and "fps=30" in file.read_text(), "")
     shot("11-settings-30fps")
-    quick_key = (640, 598)
+    quick_key = (640, 614)
     click(*quick_key)
     keys("ctrl+shift+s")
     check("a new shortcut is saved", "quick_key=Ctrl+Shift+S" in file.read_text(), file.read_text().split("quick_key=")[-1].split("\n")[0])
@@ -670,7 +676,183 @@ def gif():
     check("the GIF is on the clipboard", copied is not None and copied.suffix == ".gif" and copied.exists(), str(copied))
 
 
-ALL = {"quick": quick, "editor": editor, "preferences": preferences, "tray": tray, "record": record, "full_screen": full_screen, "window": window, "trim": trim, "gif": gif}
+def bsnap(*args):
+    p = sh(EXE.with_name("bsnap"), *args)
+    return p.returncode, p.stdout.decode(), p.stderr.decode()
+
+
+def permission():
+    """The switch in the settings, next to the running app."""
+    file, made, switch = APP_DIR / "settings.ini", RUN / "refused", (640, 539)
+    for args in (["windows"], ["shot", "-o", f"{made}.png"], ["record", "--seconds", "1", "-o", f"{made}.mp4"]):
+        code, said, errors = bsnap(*args)
+        check(f"bsnap {args[0]} is refused until the user allows it", code == 1 and said == "" and errors.startswith("bsnap: Captures from the command line are off. To allow them, right-click"), errors)
+    check("and nothing was written", not list(RUN.glob("refused*")))
+    keys("ctrl+Print")
+    click(700, 34)
+    click(*switch)
+    shot("27-agents-allowed")
+    keys("Escape")
+    keys("Escape")
+    check("a click on the switch allows it at once", bsnap("windows")[0] == 0, file.read_text())
+    file.write_text("agent_capture=off\n")
+    keys("ctrl+Print")
+    click(700, 34)
+    click(592, 200)
+    check("the app doesn't undo a no that someone wrote into the file", "fps=30" in file.read_text() and "agent_capture=off" in file.read_text(), file.read_text())
+    click(*switch)
+    keys("Escape")
+    keys("Escape")
+    move(10, H - 10)
+
+
+def command_line():
+    """bsnap, next to the running app."""
+    permission()
+    folder = RUN / "made"
+    folder.mkdir()
+    before = shot("00-desktop")
+    x, y, w, h = window_frame()
+    check("screens lists the one screen", bsnap("screens") == (0, f"1\t0,0,{W},{H}\n", ""))
+    rows = json.loads(bsnap("windows", "--json")[1])
+    mine = [r for r in rows if r["title"] == "xmessage"]
+    check("windows lists the test window with its frame", len(mine) == 1 and [mine[0][k] for k in ("x", "y", "width", "height")] == [x, y, w, h], str(rows))
+    window = mine[0]["window"]
+    check("the plain list says the same", bsnap("windows")[1] == f"{window}\t{x},{y},{w},{h}\txmessage\n")
+
+    out = folder / "screen.png"
+    check("shot prints only the path", bsnap("shot", "-o", out) == (0, f"{out}\n", ""))
+    check("the picture has the exact pixels of the screen", difference(before, out) == 0)
+    code, said, _ = bsnap("shot", "--region", "60,100,501,301", "-o", out, "--json")
+    check("a region replaces the file and has the exact pixels", difference(crop(before, 60, 100, 501, 301), out) == 0, said)
+    check("--json gives its path and size", json.loads(said) == {"path": str(out), "width": 501, "height": 301})
+    start("xmessage", "-geometry", "400x300+650+400", "-title", "cover", "A window on top")
+    wait_until(lambda: "\tcover\n" in bsnap("windows")[1])
+    time.sleep(0.5)
+    bsnap("shot", "--window", window, "-o", OUT / "27-covered-window.png")
+    score = unlike(crop(before, x + 5, y + 30, w - 10, h - 35), crop_again(OUT / "27-covered-window.png", 5, 30, w - 10, h - 35))
+    check("a covered window comes out whole", size(OUT / "27-covered-window.png") == f"{w}x{h}" and score < 0.02, f"difference {score:.3f}")
+    running.pop().kill()
+    time.sleep(0.5)
+
+    many = [subprocess.Popen([EXE.with_name("bsnap"), "shot"], stdout=subprocess.PIPE) for _ in range(6)]
+    paths = {Path(p.communicate(timeout=60)[0].decode().strip()) for p in many}
+    saved = set((HOME / "Pictures/Screenshots").iterdir())
+    check("six shots at once make six whole files", len(paths) == 6 and paths == saved and all(difference(before, p) == 0 for p in paths), str(saved))
+
+    kept = out.read_bytes()
+    for args, code, reason in (
+        (["shot", "--screen", "2", "-o", out], 1, "no screen 2"),
+        (["shot", "--window", "99999999", "-o", out], 1, "no window"),
+        (["shot", "--region", "1200,0,81,10", "-o", out], 1, "one screen"),
+        (["shot", "-o", folder / "none/a.png"], 1, "no folder"),
+        (["shot", "-o", "/proc/a.png"], 1, "Could not write"),
+        (["shot", "-o", out / "a.png"], 1, "not a folder"),
+        (["shot", "-o", ""], 2, "-o"),
+        (["record", "--seconds", "1", "--screen", "2", "-o", folder / "a.mp4"], 1, "no screen 2"),
+        (["shot", "-o", folder / "a.jpg"], 2, ".png"),
+        (["record"], 2, "--seconds"),
+        ([], 2, "command"),
+    ):
+        got = bsnap(*args)
+        check(f"bsnap {' '.join(map(str, args[:3]))} is refused", got[0] == code and got[1] == "" and got[2].startswith("bsnap: ") and reason in got[2], str(got))
+    hidden = {k: v for k, v in os.environ.items() if k != "DISPLAY"}
+    p = sh(EXE.with_name("bsnap"), "screens", env=hidden)
+    check("without a display it says so", p.returncode == 1 and b"DISPLAY" in p.stderr, p.stderr.decode())
+    p = sh(EXE.with_name("bsnap"), "shot", "-o", out, env={**os.environ, "WAYLAND_DISPLAY": "wayland-0"})
+    check("on Wayland it says so on stderr", p.returncode == 1 and b"Wayland" in p.stderr and p.stdout == b"", p.stderr.decode())
+    check("no refusal opened a window or touched a file", difference(before, shot("00-after")) == 0 and out.read_bytes() == kept and [p.name for p in folder.iterdir()] == ["screen.png"])
+
+    film = OUT / "28-recording.mp4"
+    p = subprocess.Popen([EXE.with_name("bsnap"), "record", "--seconds", "3", "--region", "300,200,601,400", "-o", film, "--json"], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    wait_until(lambda: list(OUT.glob("28-recording.mp4.*")))
+    drag(60, 600, 100, 640)
+    keys("Print")
+    drag(60, 600, 100, 640)
+    shake(1)
+    said, errors = p.communicate(timeout=60)
+    streams, length = probe(film)
+    v = streams["video"]
+    check("record makes a film of the asked length", p.returncode == 0 and errors == b"" and abs(length - 3) < 0.02, f"{length:.2f} s {said.decode()}")
+    check("--json gives its size and length", json.loads(said) == {"path": str(film), "width": v["width"], "height": v["height"], "seconds": json.loads(said)["seconds"]} and (v["width"], v["height"]) == (600, 400) and abs(json.loads(said)["seconds"] - length) < 0.1)
+    if sound_on():
+        check("it is silent while the speakers play", volume(film) < -80, f"{volume(film)} dB")
+    late = folder / "late.mp4"
+    p = subprocess.Popen([EXE.with_name("bsnap"), "record", "--seconds", "2", "-o", late, "--json"], stdout=subprocess.PIPE)
+    wait_until(lambda: list(folder.glob("late.mp4.*.frames.mp4")))
+    time.sleep(1.4)
+    p.send_signal(signal.SIGSTOP)
+    time.sleep(2)
+    p.send_signal(signal.SIGCONT)
+    said = p.communicate(timeout=60)[0]
+    check("a computer that hangs near the end doesn't make it longer", json.loads(said)["seconds"] == 2 and abs(probe(late)[1] - 2) < 0.02, f"{probe(late)[1]:.2f} s {said.decode()}")
+    late.unlink()
+
+    encoders = text("pgrep", "-x", "ffmpeg")
+    for name, how, ready in (("stopped.mp4", signal.SIGINT, "*.frames.mp4"), ("stopped.gif", signal.SIGTERM, "*.part.mp4"), ("hung-up.mp4", signal.SIGHUP, "*.frames.mp4"), ("quit.mp4", signal.SIGQUIT, "*.frames.mp4")):
+        p = subprocess.Popen([EXE.with_name("bsnap"), "record", "--seconds", "5", "-o", folder / name], stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
+        # The recording is whole when `ready` is there for the GIF, so that signal comes while the GIF is made.
+        seen = wait_until(lambda: list(folder.glob(name + ready)), 20)
+        time.sleep(0.2 if name.endswith("gif") else 1)
+        began = time.time()
+        os.killpg(p.pid, how)
+        said, errors = p.communicate(timeout=30)
+        took = time.time() - began
+        left = [f.name for f in folder.iterdir() if f.name != "screen.png"]
+        check(f"{how.name} ends {name} and leaves nothing", seen and p.returncode == 1 and said == b"" and errors == b"bsnap: stopped\n" and left == [] and took < 3, f"{p.returncode} {errors.decode().strip()} {left} {took:.1f} s")
+    check("no encoder goes on", text("pgrep", "-x", "ffmpeg") == encoders)
+
+    script = f'echo mine > "{folder}/own.mp4.$$.part.mp4.frames.mp4"; exec "{EXE.with_name("bsnap")}" record --seconds 1 -o "{folder}/own.mp4"'
+    p = sh("sh", "-c", script)
+    mine = list(folder.glob("own.mp4.*"))
+    check("a file with the name of an encoder's part stays as it is", p.returncode == 0 and len(mine) == 1 and mine[0].read_text() == "mine\n", str(mine))
+    p = sh(EXE.with_name("bsnap"), "shot", "-o", "/bsnap-root.png")
+    check("a file at the root has a plain path", p.stdout == b"/bsnap-root.png\n", p.stdout.decode() + p.stderr.decode())
+    for path in (Path("/bsnap-root.png"), *mine, folder / "own.mp4"):
+        path.unlink(missing_ok=True)
+
+    animation = OUT / "29-recording.gif"
+    p = subprocess.Popen([EXE.with_name("bsnap"), "record", "--seconds", "2", "--region", "300,200,600,400", "-o", animation], stdout=subprocess.PIPE)
+    shake(2.5)
+    check("a GIF works too", p.communicate(timeout=60)[0].decode() == f"{animation}\n" and p.returncode == 0)
+    v, length = probe(animation)[0]["video"], probe(animation)[1]
+    check("it moves", (v["width"], v["height"]) == (600, 400) and int(v["nb_read_frames"]) > 10 and 1.8 < length < 2.3, f"{v['nb_read_frames']} frames {length:.2f} s")
+    p = subprocess.Popen([EXE.with_name("bsnap"), "record", "--seconds", "60", "--window", str(window), "--json"], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    wait_until(lambda: list((HOME / "Videos/Screen Recordings").glob("*.part.mp4*")))
+    time.sleep(2)
+    sh("xdotool", "windowkill", window)
+    said, errors = p.communicate(timeout=60)
+    made = json.loads(said)
+    check("a window that closes ends the recording with its real length", p.returncode == 0 and 1 < made["seconds"] < 5 and abs(probe(made["path"])[1] - made["seconds"]) < 0.2 and b"ended after" in errors, f"{said.decode()} {errors.decode()}")
+    for made in OUT.iterdir():
+        made.chmod(0o644)
+    left = [p.name for d in (OUT, folder, HOME / "Videos/Screen Recordings") for p in d.iterdir() if "part" in p.name]
+    check("no part of a file and no process is left", left == [] and text("pgrep", "-x", "bsnap") == "", str(left))
+
+    for proc in copies():
+        os.kill(proc, 9)
+    launch()
+    begin((300, 200, 899, 599))
+    wait_until(recording, 15)
+    time.sleep(1)
+    temp = APP_DIR / "temp"
+    parts = [p.name for p in temp.iterdir()]
+    for proc in copies():
+        os.kill(proc, 9)
+    time.sleep(1.5)
+    launch()
+    check("the next start clears what a crashed recording left", len(parts) > 0 and list(temp.iterdir()) == [], str(parts))
+
+    sh("xrandr", "--setmonitor", "left", "640/170x800/210+0+0", "none")
+    sh("xrandr", "--setmonitor", "*right", "640/170x800/210+640+0", "screen")
+    check("the main screen comes first", bsnap("screens")[1] == "1\t640,0,640,800\n2\t0,0,640,800\n", bsnap("screens")[1] + text("xrandr", "--listmonitors"))
+    now = shot("00-two-screens")
+    bsnap("shot", "--screen", "2", "-o", out)
+    check("--screen takes the other one", difference(crop(now, 0, 0, 640, 800), out) == 0)
+    check("a region across two screens is refused", bsnap("shot", "--region", "600,0,100,100", "-o", out)[0] == 1)
+
+
+ALL = {"quick": quick, "editor": editor, "preferences": preferences, "tray": tray, "record": record, "full_screen": full_screen, "window": window, "trim": trim, "gif": gif, "command_line": command_line}
 
 
 def main():

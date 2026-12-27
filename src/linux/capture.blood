@@ -98,6 +98,12 @@ pub fn is_hidden(w: u64) -> bool needs { Running } {
     words(d, w, c"_NET_WM_STATE").contains(atom(d, c"_NET_WM_STATE_HIDDEN"))
 }
 
+pub fn title_of(w: u64) -> str needs { Running } {
+    let d = Memory.get().x
+    let title = text_property(d, w, c"_NET_WM_NAME")
+    if title.is_empty() { text_property(d, w, c"WM_NAME") } else { title }
+}
+
 /// On Wayland no app can see the windows of others.
 pub fn window_list(screen: geo.Rect) -> Vec<windows.Window> needs { Running } {
     if Memory.get().wayland { return [] }

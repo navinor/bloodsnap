@@ -29,11 +29,11 @@ const FULL_HOTKEY: u64 = 2
 const NO_REPEAT: u32 = 0x4000
 
 pub fn start(session: bool) -> Option<u64> needs { com.Windows, Thunks } fails { os.Failed } {
-    let users: [u32; 2] = [0; 2]
-    if Api.console_users(mut users, 2) == 1 { let _ = Api.free_console() }
     let _ = Api.dpi_aware(-4)
     let instance: u64 = 0
     if !session {
+        let users: [u32; 2] = [0; 2]
+        if Api.console_users(mut users, 2) == 1 { let _ = Api.free_console() }
         instance = Api.create_mutex(0, 0, wide(INSTANCE))
         if instance == 0 || Api.last_error() == 183 { return .None }
     }

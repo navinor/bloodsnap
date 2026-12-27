@@ -183,9 +183,11 @@ A borderless window that stays above everything, isn't in the taskbar, and has p
 |---|---|
 | `pointer() -> geo.Point` | The mouse, in screen coordinates. |
 | `monitor_at(p) -> Monitor` | The nearest monitor, with its full area. |
+| `monitors() -> Vec<Monitor>` | Every monitor in use, the main one first. Handles and areas as in `monitor_at`. |
 | `still(g, monitor, hdr) -> Still` | One frame without the mouse pointer. `texture` is always SDR. `area` starts at `0, 0`. Set `hdr` only if the caller asked and the monitor is in HDR mode. The caller releases both. |
 | `windows(screen) -> Vec<windows.Window>` | Visible windows from front to back, without minimized, hidden and click-through ones. `rect` is relative to `screen`, cut to it, and leaves out shadows. |
 | `window_frame(handle) -> geo.Rect` | The window's current area in screen coordinates, without shadows, so it matches `windows`. |
+| `title(handle) -> str` | The window's title as people see it, or an empty text if it has none. macOS gives the app's name if there is no title or no permission. |
 | `is_minimized(handle)`, `is_open(handle)` | |
 | `start(g, source, hdr) -> Session` | Starts a live capture with the mouse pointer. `w, h` is the source's size. |
 | `pace(s, fps)` | A hint for the fastest rate needed. |

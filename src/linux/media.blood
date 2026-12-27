@@ -104,16 +104,15 @@ priv fn encoder_options(name: str, q: settings.Quality, rate: u64) -> Vec<str> {
 pub fn start_encoder(path: str, w: i32, h: i32, fps: i64, prefs: settings.Values) -> u64 needs { Memory, Processes, std.sys.Env, std.sys.Fs } fails { os.Failed } {
     if !has_program("ffmpeg") { fail os.Failed { what: "Recording needs the ffmpeg program. Install the ffmpeg package and try again", code: 0 } }
     let name = choose_encoder(prefs, w, h, fps)?
-    let dir = "${user_folder(.AppData)?}/Bloodsnap/temp"
-    if (try std.sys.Fs.make_dir_all(dir)).is_err() { fail os.Failed { what: dir, code: 0 } }
-    let stem = "$dir/part_${ticks()}"
-    let frames = start_process(encode_args(name, ["-f", "matroska", "-i", "pipe:0"], prefs.quality, w, h, fps, ["$stem.mp4"]), true, false, false)?
+    let frames_path = output.free_name("$path.frames", "mp4") ?? fail os.Failed { what: path.clone(), code: 0 }
+    let sound_path = output.free_name("$path.sound", "m4a") ?? fail os.Failed { what: path.clone(), code: 0 }
+    let frames = start_process(encode_args(name, ["-f", "matroska", "-i", "pipe:0"], prefs.quality, w, h, fps, [frames_path.clone()]), true, false, false)?
     errdefer stop_process(frames)
     if !send_bytes(frames.to, stream_head(w, h, fps)) { fail os.Failed { what: "The video encoder stopped", code: 0 } }
     let _ = Spawn.fcntl(frames.to, SET_FLAGS, NON_BLOCKING)
     let bits = if prefs.quality == .Compact { "96k" } else { "128k" }
-    let sound = start_process(["ffmpeg", "-loglevel", "error", "-y", "-f", "s16le", "-ar", "48000", "-ac", "2", "-i", "pipe:0", "-c:a", "aac", "-b:a", bits, "$stem.m4a"], true, false, false)?
-    put(Encoder { frames, sound, fps, size: w.to_u64() * h.to_u64() * 4, path: heap_text(path), frames_path: heap_text("$stem.mp4"), sound_path: heap_text("$stem.m4a") })
+    let sound = start_process(["ffmpeg", "-loglevel", "error", "-y", "-f", "s16le", "-ar", "48000", "-ac", "2", "-i", "pipe:0", "-c:a", "aac", "-b:a", bits, sound_path.clone()], true, false, false)?
+    put(Encoder { frames, sound, fps, size: w.to_u64() * h.to_u64() * 4, path: heap_text(path), frames_path: heap_text(frames_path), sound_path: heap_text(sound_path) })
 }
 
 priv fn encoder(at: u64) -> Encoder needs { std.Unsafe } { std.ffi.Ptr.from_raw<Encoder>(at).read() }

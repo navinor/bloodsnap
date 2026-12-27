@@ -14,6 +14,7 @@ pub struct Recorder {
     next_thumb: i64 = 0
     clock: Clock = Clock {}
     frames: i64 = 0
+    most: i64 = std.i64.MAX
     mixer: mixer.Mixer = mixer.Mixer {}
     system: Option<os.Input> = .None
     microphone: Option<os.Input> = .None
@@ -122,7 +123,7 @@ pub fn Recorder.step(mut r: Recorder, g: os.Device) needs { Recording } fails { 
     if r.frames >= r.next_thumb {
         capture_thumb(mut r, g)?
     }
-    let due = frames_due_at(r.clock.elapsed(os.Clock.now()), r.fps)
+    let due = std.num.min(frames_due_at(r.clock.elapsed(os.Clock.now()), r.fps), r.most)
     while r.frames < due {
         if !os.Video.leaves_out(r.writer, r.latest, r.frames) { os.Video.write_frame(r.writer, g, r.latest, r.frames)? }
         r.frames += 1
