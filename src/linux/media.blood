@@ -176,10 +176,11 @@ priv fn takes_more(fd: i32, ms: i32) -> bool needs { Processes } {
     false
 }
 
-priv fn send_bytes(fd: i32, bytes: std.bytes.Bytes) -> bool needs { C } {
+priv fn send_bytes(fd: i32, bytes: std.bytes.Bytes) -> bool needs { C, std.Unsafe } {
     let sent: u64 = 0
     while sent < bytes.len() {
         let n = C.write(fd, bytes.view_of()[sent..bytes.len()], bytes.len() - sent)
+        if n < 0 && interrupted() { continue }
         if n <= 0 { return false }
         sent += n.to_u64()
     }
@@ -310,6 +311,7 @@ pub fn decode_frame(at: u64) -> Option<video.Frame> needs { Processes, Cairo } f
     let got: u64 = 0
     while got < size {
         let n = C.read_to(d.frames.from, Cairo.data(s) + got, size - got)
+        if n < 0 && interrupted() { continue }
         if n <= 0 { break }
         got += n.to_u64()
     }
@@ -330,6 +332,7 @@ pub fn decode_sound(at: u64) -> Option<video.Sound> needs { Processes } fails { 
     let got: u64 = 0
     while got < SOUND_PIECE {
         let n = C.read(d.sound.from, mut bytes.items.slice_mut(got, SOUND_PIECE), SOUND_PIECE - got)
+        if n < 0 && interrupted() { continue }
         if n <= 0 { break }
         got += n.to_u64()
     }

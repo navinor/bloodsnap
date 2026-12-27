@@ -14,7 +14,6 @@ pub extern service Spawn {
     fn kill(pid: i32, signal: i32) -> i32 = "kill"
     fn pipe(mut fds: std.sys.PipePair, flags: i32) -> i32 = "pipe2"
     fn fcntl(fd: i32, command: i32, v: i32) -> i32 = "fcntl"
-    fn errno_location() -> u64 = "__errno_location"
     fn unlink(path: u64) -> i32 = "unlink"
 }
 
@@ -27,7 +26,7 @@ const PIPE_BYTES: i32 = 1_048_576
 const NO_HANG: i32 = 1
 const CHILD_FD: i32 = 3
 
-pub fn read_file(path: std.ffi.CStr) -> Vec<u8> needs { C } {
+pub fn read_file(path: std.ffi.CStr) -> Vec<u8> needs { C, std.Unsafe } {
     let fd = C.open(path, CLOSE_ON_EXEC)
     if fd < 0 { return [] }
     let out = read_all(fd)
@@ -35,18 +34,19 @@ pub fn read_file(path: std.ffi.CStr) -> Vec<u8> needs { C } {
     out
 }
 
-pub fn read_all(fd: i32) -> Vec<u8> needs { C } {
+pub fn read_all(fd: i32) -> Vec<u8> needs { C, std.Unsafe } {
     let out = std.bytes.Bytes.new()
     let part = Vec.filled<u8>(65536, 0)
     while true {
         let n = C.read(fd, mut part, 65536)
+        if n < 0 && interrupted() { continue }
         if n <= 0 { break }
         out.push_bytes(part.view_of()[0..n.to_u64()])
     }
     out.into_vec()
 }
 
-pub fn environment() -> Vec<str> needs { C } {
+pub fn environment() -> Vec<str> needs { C, std.Unsafe } {
     let out: Vec<str> = []
     let now = std.bytes.Bytes.new()
     for b in read_file(c"/proc/self/environ") {
@@ -98,10 +98,6 @@ pub fn start_process_in(around: Vec<str>, args: Vec<str>, feed: bool, listen: bo
 }
 
 pub fn shut(fd: i32) needs { C } { if fd >= 0 { let _ = C.close(fd) } }
-
-priv fn interrupted() -> bool needs { Spawn, std.Unsafe } {
-    std.ffi.Ptr.from_raw<i32>(Spawn.errno_location()).read() == std.os.EINTR
-}
 
 /// Waits for the process and tells whether it ended well.
 pub fn join_process(p: Process) -> bool needs { Processes } {

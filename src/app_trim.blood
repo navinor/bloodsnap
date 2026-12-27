@@ -42,7 +42,8 @@ pub fn copy_video(mut a: App) needs { Running } {
     if whole && a.marks.is_empty() && a.shot == a.bounds {
         let path = c.path.clone()
         if os.Clipboard.copy_file(a.overlay, path) {
-            track_clipboard(mut a, path)
+            let pinned = if path == a.temp_clip { path } else { "" }
+            track_clipboard(mut a, pinned)
             close(mut a)
         } else {
             complain(a, "Could not copy the video file")

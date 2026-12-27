@@ -68,7 +68,9 @@ pub fn hear_stop(stop: u64, ms: u32) -> bool needs { Eventful } {
     let line = (stop - 1).to_i32()
     if ms > 0 { wait_for(ms.to_i32(), line) }
     let letter: [u8; 1] = [0]
-    if C.read(line, mut letter, 1) != 1 { return false }
+    let n = C.read(line, mut letter, 1)
+    while n < 0 && interrupted() { n = C.read(line, mut letter, 1) }
+    if n != 1 { return false }
     if letter[0] == QUIT { Memory.push(.Quit) }
     letter[0] == STOP
 }

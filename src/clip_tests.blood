@@ -136,6 +136,19 @@ test "an export that fails while finishing is released once when the clip closes
             let c = open_clip(g, "$base\\a.mp4")?
             c.job = .Some(begin_export_configured(g, "$base\\a.mp4", "$base\\b.mp4", Range { start: 0, end: 0, count: 90 }, shot, settings.Values {})?)
             assert (try c.export_step(g, shot, [], 1.0)).is_err()
+            c.gif_job = .Some(begin_gif(g, "$base\\a.mp4", Range { start: 0, end: 0, count: 90 }, 60, shot, [], 1.0, settings.Values {})?)
+            let gif_failed = false
+            while true {
+                match try c.gif_step(g) {
+                    .Ok(true) => break
+                    .Ok(false) => {}
+                    .Err(_) => {
+                        gif_failed = true
+                        break
+                    }
+                }
+            }
+            assert gif_failed && c.gif_job.is_none()
             c.close()
         }
     }

@@ -321,18 +321,15 @@ priv fn GifJob.sample_step(mut j: GifJob, g: os.Device) -> bool needs { Clipping
 
 priv fn GifJob.finish(mut j: GifJob) -> Vec<u8> needs { Clipping } fails { os.Failed } {
     if j.accepted == 0 {
-        j.close()
         fail os.Failed { what: "no frames in the selected range", code: 0 }
     }
     if j.pacing.tail(j.end_time) is .Some(delay) { j.emit(delay) }
-    let data = if j.writer.take() is .Some(w) {
+    if j.writer.take() is .Some(w) {
         let writer = w
         writer.finish()
     } else {
         Vec.new<u8>()
     }
-    j.close()
-    data
 }
 
 pub fn GifJob.step(mut j: GifJob, g: os.Device) -> bool needs { Clipping } fails { os.Failed } {
@@ -379,6 +376,7 @@ pub fn Clip.gif_step(mut c: Clip, g: os.Device) -> bool needs { Clipping } fails
     }
     if done {
         c.gif_bytes = std.mem.replace(mut j.data, Vec.new<u8>())
+        j.close()
         return true
     }
     c.gif_job = .Some(j)
@@ -404,5 +402,7 @@ pub fn make_gif(g: os.Device, path: str, range: Range, fps: i64, crop: geo.Rect,
             fail os.Failed { what: e.what.clone(), code: e.code }
         }
     }
-    std.mem.replace(mut j.data, Vec.new<u8>())
+    let out = std.mem.replace(mut j.data, Vec.new<u8>())
+    j.close()
+    out
 }
