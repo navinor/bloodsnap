@@ -27,6 +27,7 @@ pub extern service C {
     fn tune_memory(what: i32, n: i32) -> i32 = "mallopt"
     fn trim_memory(keep: u64) -> i32 = "malloc_trim"
     fn signal(which: i32, how: u64) -> u64 = "signal"
+    fn waiting_signals(@ptr mut set: [u64]) -> i32 = "sigpending"
     fn make_fifo(path: u64, mode: u32) -> i32 = "mkfifo"
     fn open(path: std.ffi.CStr, flags: i32) -> i32 = "open"
     fn open_at(path: u64, flags: i32) -> i32 = "open"
