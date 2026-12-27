@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://github.com/navinor/bloodsnap/releases/latest"><img src="docs/assets/banner.png" alt="Bloodsnap: screenshots and screen recording for Windows 11, written entirely in Blood" width="100%"></a>
+  <a href="https://github.com/navinor/bloodsnap/releases/latest"><img src="docs/assets/banner.png" alt="Bloodsnap: screen capture for Windows, macOS and Linux, written entirely in Blood" width="100%"></a>
 </p>
 
 <p align="center">
@@ -12,7 +12,7 @@
   <a href="#install">Install</a> · <a href="#use">Use</a> · <a href="#command-line">Command line</a> · <a href="#settings">Settings</a> · <a href="#how-it-works">How it works</a> · <a href="#build">Build</a>
 </p>
 
-**Bloodsnap is quick.** It grabs your screen within a few milliseconds of the key press, so you get the moment you meant to catch. The app is about 600 KB.
+**Bloodsnap is quick.** On Windows, it grabs your screen within a few milliseconds of the key press, so you get the moment you meant to catch. The app is about 600 KB.
 
 Press **Print Screen** (`PrtSc`), drag, and the picture is on your clipboard. Press **Ctrl+PrtSc** to mark it up, or to record that part of the screen as an MP4 or GIF.
 
@@ -20,30 +20,65 @@ Press **Print Screen** (`PrtSc`), drag, and the picture is on your clipboard. Pr
   <img src="docs/assets/editor.png" alt="The Bloodsnap editor: a selected region of code with a red box, an arrow and a text note, the drawing tools, color and undo on the left, and the Save and Copy buttons below" width="860">
 </p>
 
-- **Records up to 120 fps**, including at 4K, with system audio and your microphone.
+- **Records up to 120 fps** on Windows, including at 4K, with system audio and your microphone.
 - **Edits before you share.** Draw, highlight, blur and crop, on screenshots and on recordings. Trim a clip and export it as MP4 or GIF.
 - **Keeps your folders clean.** Nothing lands in Pictures or Videos until you press Save.
 - **Has a command line, for people and agents.** `bsnap` takes screenshots and records from a terminal or a script, once you allow it in the settings.
-- **Stays out of the way.** It is a small icon in the notification area, and it hands its memory back to Windows after five idle seconds.
+- **Stays out of the way.** It is a small icon in the notification area, and on Windows it hands its memory back after five idle seconds.
 
 ## Install
+
+Everything is on the [releases page](https://github.com/navinor/bloodsnap/releases/latest).
+
+| System | Status | File |
+|---|---|---|
+| Windows 11, x64 | Supported | `Bloodsnap-Setup-….exe` or `.zip` |
+| macOS 15 or newer, Apple silicon | **Experimental**, [see below](#macos) | `Bloodsnap-…-macos-arm64.zip` |
+| Linux, x86-64, with X11 or GNOME on Wayland | **Experimental**, [see below](#linux) | `.deb` or `.tar.gz` |
+
+> [!IMPORTANT]
+> Experimental means that Bloodsnap has only run on virtual machines with that system so far, never on a real Mac or Linux PC. If something doesn't work, please [open an issue](https://github.com/navinor/bloodsnap/issues/new/choose).
+
+You can check any download against `SHA256SUMS.txt` in the same release.
+
+### Windows
 
 Download `Bloodsnap-Setup` from the [latest release](https://github.com/navinor/bloodsnap/releases/latest) and run it. It installs for your user only, so it needs no administrator rights. To update, quit Bloodsnap from its tray icon and run the newer setup.
 
 If you prefer no installer, take the `.zip` and run `bloodsnap.exe` from anywhere. `bsnap.exe` next to it is the [command line](#command-line). Its captures have to be turned on in Bloodsnap once.
 
 > [!NOTE]
-> Releases are not code-signed yet, so Windows SmartScreen may warn you the first time. You can check your download against `SHA256SUMS.txt` in the same release.
+> Releases are not code-signed yet, so Windows SmartScreen may warn you the first time.
 
-| Platform | Status |
+### macOS
+
+Support for macOS is experimental. The app has no paid Apple signature, so macOS blocks a downloaded copy until you allow it:
+
+1. Unzip it, move `Bloodsnap.app` to Applications and open it. macOS says it can't check the app. Choose **Done**, not **Move to Trash**.
+2. Open **System Settings > Privacy & Security**, scroll down to Security and choose **Open Anyway**. The button is there for [about an hour](https://support.apple.com/guide/mac-help/mh40616/mac) after step 1.
+3. Confirm with your password.
+4. Bloodsnap asks to record the screen and audio. Turn it on under **Privacy & Security > Screen & System Audio Recording**, then press the shortcut again.
+5. If macOS says Bloodsnap wants to "bypass the system private window picker", choose **Allow**. Bloodsnap uses its own window picker.
+
+After an update, repeat steps 1 to 3. The permission from step 4 stays, because every build has [the same certificate](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements). If Bloodsnap is already in the list but can't see the screen, remove it with the minus button and add it again.
+
+Bloodsnap sits in the menu bar. Click its icon for the menu.
+
+| Key | Action |
 |---|---|
-| Windows 11, x64 | Available |
-| macOS 15 or newer, Apple silicon | [Preview](#macos), no release yet |
-| Linux, x86-64, X11 and GNOME on Wayland | Builds from source, [see below](#linux) |
+| `Cmd+Shift+1` | Copy a region, with no toolbar |
+| `Cmd+Shift+2` | Open the full capture bar, or stop a recording |
+| `Cmd+C`, `Cmd+S`, `Cmd+Z` | Copy, save, undo |
+
+Shortcuts can use Command, Option, Control and Shift.
+
+- **Files.** Screenshots go to `Pictures/Screenshots`, recordings to `Movies/Screen Recordings`, and settings to `~/Library/Application Support/Bloodsnap`.
+- **Microphone.** The first time you turn it on, macOS asks. The recording goes on, and the microphone joins in once you choose **Allow**.
+- **HDR.** Screens are always captured in normal colors.
 
 ### Linux
 
-Everything works in an X11 session. On Wayland, which is the default session on current Ubuntu and Fedora, Bloodsnap works with GNOME:
+Support for Linux is experimental. Everything works in an X11 session. On Wayland, which is the default session on current Ubuntu and Fedora, Bloodsnap works with GNOME:
 
 - GNOME asks once whether Bloodsnap may take pictures of the screen.
 - GNOME 48 or newer asks once for the two shortcuts. Older versions can't, so Bloodsnap tells you which two commands to add as custom shortcuts in the keyboard settings.
@@ -54,10 +89,8 @@ Everything works in an X11 session. On Wayland, which is the default session on 
 
 Bloodsnap says what to do when a picture or a recording can't work, and also on other Wayland desktops. For everything else, choose an X11 or Xorg session on the login screen if your desktop still has one.
 
-There is no Linux release yet. Every CI run has a `.deb` and a `.tar.gz` in its `bloodsnap-linux` artifact, or you can [build it](#build).
-
-- The `.deb` is for Ubuntu 22.04 or newer and Debian 12 or newer: `sudo apt install ./bloodsnap_*_amd64.deb`.
-- The `.tar.gz` is for other systems with glibc 2.34 or newer, such as Fedora. It needs libX11, libX11-xcb, libxcb, libXext, libXrandr, libXfixes, libXcomposite, libXi, cairo, pango with pangocairo, GLib, D-Bus and libpulse, which most desktops have.
+- The `.deb` is for Ubuntu 22.04 or newer and Debian 12 or newer: `sudo apt install ./bloodsnap_*_amd64.deb`. To update, do the same with the newer file.
+- The `.tar.gz` is for other systems with glibc 2.34 or newer, such as Fedora. It needs libX11, libX11-xcb, libxcb, libXext, libXrandr, libXfixes, libXcomposite, libXi, cairo, pango with pangocairo, GLib, D-Bus and libpulse, which most desktops have. Unpack it anywhere and run `bloodsnap`.
 - Recording needs the `ffmpeg` program, and PipeWire on Wayland. The `.deb` installs `ffmpeg` for you, and GNOME has PipeWire. It encodes on an NVIDIA card, or on an AMD or Intel one through VAAPI (not tested on a real card yet), and on the processor if that doesn't work. HEVC needs one of those cards or an `ffmpeg` with libx265; without them, recordings are H.264.
 
 Most Linux desktops use Print Screen themselves. In an X11 session, Bloodsnap then takes the next free key, such as `Ctrl+Shift+PrtSc`, and tells you which. To use Print Screen, turn it off in your desktop first (in GNOME: Settings > Keyboard > View and Customize Shortcuts > Screenshots), then pick it in Bloodsnap's settings.
@@ -125,50 +158,24 @@ $ bsnap record --seconds 4 --window 4194327 -o calculator.gif --json
 - **Linux.** On an X11 session everything works. On GNOME with Wayland, only `bsnap screens` and `bsnap shot` with `--screen` or `--region` do, and GNOME asks you once before the first picture. On GNOME 46, `bsnap` also takes the keyboard for a moment with each picture. The `.deb` installs it. From the `.tar.gz`, link it into a folder on your PATH: `ln -s "$PWD/bsnap" ~/.local/bin/`.
 - **macOS.** It is inside the app: `ln -s /Applications/Bloodsnap.app/Contents/MacOS/bsnap ~/.local/bin/`, if that folder is on your PATH. The permission to record the screen belongs to the app that runs `bsnap`, such as Terminal, not to Bloodsnap. macOS asks you the first time. Until you allow it, `bsnap` ends with an error.
 
-### macOS
-
-The app has no paid Apple signature, so macOS blocks a downloaded copy until you allow it:
-
-1. Unzip it, move `Bloodsnap.app` to Applications and open it. macOS says it can't check the app. Choose **Done**, not **Move to Trash**.
-2. Open **System Settings > Privacy & Security**, scroll down to Security and choose **Open Anyway**. The button is there for [about an hour](https://support.apple.com/guide/mac-help/mh40616/mac) after step 1.
-3. Confirm with your password.
-4. Bloodsnap asks to record the screen and audio. Turn it on under **Privacy & Security > Screen & System Audio Recording**, then press the shortcut again.
-5. If macOS says Bloodsnap wants to "bypass the system private window picker", choose **Allow**. Bloodsnap uses its own window picker.
-
-After an update, repeat steps 1 to 3. The permission from step 4 stays, because every build has [the same certificate](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements). Only the first update from a build without the certificate needs it once more. If Bloodsnap is already in the list but can't see the screen, remove it with the minus button and add it again.
-
-Bloodsnap sits in the menu bar. Click its icon for the menu.
-
-| Key | Action |
-|---|---|
-| `Cmd+Shift+1` | Copy a region, with no toolbar |
-| `Cmd+Shift+2` | Open the full capture bar, or stop a recording |
-| `Cmd+C`, `Cmd+S`, `Cmd+Z` | Copy, save, undo |
-
-Shortcuts can use Command, Option, Control and Shift.
-
-- **Files.** Screenshots go to `Pictures/Screenshots`, recordings to `Movies/Screen Recordings`, and settings to `~/Library/Application Support/Bloodsnap`.
-- **Microphone.** The first time you turn it on, macOS asks. The recording goes on, and the microphone joins in once you choose **Allow**.
-- **HDR.** Screens are always captured in normal colors.
-
 ## Settings
 
-<img src="docs/assets/settings.png" alt="The settings panel with video quality, frame rate and codec, GIF frame rate and size, switches for HDR, audio and automatic copying, and the two shortcuts" width="420" align="right">
+<img src="docs/assets/settings.png" alt="The settings panel with video quality, frame rate and codec, GIF frame rate and size, switches for HDR, audio and automatic copying, a switch that lets agents capture the screen, and the two shortcuts" width="420" align="right">
 
-Open them from the gear button or the tray menu. Highlights use your Windows accent color, which is red in these pictures.
+Open them from the gear button or the tray menu. Highlights use the accent color of Windows or macOS, which is red in these pictures.
 
 - **Frame rate:** 60 fps by default, with 30 and 120 as options.
 - **Codec:** H.264 by default, because it plays everywhere. HEVC makes smaller files.
 - **GIF size:** 1280 pixels on the longest side by default, which keeps files small enough to share.
 - **Shortcuts:** click one, then press the new keys. Letters, numbers and most other keys need `Ctrl` or `Alt`. Function keys and `PrtSc` work alone. Picking the other action's shortcut swaps the two.
-- **HDR:** off by default. HDR screens are converted to normal colors unless you turn it on.
+- **HDR:** only on Windows, and off by default. HDR screens are converted to normal colors unless you turn it on.
 - **Let agents capture the screen:** off by default. It lets [`bsnap`](#command-line) take pictures and record, for you and for agents.
 
-Bloodsnap keeps your choices in `%LOCALAPPDATA%\Bloodsnap\settings.ini`.
+Bloodsnap keeps your choices in `settings.ini`: in `%LOCALAPPDATA%\Bloodsnap` on Windows, `~/Library/Application Support/Bloodsnap` on macOS and `~/.local/share/Bloodsnap` on Linux.
 
 <br clear="right">
 
-### Recording limits
+### Recording limits on Windows
 
 - A recording has the same resolution as the area you pick. A 4K recording needs a 4K screen.
 - 120 fps works up to 3840 x 2160 pixels. Larger areas record at 60 fps.
@@ -178,9 +185,11 @@ Bloodsnap keeps your choices in `%LOCALAPPDATA%\Bloodsnap\settings.ini`.
 
 ## How it works
 
-Bloodsnap opens Direct3D once at startup and keeps it open, because creating the device takes about 160 ms and would delay every shot. A hotkey then reads the next frame Windows presents through desktop duplication, which took 1 to 6 ms at 2560 x 1600 on an RTX 5060 laptop. HDR capture, rotated screens, screens on a second graphics card and recordings use Windows Graphics Capture.
+On Windows, Bloodsnap opens Direct3D once at startup and keeps it open, because creating the device takes about 160 ms and would delay every shot. A hotkey then reads the next frame Windows presents through desktop duplication, which took 1 to 6 ms at 2560 x 1600 on an RTX 5060 laptop. HDR capture, rotated screens, screens on a second graphics card and recordings use Windows Graphics Capture.
 
-Recording and trimming run in a second process that exits when the clip closes, so Windows takes back all the media memory.
+Recording and trimming run in a second process that exits when the clip closes, so the system takes back all the media memory.
+
+On macOS, Bloodsnap uses ScreenCaptureKit and AVFoundation. On Linux, it reads the screen through X11, or through GNOME's portal and PipeWire on Wayland, and `ffmpeg` makes the videos. [CONTRIBUTING.md](CONTRIBUTING.md) explains how the code is split.
 
 ## Build
 

@@ -6,6 +6,7 @@ on:
     paths-ignore: ['**.md', 'docs/**']
   pull_request:
     paths-ignore: ['**.md', 'docs/**']
+  workflow_call:
 
 permissions:
   contents: read
@@ -54,8 +55,10 @@ jobs:
           echo "$HOME/blood" >> "$GITHUB_PATH"
           echo "BLOOD_DB=$HOME/blood-store" >> "$GITHUB_ENV"
 
+      # Releases build from scratch, so a stale store can never reach users.
       - name: Restore compiled code
         id: store
+        if: github.ref_type != 'tag'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/blood-store
