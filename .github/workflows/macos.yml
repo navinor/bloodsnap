@@ -114,8 +114,9 @@ jobs:
         if: ${{ !cancelled() }}
         run: bash tools/macos/try-recording.sh "$PWD/dist/Bloodsnap.app/Contents/MacOS/bloodsnap" "$PWD/out/recording" "$PWD/drive"
 
-      # On pull requests, macOS 26 runs the full UI matrix while macOS 15 runs build, unit tests, signing, screenshots, and recording smoke.
-      # Pushes to master and manual runs execute every UI suite on both macOS versions.
+      # Accepted PR tradeoff for GitHub's 5-concurrent-macOS-runner limit and macos-15 pool scarcity:
+      # PRs run the full E2E matrix on macOS 26 while macOS 15 runs build, check, all unit tests, signing, screenshots, and recording smoke.
+      # Pushes to master and workflow_dispatch run every UI suite on both macOS versions.
       - name: Draw, change settings and edit a clip
         if: ${{ !cancelled() && (matrix.os != 'macos-15' || github.event_name != 'pull_request') }}
         run: bash tools/macos/try-editing.sh "$PWD/dist/Bloodsnap.app/Contents/MacOS/bloodsnap" "$PWD/out/editing" "$PWD/drive"
