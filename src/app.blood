@@ -586,7 +586,7 @@ pub fn key(mut a: App, code: u32, mods: u32) needs { Running } fails { os.Failed
     let ctrl = mods & (settings.CTRL | settings.ALT) == settings.CTRL
     a.dirty = true
     if code == 27 {
-        if typing { finish_draft(mut a) } else if a.microphones.is_some() {
+        if typing { finish_draft(mut a) } else if a.mode == .Settings && a.microphones.is_some() {
             act(mut a, .Back)?
         } else if a.mode == .Settings && a.picture != 0 {
             act(mut a, .Settings)?

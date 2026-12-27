@@ -29,6 +29,7 @@ pub struct Film { path: str, width: i32, height: i32, seconds: f64 }
 
 const LONGEST: i64 = 600
 const PATIENCE: i64 = 100_000_000
+const ANSWER_TIME: i64 = 1_200_000_000
 const HELP: str = r#"bsnap takes screenshots and records the screen from a terminal or a script.
 It is the command line of Bloodsnap, for people and agents.
 
@@ -62,7 +63,7 @@ Output
   windows           id, X,Y,W,H, title, with tabs between them
   microphones       one name on each line
   shot, record      the full path of the file, once it is complete
-  With --json, screens, windows and microphones print a list of objects, shot and record print one object.
+  With --json, screens, windows and microphones print a list of objects, shot and record print one.
   "seconds" is the real length of a recording. It is shorter than N if the window closed early.
 
 Good to know
@@ -249,8 +250,10 @@ priv fn heard(r: Request, chosen: settings.Values) -> settings.Values needs { os
 /// Someone who asks for sound must not get a silent file.
 priv fn wait_for_sound(mut f: record.Recorder, g: os.Device, r: Request, w: std.sys.SignalWatcher) needs { app.Running, std.sys.Signals } fails { os.Failed } {
     if r.sound && f.system.is_none() { fail refuse("There is no sound output to record. Leave out --sound to record without it") }
+    let started = os.Clock.now()
     while f.microphone is .Some(i) && os.Audio.is_asking(i) {
         go_on(w)?
+        if os.Clock.now() - started > ANSWER_TIME { fail refuse("Nobody answered whether the microphone may be used") }
         f.warmup(g)?
         os.Desktop.wait(50)
     }
