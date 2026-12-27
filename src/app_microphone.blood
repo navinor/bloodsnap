@@ -9,8 +9,9 @@ pub struct MicrophonePage {
     opened: i64 = 0
     heard_at: i64 = 0
     painted_at: i64 = 0
-    level: f32 = QUIETEST
-    too_loud_until: i64 = 0
+    level: f32 = SILENT
+    peak: f32 = SILENT
+    peak_until: i64 = 0
     is_asking: bool = false
 }
 
@@ -21,11 +22,15 @@ const HEAR_EVERY: u32 = 10
 const PAINT_EVERY: i64 = 400_000
 /// Half a second. Sound that comes later than this, such as after the computer slept, is dropped.
 const LONGEST_WAIT: i64 = 24000
-/// The level is in decibels below the loudest possible sound.
-const QUIETEST: f32 = -60.0
+/// Levels are in decibels. 0 is the loudest sound a recording can hold, and anything above it is cut off.
+const SILENT: f32 = -100.0
 const FALL_A_SECOND: f32 = 40.0
+const PEAK_STAYS: i64 = 20_000_000
 const LOUDEST: i32 = 32767
-const STEPS: i32 = 44
+const STEPS: u64 = 44
+const STEPS_BETWEEN: u64 = 8
+/// The level at the left end, and then at each line.
+const LINES: [f32; 6] = [-60.0, -40.0, -20.0, -10.0, -5.0, 0.0]
 
 pub fn open_page(mut a: App) needs { Running } {
     a.page = .Some(MicrophonePage { list: os.Audio.microphones() })
@@ -92,6 +97,8 @@ pub fn page_tick(mut a: App) -> u32 needs { Running } {
         p.is_asking = asks
         if a.overlay is .Some(s) { if asks { os.Overlay.hide(s) } else { os.Overlay.show(s) } }
     }
+    let peak: i32 = 0
+    for v in p.sound.sum { peak = std.num.max(peak, v.abs()) }
     let samples = p.sound.take(p.sound.base + (p.sound.sum.len() / 2).to_i64())
     if p.speakers is .Some(o) {
         let out = o
@@ -100,13 +107,15 @@ pub fn page_tick(mut a: App) -> u32 needs { Running } {
             (try os.Audio.open_output()).ok()
         }
     }
-    let peak: i32 = 0
-    for v in samples { peak = std.num.max(peak, v.to_i32().abs()) }
     let now = os.Clock.now()
     let fallen = p.level - FALL_A_SECOND * (now - p.heard_at).to_f32() / 10_000_000.0
-    p.level = std.num.max(level_of(peak), fallen)
+    let level = level_of(peak)
+    p.level = std.num.max(level, fallen)
     p.heard_at = now
-    if peak >= LOUDEST { p.too_loud_until = now + 10_000_000 }
+    if level >= p.peak || now > p.peak_until {
+        p.peak = level
+        p.peak_until = now + PEAK_STAYS
+    }
     if now - p.painted_at > PAINT_EVERY {
         p.painted_at = now
         a.dirty = true
@@ -120,13 +129,28 @@ pub fn page_tick(mut a: App) -> u32 needs { Running } {
 }
 
 pub fn level_of(peak: i32) -> f32 {
-    if peak <= 0 { return QUIETEST }
-    std.num.max((20.0 * std.f64.log10(peak.to_f64() / LOUDEST.to_f64())).to_f32(), QUIETEST)
+    if peak == 0 { return SILENT }
+    (20.0 * std.f64.log10(peak.to_f64() / LOUDEST.to_f64())).to_f32()
+}
+
+/// Two decimals, like "-0.75 dB".
+pub fn level_text(level: f32) -> str {
+    if level <= SILENT { return "-∞ dB" }
+    let n = (level * 100.0).round().to_i32()
+    let sign = if n < 0 { "-" } else if n > 0 { "+" } else { "" }
+    let part = n.abs() % 100
+    "$sign${n.abs() / 100}.${if part < 10 { "0" } else { "" }}$part dB"
+}
+
+/// The level above which a step of the bar is lit.
+pub fn level_at(step: u64) -> f32 {
+    let i = std.num.min(step / STEPS_BETWEEN, LINES.len() - 2)
+    LINES[i] + (LINES[i + 1] - LINES[i]) * (step - i * STEPS_BETWEEN).to_f32() / STEPS_BETWEEN.to_f32()
 }
 
 /// Blue is quiet, green is good, yellow is loud, and red is just below the loudest possible sound.
 pub fn level_color(level: f32) -> u32 {
-    let stops: [(f32, u32); 4] = [(QUIETEST, 0x3b82f6), (-30.0, 0x3fd07f), (-10.0, 0xffd23f), (-3.0, 0xff3b30)]
+    let stops: [(f32, u32); 4] = [(LINES[0], 0x3b82f6), (-20.0, 0x3fd07f), (-5.0, 0xffd23f), (-1.0, 0xff3b30)]
     for i in 1u64..4 {
         let (low, a) = stops[i - 1]
         let (high, b) = stops[i]
@@ -175,7 +199,7 @@ pub fn microphone_panel(a: App, list: Vec<os.Microphone>) -> ui.Panel {
     let s = a.scale
     let w = ui.px(PANEL_W, s)
     let end = devices_end(list)
-    let h = ui.px(end + 162, s)
+    let h = ui.px(end + 178, s)
     let left = ui.px(20, s)
     let inner_w = w - ui.px(40, s)
     let row_h = ui.px(32, s)
@@ -188,10 +212,12 @@ pub fn microphone_panel(a: App, list: Vec<os.Microphone>) -> ui.Panel {
         buttons.push(ui.Button { action: .Device { index: i }, rect: geo.Rect { x: left, y: ui.px(DEVICES_Y + DEVICE_H * i.to_i32(), s), w: inner_w, h: row_h } })
     }
     buttons.push(ui.Button { action: .Volume, rect: geo.Rect { x: left, y: ui.px(end + 32, s), w: inner_w, h: ui.px(24, s) } })
-    buttons.push(ui.Button { action: .Listen, rect: geo.Rect { y: ui.px(end + 120, s), ..wide } })
+    buttons.push(ui.Button { action: .Listen, rect: geo.Rect { y: ui.px(end + 136, s), ..wide } })
     let y = if a.picture == 0 { (a.area.h - h) / 2 } else { ui.px(66, s) }
     ui.Panel { rect: geo.Rect { x: 0, y: 0, w, h }, buttons, column: false }.at((a.area.w - w) / 2, y)
 }
+
+priv fn step_x(bar: geo.Rect, step: u64) -> i32 { bar.x + bar.w * step.to_i32() / STEPS.to_i32() }
 
 pub fn paint_microphones(a: App, p: MicrophonePage) needs { Running } fails { os.Failed } {
     let g = a.g
@@ -220,15 +246,20 @@ pub fn paint_microphones(a: App, p: MicrophonePage) needs { Running } fails { os
     os.Draw.fill(g, geo.Rect { x: left + inner_w * 100 / settings.MAX_VOLUME, y: track.y - ui.px(4, s), w: ui.px(1, s), h: ui.px(12, s) }, 0xffffff, 0.4)
     os.Draw.dot(g, draw.PointF { x: (left + knob).to_f32(), y: track.y.to_f32() + track.h.to_f32() / 2.0 }, 7.0 * s, 0xffffff, 1.0)
 
-    let is_loud = os.Clock.now() < p.too_loud_until
-    let note = if p.input.is_none() { "This microphone gives no sound" } else if is_loud { "Too loud, turn the volume down" } else { "" }
-    if !note.is_empty() { caption_at_right(g, note, left + inner_w, end + ui.px(66, s), s, ui.RED)? }
+    let (peak, color) = if p.input.is_none() { ("Not available", ui.RED) } else { (level_text(p.peak), if p.peak < 0.0 { 0xf2f2f2 } else { ui.RED }) }
+    caption_at_right(g, peak, left + inner_w, end + ui.px(66, s), s, color)?
+    let bar = geo.Rect { x: left, y: end + ui.px(92, s), w: inner_w + ui.px(2, s), h: ui.px(12, s) }
     for i in 0..STEPS {
-        let x = left + inner_w * i / STEPS
-        let step = geo.Rect { x, y: end + ui.px(92, s), w: left + inner_w * (i + 1) / STEPS - ui.px(2, s) - x, h: ui.px(12, s) }
-        let from = QUIETEST * (1.0 - i.to_f32() / STEPS.to_f32())
-        let lit = p.level > from
-        os.Draw.fill_round(g, step, 2.0 * s, if lit { level_color(from) } else { 0xffffff }, if lit { 1.0 } else { 0.12 })
+        let x = step_x(bar, i)
+        let lit = p.level > level_at(i)
+        os.Draw.fill_round(g, geo.Rect { x, w: step_x(bar, i + 1) - ui.px(2, s) - x, ..bar }, 2.0 * s, if lit { level_color(level_at(i)) } else { 0xffffff }, if lit { 1.0 } else { 0.12 })
+    }
+    for i in 1..LINES.len() {
+        let x = step_x(bar, i * STEPS_BETWEEN) - ui.px(2, s)
+        os.Draw.fill(g, geo.Rect { x, y: bar.y - ui.px(4, s), w: ui.px(2, s), h: bar.h + ui.px(8, s) }, 0xffffff, 0.7)
+        let name = "${LINES[i].to_i32()} dB"
+        let w = os.Draw.measure(g, name, 11.0 * s, 600)?.x.ceil().to_i32()
+        os.Draw.caption(g, name, geo.Rect { x: x + ui.px(1, s) - w / 2, y: bar.bottom() + ui.px(6, s), w, h: ui.px(16, s) }, 11.0 * s, 600, 0xbcbcbc)?
     }
 }
 

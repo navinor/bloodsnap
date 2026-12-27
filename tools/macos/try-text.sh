@@ -48,6 +48,12 @@ write latin-confirmed confirm
 alike latin-confirmed latin-typed
 drive layout US
 
+# The arrow keys move the caret.
+write moved-typed drive type "abcd"
+moved() { drive type "bd"; keys 123 123; drive type "a"; keys 124; drive type "c"; }
+write moved-keys moved
+alike moved-keys moved-typed
+
 # Return still ends the text, and Cmd+C copies it.
 pbcopy < /dev/null
 drive key 19 cmd shift

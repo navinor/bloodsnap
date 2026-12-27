@@ -71,6 +71,8 @@ pub struct App {
     listening: Option<ui.Action> = .None
     page: Option<MicrophonePage> = .None
     sliding: bool = false
+    /// Where typed text goes, in bytes from the start of the text.
+    caret: u64 = 0
     desktop_sets_keys: bool = false
 }
 
@@ -346,7 +348,10 @@ pub fn pointer_down(mut a: App) needs { Running } {
         a.before = a.shot
         return
     }
-    if a.tool is .Some(t) { a.draft = marks.start(t, spot(a), a.ink) }
+    if a.tool is .Some(t) {
+        a.draft = marks.start(t, spot(a), a.ink)
+        a.caret = 0
+    }
 }
 
 pub fn pointer_up(mut a: App) needs { Running } fails { os.Failed, std.sys.IoError } {
@@ -607,6 +612,11 @@ pub fn complain(a: App, text: str) needs { os.Desktop } { os.Desktop.alert(a.ove
 
 pub fn key(mut a: App, code: u32, mods: u32) needs { Running } fails { os.Failed, std.sys.IoError } {
     let typing = a.draft is .Some(.Text { .. })
+    if a.draft is .Some(.Text { text, .. }) && (code == 37 || code == 39) {
+        a.caret = if code == 37 { left_of(text, a.caret) } else { right_of(text, a.caret) }
+        a.dirty = true
+        return
+    }
     let ctrl = mods & (settings.CTRL | settings.ALT) == settings.CTRL
     a.dirty = true
     if code == 27 {
@@ -633,24 +643,30 @@ pub fn key(mut a: App, code: u32, mods: u32) needs { Running } fails { os.Failed
     }
 }
 
+pub fn left_of(text: str, caret: u64) -> u64 { if caret == 0 { 0 } else { text.floor_char_boundary(caret - 1) } }
+
+pub fn right_of(text: str, caret: u64) -> u64 {
+    if caret == text.len() { return caret }
+    let to = caret + 1
+    while !text.is_char_boundary(to) { to += 1 }
+    to
+}
+
 pub fn typed(mut a: App, unit: u32) {
     let held = std.mem.replace(mut a.draft, .None)
     a.draft = match move held {
         .Some(.Text { at, text: old, color }) => {
-            let text = old.clone()
-            if unit == 8 {
-                if !text.is_empty() {
-                    let kept = ""
-                    kept.push(text[..text.floor_char_boundary(text.len() - 1)])
-                    text = kept
-                }
-            } else if unit >= 0xd800 && unit < 0xdc00 {
+            let added = ""
+            if unit >= 0xd800 && unit < 0xdc00 {
                 a.high = unit
             } else if unit >= 0xdc00 && unit < 0xe000 {
-                text.push(std.text.from_scalar(0x10000 + ((a.high - 0xd800) << 10) + (unit - 0xdc00)))
+                added = std.text.from_scalar(0x10000 + ((a.high - 0xd800) << 10) + (unit - 0xdc00))
             } else if unit >= 32 && unit != 127 {
-                text.push(std.text.from_scalar(unit))
+                added = std.text.from_scalar(unit)
             }
+            let from = if unit == 8 { left_of(old, a.caret) } else { a.caret }
+            let text = "${old[..from]}$added${old[a.caret..]}"
+            a.caret = from + added.len()
             .Some(.Text { at, text, color })
         }
         other => other

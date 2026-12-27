@@ -251,6 +251,13 @@ def editor():
     changed = difference(crop(before, 478, 338, 140, 30), crop_again(marked, 478, 338, 140, 30))
     check("the text tool writes", changed > 100, f"{changed} px")
     keys("ctrl+z")
+    click(480, 340)
+    sh("xdotool", "type", "--delay", "30", "Helo, Linux!?")
+    for key in ("BackSpace", *["Left"] * 10, "Right", "l", "Return"):
+        keys(key)
+    again_marked = shot("06-editor-caret")
+    check("the arrow keys move the caret, and letters go where it is", difference(crop(marked, 478, 338, 140, 30), crop_again(again_marked, 478, 338, 140, 30)) == 0)
+    keys("ctrl+z")
     undone = shot("07-undo")
     check("Ctrl+Z takes the text back", difference(crop(before, 478, 338, 140, 30), crop_again(undone, 478, 338, 140, 30)) == 0)
     click(left, tools["crop"])
@@ -712,14 +719,9 @@ def heard(path):
 
 # On a busy machine the sound server stalls now and then, which costs a short recording up to 2 dB.
 def level(picture):
-    """How much of the level is lit. It has 44 steps of 8 pixels, 10 pixels apart."""
-    bright = text("convert", crop(picture, 420, 394, 440, 1), "-colorspace", "gray", "-threshold", "35%", "-format", "%[fx:mean]", "info:")
-    return float(bright) * 10 / 8
-
-
-def note(name):
-    """The lit pixels where the page says what is wrong with the sound."""
-    return int(float(text("convert", crop(shot(name), 600, 362, 260, 20), "-colorspace", "gray", "-threshold", "35%", "-format", "%[fx:mean*w*h]", "info:")))
+    """How many of the level's 44 steps are lit. They are 10 pixels apart."""
+    lit = text("convert", crop(picture, 420, 394, 442, 1), "-sample", "44x1!", "-colorspace", "gray", "-threshold", "35%", "-format", "%[fx:mean*44]", "info:")
+    return round(float(lit))
 
 
 def only(levels, *wanted):
@@ -752,18 +754,18 @@ def microphone():
     check("clicks choose the start and the device, and a drag the volume", all(line in kept for line in ("microphone=on\n", "microphone_id=headset\n", "microphone_volume=150\n")), kept)
     time.sleep(0.5)
     lit = level(shot("31-headset"))
-    check("the level shows the tone, 17.7 dB below the loudest", abs(lit - 0.71) < 0.04, f"{lit:.2f} of the bar")
+    check("the level shows the tone, 17.7 dB below the loudest", abs(lit - 18) <= 1, f"{lit} of 44 steps")
     click(420, 340)
     time.sleep(2)
-    check("without volume the level falls to nothing", level(shot("33-no-volume")) < 0.02, level(OUT / "33-no-volume.png"))
+    check("without volume the level falls to nothing", level(shot("33-no-volume")) == 0, level(OUT / "33-no-volume.png"))
     click(858, 340)
-    quiet = note("33-loud")
+    quiet = level(shot("33-loud"))
     start("ffmpeg", "-loglevel", "quiet", "-re", "-f", "lavfi", "-i", "sine=frequency=2500:duration=300,volume=8", "-ac", "2", "-f", "pulse", "-device", "attic", "loud")
-    check("a volume that cuts the sound off is called too loud", quiet == 0 and wait_until(lambda: note("34-too-loud") > 300, 10), f"{quiet} {note('34-too-loud')} lit pixels")
+    check("the level goes past 0 dB when the volume cuts the sound off", quiet < 40 and wait_until(lambda: level(shot("34-too-loud")) == 44, 10), f"{quiet} and {level(OUT / '34-too-loud.png')} of 44 steps")
     running.pop().kill()
     click(750, 340)
     room = RUN / "speakers.wav"
-    click(640, 431)
+    click(640, 447)
     time.sleep(1)
     def listen():
         sh("ffmpeg", "-loglevel", "error", "-y", "-f", "pulse", "-i", "speakers.monitor", "-t", "2", room)
@@ -776,11 +778,11 @@ def microphone():
     time.sleep(1)
     listen()
     check("it goes on after the speakers went away", len(ours) == 1 and ours[0] not in [line.split()[0] for line in text("pactl", "list", "short", "sink-inputs").splitlines()] and only(heard(room), 0, 2), f"{ours} {heard(room)} dB")
-    click(640, 431)
+    click(640, 447)
     time.sleep(0.5)
     listen()
     check("and stops", only(heard(room), 0), f"{heard(room)} dB")
-    click(640, 431)
+    click(640, 447)
     keys("Escape")
     time.sleep(0.5)
     listen()
