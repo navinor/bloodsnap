@@ -1,0 +1,171 @@
+#!/usr/bin/env python3
+import glob
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+DIST = ROOT / "dist"
+OUT = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "perf-out" / "perf-linux.json"
+
+
+def find_single(pattern: str) -> Path:
+    matches = sorted(glob.glob(str(DIST / pattern)))
+    if not matches:
+        raise RuntimeError(f"Missing {pattern} in {DIST}")
+    return Path(matches[0])
+
+
+def unpack_binaries(tar_path: Path, dest: Path) -> tuple[Path, Path]:
+    app_path = None
+    cli_path = None
+    with tarfile.open(tar_path, "r:gz") as tf:
+        for member in tf.getmembers():
+            base = os.path.basename(member.name)
+            if base in ("bloodsnap", "bsnap") and member.isfile():
+                target = dest / base
+                with tf.extractfile(member) as src, open(target, "wb") as dst:
+                    shutil.copyfileobj(src, dst)
+                target.chmod(0o755)
+                if base == "bloodsnap":
+                    app_path = target
+                else:
+                    cli_path = target
+    if app_path is None or cli_path is None:
+        raise RuntimeError(f"Missing bloodsnap or bsnap inside {tar_path}")
+    return app_path, cli_path
+
+
+def run_blood_perf() -> dict[str, int]:
+    env = os.environ.copy()
+    env["BLOOD_NO_VERDICT_CACHE"] = "1"
+    cmd = ["blood", "test", "--release", "--tag", "perf", "--skip-tag", "windows", "--skip-tag", "macos", "--show-output"]
+    proc = subprocess.run(cmd, cwd=ROOT, env=env, text=True, capture_output=True)
+    if proc.returncode != 0:
+        sys.stdout.write(proc.stdout)
+        sys.stderr.write(proc.stderr)
+        raise RuntimeError(f"{' '.join(cmd)} failed with exit code {proc.returncode}")
+    metrics: dict[str, int] = {}
+    for line in (proc.stdout + "\n" + proc.stderr).splitlines():
+        m = re.match(r"^PERF_METRIC\s+([a-z0-9-]+)\s+(\d+)\s*$", line.strip())
+        if m:
+            metrics[m.group(1)] = int(m.group(2))
+    return metrics
+
+
+def read_rss_kb(pid: int) -> int:
+    status = Path(f"/proc/{pid}/status").read_text(encoding="utf-8")
+    m = re.search(r"^VmRSS:\s+(\d+)\s+kB$", status, re.MULTILINE)
+    if not m:
+        raise RuntimeError(f"Could not read VmRSS for pid {pid}")
+    return int(m.group(1))
+
+
+def measure_idle_ram_kb(app_path: Path, env: dict[str, str]) -> int:
+    proc = subprocess.Popen([str(app_path)], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    try:
+        time.sleep(3.0)
+        if proc.poll() is not None:
+            err = proc.stderr.read().decode("utf-8", errors="replace") if proc.stderr else ""
+            raise RuntimeError(f"bloodsnap exited early ({proc.returncode}): {err}")
+        return read_rss_kb(proc.pid)
+    finally:
+        if proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait(timeout=3)
+
+
+def measure_bsnap_ms(cli_path: Path, args: list[str], env: dict[str, str], runs: int = 5) -> int:
+    samples: list[int] = []
+    for i in range(runs + 1):
+        t0 = time.perf_counter()
+        proc = subprocess.run([str(cli_path), *args], env=env, text=True, capture_output=True, timeout=30)
+        dt_ms = round((time.perf_counter() - t0) * 1000)
+        if proc.returncode != 0:
+            raise RuntimeError(f"bsnap {' '.join(args)} failed ({proc.returncode}): {proc.stderr}")
+        if i > 0:
+            samples.append(dt_ms)
+    samples.sort()
+    return samples[len(samples) // 2]
+
+
+def main() -> None:
+    deb_path = find_single("bloodsnap_*_amd64.deb")
+    tar_path = find_single("bloodsnap-*-linux-x86_64.tar.gz")
+    measured = run_blood_perf()
+
+    required = [
+        "edit-pointer-move-paints",
+        "x11-paused-snapshots",
+        "trim-backdrop-draws",
+        "edit-opaque-image-draws",
+        "edit-opaque-dim-pixels",
+        "mp4-crop-decode-bytes",
+        "linux-warm-capture-us",
+        "linux-edit-4k-paint-us",
+        "linux-trim-4k-paint-us",
+        "linux-mp4-crop-export-ms",
+    ]
+    missing = [key for key in required if key not in measured]
+    if missing:
+        raise RuntimeError(f"Missing PERF_METRIC values: {', '.join(missing)}")
+
+    with tempfile.TemporaryDirectory(prefix="bloodsnap-linux-perf-") as tmp:
+        tmp_path = Path(tmp)
+        app_path, cli_path = unpack_binaries(tar_path, tmp_path)
+        app_bytes = app_path.stat().st_size
+        cli_bytes = cli_path.stat().st_size
+
+        xdg_data = tmp_path / "data"
+        (xdg_data / "Bloodsnap").mkdir(parents=True, exist_ok=True)
+        (xdg_data / "Bloodsnap" / "settings.ini").write_text("agent_capture=on\n", encoding="utf-8")
+        env = os.environ.copy()
+        env["XDG_DATA_HOME"] = str(xdg_data)
+
+        idle_ram_kb = measure_idle_ram_kb(app_path, env)
+        shot_full_ms = measure_bsnap_ms(cli_path, ["shot", "-o", str(tmp_path / "full.png")], env)
+        shot_region_ms = measure_bsnap_ms(cli_path, ["shot", "--region", "100,100,400,300", "-o", str(tmp_path / "region.png")], env)
+
+    payload = {
+        "schemaVersion": 1,
+        "platform": "linux",
+        "metrics": [
+            {"id": "linux-bloodsnap-bytes", "group": "sizes", "label": "Linux bloodsnap binary size", "unit": "bytes", "observed": app_bytes, "ceiling": 1_400_000, "kind": "deterministic"},
+            {"id": "linux-bsnap-bytes", "group": "sizes", "label": "Linux bsnap binary size", "unit": "bytes", "observed": cli_bytes, "ceiling": 1_200_000, "kind": "deterministic"},
+            {"id": "linux-deb-bytes", "group": "sizes", "label": "Linux .deb package size", "unit": "bytes", "observed": deb_path.stat().st_size, "ceiling": 1_000_000, "kind": "deterministic"},
+            {"id": "edit-pointer-move-paints", "group": "counters", "label": "Edit pointer-move repaints (24 moves)", "unit": "count", "observed": measured["edit-pointer-move-paints"], "ceiling": 0, "kind": "deterministic"},
+            {"id": "x11-paused-snapshots", "group": "counters", "label": "Paused X11 snapshots (20 ticks)", "unit": "count", "observed": measured["x11-paused-snapshots"], "ceiling": 0, "kind": "deterministic"},
+            {"id": "trim-backdrop-draws", "group": "counters", "label": "Trim frame image draws (Linux)", "unit": "count", "observed": measured["trim-backdrop-draws"], "ceiling": 1, "kind": "deterministic"},
+            {"id": "edit-opaque-image-draws", "group": "counters", "label": "Edit opaque image draws (Linux)", "unit": "count", "observed": measured["edit-opaque-image-draws"], "ceiling": 1, "kind": "deterministic"},
+            {"id": "edit-opaque-dim-pixels", "group": "counters", "label": "Edit 4K dim pixels (half-screen shot)", "unit": "count", "observed": measured["edit-opaque-dim-pixels"], "ceiling": 6_220_800, "kind": "deterministic"},
+            {"id": "mp4-crop-decode-bytes", "group": "counters", "label": "MP4 640x360 crop decode bytes/frame", "unit": "bytes", "observed": measured["mp4-crop-decode-bytes"], "ceiling": 1_000_000, "kind": "deterministic"},
+            {"id": "linux-idle-ram-kb", "group": "runtime", "label": "Linux idle RAM (3s VmRSS)", "unit": "kb", "observed": idle_ram_kb, "ceiling": 65_536, "kind": "timed"},
+            {"id": "linux-warm-capture-us", "group": "runtime", "label": "Linux warm capture (X11 frame grab)", "unit": "us", "observed": measured["linux-warm-capture-us"], "ceiling": 50_000, "kind": "timed"},
+            {"id": "linux-bsnap-shot-full-ms", "group": "runtime", "label": "bsnap shot full screen (Linux)", "unit": "ms", "observed": shot_full_ms, "ceiling": 500, "kind": "timed"},
+            {"id": "linux-bsnap-shot-region-ms", "group": "runtime", "label": "bsnap shot 400x300 region (Linux)", "unit": "ms", "observed": shot_region_ms, "ceiling": 500, "kind": "timed"},
+            {"id": "linux-edit-4k-paint-us", "group": "runtime", "label": "Linux 4K Edit paint (Cairo median)", "unit": "us", "observed": measured["linux-edit-4k-paint-us"], "ceiling": 50_000, "kind": "timed"},
+            {"id": "linux-trim-4k-paint-us", "group": "runtime", "label": "Linux 4K to 1080p Trim paint (Cairo median)", "unit": "us", "observed": measured["linux-trim-4k-paint-us"], "ceiling": 50_000, "kind": "timed"},
+            {"id": "linux-mp4-crop-export-ms", "group": "runtime", "label": "Linux 30f 1080p to 640x360 MP4 export", "unit": "ms", "observed": measured["linux-mp4-crop-export-ms"], "ceiling": 5_000, "kind": "timed"},
+        ],
+    }
+
+    OUT.parent.mkdir(parents=True, exist_ok=True)
+    text = json.dumps(payload, indent=2) + "\n"
+    OUT.write_text(text, encoding="utf-8")
+    print(f"Wrote Linux perf report to {OUT}")
+    print(text)
+
+
+if __name__ == "__main__":
+    main()

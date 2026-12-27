@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "platform": "macos",
+  "metrics": [
+    { "id": "macos-bloodsnap-bytes", "group": "sizes", "label": "macOS bloodsnap binary size", "unit": "bytes", "observed": 717984, "ceiling": 950000, "kind": "deterministic" },
+    { "id": "macos-bsnap-bytes", "group": "sizes", "label": "macOS bsnap binary size", "unit": "bytes", "observed": 580160, "ceiling": 800000, "kind": "deterministic" },
+    { "id": "macos-zip-bytes", "group": "sizes", "label": "macOS zip size", "unit": "bytes", "observed": 704040, "ceiling": 950000, "kind": "deterministic" },
+    { "id": "edit-pointer-move-paints", "group": "counters", "label": "Edit pointer-move repaints (24 moves)", "unit": "count", "observed": 24, "ceiling": 0, "kind": "deterministic" },
+    { "id": "x11-paused-snapshots", "group": "counters", "label": "Paused X11 snapshots (20 ticks)", "unit": "count", "observed": 20, "ceiling": 0, "kind": "deterministic" },
+    { "id": "macos-idle-ram-kb", "group": "runtime", "label": "macOS idle RAM (3s footprint)", "unit": "kb", "observed": null, "ceiling": 65536, "kind": "timed" },
+    { "id": "macos-warm-capture-us", "group": "runtime", "label": "macOS warm capture (ScreenCaptureKit)", "unit": "us", "observed": null, "ceiling": 100000, "kind": "timed" },
+    { "id": "macos-bsnap-shot-full-ms", "group": "runtime", "label": "bsnap shot full screen (macOS)", "unit": "ms", "observed": null, "ceiling": 1000, "kind": "timed" },
+    { "id": "macos-bsnap-shot-region-ms", "group": "runtime", "label": "bsnap shot 400x300 region (macOS)", "unit": "ms", "observed": null, "ceiling": 1000, "kind": "timed" }
+  ]
+}

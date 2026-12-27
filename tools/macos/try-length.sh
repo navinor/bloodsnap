@@ -23,7 +23,7 @@ for i in 1 2 3; do
     sleep 3
     same "overlays 3 s after Stop, microphone $microphone" "$(windows 1000)" 1
     cp "$support/temp"/Recording*.mp4 "$out/$microphone-$i.mp4" || fail "there is no recording"
-    recorded "microphone $microphone, $i" "$out/$microphone-$i.mp4" 400x300
+    recorded "microphone $microphone, $i" "$out/$microphone-$i.mp4" 400x300 60 1.5
     drive key 53
     sleep 0.5
   done

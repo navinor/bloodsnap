@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "platform": "windows",
+  "metrics": [
+    { "id": "win-bloodsnap-bytes", "group": "sizes", "label": "bloodsnap.exe size", "unit": "bytes", "observed": 668160, "ceiling": 800000, "kind": "deterministic" },
+    { "id": "win-bsnap-bytes", "group": "sizes", "label": "bsnap.exe size", "unit": "bytes", "observed": 457216, "ceiling": 600000, "kind": "deterministic" },
+    { "id": "win-setup-bytes", "group": "sizes", "label": "Windows installer size", "unit": "bytes", "observed": 2689556, "ceiling": 3500000, "kind": "deterministic" },
+    { "id": "win-zip-bytes", "group": "sizes", "label": "Windows zip size", "unit": "bytes", "observed": 628773, "ceiling": 800000, "kind": "deterministic" },
+    { "id": "edit-pointer-move-paints", "group": "counters", "label": "Edit pointer-move repaints (24 moves)", "unit": "count", "observed": 24, "ceiling": 0, "kind": "deterministic" },
+    { "id": "x11-paused-snapshots", "group": "counters", "label": "Paused X11 snapshots (20 ticks)", "unit": "count", "observed": 20, "ceiling": 0, "kind": "deterministic" },
+    { "id": "win-idle-ram-kb", "group": "runtime", "label": "Windows idle RAM (7s working set)", "unit": "kb", "observed": null, "ceiling": 2048, "kind": "timed" },
+    { "id": "win-warm-capture-us", "group": "runtime", "label": "Windows warm capture (D3D frame grab)", "unit": "us", "observed": null, "ceiling": 50000, "kind": "timed" },
+    { "id": "win-bsnap-shot-full-ms", "group": "runtime", "label": "bsnap shot full screen (Windows)", "unit": "ms", "observed": null, "ceiling": 500, "kind": "timed" },
+    { "id": "win-bsnap-shot-region-ms", "group": "runtime", "label": "bsnap shot 400x300 region (Windows)", "unit": "ms", "observed": null, "ceiling": 500, "kind": "timed" }
+  ]
+}
