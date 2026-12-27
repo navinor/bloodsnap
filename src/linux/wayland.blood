@@ -326,7 +326,7 @@ pub fn shortcut_help() -> str needs { Memory, std.Unsafe } {
     let s = Memory.get()
     if s.portal != 0 { return "GNOME keeps Bloodsnap's shortcuts. Change them in Settings > Apps > Bloodsnap > Global Shortcuts." }
     let path = text_at(s.own_path).replace("'", "'\\''")
-    "On this desktop, only you can give Bloodsnap a shortcut. In Settings > Keyboard > View and Customize Shortcuts > Custom Shortcuts, add these commands:\n\nQuick copy:   '$path' --copy\nFull capture:   '$path' --screenshot"
+    "On this desktop, only you can give Bloodsnap a shortcut. In Settings > Keyboard > View and Customize Shortcuts > Custom Shortcuts, add these commands:\n\nQuick copy:   '$path' --copy\nFull capture:   '$path' --capture"
 }
 
 /// XWayland only knows where the pointer is while it is over one of its windows, so an invisible one covers the screen until XWayland hears from GNOME. It then sends a motion, also if the pointer was there already.
