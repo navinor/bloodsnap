@@ -16,13 +16,25 @@ pub fn paint(mut a: App) needs { Running } fails { os.Failed } {
     a.dirty = age < FADE
 }
 
+// Linux playback is opaque RGB. Cairo rounds transformed edges to 1/256 px,
+// while to_view truncates an f32 product that may already have rounded up.
+priv fn covers_view(fit: geo.Fit, bounds: geo.Rect, view: geo.Rect) -> bool {
+    let s = fit.scale.to_f64()
+    let half = 1.0f64 / 512.0
+    bounds.x == 0 && bounds.y == 0 && fit.x == view.x.to_f32() && fit.y == view.y.to_f32() &&
+        bounds.w.to_f64() * s > view.w.to_f64() - half && bounds.h.to_f64() * s > view.h.to_f64() - half
+}
+
 pub fn scene(a: App, fade: f32) needs { Running } fails { os.Failed } {
     match a.mode {
         .Countdown | .Record => os.Draw.clear(a.g, 0, 0.0)
         .Trim => {
             os.Draw.clear(a.g, DIM, 0.72 * fade)
-            os.Draw.image(a.g, a.picture, draw.rectf(a.fit.to_view(a.bounds)), draw.rectf(a.bounds), a.fit.scale != 1.0)
-            if a.shot != a.bounds { os.Draw.fill(a.g, a.fit.to_view(a.bounds), DIM, 0.6) }
+            let view = a.fit.to_view(a.bounds)
+            if a.shot != a.bounds || !(std.os.target() is .Linux) || !covers_view(a.fit, a.bounds, view) {
+                os.Draw.image(a.g, a.picture, draw.rectf(view), draw.rectf(a.bounds), a.fit.scale != 1.0)
+            }
+            if a.shot != a.bounds { os.Draw.fill(a.g, view, DIM, 0.6) }
             paint_edit(a)?
         }
         _ => {

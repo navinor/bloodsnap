@@ -237,3 +237,46 @@ priv layer os.Desktop.SilentTrim: os.Desktop needs { com.Windows } {
     fn folder(kind: os.Folder) -> str fails { os.Failed } { output.folder(kind)? }
     fn local_time() -> os.LocalTime { os.LocalTime { year: 2026, month: 1, day: 1, hour: 0, minute: 0, second: 0 } }
 }
+
+test "the transformed frame must cover the whole integer backdrop" {
+    let bounds = geo.Rect { x: 0, y: 0, w: 1920, h: 1080 }
+    let fit = geo.fit(1920, 1080, geo.Rect { x: 70, y: 28, w: 1780, h: 972 })
+    let view = fit.to_view(bounds)
+    assert covers_view(fit, bounds, view)
+    assert !covers_view(fit, bounds, geo.Rect { h: view.h + 1, ..view })
+    assert !covers_view(geo.Fit { x: fit.x + 0.25, ..fit }, bounds, view)
+}
+
+@tag("linux")
+test "Trim matches both passes at fractional edges and outside a crop" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { linux.Backend } {
+            let g = os.Gpu.open()?
+            let bounds = geo.Rect { x: 0, y: 0, w: 160, h: 94 }
+            let picture = os.Gpu.texture(g, bounds.w, bounds.h)?
+            defer os.Gpu.release(picture)
+            linux.write_image(picture, noise(bounds.w, bounds.h))
+            let target = linux.new_image(200, 140, linux.ARGB)?
+            defer os.Gpu.release(target)
+            let a = App { g, mode: .Trim, bounds, picture, marks: [.Box { rect: geo.Rect { x: 15, y: 20, w: 60, h: 40 }, color: 0xff0000 }] }
+            for scale in [1.0f32, 0.9, 0.637] {
+                a.fit = geo.Fit { x: 16.0, y: 19.0, scale }
+                let view = a.fit.to_view(bounds)
+                for shot in [bounds, geo.Rect { x: 20, y: 10, w: 104, h: 70 }] {
+                    a.shot = shot
+                    os.Gpu.begin(g, target)?
+                    os.Draw.clear(g, DIM, 0.72 * 0.5)
+                    os.Draw.image(g, picture, draw.rectf(view), draw.rectf(bounds), scale != 1.0)
+                    if shot != bounds { os.Draw.fill(g, view, DIM, 0.6) }
+                    paint_edit(a)?
+                    os.Gpu.end(g)?
+                    let expected = linux.read_image(target)
+                    os.Gpu.begin(g, target)?
+                    scene(a, 0.5)?
+                    os.Gpu.end(g)?
+                    assert linux.read_image(target) == expected
+                }
+            }
+        }
+    }
+}
