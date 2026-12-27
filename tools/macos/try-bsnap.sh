@@ -51,18 +51,21 @@ echo "$said $errors"
 film "the recording" "$made/film.mp4" 400x300 2.95 3.05
 run microphones
 echo "$said"
-same "the two test microphones in the list" "$(echo "$said" | grep -c '^BlackHole \(2\|16\)ch$')" 2
+same "default is microphone 0" "$(printf '%s\n' "$said" | grep -c $'^0\tdefault$')" 1
+same "the two test microphones in the list" "$(printf '%s\n' "$said" | grep -c $'^[1-9][0-9]*\tBlackHole \\(2\\|16\\)ch$')" 2
+bh2_id=$(printf '%s\n' "$said" | awk -F'\t' '$2 == "BlackHole 2ch" { print $1; exit }')
 refused 1 "no microphone" record --seconds 1 --microphone "Nobody" -o "$made/a.mp4"
+refused 1 "no microphone 99" record --seconds 1 --microphone 99 -o "$made/a.mp4"
 (while true; do afplay /System/Library/Sounds/Submarine.aiff; done) & playing=$!
 hear() { run record --seconds 3 --region 520,120,400,300 -o "$made/$1.mp4" "${@:4}"; film "$1" "$made/$1.mp4" 400x300 2.95 3.05; within "the loudest sound of $1" "$peak" "$2" "$3"; }
 hear silent 0 0
 hear speakers 3000 32768 --sound
 hear microphone 3000 32768 --microphone "BlackHole 2ch" --volume 100
 loud=$peak
-hear quieter 1 32768 --microphone "BlackHole 2ch" --volume 10
+hear quieter 1 32768 --microphone "$bh2_id" --volume 10
 within "the part that 10 % leaves" "$(echo "scale=3; $peak / $loud" | bc)" 0.07 0.14
 hear the-other-one 0 10 --microphone "BlackHole 16ch"
-hear default 3000 32768 --microphone default
+hear default 3000 32768 --microphone 0
 kill $playing
 killall afplay
 for how in INT TERM HUP QUIT; do

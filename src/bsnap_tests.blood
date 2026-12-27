@@ -82,6 +82,47 @@ test "a window title can't break the list into more lines or columns" {
     assert one_line("a\nb\tc\r\nd") == "a b c  d"
 }
 
+priv fn mic_refusal(wanted: str, mics: Vec<os.Microphone>, chosen: str) -> str {
+    match try pick_microphone(wanted, mics, chosen) {
+        .Ok(_) => ""
+        .Err(e) => e.what.clone()
+    }
+}
+
+test "microphones are numbered from 1 with 0 for default, and empty when none exist" {
+    assert microphone_lines([]).is_empty()
+    let mics: Vec<os.Microphone> = [
+        os.Microphone { id: "dev-a", name: "Desk" },
+        os.Microphone { id: "dev-b", name: "Headset" },
+    ]
+    assert microphone_lines(mics) == [
+        MicrophoneLine { id: 0, microphone: "default" },
+        MicrophoneLine { id: 1, microphone: "Desk" },
+        MicrophoneLine { id: 2, microphone: "Headset" },
+    ]
+}
+
+test "a microphone can be picked by id, by name, or as default, including duplicate names" {
+    let mics: Vec<os.Microphone> = [
+        os.Microphone { id: "dev-a", name: "Desk" },
+        os.Microphone { id: "dev-b", name: "USB" },
+        os.Microphone { id: "dev-c", name: "USB" },
+    ]
+    assert pick_microphone("", mics.clone(), "saved")? == "saved"
+    assert pick_microphone("default", mics.clone(), "saved")? == "saved"
+    assert pick_microphone("0", mics.clone(), "saved")? == "saved"
+    assert pick_microphone("1", mics.clone(), "saved")? == "dev-a"
+    assert pick_microphone("2", mics.clone(), "saved")? == "dev-b"
+    assert pick_microphone("3", mics.clone(), "saved")? == "dev-c"
+    assert pick_microphone("Desk", mics.clone(), "saved")? == "dev-a"
+    assert mic_refusal("4", mics.clone(), "saved").contains("no microphone 4")
+    assert mic_refusal("99", mics.clone(), "saved").contains("no microphone 99")
+    assert mic_refusal("Nobody", mics.clone(), "saved").contains("no microphone")
+    assert mic_refusal("-1", mics.clone(), "saved").contains("no microphone")
+    let dup = mic_refusal("USB", mics, "saved")
+    assert dup.contains("2 microphones") && dup.contains("id")
+}
+
 test "a file in a folder that isn't there is refused before anything is captured" {
     provide { std.sys.Host } {
         assert (try full_path("a.png")).is_ok()

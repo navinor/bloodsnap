@@ -100,6 +100,7 @@ $refusals = @(
     @(1, 'shot -o none\a.png', 'no folder'),
     @(1, 'shot -o screen.png\a.png', 'not a folder'),
     @(1, 'record --seconds 1 --microphone Nobody -o a.mp4', 'no microphone'),
+    @(1, 'record --seconds 1 --microphone 99 -o a.mp4', 'no microphone 99'),
     @(2, 'record --seconds 1 --sound -o a.gif', 'GIF'),
     @(2, 'shot -o ""', '-o'),
     @(2, 'shot -o a.jpg', '.png'),

@@ -18,8 +18,8 @@ pub struct ScreenLine { screen: u64, x: i32, y: i32, width: i32, height: i32 }
 @derive(std.Json)
 pub struct WindowLine { window: u64, title: str, x: i32, y: i32, width: i32, height: i32 }
 
-@derive(std.Json)
-pub struct MicrophoneLine { microphone: str }
+@derive(Eq, std.Json)
+pub struct MicrophoneLine { id: u64, microphone: str }
 
 @derive(std.Json)
 pub struct Picture { path: str, width: i32, height: i32 }
@@ -49,8 +49,8 @@ TARGET is one of these. Without one, bsnap takes the main screen.
 SOUND is any of these. Without them, a recording is silent. With them, it starts a
 second later. A GIF has no sound.
   --sound           record what the speakers play, from every app
-  --microphone NAME record a microphone, by its name in "bsnap microphones", or "default" for the one
-                    that is chosen in Bloodsnap's settings
+  --microphone ID   record a microphone, by its id or name in "bsnap microphones" (0 or "default" for
+                    the one chosen in Bloodsnap's settings)
   --volume PERCENT  make the microphone louder or quieter, 0 to 200. It needs --microphone. Without
                     it, bsnap takes the volume from Bloodsnap's settings
 
@@ -63,7 +63,7 @@ Options
 Output
   screens           number, then X,Y,W,H, with a tab between them
   windows           id, X,Y,W,H, title, with tabs between them
-  microphones       one name on each line
+  microphones       id, then name, with a tab between them (0 is default)
   shot, record      the full path of the file, once it is complete
   With --json, screens, windows and microphones print a list of objects, shot and record print one.
   "seconds" is the real length of a recording. It is shorter than N if the window closed
@@ -163,7 +163,7 @@ pub fn parse(args: Vec<str>) -> Request fails { Wrong } {
         } else if flag == "--seconds" {
             r.seconds = std.num.parse_i64(value) ?? 0
         } else if flag == "--microphone" {
-            if value.is_empty() { fail Wrong { why: "--microphone needs a name, or \"default\"" } }
+            if value.is_empty() { fail Wrong { why: "--microphone needs an id, a name, or \"default\"" } }
             r.microphone = value
         } else if flag == "--volume" {
             let v = std.num.parse_i32(value) ?? -1
@@ -236,19 +236,47 @@ priv fn list_windows(json: bool) needs { os.Screen, std.sys.Stdio } fails { std.
     if json { print(std.json.encode(lines))? } else if !text.is_empty() { print(std.text.join(text, "\n"))? }
 }
 
+pub fn microphone_lines(mics: Vec<os.Microphone>) -> Vec<MicrophoneLine> {
+    let lines: Vec<MicrophoneLine> = []
+    if mics.is_empty() { return lines }
+    lines.push(MicrophoneLine { id: 0, microphone: "default" })
+    for m in mics {
+        let id = lines.len()
+        lines.push(MicrophoneLine { id, microphone: m.name.clone() })
+    }
+    lines
+}
+
 priv fn list_microphones(json: bool) needs { os.Audio, std.sys.Stdio } fails { std.sys.IoError } {
-    let names = [m.name.clone() for m in os.Audio.microphones()]
-    if json { print(std.json.encode([MicrophoneLine { microphone: name.clone() } for name in names]))? } else if !names.is_empty() { print(std.text.join(names, "\n"))? }
+    let lines = microphone_lines(os.Audio.microphones())
+    if json {
+        print(std.json.encode(lines))?
+    } else if !lines.is_empty() {
+        let text = ["${l.id}\t${one_line(l.microphone)}" for l in lines]
+        print(std.text.join(text, "\n"))?
+    }
+}
+
+pub fn pick_microphone(wanted: str, mics: Vec<os.Microphone>, chosen: str) -> str fails { os.Failed } {
+    if wanted.is_empty() || wanted == "default" { return chosen.clone() }
+    let parsed: Option<u64> = try std.num.parse_u64(wanted)
+    if parsed is .Some(n) {
+        if n == 0 { return chosen.clone() }
+        let m = mics.get_cloned(n - 1) ?? fail refuse("There is no microphone $n. \"bsnap microphones\" lists them")
+        return m.id
+    }
+    let same = [m.id.clone() for m in mics if m.name == wanted]
+    if same.is_empty() { fail refuse("There is no microphone \"$wanted\". \"bsnap microphones\" lists them") }
+    if same.len() > 1 { fail refuse("${same.len()} microphones are called \"$wanted\". Use its id from \"bsnap microphones\"") }
+    same[0].clone()
 }
 
 /// What to record besides the picture, with the person's own choices where the command names none.
 priv fn heard(r: Request, chosen: settings.Values) -> settings.Values needs { os.Audio } fails { os.Failed } {
-    let id = chosen.microphone_id.clone()
-    if !r.microphone.is_empty() && r.microphone != "default" {
-        let same = [m.id.clone() for m in os.Audio.microphones() if m.name == r.microphone]
-        if same.is_empty() { fail refuse("There is no microphone \"${r.microphone}\". \"bsnap microphones\" lists them") }
-        if same.len() > 1 { fail refuse("${same.len()} microphones are called \"${r.microphone}\". Choose one in Bloodsnap's settings, and use --microphone default") }
-        id = same[0].clone()
+    let id = if r.microphone.is_empty() || r.microphone == "default" || r.microphone == "0" {
+        chosen.microphone_id.clone()
+    } else {
+        pick_microphone(r.microphone, os.Audio.microphones(), chosen.microphone_id)?
     }
     settings.Values { system_sound: r.sound, microphone: !r.microphone.is_empty(), microphone_id: id, microphone_volume: r.volume ?? chosen.microphone_volume }
 }

@@ -821,26 +821,27 @@ def microphone():
     keys("Escape")
     keys("Escape")
 
-    check("bsnap lists the microphones, without the monitors of the speakers", bsnap("microphones") == (0, "Desk\nHeadset\n", ""), bsnap("microphones"))
-    check("also as JSON", json.loads(bsnap("microphones", "--json")[1]) == [{"microphone": "Desk"}, {"microphone": "Headset"}])
+    check("bsnap lists the microphones, without the monitors of the speakers", bsnap("microphones") == (0, "0\tdefault\n1\tDesk\n2\tHeadset\n", ""), bsnap("microphones"))
+    check("also as JSON", json.loads(bsnap("microphones", "--json")[1]) == [{"id": 0, "microphone": "default"}, {"id": 1, "microphone": "Desk"}, {"id": 2, "microphone": "Headset"}])
     def record(*args):
         return bsnap("record", "--seconds", "2", "--region", "0,0,100,100", "-o", film, *args)
     check("--sound records the speakers only", record("--sound")[0] == 0 and only(heard(film), 0), f"{heard(film)} dB, silent {silence(film, 440)}")
     check("--microphone records that one only", record("--microphone", "Desk", "--volume", "100")[0] == 0 and only(heard(film), 1), f"{heard(film)} dB, silent {silence(film, 1000)}")
     plain = heard(film)[1]
-    record("--microphone", "Desk", "--volume", "10")
-    check("--volume 10 makes it 20 dB quieter", abs(plain - heard(film)[1] - 20) < 3, f"{plain} {heard(film)[1]} dB, silent {silence(film, 1000)}")
+    record("--microphone", "1", "--volume", "10")
+    check("--microphone id and --volume 10 make it 20 dB quieter", abs(plain - heard(film)[1] - 20) < 3, f"{plain} {heard(film)[1]} dB, silent {silence(film, 1000)}")
     record("--microphone", "default", "--sound")
     check("\"default\" is the one from the settings, with its volume", only(heard(film), 0, 2) and abs(heard(film)[2] - loud) < 3, f"{heard(film)} dB, the app {loud} dB, silent {silence(film, 2500)}")
     check("a recording with sound has the asked length", abs(probe(film)[1] - 2) < 0.05, probe(film)[1])
     film.unlink()
-    code, said, errors = record("--microphone", "Attic")
-    check("an unknown microphone is refused", code == 1 and said == "" and "microphones" in errors and not film.exists(), errors)
+    for bad in ("Attic", "9"):
+        code, said, errors = record("--microphone", bad)
+        check(f"an unknown microphone ({bad}) is refused", code == 1 and said == "" and "microphones" in errors and not film.exists(), errors)
     for option in (["--sound"], ["--microphone", "default"]):
         p = sh(EXE.with_name("bsnap"), "record", "--seconds", "1", "-o", film, *option, env={**os.environ, "PULSE_SERVER": "unix:/nowhere"})
         check(f"{option[0]} without a sound server is refused and leaves no file", p.returncode == 1 and p.stderr.startswith(b"bsnap: ") and not list(RUN.glob("film.mp4*")), p.stderr.decode())
     file.write_text("microphone_id=gone\nagent_capture=on\n")
-    check("a chosen microphone that is gone makes room for the system's", record("--microphone", "default")[0] == 0 and heard(film)[1] > -40, f"{heard(film)} dB")
+    check("0 works like default, and a chosen microphone that is gone makes room for the system's", record("--microphone", "0")[0] == 0 and heard(film)[1] > -40, f"{heard(film)} dB")
 
 
 def command_line():
