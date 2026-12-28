@@ -310,6 +310,16 @@ pub fn draw(g: os.Device, panel: Panel, look: Look) needs { os.Draw } fails { os
     for b in panel.buttons { button(g, b, panel.column, look)? }
 }
 
+priv fn eraser(g: os.Device, mid: draw.PointF, s: f32, color: u32) needs { os.Draw } fails { os.Failed } {
+    let n = px(22, s)
+    os.Draw.icon(g, icon(.Eraser), geo.Rect { x: mid.x.round().to_i32() - n / 2, y: (mid.y - 3.0 * s).round().to_i32() - n / 2, w: n, h: n }, 13.0 * s, color)?
+}
+
+priv fn squiggle(mid: draw.PointF, i: i32, s: f32) -> draw.PointF {
+    let x = i.to_f32() * 0.7 - 7.0
+    draw.PointF { x: mid.x + x * s, y: mid.y + (7.2 - std.f64.sin((x * 0.9).to_f64()).to_f32() * 1.5) * s }
+}
+
 priv fn button(g: os.Device, b: Button, column: bool, look: Look) needs { os.Draw } fails { os.Failed } {
     let s = look.scale
     let r = b.rect
@@ -414,13 +424,14 @@ priv fn button(g: os.Device, b: Button, column: bool, look: Look) needs { os.Dra
                     let steps: [(f32, f32); 8] = [(0.0, 0.0), (0.0, 12.0), (3.0, 9.4), (5.2, 14.0), (7.2, 13.0), (5.1, 8.6), (8.9, 8.6), (0.0, 0.0)]
                     for i in 1..8 { os.Draw.line(g, draw.PointF { x: tip.x + steps[i - 1].0 * s, y: tip.y + steps[i - 1].1 * s }, draw.PointF { x: tip.x + steps[i].0 * s, y: tip.y + steps[i].1 * s }, 1.4 * s, color, 1.0) }
                 }
-                .EraseMarks | .ErasePixels => {
-                    let gone = b.action == .ErasePixels
-                    let wave: [(f32, f32); 5] = [(-8.0, 3.0), (-4.0, -3.0), (0.0, 3.0), (4.0, -3.0), (8.0, 3.0)]
-                    for i in 1..5 {
-                        os.Draw.line(g, draw.PointF { x: mid.x + wave[i - 1].0 * s, y: mid.y + wave[i - 1].1 * s }, draw.PointF { x: mid.x + wave[i].0 * s, y: mid.y + wave[i].1 * s }, 1.6 * s, color, if gone && (i == 2 || i == 3) { 0.0 } else { 1.0 })
-                    }
-                    if gone { os.Draw.ring(g, mid, 4.5 * s, 1.3 * s, color, 1.0) } else { os.Draw.line(g, draw.PointF { x: mid.x - 7.0 * s, y: mid.y + 7.0 * s }, draw.PointF { x: mid.x + 7.0 * s, y: mid.y - 7.0 * s }, 1.5 * s, RED, 1.0) }
+                .EraseMarks => {
+                    eraser(g, mid, s, color)?
+                    for i in 0i32..20 { os.Draw.line(g, squiggle(mid, i, s), squiggle(mid, i + 1, s), 1.6 * s, RED, 1.0) }
+                }
+                .ErasePixels => {
+                    eraser(g, mid, s, color)?
+                    let n = (2.6 * s).round().to_i32()
+                    for i in 0i32..4 { os.Draw.fill(g, geo.Rect { x: (mid.x + (i.to_f32() * 4.0 - 7.5) * s).round().to_i32(), y: (mid.y + 6.0 * s).round().to_i32(), w: n, h: n }, RED, 1.0) }
                 }
                 .Look(kind) => {
                     if kind == .Label { os.Draw.fill_round(g, box.inset(-px(2, s)), 4.0 * s, color, 1.0) }
