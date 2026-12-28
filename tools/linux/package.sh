@@ -13,8 +13,8 @@ exe="$work/bloodsnap"
 cli="$work/bsnap"
 # Packed relocations would need glibc 2.36, and Ubuntu 22.04 has 2.35. Blood's default processor is x86-64-v3, which has AVX.
 export BLOOD_CPU=x86-64 BLOOD_NO_RELR=1
-blood build bloodsnap.main -o "$exe"
-blood build bsnap.main -o "$cli"
+blood build bloodsnap.main --release --opt z --lto full -o "$exe"
+blood build bsnap.main --release --opt z --lto full -o "$cli"
 for program in "$exe" "$cli"; do [ "$(objdump -d "$program" | grep -c '%ymm')" = 0 ]; done
 
 deb="$work/deb"

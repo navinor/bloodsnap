@@ -9,8 +9,8 @@ icons=.build/Bloodsnap.iconset
 rm -rf "$app" "$icons"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$icons"
 
-blood build bloodsnap.main -o "$app/Contents/MacOS/bloodsnap"
-blood build bsnap.main -o "$app/Contents/MacOS/bsnap"
+blood build bloodsnap.main --release --opt z --lto full -o "$app/Contents/MacOS/bloodsnap"
+blood build bsnap.main --release --opt z --lto full -o "$app/Contents/MacOS/bsnap"
 
 for size in 16 32 128 256; do
   sips -z $size $size assets/bloodsnap-preview.png --out "$icons/icon_${size}x${size}.png" > /dev/null
