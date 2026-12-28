@@ -12,7 +12,7 @@ pub struct Request { action: Action, target: Target = .MainScreen, seconds: i64 
 @derive(Show)
 pub struct Wrong { why: str }
 
-@derive(std.Json)
+@derive(Copy, std.Json)
 pub struct ScreenLine { screen: u64, x: i32, y: i32, width: i32, height: i32 }
 
 @derive(std.Json)

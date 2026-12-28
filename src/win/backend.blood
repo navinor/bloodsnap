@@ -106,8 +106,8 @@ pub layer os.Screen.Windows: os.Screen needs { capture.Capturing } {
     fn is_open(handle: u64) -> bool { Api.is_window(handle) != 0 }
     fn start(g: os.Device, source: os.Source, hdr: bool) -> os.Session fails { os.Failed } {
         let s = capture.open_hdr(g.win, source, true, hdr && capture.is_hdr_screen(source))?
-        let (w, h, hdr) = (s.w, s.h, s.hdr)
-        os.Session { win: s, w, h, hdr }
+        let (w, h, is_hdr) = (s.w, s.h, s.hdr)
+        os.Session { win: s, w, h, hdr: is_hdr }
     }
     fn pace(s: os.Session, fps: i64) { s.win.pace(fps) }
     fn newest(s: os.Session, g: os.Device, area: geo.Rect, last: u64) -> Option<u64> fails { os.Failed } { s.win.newest(g.win, area, last)? }

@@ -16,6 +16,7 @@ pub struct Part { area: geo.Rect = NO_RECT, every: i64 = 1 }
 @derive(Copy)
 struct Cutting { process: Process, path: u64, done: i64 = 0 }
 
+@derive(Copy)
 pub struct Clip { w: i32, h: i32, fps: i64, length: i64, has_sound: bool }
 
 const SOUND_PIECE: u64 = 4096
@@ -32,7 +33,7 @@ pub fn put<T: std.Copy>(move v: T) -> u64 needs { C, std.Unsafe } {
 pub fn has_program(name: str) -> bool needs { std.sys.Env, std.sys.Fs } { std.sys.which(name, std.sys.WhichMode.AllowScripts).is_some() }
 
 priv fn ask(args: Vec<str>) -> str needs { Processes } fails { os.Failed } {
-    let p = start_process(args, false, true, false)?
+    let p = start_process(args, .Listen)?
     let out = read_all(p.from)
     shut(p.from)
     if !join_process(p) { fail os.Failed { what: args[0].clone(), code: 0 } }
@@ -61,7 +62,7 @@ priv fn choose_encoder(prefs: settings.Values, w: i32, h: i32, fps: i64) -> str 
     for name in encoders_in(ask(["ffmpeg", "-hide_banner", "-encoders"])?, prefs.codec) {
         let works = !(name.ends_with("_nvenc") || name.ends_with("_vaapi")) || {
             let args = encode_args(name, "", ["-f", "lavfi", "-i", "color=black:s=${w}x$h:r=$fps"], prefs.quality, w, h, fps, ["-frames:v", "2", "-f", "null", "-"])
-            join_process(start_process(args, false, false, false)?)
+            join_process(start_process(args, .Alone)?)
         }
         if works {
             C.free(c.name)
@@ -110,7 +111,7 @@ pub fn start_encoder(path: str, w: i32, h: i32, fps: i64, prefs: settings.Values
     let frames_path = output.free_name("$path.frames", "mp4") ?? fail os.Failed { what: path.clone(), code: 0 }
     errdefer { std.sys.Fs.remove(frames_path) ?? () }
     let sound_path = output.free_name("$path.sound", "m4a") ?? fail os.Failed { what: path.clone(), code: 0 }
-    let frames = start_process(encode_args(name, "", ["-f", "matroska", "-i", "pipe:0"], prefs.quality, w, h, fps, [frames_path.clone()]), true, false, false)?
+    let frames = start_process(encode_args(name, "", ["-f", "matroska", "-i", "pipe:0"], prefs.quality, w, h, fps, [frames_path.clone()]), .Feed)?
     errdefer stop_process(frames)
     if !send_bytes(frames.to, stream_head(w, h, fps)) { fail os.Failed { what: "The video encoder stopped", code: 0 } }
     let _ = Spawn.fcntl(frames.to, SET_FLAGS, NON_BLOCKING)
@@ -199,7 +200,7 @@ pub fn encode_sound(at: u64, samples: Vec<i16>, position: i64) needs { Processes
     if samples.is_empty() { return }
     let e = encoder(at)
     if e.sound.pid == 0 {
-        e.sound = start_process(["ffmpeg", "-loglevel", "error", "-y", "-f", "s16le", "-ar", "48000", "-ac", "2", "-i", "pipe:0", "-c:a", "aac", "-b:a", sound_rate(e.compact), text_at(e.sound_path)], true, false, false)?
+        e.sound = start_process(["ffmpeg", "-loglevel", "error", "-y", "-f", "s16le", "-ar", "48000", "-ac", "2", "-i", "pipe:0", "-c:a", "aac", "-b:a", sound_rate(e.compact), text_at(e.sound_path)], .Feed)?
         keep_encoder(at, e)
     }
     let bytes = std.bytes.Bytes.new()
@@ -227,7 +228,7 @@ pub fn finish_encoder(at: u64) needs { Memory, Processes, Cairo, std.sys.Fs } fa
     let args: Vec<str> = ["ffmpeg", "-loglevel", "error", "-y", "-i", text_at(e.frames_path)]
     if heard { args.append_move(["-i", text_at(e.sound_path)]) }
     args.append_move(["-c", "copy", "-movflags", "+faststart", text_at(e.path)])
-    if !join_process(start_process(args, false, false, false)?) { fail os.Failed { what: "finishing the video", code: 0 } }
+    if !join_process(start_process(args, .Alone)?) { fail os.Failed { what: "finishing the video", code: 0 } }
     drop_encoder(at)
 }
 
@@ -263,7 +264,7 @@ pub fn start_cut(r: os.Reader, to: str, area: geo.Rect, first: i64, count: i64, 
         "-ss", "${first.to_f64() / fps}", "-t", "${count.to_f64() / fps}", "-i", from.clone(), "-map", "0:v:0", "-map", "1:a:0?",
     ]
     let output: Vec<str> = ["-frames:v", "$count", "-c:a", "aac", "-b:a", sound_rate(prefs.quality == .Compact), "-ar", "48000", "-ac", "2", "-movflags", "+faststart", to.clone()]
-    let p = start_process(encode_args(name, cut_filters(area, r.fps), input, prefs.quality, area.w, area.h, r.fps, output), false, true, false)?
+    let p = start_process(encode_args(name, cut_filters(area, r.fps), input, prefs.quality, area.w, area.h, r.fps, output), .Listen)?
     put(Cutting { process: p, path: heap_text(to) })
 }
 
@@ -367,11 +368,11 @@ priv fn frames_in(path: str, n: i64, fps: i64, w: i32, h: i32, part: Part) -> Pr
     let crop = if r.is_empty() { "" } else { ",crop=${r.w}:${r.h}:${r.x}:${r.y}" }
     let scale = if r.is_empty() || (r.w == w && r.h == h) { "" } else { ",scale=$w:$h:flags=area" }
     let from = std.num.max(n.to_f64() - 0.5, 0.0) / fps.to_f64()
-    start_process(["ffmpeg", "-loglevel", "error", "-ss", "$from", "-i", path.clone(), "-map", "0:v:0", "-vf", "${pick}scale=in_color_matrix=bt709:in_range=tv,format=bgr0$crop$scale,setpts=N/$fps/TB", "-r", "$fps", "-f", "rawvideo", "pipe:1"], false, true, false)?
+    start_process(["ffmpeg", "-loglevel", "error", "-ss", "$from", "-i", path.clone(), "-map", "0:v:0", "-vf", "${pick}scale=in_color_matrix=bt709:in_range=tv,format=bgr0$crop$scale,setpts=N/$fps/TB", "-r", "$fps", "-f", "rawvideo", "pipe:1"], .Listen)?
 }
 
 pub fn sound_from(path: str, position: i64) -> Process needs { Processes } fails { os.Failed } {
-    start_process(["ffmpeg", "-loglevel", "error", "-ss", "${position.to_f64() / video.RATE.to_f64()}", "-i", path.clone(), "-map", "0:a:0", "-ar", "48000", "-ac", "2", "-f", "s16le", "pipe:1"], false, true, false)?
+    start_process(["ffmpeg", "-loglevel", "error", "-ss", "${position.to_f64() / video.RATE.to_f64()}", "-i", path.clone(), "-map", "0:a:0", "-ar", "48000", "-ac", "2", "-f", "s16le", "pipe:1"], .Listen)?
 }
 
 pub fn seek_decoder(at: u64, time: i64) needs { Processes } {

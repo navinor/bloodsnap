@@ -71,6 +71,7 @@ pub layer os.Draw.Noted: os.Draw needs { Sheet, os.Draw } {
 }
 
 /// What one painting step covers, and what it was painted under.
+@derive(Copy)
 struct Spot { at: u64, m: draw.Transform, clip: draw.RectF, area: geo.Rect }
 
 /// A frame as steps, with the spots of those that paint, in order.

@@ -56,10 +56,10 @@ pub fn share_screen(area: geo.Rect) -> Cast needs { Casting } fails { os.Failed 
     let token = std.sys.Fs.read_text(kept) ?? ""
     let _ = try std.sys.Fs.remove(kept)
     if in_app && token.is_empty() && !has_bar(s) { alert("GNOME records every window, so this recording has no bar. To stop it:\n\n${stop_way()}\n\nOr click the orange button in GNOME's top bar.") }
-    if try_share(library, area, kept, token)? is .Some(c) { return shown_again(c) }
+    if share_once(library, area, kept, token)? is .Some(c) { return shown_again(c) }
     if in_app {
         alert("That is a different screen. The recording needs ${name_of(area)}")
-        if try_share(library, area, kept, "")? is .Some(c) { return shown_again(c) }
+        if share_once(library, area, kept, "")? is .Some(c) { return shown_again(c) }
     }
     fail os.Failed { what: "Nothing was recorded, because the recording needs ${name_of(area)}", code: 0 }
 }
@@ -114,7 +114,7 @@ priv fn name_of(area: geo.Rect) -> str needs { Memory, Xlib } {
 }
 
 /// Nothing if the person chose another screen.
-priv fn try_share(library: u64, area: geo.Rect, kept: str, token: str) -> Option<Cast> needs { Casting } fails { os.Failed } {
+priv fn share_once(library: u64, area: geo.Rect, kept: str, token: str) -> Option<Cast> needs { Casting } fails { os.Failed } {
     let c = open_portal()
     if c == 0 { fail os.Failed { what: "D-Bus session", code: 0 } }
     errdefer close_bus(c)

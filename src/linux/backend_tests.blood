@@ -80,7 +80,7 @@ priv fn make_clip(path: str) needs { Processes } fails { os.Failed } {
         "-filter_complex", "[0:v][1:v]concat=n=2[v];[3:a]volume=6,aformat=channel_layouts=stereo[s];[2:a][s]concat=n=2:v=0:a=1[a]",
         "-map", "[v]", "-map", "[a]", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", path.clone(),
     ]
-    if !join_process(start_process(args, false, false, false)?) { fail os.Failed { what: "test clip", code: 0 } }
+    if !join_process(start_process(args, .Alone)?) { fail os.Failed { what: "test clip", code: 0 } }
 }
 
 @tag("linux")
@@ -243,7 +243,7 @@ test "an MP4 export paints the frozen marks even after the caller clears them" {
             let from = "${dir.path()}/from.mp4"
             let to = "${dir.path()}/to.mp4"
             let args: Vec<str> = ["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "color=black:s=320x240:r=60:d=0.1", "-c:v", "libx264", "-pix_fmt", "yuv420p", from.clone()]
-            assert join_process(start_process(args, false, false, false)?)
+            assert join_process(start_process(args, .Alone)?)
             let g = os.Gpu.open()?
             defer os.Gpu.close(g)
             let shot = geo.Rect { x: 11, y: 13, w: 200, h: 100 }
@@ -272,7 +272,7 @@ test "odd crop origins preserve the full decoder's BGR pixels" {
             defer std.r#test.TempDir.close_quiet(move dir)
             let path = "${dir.path()}/pattern.mp4"
             let args: Vec<str> = ["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=s=96x64:r=60:d=0.1", "-c:v", "libx264", path.clone()]
-            assert join_process(start_process(args, false, false, false)?)
+            assert join_process(start_process(args, .Alone)?)
             let g = os.Gpu.open()?
             let full = os.Video.open(g, path)?
             defer os.Video.close(full)
@@ -308,7 +308,7 @@ test "Ctrl+S during a crop drag keeps the original area through MP4 rendering" {
             let path = "${dir.path()}/corners.mp4"
             let pattern = "color=black:s=320x240:r=60:d=0.1,drawbox=x=10:y=12:w=20:h=20:c=white:t=fill,drawbox=x=152:y=122:w=20:h=20:c=gray:t=fill"
             let args: Vec<str> = ["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", pattern, "-c:v", "libx264", path.clone()]
-            assert join_process(start_process(args, false, false, false)?)
+            assert join_process(start_process(args, .Alone)?)
             let g = os.Gpu.open()?
             let player = os.Playback.open(g, path, 320, 240, 60)?
             let bounds = geo.Rect { x: 0, y: 0, w: 320, h: 240 }
