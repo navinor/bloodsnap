@@ -151,7 +151,7 @@ pub fn tip(a: Action) -> str {
         .Pen => "Pen (P)"
         .Highlighter => "Highlighter (H)"
         .Eraser => "Eraser (E)"
-        .EraseMarks => "Erase whole marks"
+        .EraseMarks => "Erase strokes"
         .ErasePixels => "Erase pixels"
         .Shapes => "Shapes"
         .Box => "Box (R)"

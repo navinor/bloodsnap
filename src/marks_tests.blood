@@ -303,3 +303,20 @@ test "rotated boxes follow place and ovals stay hollow on the GPU" {
         }
     }
 }
+
+priv fn touches(m: Mark, x: f32, y: f32) -> bool { is_touched(m, draw.PointF { x, y }, 10.0, 1.0) }
+
+test "the eraser touches the painted line, not the inside of a shape or its empty corners" {
+    let r = geo.Rect { x: 100, y: 100, w: 200, h: 100 }
+    let box = Mark.Box { rect: r, color: 0, width: 4.0, angle: 0.0 }
+    assert touches(box, 91.0, 150.0) && touches(box, 113.0, 150.0) && !touches(box, 89.0, 150.0) && !touches(box, 200.0, 150.0)
+    let oval = Mark.Oval { rect: r, color: 0, width: 4.0, angle: 0.0 }
+    assert touches(oval, 200.0, 95.0) && !touches(oval, 103.0, 103.0) && !touches(oval, 200.0, 150.0)
+    let turned = Mark.Box { rect: r, color: 0, width: 4.0, angle: 1.5707964 }
+    assert touches(turned, 200.0, 50.0) && !touches(turned, 100.0, 150.0)
+    let arrow = Mark.Arrow { from: pt(100, 100), to: pt(300, 100), color: 0, width: 10.0 }
+    assert touches(arrow, 268.0, 130.0) && !touches(arrow, 150.0, 130.0)
+    let words = Mark.Text { at: pt(100, 100), text: "a", color: 0, size: 40.0, angle: 0.0, w: 50, h: 40, look: .Plain }
+    assert touches(words, 125.0, 120.0) && touches(words, 159.0, 120.0) && !touches(words, 161.0, 120.0)
+    assert touches(set_look(words, .Label), 175.0, 120.0)
+}

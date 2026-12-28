@@ -209,6 +209,13 @@ test "the eraser takes whole marks in one step, or paints the picture back" {
             assert a.marks.len() == 1 && a.history.len() == 4
             act(mut a, .Undo)?
             assert a.marks.len() == 3
+            a.thickness = 2
+            drag(mut a, 350, 185, 350, 186)?
+            assert a.marks.len() == 3
+            a.thickness = 6
+            drag(mut a, 350, 185, 350, 186)?
+            assert a.marks.len() == 2
+            act(mut a, .Undo)?
 
             act(mut a, .ErasePixels)?
             a.tool = .Some(.Eraser)

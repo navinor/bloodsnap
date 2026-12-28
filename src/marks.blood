@@ -161,13 +161,17 @@ pub fn contrast(c: u32) -> u32 {
     if light > 140_000 { 0x111111 } else { 0xffffff }
 }
 
+priv fn label_box(r: geo.Rect, px: f32) -> geo.Rect {
+    let side = std.num.max((px * 0.4).round().to_i32(), 3)
+    let top = (px * 0.12).round().to_i32()
+    geo.Rect { x: r.x - side, y: r.y - top, w: r.w + 2 * side, h: r.h + 2 * top }
+}
+
 priv fn write(g: os.Device, m: Mark, unit: f32) needs { os.Draw } fails { os.Failed } {
     let .Text { at, text, color, size, w, h, look, .. } = m else { return }
     let px = size * unit
     if look == .Label && !text.is_empty() {
-        let side = std.num.max((px * 0.4).round().to_i32(), 3)
-        let top = (px * 0.12).round().to_i32()
-        os.Draw.fill_round(g, geo.Rect { x: at.x - side, y: at.y - top, w: w + 2 * side, h: h + 2 * top }, px * 0.3, color, 1.0)
+        os.Draw.fill_round(g, label_box(geo.Rect { x: at.x, y: at.y, w, h }, px), px * 0.3, color, 1.0)
     }
     let ink = if look == .Label { contrast(color) } else { color }
     let tall = h.to_f32() / rows(text).to_f32()
@@ -230,18 +234,23 @@ pub fn draw_one(g: os.Device, m: Mark, picture: u64, unit: f32) needs { os.Draw 
     }
 }
 
-priv fn arrow(g: os.Device, a: draw.PointF, b: draw.PointF, width: f32, color: u32, unit: f32) needs { os.Draw } {
+/// The ends of the two short lines of an arrow's head.
+priv fn barbs(a: draw.PointF, b: draw.PointF, w: f32) -> (draw.PointF, draw.PointF) {
     let dx = b.x - a.x
     let dy = b.y - a.y
     let len = (dx * dx + dy * dy).sqrt()
-    if len < 1.0 { return }
-    let w = width * unit
+    if len < 1.0 { return (b, b) }
     let head = std.num.min(4.0 * w, len * 0.6)
     let ux = dx / len * head
     let uy = dy / len * head
-    os.Draw.line(g, a, b, w, color, 1.0)
-    os.Draw.line(g, b, draw.PointF { x: b.x - ux * 0.82 + uy * 0.57, y: b.y - uy * 0.82 - ux * 0.57 }, w, color, 1.0)
-    os.Draw.line(g, b, draw.PointF { x: b.x - ux * 0.82 - uy * 0.57, y: b.y - uy * 0.82 + ux * 0.57 }, w, color, 1.0)
+    (draw.PointF { x: b.x - ux * 0.82 + uy * 0.57, y: b.y - uy * 0.82 - ux * 0.57 }, draw.PointF { x: b.x - ux * 0.82 - uy * 0.57, y: b.y - uy * 0.82 + ux * 0.57 })
+}
+
+priv fn arrow(g: os.Device, a: draw.PointF, b: draw.PointF, width: f32, color: u32, unit: f32) needs { os.Draw } {
+    let w = width * unit
+    let (left, right) = barbs(a, b, w)
+    if left.x == b.x && left.y == b.y { return }
+    for (from, to) in [(a, b), (b, left), (b, right)] { os.Draw.line(g, from, to, w, color, 1.0) }
 }
 
 pub fn bounds(m: Mark) -> Option<geo.Rect> {
@@ -402,15 +411,57 @@ pub fn hit_body(m: Mark, view_p: geo.Point, fit: geo.Fit, scale: f32, unit: f32)
     }
 }
 
-/// What the eraser touches: everything that can be selected, and pen strokes.
-pub fn is_touched(m: Mark, view_p: geo.Point, fit: geo.Fit, scale: f32, unit: f32) -> bool {
-    let .Stroke { points, width, .. } = m else { return hit_body(m, view_p, fit, scale, unit) }
-    let p = to_source_f(view_p, fit)
-    let reach = std.num.max(width / 2.0, 6.0) * unit
-    for i in 0..points.len() {
-        if geo.dist_to_segment(p, draw.center(points[if i == 0 { 0 } else { i - 1 }]), draw.center(points[i])) <= reach { return true }
+/// Whether a round eraser at `p`, `reach` wide to each side, touches what `m` paints. All in the picture's pixels.
+pub fn is_touched(m: Mark, p: draw.PointF, reach: f32, unit: f32) -> bool {
+    match m {
+        .Stroke { points, width, .. } => is_near([draw.center(q) for q in points], p, reach + width * unit / 2.0)
+        .Segment { from, to, width, .. } => is_near([draw.center(from), draw.center(to)], p, reach + width * unit / 2.0)
+        .Arrow { from, to, width, .. } => {
+            let tip = draw.center(to)
+            let (left, right) = barbs(draw.center(from), tip, width * unit)
+            is_near([draw.center(from), tip, left, tip, right], p, reach + width * unit / 2.0)
+        }
+        .Box { rect, width, angle, .. } => {
+            let e = middle_of_line(rect, width * unit)
+            let q = geo.rotate_point(p, geo.rect_center(rect), -angle)
+            is_near([draw.PointF { x: e.l, y: e.t }, draw.PointF { x: e.r, y: e.t }, draw.PointF { x: e.r, y: e.b }, draw.PointF { x: e.l, y: e.b }, draw.PointF { x: e.l, y: e.t }], q, reach + width * unit / 2.0)
+        }
+        .Oval { rect, width, angle, .. } => {
+            let e = middle_of_line(rect, width * unit)
+            let c = geo.rect_center(rect)
+            let around: Vec<draw.PointF> = []
+            for i in 0i32..=64 {
+                let turn = i.to_f64() * std.f64.TAU / 64.0
+                around.push(draw.PointF { x: c.x + std.f64.cos(turn).to_f32() * (e.r - e.l) / 2.0, y: c.y + std.f64.sin(turn).to_f32() * (e.b - e.t) / 2.0 })
+            }
+            is_near(around, geo.rotate_point(p, c, -angle), reach + width * unit / 2.0)
+        }
+        .Text { at, w, h, size, angle, look, .. } => {
+            let r = geo.Rect { x: at.x, y: at.y, w, h }
+            is_near_area(if look == .Label { label_box(r, size * unit) } else { r }, geo.rotate_point(p, geo.rect_center(r), -angle), reach)
+        }
+        .Blur(rect) => is_near_area(rect, p, reach)
+        .Erase { .. } => false
     }
+}
+
+priv fn is_near(path: Vec<draw.PointF>, p: draw.PointF, reach: f32) -> bool {
+    for i in 0..path.len() { if geo.dist_to_segment(p, path[if i == 0 { 0 } else { i - 1 }], path[i]) <= reach { return true } }
     false
+}
+
+priv fn is_near_area(r: geo.Rect, p: draw.PointF, reach: f32) -> bool {
+    let e = draw.rectf(r)
+    let dx = p.x - std.num.clamp(p.x, e.l, std.num.max(e.l, e.r))
+    let dy = p.y - std.num.clamp(p.y, e.t, std.num.max(e.t, e.b))
+    dx * dx + dy * dy <= reach * reach
+}
+
+/// Boxes and ovals draw their line inside `r`.
+priv fn middle_of_line(r: geo.Rect, width: f32) -> draw.RectF {
+    let e = draw.rectf(r)
+    let d = std.num.min(width / 2.0, std.num.min(e.r - e.l, e.b - e.t) / 2.0)
+    draw.RectF { l: e.l + d, t: e.t + d, r: e.r - d, b: e.b - d }
 }
 
 pub fn hit_list(list: Vec<Mark>, view_p: geo.Point, fit: geo.Fit, scale: f32, unit: f32) -> Option<u64> {

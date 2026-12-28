@@ -75,10 +75,11 @@ priv fn mark_under_pointer(a: App) -> Option<u64> {
 priv fn wipe(mut a: App, from: geo.Point, to: geo.Point) {
     let far = std.num.max((to.x - from.x).abs(), (to.y - from.y).abs())
     let steps = far / std.num.max(ui.px(4, a.scale), 1) + 1
+    let reach = marks.stroke_width(a.thickness, true) * unit(a) / 2.0
     for i in 0..=steps {
         let p = geo.Point { x: from.x + (to.x - from.x) * i / steps, y: from.y + (to.y - from.y) * i / steps }
         if !a.shot.contains(a.fit.to_source(p)) { continue }
-        let kept = [m.clone() for m in a.marks if !marks.is_touched(m, p, a.fit, a.scale, unit(a))]
+        let kept = [m.clone() for m in a.marks if !marks.is_touched(m, a.fit.to_source_point(draw.center(p)), reach, unit(a))]
         if kept.len() != a.marks.len() { a.marks = kept }
     }
 }

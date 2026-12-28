@@ -79,8 +79,15 @@ priv fn paint_tip(a: App) needs { Running } fails { os.Failed } {
             let h = ui.px(26, s)
             let beside = geo.Rect { x: panel.rect.right() + gap, y: b.rect.y + (b.rect.h - h) / 2, w, h }
             let under = geo.Rect { x: std.num.clamp(b.rect.x + (b.rect.w - w) / 2, gap, std.num.max(a.area.w - gap - w, gap)), y: panel.rect.bottom() + gap, w, h }
-            let spots = if panel.column { [beside, geo.Rect { x: panel.rect.x - gap - w, ..beside }] } else { [under, geo.Rect { y: panel.rect.y - gap - h, ..under }] }
-            for r in spots {
+            let sides: Vec<geo.Rect> = [beside, geo.Rect { x: panel.rect.x - gap - w, ..beside }]
+            for o in a.panels {
+                if o.column {
+                    sides.push(geo.Rect { x: o.rect.right() + gap, ..beside })
+                    sides.push(geo.Rect { x: o.rect.x - gap - w, ..beside })
+                }
+            }
+            if !panel.column { sides = [under, geo.Rect { y: panel.rect.y - gap - h, ..under }] }
+            for r in sides {
                 if geo.intersect(r, a.area) != r || (a.panels.any { o => !geo.intersect(o.rect, r).is_empty() }) { continue }
                 chip(a, r, text)?
                 return
@@ -258,7 +265,7 @@ priv fn paint_edit(a: App, keep_shot: bool) needs { Running } fails { os.Failed 
     }
     paint_measure(a)?
     if a.tool == .Some(.Eraser) && !ui.covers(a.panels, a.pointer) {
-        let radius = if a.erases_pixels { marks.stroke_width(a.thickness, true) * a.scale / 2.0 } else { 7.0 * a.scale }
+        let radius = marks.stroke_width(a.thickness, true) * a.scale / 2.0
         os.Draw.ring(g, draw.center(a.pointer), radius + a.scale, a.scale, 0x000000, 0.6)
         os.Draw.ring(g, draw.center(a.pointer), radius, a.scale, 0xffffff, 1.0)
     }
