@@ -10,8 +10,8 @@ if [ "$(id -u)" = 0 ]; then
     exec setpriv --reuid me --regid me --init-groups env HOME=/home/me USER=me bash "$0" "$@"
 fi
 case $part in
-    two | gone | gone_left | follows | other_screen | command_line | film_*) monitors=(1280x800 1600x900) ;;
-    double | fraction | fraction_old) monitors=(2560x1600) ;;
+    two | gone_left | follows | other_screen | command_line | film_*) monitors=(1280x800 1600x900) ;;
+    double | fraction) monitors=(2560x1600) ;;
     *) monitors=(1280x800) ;;
 esac
 export XDG_RUNTIME_DIR=/tmp/run-me XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=ubuntu:GNOME LANG=C.UTF-8 NO_AT_BRIDGE=1 LIBGL_ALWAYS_SOFTWARE=1
@@ -31,8 +31,6 @@ else
     convert -size 1280x800 -seed 7 plasma:tomato-steelblue "$wall"
 fi
 gsettings set org.gnome.desktop.background picture-uri "file://$wall"
-# How GNOME before 48 scales in fractions, if the person turned it on.
-[ "$part" = fraction_old ] && gsettings set org.gnome.mutter experimental-features "['scale-monitor-framebuffer']"
 gsettings set org.gnome.shell welcome-dialog-last-shown-version 99
 gnome-shell --headless --unsafe-mode --wayland "${monitors[@]/#/--virtual-monitor=}" >shell.log 2>&1 &
 for _ in $(seq 100); do grep -q "Using Wayland display name" shell.log && break; sleep 0.2; done

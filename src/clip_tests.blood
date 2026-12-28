@@ -87,16 +87,16 @@ priv fn open_clip(g: os.Device, path: str) -> Clip needs { Clipping } fails { os
     open_recorded(g, path, r.w, r.h, count, fps, strip, 0)?
 }
 
-priv fn write_sample(g: os.Device, path: str) needs { Clipping } fails { os.Failed } {
-    let w = os.Video.create(g, path, 640, 360, settings.Values {})?
-    for i in 0..90 {
-        let tex = os.Gpu.texture(g, 640, 360)?
+priv fn write_sample(g: os.Device, path: str, width: i32, height: i32, frames: i64) needs { Clipping } fails { os.Failed } {
+    let w = os.Video.create(g, path, width, height, settings.Values {})?
+    for i in 0..frames {
+        let tex = os.Gpu.texture(g, width, height)?
         os.Gpu.begin(g, tex)?
         os.Draw.clear(g, (20 + i * 2).to_u32() * 0x010101, 1.0)
         os.Gpu.end(g)?
-        os.Video.write_frame(w, g, tex, i.to_i64())?
+        os.Video.write_frame(w, g, tex, i)?
         os.Gpu.release(tex)
-        os.Video.write_sound(w, Vec.filled<i16>(1600, 500), i.to_i64() * 800)?
+        os.Video.write_sound(w, Vec.filled<i16>(1600, 500), i * 800)?
     }
     os.Video.finish(w)?
 }
@@ -111,23 +111,23 @@ test "an export holds exactly the chosen frames, cropped" {
             let dir = std.r#test.TempDir.with_prefix("bloodsnap")?
             defer std.r#test.TempDir.close_quiet(move dir)
             let base = std.text.replace(dir.path(), "/", "\\")
-            write_sample(g, "$base\\a.mp4")?
-            let shot = geo.Rect { x: 100, y: 50, w: 320, h: 200 }
-            let j = begin_export_configured(g, "$base\\a.mp4", "$base\\b.mp4", Range { start: 25, end: 70, count: 90 }, shot, settings.Values {}, [])?
+            write_sample(g, "$base\\a.mp4", 320, 180, 45)?
+            let shot = geo.Rect { x: 80, y: 45, w: 160, h: 90 }
+            let j = begin_export_configured(g, "$base\\a.mp4", "$base\\b.mp4", Range { start: 10, end: 30, count: 45 }, shot, settings.Values {}, [])?
             while !j.step(g, 1.0)? {}
             let r = os.Video.open(g, "$base\\b.mp4")?
-            assert r.w == 320 && r.h == 200
-            let tex = os.Gpu.texture(g, 320, 200)?
+            assert r.w == 160 && r.h == 90
+            let tex = os.Gpu.texture(g, 160, 90)?
             let n: i64 = 0
             while os.Video.next_frame(r)? is .Some(f) {
                 os.Video.show(r, f, g, tex)?
                 os.Video.release_frame(f)
-                let got = os.Gpu.read(g, tex, 320, 200)?[(100 * 320 + 160) * 4].to_i64()
-                assert (got - (20 + (n + 25) * 2)).abs() <= 3
+                let got = os.Gpu.read(g, tex, 160, 90)?[(45 * 160 + 80) * 4].to_i64()
+                assert (got - (20 + (n + 10) * 2)).abs() <= 3
                 n += 1
             }
-            assert n == 45
-            assert (r.length - 7_500_000).abs() < 400_000
+            assert n == 20
+            assert (r.length - 3_333_333).abs() < 400_000
             os.Video.close(r)
         }
     }
@@ -143,13 +143,13 @@ test "an export that fails while finishing is released once when the clip closes
             let dir = std.r#test.TempDir.with_prefix("bloodsnap")?
             defer std.r#test.TempDir.close_quiet(move dir)
             let base = std.text.replace(dir.path(), "/", "\\")
-            write_sample(g, "$base\\a.mp4")?
-            let shot = geo.Rect { x: 0, y: 0, w: 320, h: 200 }
+            write_sample(g, "$base\\a.mp4", 160, 90, 4)?
+            let shot = geo.Rect { x: 0, y: 0, w: 160, h: 90 }
             let c = open_clip(g, "$base\\a.mp4")?
-            c.job = .Some(begin_export_configured(g, "$base\\a.mp4", "$base\\b.mp4", Range { start: 0, end: 0, count: 90 }, shot, settings.Values {}, [])?)
+            c.job = .Some(begin_export_configured(g, "$base\\a.mp4", "$base\\b.mp4", Range { start: 0, end: 0, count: 4 }, shot, settings.Values {}, [])?)
             assert (try c.export_step(g, 1.0)).is_err()
             assert c.job.is_some()
-            c.gif_job = .Some(begin_gif(g, "$base\\a.mp4", Range { start: 0, end: 0, count: 90 }, 60, shot, [], 1.0, settings.Values {})?)
+            c.gif_job = .Some(begin_gif(g, "$base\\a.mp4", Range { start: 0, end: 0, count: 4 }, 60, shot, [], 1.0, settings.Values {})?)
             let gif_failed = false
             while true {
                 match try c.gif_step(g) {

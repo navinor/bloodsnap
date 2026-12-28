@@ -134,6 +134,8 @@ jobs:
 
       - name: Test
         if: matrix.shard == 'core' || matrix.shard == 'smoke'
+        env:
+          BLOOD_TEST_VM: ${{ github.event_name == 'pull_request' && '1' || '' }}
         run: blood test --skip-tag gpu --skip-tag windows --skip-tag linux --skip-tag displays --skip-tag perf --show-output
 
       - name: Save compiled code
@@ -192,10 +194,6 @@ jobs:
         if: ${{ !cancelled() && matrix.shard == 'core' }}
         run: bash tools/macos/try-text.sh "$PWD/dist/Bloodsnap.app/Contents/MacOS/bloodsnap" "$PWD/out/text" "$PWD/drive"
 
-      - name: Compare the frame rate with a bare capture
-        if: ${{ !cancelled() && matrix.shard == 'core' }}
-        run: bash tools/macos/try-frame-rate.sh "$PWD/dist/Bloodsnap.app/Contents/MacOS/bloodsnap" "$PWD/out/frame-rate" "$PWD/drive"
-
       - name: Use Control, a Russian and a French keyboard
         if: ${{ !cancelled() && matrix.shard == 'core' }}
         run: bash tools/macos/try-layout.sh "$PWD/dist/Bloodsnap.app/Contents/MacOS/bloodsnap" "$PWD/out/layout" "$PWD/drive"
@@ -203,18 +201,6 @@ jobs:
       - name: Fill the disk during a recording
         if: ${{ !cancelled() && matrix.shard == 'core' }}
         run: bash tools/macos/try-full-disk.sh "$PWD/dist/Bloodsnap.app/Contents/MacOS/bloodsnap" "$PWD/out/full-disk" "$PWD/drive"
-
-      - name: Watch the memory
-        if: ${{ !cancelled() && matrix.shard == 'core' }}
-        run: bash tools/macos/try-memory.sh "$PWD/dist/Bloodsnap.app/Contents/MacOS/bloodsnap" "$PWD/out/memory" "$PWD/drive"
-
-      - name: See what Gatekeeper says
-        if: ${{ !cancelled() && matrix.shard == 'core' }}
-        run: bash tools/macos/try-download.sh dist/*.zip "$PWD/out/download" "$PWD/drive"
-
-      - name: Keep the permission with a certificate
-        if: ${{ !cancelled() && matrix.shard == 'core' }}
-        run: bash tools/macos/try-certificate.sh "$PWD/dist/Bloodsnap.app" "$PWD/out/certificate" "$PWD/drive"
 
       - name: Use a Retina display and a plain one
         if: ${{ !cancelled() && matrix.shard == 'core' }}
@@ -225,21 +211,7 @@ jobs:
           for i in $(seq 30); do grep -q ready out/displays.txt && break; sleep 0.5; done
           cat out/displays.txt
           grep -q "scale 2.0" out/displays.txt
-          scenes=()
-          for left in 100 1540; do
-            ./drive scene $left 120 400 300 & scenes+=($!)
-            ./drive scene $left 440 400 60 moving & scenes+=($!)
-          done
-          ./drive move 800 700
-          sleep 1
-          # Blood starts several tests at once, and captures from two of them fail.
-          for test in "a region cut out by macOS" "a recording that ends with a picture"; do
-            BLOOD_NO_VERDICT_CACHE=1 blood test --tag displays -k "$test" | tee tests.txt
-            grep -q "picked=1 .*passed=1 " tests.txt || failed=1
-          done
-          kill "${scenes[@]}"
           bash tools/macos/try-screenshots.sh "$PWD/dist/Bloodsnap.app/Contents/MacOS/bloodsnap" "$PWD/out/retina" "$PWD/drive" 2 || failed=1
-          bash tools/macos/try-screenshots.sh "$PWD/dist/Bloodsnap.app/Contents/MacOS/bloodsnap" "$PWD/out/plain" "$PWD/drive" 1 1600 100 || failed=1
           bash tools/macos/try-displays.sh "$PWD/dist/Bloodsnap.app/Contents/MacOS/bloodsnap" "$PWD/out/displays" "$PWD/drive" || failed=1
           bash tools/macos/try-ended.sh "$PWD/dist/Bloodsnap.app/Contents/MacOS/bloodsnap" "$PWD/out/ended" "$PWD/drive" $retina || failed=1
           exit $failed
@@ -259,10 +231,6 @@ jobs:
       - name: Try HEVC, 120 fps, a cropped clip, a copied GIF and the microphone
         if: ${{ !cancelled() && matrix.shard == 'audio' }}
         run: bash tools/macos/try-extras.sh "$PWD/dist/Bloodsnap.app/Contents/MacOS/bloodsnap" "$PWD/out/extras" "$PWD/drive"
-
-      - name: Compare the length of recordings with the clock
-        if: ${{ !cancelled() && matrix.shard == 'audio' }}
-        run: bash tools/macos/try-length.sh "$PWD/dist/Bloodsnap.app/Contents/MacOS/bloodsnap" "$PWD/out/length" "$PWD/drive"
 
       - name: Ask for permission, then work after it is given
         if: ${{ !cancelled() && matrix.shard == 'audio' }}

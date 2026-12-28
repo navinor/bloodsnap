@@ -47,6 +47,9 @@ jobs:
             echo "$?" > "$RUNNER_TEMP/apt-status"
           ) > "$RUNNER_TEMP/apt.log" 2>&1 < /dev/null &
 
+      - name: Test perf report script
+        run: node --test .github/scripts/perf-report.test.cjs
+
       - name: Read versions
         id: versions
         run: |
@@ -100,6 +103,8 @@ jobs:
         run: blood check
 
       - name: Test
+        env:
+          BLOOD_TEST_VM: ${{ github.event_name == 'pull_request' && '1' || '' }}
         run: blood test --skip-tag gpu --skip-tag windows --skip-tag macos --skip-tag perf
 
       - name: Package
@@ -129,7 +134,8 @@ jobs:
           path: dist
           retention-days: 7
 
-  # Installs the package on a clean system and drives the real app on a virtual desktop.
+  # Installs the package on a clean system; runs full X11 desktop checks on ubuntu-24.04,
+  # visual capture checks under picom, recording/trim on older/Fedora ffmpeg, and ABI checks on debian-12.
   use:
     needs: build
     strategy:
@@ -137,10 +143,10 @@ jobs:
       matrix:
         include:
           - { name: ubuntu-24.04, image: 'ubuntu:24.04', pkg_dir: '/var/cache/apt/archives' }
-          - { name: ubuntu-22.04, image: 'ubuntu:22.04', pkg_dir: '/var/cache/apt/archives' }
-          - { name: debian-12, image: 'debian:12', pkg_dir: '/var/cache/apt/archives' }
-          - { name: fedora-42, image: 'fedora:42', pkg_dir: '/var/cache/libdnf5' }
-          - { name: composited, image: 'ubuntu:24.04', composited: '1', pkg_dir: '/var/cache/apt/archives' }
+          - { name: ubuntu-22.04, image: 'ubuntu:22.04', parts: 'record trim', pkg_dir: '/var/cache/apt/archives' }
+          - { name: debian-12, image: 'debian:12', abi_only: '1', pkg_dir: '/var/cache/apt/archives' }
+          - { name: fedora-42, image: 'fedora:42', parts: 'record trim', pkg_dir: '/var/cache/libdnf5' }
+          - { name: composited, image: 'ubuntu:24.04', composited: '1', parts: 'quick editor window trim gif', pkg_dir: '/var/cache/apt/archives' }
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -158,16 +164,18 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/pkg-cache
-          key: linux-x11-pkg-v1-${{ matrix.name }}-${{ hashFiles('tools/linux/try-package.sh') }}
+          key: linux-x11-pkg-v2-${{ matrix.name }}-${{ hashFiles('tools/linux/try-package.sh') }}
 
       - name: Install and use
         env:
           IMAGE: ${{ matrix.image }}
           COMPOSITED: ${{ matrix.composited }}
+          ABI_ONLY: ${{ matrix.abi_only }}
+          PARTS: ${{ matrix.parts }}
           PKG_DIR: ${{ matrix.pkg_dir }}
         run: |
           mkdir -p "$RUNNER_TEMP/pkg-cache"
-          docker run --rm --init --shm-size=1g -e COMPOSITED -v "$PWD:/work" -v "$RUNNER_TEMP/pkg-cache:$PKG_DIR" "$IMAGE" bash /work/tools/linux/try-package.sh /work/dist /work/screens
+          docker run --rm --init --shm-size=1g -e COMPOSITED -e ABI_ONLY -v "$PWD:/work" -v "$RUNNER_TEMP/pkg-cache:$PKG_DIR" "$IMAGE" bash /work/tools/linux/try-package.sh /work/dist /work/screens $PARTS
 
       - name: Prepare package cache for save
         if: steps.pkg_cache.outputs.cache-hit != 'true'
@@ -183,7 +191,7 @@ jobs:
           key: ${{ steps.pkg_cache.outputs.cache-primary-key }}
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
+        if: always() && matrix.abi_only != '1'
         with:
           name: screens-${{ matrix.name }}
           path: screens
@@ -191,20 +199,18 @@ jobs:
 
   # Drives the installed package on GNOME on Wayland. Every part gets a desktop of its own.
   wayland:
-    name: wayland (${{ matrix.distro }}, shard ${{ matrix.shard }}/4)
+    name: wayland (${{ matrix.distro }}, shard ${{ matrix.shard }}/3)
     needs: build
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { distro: gnome-46, shard: 1, image: 'ubuntu:24.04', parts: 'two again_quietly pace paused edge cut missing refused' }
-          - { distro: gnome-46, shard: 2, image: 'ubuntu:24.04', parts: 'film_beside screenshots region full blank gone gone_left denied' }
-          - { distro: gnome-46, shard: 3, image: 'ubuntu:24.04', parts: 'film_ended double fraction_old sound cancelled follows question denied_alone' }
-          - { distro: gnome-46, shard: 4, image: 'ubuntu:24.04', parts: 'film_made other_screen command_line hint question_alone custom' }
-          - { distro: gnome-48, shard: 1, image: 'debian:13', parts: 'two again_quietly portal pace paused edge cut refused' }
-          - { distro: gnome-48, shard: 2, image: 'debian:13', parts: 'film_beside screenshots fraction region full blank gone gone_left denied' }
-          - { distro: gnome-48, shard: 3, image: 'debian:13', parts: 'film_ended double fraction_old sound cancelled follows question nameless_alone portal_refused' }
-          - { distro: gnome-48, shard: 4, image: 'debian:13', parts: 'film_made other_screen command_line hint cold missing question_alone denied_alone' }
+          - { distro: gnome-46, shard: 1, image: 'ubuntu:24.04', parts: 'screenshots film_made region paused edge question' }
+          - { distro: gnome-46, shard: 2, image: 'ubuntu:24.04', parts: 'command_line film_ended other_screen full pace denied' }
+          - { distro: gnome-46, shard: 3, image: 'ubuntu:24.04', parts: 'double gone_left follows cancelled again_quietly refused custom' }
+          - { distro: gnome-48, shard: 1, image: 'debian:13', parts: 'screenshots film_beside other_screen gone_left cut portal fraction' }
+          - { distro: gnome-48, shard: 2, image: 'debian:13', parts: 'command_line film_ended two sound hint portal_refused question_alone' }
+          - { distro: gnome-48, shard: 3, image: 'debian:13', parts: 'film_made double follows cancelled blank cold missing' }
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:

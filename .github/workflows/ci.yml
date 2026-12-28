@@ -151,6 +151,8 @@ jobs:
           restore-keys: store-${{ steps.versions.outputs.blood }}-
 
       - name: Test
+        env:
+          BLOOD_TEST_VM: ${{ github.event_name == 'pull_request' && '1' || '' }}
         run: blood test --skip-tag gpu --skip-tag linux --skip-tag macos --skip-tag perf
 
       - name: Save compiled code

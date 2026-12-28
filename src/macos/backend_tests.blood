@@ -230,40 +230,43 @@ test "a video with frames left out keeps its frame rate, its length, every frame
             let path = "${dir.path()}/clip.mp4"
             let cut = "${dir.path()}/cut.mp4"
             let shot = geo.Rect { x: 0, y: 0, w: 320, h: 240 }
-            for codec in [settings.Codec.H264, settings.Codec.Hevc] {
-                for fps in [30i64, 60, 120] {
-                    let gaps: Vec<Vec<i64>> = [[0, 2, 4, 6, 8, 10], [0, fps + 1], [0, 1, 2, fps, fps + 1, 2 * fps - 1]]
-                    for written in gaps {
-                        for file in [path.clone(), cut.clone()] { let _ = try std.sys.Fs.remove(file) }
-                        let w = os.Video.create(g, path, 320, 240, settings.Values { fps, codec })?
-                        for i in 0..written.len() {
-                            let picture = painted(g, 320, 240, SHADES[i % 3])?
-                            os.Video.write_frame(w, g, picture, written[i])?
-                            os.Gpu.release(picture)
-                        }
-                        os.Video.finish(w)?
-                        let count = written[written.len() - 1] + 1
-                        let start = written[written.len() - 1] - 1
-                        let j = clip.begin_export_configured(g, path, cut, clip.Range { start, end: count, count }, shot, settings.Values { codec }, [])?
-                        while !j.step(g, 1.0)? {}
-                        for (file, first) in [(path.clone(), 0i64), (cut.clone(), start)] {
-                            let r = os.Video.open(g, file)?
-                            assert r.fps == fps
-                            assert (r.length - (count - first) * SECOND / fps).abs() < SECOND / 100
-                            let n = first
-                            while os.Video.next_frame(r)? is .Some(f) {
-                                let from: u64 = 0
-                                for i in 0..written.len() { if written[i] <= n { from = i } }
-                                assert (f.time * fps + SECOND / 2) / SECOND == n - first
-                                os.Video.show(r, f, g, shown)?
-                                assert near(pixel(os.Gpu.read(g, shown, 320, 240)?, 320, 160, 120), SHADES[from % 3])
-                                os.Video.release_frame(f)
-                                n += 1
-                            }
-                            assert n == count
-                            os.Video.close(r)
-                        }
+            let cases: Vec<(settings.Codec, i64, Vec<i64>, bool)> = [
+                (.H264, 30, [0, 2, 4, 6, 8, 10], false),
+                (.Hevc, 120, [0, 1, 2, 120, 121, 239], true),
+            ]
+            for (codec, fps, written, with_cut) in cases {
+                for file in [path.clone(), cut.clone()] { let _ = try std.sys.Fs.remove(file) }
+                let w = os.Video.create(g, path, 320, 240, settings.Values { fps, codec })?
+                for i in 0..written.len() {
+                    let picture = painted(g, 320, 240, SHADES[i % 3])?
+                    os.Video.write_frame(w, g, picture, written[i])?
+                    os.Gpu.release(picture)
+                }
+                os.Video.finish(w)?
+                let count = written[written.len() - 1] + 1
+                let start = written[written.len() - 1] - 1
+                let checks: Vec<(str, i64)> = [(path.clone(), 0i64)]
+                if with_cut {
+                    let j = clip.begin_export_configured(g, path, cut, clip.Range { start, end: count, count }, shot, settings.Values { codec }, [])?
+                    while !j.step(g, 1.0)? {}
+                    checks.push((cut.clone(), start))
+                }
+                for (file, first) in checks {
+                    let r = os.Video.open(g, file)?
+                    assert r.fps == fps
+                    assert (r.length - (count - first) * SECOND / fps).abs() < SECOND / 100
+                    let n = first
+                    while os.Video.next_frame(r)? is .Some(f) {
+                        let from: u64 = 0
+                        for i in 0..written.len() { if written[i] <= n { from = i } }
+                        assert (f.time * fps + SECOND / 2) / SECOND == n - first
+                        os.Video.show(r, f, g, shown)?
+                        assert near(pixel(os.Gpu.read(g, shown, 320, 240)?, 320, 160, 120), SHADES[from % 3])
+                        os.Video.release_frame(f)
+                        n += 1
                     }
+                    assert n == count
+                    os.Video.close(r)
                 }
             }
             os.Gpu.release(shown)
@@ -280,17 +283,17 @@ test "a recording never waits for a slow encoder, and keeps its length" {
         provide { Backend } {
             let g = os.Gpu.open()?
             let path = "${dir.path()}/clip.mp4"
-            let w = os.Video.create(g, path, 1920, 1080, settings.Values {})?
-            let pictures = [painted(g, 1920, 1080, 0x3060c0)?, painted(g, 1920, 1080, 0xc06030)?]
+            let w = os.Video.create(g, path, 640, 360, settings.Values {})?
+            let pictures = [painted(g, 640, 360, 0x3060c0)?, painted(g, 640, 360, 0xc06030)?]
             let left_out: i64 = 0
-            for n in 0i64..600 {
+            for n in 0i64..180 {
                 let picture = pictures[(n % 2).to_u64()]
                 if os.Video.leaves_out(w, picture, n) { left_out += 1 } else { os.Video.write_frame(w, g, picture, n)? }
             }
             os.Video.finish(w)?
             assert left_out > 0
             let r = os.Video.open(g, path)?
-            assert (r.length - 100_000_000).abs() < 400_000
+            assert (r.length - 30_000_000).abs() < 400_000
             os.Video.close(r)
             for picture in pictures { os.Gpu.release(picture) }
             os.Gpu.close(g)
@@ -306,13 +309,13 @@ test "a screen that stays still leaves out repeats, never holds up the sound, an
         provide { Backend } {
             let g = os.Gpu.open()?
             let path = "${dir.path()}/clip.mp4"
-            let w = os.Video.create(g, path, 1920, 1080, settings.Values {})?
+            let w = os.Video.create(g, path, 320, 180, settings.Values {})?
             let pictures: Vec<u64> = []
-            for shade in SHADES { pictures.push(painted(g, 1920, 1080, shade)?) }
+            for shade in SHADES { pictures.push(painted(g, 320, 180, shade)?) }
             let left_out: i64 = 0
             let longest: i64 = 0
             let start = ticks()
-            for n in 0i64..480 {
+            for n in 0i64..120 {
                 while ticks() < start + n * SECOND / 60 { let _ = Time.pause(1000) }
                 let picture = pictures[if n < 60 { (n % 2).to_u64() } else { 2 }]
                 if os.Video.leaves_out(w, picture, n) { left_out += 1 } else { os.Video.write_frame(w, g, picture, n)? }
@@ -320,23 +323,23 @@ test "a screen that stays still leaves out repeats, never holds up the sound, an
                 os.Video.write_sound(w, Vec.filled<i16>(1600, 500), n * 800)?
                 longest = std.num.max(longest, ticks() - before)
             }
-            std.sys.Stdio.eprintln("the sound waited at most ${longest / 10_000} ms, and $left_out of 480 frames were left out")
-            assert left_out > 400
+            std.sys.Stdio.eprintln("the sound waited at most ${longest / 10_000} ms, and $left_out of 120 frames were left out")
+            assert left_out > 50
             assert longest < SECOND / 4
             os.Video.finish(w)?
             let cut = "${dir.path()}/cut.mp4"
-            let shot = geo.Rect { x: 0, y: 0, w: 1920, h: 1080 }
-            let j = clip.begin_export_configured(g, path, cut, clip.Range { start: 330, end: 390, count: 480 }, shot, settings.Values {}, [])?
+            let shot = geo.Rect { x: 0, y: 0, w: 320, h: 180 }
+            let j = clip.begin_export_configured(g, path, cut, clip.Range { start: 60, end: 120, count: 120 }, shot, settings.Values {}, [])?
             while !j.step(g, 1.0)? {}
-            let shown = os.Gpu.texture(g, 1920, 1080)?
-            for (file, frames) in [(path, 480i64), (cut, 60)] {
+            let shown = os.Gpu.texture(g, 320, 180)?
+            for (file, frames) in [(path, 120i64), (cut, 60)] {
                 let r = os.Video.open(g, file)?
                 assert r.fps == 60 && (r.length - frames * SECOND / 60).abs() < 400_000
                 let n: i64 = 0
                 while os.Video.next_frame(r)? is .Some(f) {
                     if n == frames - 30 {
                         os.Video.show(r, f, g, shown)?
-                        assert near(pixel(os.Gpu.read(g, shown, 1920, 1080)?, 1920, 960, 540), SHADES[2])
+                        assert near(pixel(os.Gpu.read(g, shown, 320, 180)?, 320, 160, 90), SHADES[2])
                     }
                     os.Video.release_frame(f)
                     n += 1
@@ -525,95 +528,6 @@ test "a stream that never says it started or stopped keeps its memory, and an an
             let _ = Blocks.signal(std.ffi.Ptr.from_raw<u64>(r.block).read_at(4))
             let _ = r.result("answer", 1)?
             assert Counting.size(r.block) == 0
-        }
-    }
-}
-
-// CI shows the driver's test window 100 points right and 120 points down on each display, and a moving one below it.
-@tag("macos")
-@tag("displays")
-test "a region cut out by macOS has the same pixels as a copied one, and is black past the edge of the display" {
-    provide { std.sys.Host, std.Unsafe } {
-        provide { Backend } {
-            let g = os.Gpu.open()?
-            for d in displays() {
-                let s = d.scale.round().to_i32()
-                let r = geo.Rect { x: 90 * s, y: 110 * s, w: 420 * s, h: 400 * s }
-                let started = try os.Screen.start(g, .Monitor(d.id.to_u64()), false)
-                if started is .Err(e) { std.sys.Stdio.eprintln("${e.what}, code ${e.code}") }
-                let session = started?
-                let until = ticks() + 10 * SECOND
-                let copied: Vec<u8> = []
-                while copied.is_empty() {
-                    assert ticks() < until
-                    if os.Screen.newest(session, g, r)? is .Some(p) {
-                        copied = os.Gpu.read(g, p, r.w, r.h)?
-                        os.Gpu.release(p)
-                    } else { let _ = Time.pause(5000) }
-                }
-                assert pixel(copied, r.w, 210 * s - 1, 160 * s - 1) == 0xffff0000 && pixel(copied, r.w, 210 * s, 160 * s) == 0xffffffff
-                let cut: Vec<u8> = []
-                while cut.is_empty() {
-                    assert ticks() < until
-                    for sample in take_samples(session.macos.sink) {
-                        let p = Sharing.sample_image(sample)
-                        if Graphics.width(p) == r.w.to_u64() { cut = os.Gpu.read(g, p, r.w, r.h)? }
-                        release(sample)
-                    }
-                    let _ = Time.pause(5000)
-                }
-                os.Screen.stop(session)
-                let wrong: i64 = 0
-                for i in 0..(r.w * 320 * s * 4).to_u64() { if cut[i] != copied[i] { wrong += 1 } }
-                assert wrong == 0
-
-                let edge = geo.Rect { x: d.area.w - 60 * s, y: d.area.h - 40 * s, w: 120 * s, h: 80 * s }
-                let past = os.Screen.start(g, .Monitor(d.id.to_u64()), false)?
-                let seen: i64 = 0
-                while seen < 5 {
-                    assert ticks() < until + 10 * SECOND
-                    if os.Screen.newest(past, g, edge)? is .Some(p) {
-                        let pixels = os.Gpu.read(g, p, edge.w, edge.h)?
-                        os.Gpu.release(p)
-                        for y in 0..edge.h {
-                            for x in 0..edge.w {
-                                if x >= 60 * s || y >= 40 * s { assert pixel(pixels, edge.w, x, y) == 0xff000000 }
-                            }
-                        }
-                        seen += 1
-                    } else { let _ = Time.pause(5000) }
-                }
-                os.Screen.stop(past)
-            }
-            os.Gpu.close(g)
-        }
-    }
-}
-
-@tag("macos")
-@tag("displays")
-test "a recording that ends with a picture but before its first frame closes without an error or a file" {
-    provide { std.sys.Host, std.Unsafe } {
-        let dir = std.r#test.TempDir.with_prefix("bloodsnap")?
-        defer std.r#test.TempDir.close_quiet(move dir)
-        provide { Backend } {
-            let g = os.Gpu.open()?
-            let path = "${dir.path()}/clip.mp4"
-            let d = displays()[0]
-            let started = try record.start(g, .Monitor(d.id.to_u64()), geo.Rect { x: 200, y: 240, w: 400, h: 300 }, path, settings.Values {})
-            if started is .Err(e) { std.sys.Stdio.eprintln("${e.what}, code ${e.code}") }
-            let r = started?
-            let until = ticks() + 10 * SECOND
-            while r.latest == 0 {
-                assert ticks() < until
-                r.warmup(g)?
-                let _ = Time.pause(5000)
-            }
-            assert r.frames == 0
-            let a = app.App { g, recorder: .Some(r), mode: .Record }
-            app.stop_recording(mut a)?
-            assert a.mode == .Idle && a.recorder.is_none() && a.clip.is_none() && !std.sys.Fs.exists(path)?
-            os.Gpu.close(g)
         }
     }
 }

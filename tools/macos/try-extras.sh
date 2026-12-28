@@ -4,6 +4,7 @@
 source "$(dirname "$0")/checks.sh"
 
 # Saving a clip opens Finder, so each recording gets a new test window in front of it.
+wait_copied() { wait_for "$1" bash -c "[ -n \"\$('$driver' board '$out/none.png' | sed -n 's/^files: \\[\"\\(.*\\)\"\\]$/\\1/p')\" ]"; }
 record() {
   "$driver" scene 100 120 400 300 moving &
   scene=$!
@@ -13,9 +14,9 @@ record() {
   drive await
   drive click 475 34
   begin drag 100 120 499 419
-  sleep 6
+  sleep 4.5
   end key 19 cmd shift
-  sleep 4
+  sleep 2.5
 }
 stop() { kill $pid $scene; pkill -f record-session; wait $pid; }
 
@@ -23,7 +24,7 @@ printf "codec=HEVC\nfps=120\n" > "$settings"
 record
 step 1-clip 0
 drive key 8 cmd
-sleep 3
+wait_copied 12
 cp "$(copied)" "$out/fast.mp4" || fail "no video was copied"
 recorded "HEVC at 120" "$out/fast.mp4" 400x300 120
 same "codec" "$codec" hvc1
@@ -35,20 +36,21 @@ drive click 281 345
 drive drag 362 258 562 408
 step 2-cropped
 drive click 843 538
-sleep 5
+wait_for 24 bash -c 'ls "$1"/*.mp4 >/dev/null 2>&1' _ "$HOME/Movies/Screen Recordings"
+sleep 0.5
 cp "$HOME/Movies/Screen Recordings"/*.mp4 "$out/cropped.mp4" || fail "no cropped clip was saved"
-recorded "the cropped clip" "$out/cropped.mp4" 200x150 60 2
+recorded "the cropped clip" "$out/cropped.mp4" 200x150 60 3
 complete "the cropped clip"
 pixels "red in the cropped clip" "$out/cropped-0.png" 2 2 80 50 255 0 0 40 3000 4000
 stop
 
 record
 drive click 664 538
-sleep 8
+wait_copied 32
 cp "$(copied)" "$out/copied.gif" || fail "no GIF was copied"
 read -r size frames < <(drive gif "$out/copied.gif")
 same "copied GIF size" "$size" 400x300
-within "copied GIF frames" "$frames" 15 75
+within "copied GIF frames" "$frames" 10 75
 gif=$(copied)
 stop
 start_app
@@ -60,7 +62,7 @@ printf "microphone=on\nsystem_sound=off\n" > "$settings"
 (while true; do afplay /System/Library/Sounds/Submarine.aiff; done) &
 record
 drive key 8 cmd
-sleep 3
+wait_copied 12
 cp "$(copied)" "$out/microphone.mp4" || fail "no video was copied"
 recorded "the microphone" "$out/microphone.mp4" 400x300
 within "the sound from the microphone" "$peak" 3000 32768

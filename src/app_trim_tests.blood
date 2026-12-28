@@ -10,24 +10,24 @@ test "a trimmed clip plays only its range, and a cancelled export leaves no file
             let dir = std.r#test.TempDir.with_prefix("bloodsnap")?
             defer std.r#test.TempDir.close_quiet(move dir)
             let path = std.text.replace("${dir.path()}/clip.mp4", "/", "\\")
-            let all = geo.Rect { x: 0, y: 0, w: 2560, h: 1600 }
-            let w = os.Video.create(g, path, 1920, 1200, settings.Values {})?
-            for i in 0..180 {
-                let tex = os.Gpu.texture(g, 1920, 1200)?
+            let all = geo.Rect { x: 0, y: 0, w: 1280, h: 720 }
+            let w = os.Video.create(g, path, 320, 180, settings.Values { fps: 30 })?
+            for i in 0..32 {
+                let tex = os.Gpu.texture(g, 320, 180)?
                 os.Gpu.begin(g, tex)?
                 os.Draw.clear(g, 0x336699, 1.0)
                 os.Gpu.end(g)?
                 os.Video.write_frame(w, g, tex, i.to_i64())?
                 os.Gpu.release(tex)
-                os.Video.write_sound(w, Vec.filled<i16>(1600, 0), i.to_i64() * 800)?
+                os.Video.write_sound(w, Vec.filled<i16>(3200, 0), i.to_i64() * 1600)?
             }
             os.Video.finish(w)?
 
-            let a = App { g, area: all, scale: 1.5 }
+            let a = App { g, area: all, scale: 1.0 }
             show_clip(mut a, open_clip(g, path)?)?
             let .Some(c) = a.clip else { assert false; return }
-            assert c.range.count == 180
-            let until = os.Clock.now() + 30_000_000
+            assert c.range.count == 32
+            let until = os.Clock.now() + 50_000_000
             let shown = false
             while !shown && os.Clock.now() < until {
                 if os.Playback.update(c.player) { shown = true }
@@ -45,16 +45,16 @@ test "a trimmed clip plays only its range, and a cancelled export leaves no file
             pointer_move(mut a, geo.Point { x: strip.x + strip.w * 3 / 4, y })
             pointer_up(mut a)?
             let .Some(d) = a.clip else { assert false; return }
-            assert d.range.start == 45 && d.range.end == 135
+            assert d.range.start == 8 && d.range.end == 24
             act(mut a, .Play)?
             let began = os.Clock.now()
             let peak: i64 = 0
-            while a.playing && os.Clock.now() - began < 40_000_000 {
+            while a.playing && os.Clock.now() - began < 50_000_000 {
                 let _ = trim_tick(mut a)?
                 if a.clip is .Some(e) { peak = std.num.max(peak, e.at) }
                 os.Clock.sleep(4)
             }
-            assert !a.playing && peak >= 130 && peak <= 140
+            assert !a.playing && peak >= 20 && peak <= 28
             act(mut a, .Export)?
             assert is_exporting(a) && std.sys.Fs.exists(a.out)?
             let out = a.out.clone()
@@ -123,103 +123,117 @@ priv fn gif_stats(data: Vec<u8>) -> (i32, i32, u64, u64) {
 test "copying edited MP4 and GIF writes to temp, pins clipboard, deletes raw clip, and respects GIF settings" {
     provide { std.sys.Host, std.Unsafe } {
         provide { win.Backend } {
-            let _ = com.Call.ro_init(1)
-            let g = os.Gpu.open()?
-            let dir = std.r#test.TempDir.with_prefix("bloodsnap-trim")?
-            defer std.r#test.TempDir.close_quiet(move dir)
-            let temp_root = output.temp_dir()?
+            provide { os.Clipboard.FakeTrim } {
+                let _ = com.Call.ro_init(1)
+                let g = os.Gpu.open()?
+                let dir = std.r#test.TempDir.with_prefix("bloodsnap-trim")?
+                defer std.r#test.TempDir.close_quiet(move dir)
+                let temp_root = output.temp_dir()?
 
-            let raw_unedited = std.text.replace("${dir.path()}/raw_unedited.mp4", "/", "\\")
-            write_video(g, raw_unedited, 320, 180, 30, 30)?
-            let a = App { g, area: geo.Rect { x: 0, y: 0, w: 1280, h: 720 }, scale: 1.0, temp_clip: raw_unedited.clone() }
-            show_clip(mut a, open_clip(g, raw_unedited)?)?
-            act(mut a, .CopyVideo)?
-            assert a.mode == .Idle
-            assert a.clipboard_file == raw_unedited
-            assert std.sys.Fs.exists(raw_unedited)?
-            track_clipboard(mut a, "")
-            assert !std.sys.Fs.exists(raw_unedited)?
+                let template = std.text.replace("${dir.path()}/template.mp4", "/", "\\")
+                write_video(g, template, 160, 90, 30, 30)?
+                let sample_bytes = std.sys.Fs.read(template)?
 
-            let raw_mp4 = std.text.replace("${dir.path()}/raw_mp4.mp4", "/", "\\")
-            write_video(g, raw_mp4, 320, 180, 60, 30)?
-            a = App { g, area: geo.Rect { x: 0, y: 0, w: 1280, h: 720 }, scale: 1.0, temp_clip: raw_mp4.clone() }
-            show_clip(mut a, open_clip(g, raw_mp4)?)?
-            if a.clip.take() is .Some(held) {
-                let c = held
-                assert c.fps == 30 && c.range.count == 60
-                c.range = clip.Range { start: 10, end: 40, count: c.range.count }
-                a.clip = .Some(c)
-            }
-            a.shot = geo.Rect { x: 20, y: 10, w: 200, h: 120 }
-            a.marks.push(.Box { rect: geo.Rect { x: 40, y: 30, w: 80, h: 60 }, color: 0xff5140, width: 3.0, angle: 0.0 })
-            act(mut a, .CopyVideo)?
-            assert is_exporting(a) && a.export_temp
-            let copied_mp4 = a.out.clone()
-            assert copied_mp4.starts_with(temp_root) && copied_mp4.ends_with(".mp4")
-            while a.mode == .Trim {
-                let _ = trim_tick(mut a)?
-            }
-            assert a.mode == .Idle
-            assert a.clipboard_file == copied_mp4
-            assert std.sys.Fs.exists(copied_mp4)?
-            assert !std.sys.Fs.exists(raw_mp4)?
-            let check = os.Video.open(g, copied_mp4)?
-            assert check.w == 200 && check.h == 120 && check.fps == 30
-            assert (check.length - 10_000_000).abs() < 400_000
-            os.Video.close(check)
-            track_clipboard(mut a, "")
-            assert !std.sys.Fs.exists(copied_mp4)?
+                let raw_unedited = std.text.replace("${dir.path()}/raw_unedited.mp4", "/", "\\")
+                std.sys.Fs.write(raw_unedited, sample_bytes.clone())?
+                let a = App { g, area: geo.Rect { x: 0, y: 0, w: 1280, h: 720 }, scale: 1.0, temp_clip: raw_unedited.clone() }
+                show_clip(mut a, open_clip(g, raw_unedited)?)?
+                act(mut a, .CopyVideo)?
+                assert a.mode == .Idle
+                assert a.clipboard_file == raw_unedited
+                assert std.sys.Fs.exists(raw_unedited)?
+                track_clipboard(mut a, "")
+                assert !std.sys.Fs.exists(raw_unedited)?
 
-            let raw_gif = std.text.replace("${dir.path()}/raw_gif.mp4", "/", "\\")
-            write_video(g, raw_gif, 640, 360, 30, 30)?
-            a = App {
-                g, area: geo.Rect { x: 0, y: 0, w: 1280, h: 720 }, scale: 1.0,
-                temp_clip: raw_gif.clone(),
-                settings: settings.Values { gif_fps: 10, gif_max_dim: 320 },
-            }
-            show_clip(mut a, open_clip(g, raw_gif)?)?
-            act(mut a, .CopyGif)?
-            assert is_exporting(a) && a.export_temp
-            let until = os.Clock.now() + 30_000_000
-            while a.mode == .Trim && os.Clock.now() < until { let _ = trim_tick(mut a)? }
-            assert a.mode == .Idle
-            let copied_gif = a.clipboard_file.clone()
-            assert copied_gif.starts_with(temp_root) && copied_gif.ends_with(".gif")
-            assert std.sys.Fs.exists(copied_gif)?
-            assert !std.sys.Fs.exists(raw_gif)?
-            let bytes = std.sys.Fs.read(copied_gif)?
-            assert bytes[0] == 71 && bytes[1] == 73 && bytes[2] == 70
-            let stats = gif_stats(bytes)
-            assert stats.0 == 320 && stats.1 == 180
-            assert stats.2 == 10 && stats.3 == 100
-            track_clipboard(mut a, "")
-            assert !std.sys.Fs.exists(copied_gif)?
-
-            let failed_gif = std.text.replace("${dir.path()}/failed_gif.mp4", "/", "\\")
-            write_video(g, failed_gif, 320, 180, 30, 30)?
-            provide { os.Desktop.SilentTrim } {
-                a = App {
-                    g, area: geo.Rect { x: 0, y: 0, w: 1280, h: 720 }, scale: 1.0,
-                    temp_clip: failed_gif.clone(),
-                    settings: settings.Values { gif_fps: 10, gif_max_dim: 320 },
-                }
-                show_clip(mut a, open_clip(g, failed_gif)?)?
+                let raw_mp4 = std.text.replace("${dir.path()}/raw_mp4.mp4", "/", "\\")
+                std.sys.Fs.write(raw_mp4, sample_bytes.clone())?
+                a = App { g, area: geo.Rect { x: 0, y: 0, w: 1280, h: 720 }, scale: 1.0, temp_clip: raw_mp4.clone() }
+                show_clip(mut a, open_clip(g, raw_mp4)?)?
                 if a.clip.take() is .Some(held) {
                     let c = held
-                    c.range = clip.Range { start: 0, end: 0, count: c.range.count }
+                    assert c.fps == 30 && c.range.count == 30
+                    c.range = clip.Range { start: 5, end: 20, count: c.range.count }
                     a.clip = .Some(c)
                 }
+                a.shot = geo.Rect { x: 20, y: 4, w: 120, h: 80 }
+                a.marks.push(.Box { rect: geo.Rect { x: 30, y: 14, w: 40, h: 30 }, color: 0xff5140, width: 3.0, angle: 0.0 })
+                act(mut a, .CopyVideo)?
+                assert is_exporting(a) && a.export_temp
+                let copied_mp4 = a.out.clone()
+                assert copied_mp4.starts_with(temp_root) && copied_mp4.ends_with(".mp4")
+                while a.mode == .Trim {
+                    let _ = trim_tick(mut a)?
+                }
+                assert a.mode == .Idle
+                assert a.clipboard_file == copied_mp4
+                assert std.sys.Fs.exists(copied_mp4)?
+                assert !std.sys.Fs.exists(raw_mp4)?
+                let check = os.Video.open(g, copied_mp4)?
+                assert check.w == 120 && check.h == 80 && check.fps == 30
+                assert (check.length - 5_000_000).abs() < 400_000
+                os.Video.close(check)
+                track_clipboard(mut a, "")
+                assert !std.sys.Fs.exists(copied_mp4)?
+
+                let raw_gif = std.text.replace("${dir.path()}/raw_gif.mp4", "/", "\\")
+                write_video(g, raw_gif, 320, 180, 15, 30)?
+                a = App {
+                    g, area: geo.Rect { x: 0, y: 0, w: 1280, h: 720 }, scale: 1.0,
+                    temp_clip: raw_gif.clone(),
+                    settings: settings.Values { gif_fps: 10, gif_max_dim: 160 },
+                }
+                show_clip(mut a, open_clip(g, raw_gif)?)?
                 act(mut a, .CopyGif)?
                 assert is_exporting(a) && a.export_temp
-                let fail_until = os.Clock.now() + 30_000_000
-                while is_exporting(a) && os.Clock.now() < fail_until { let _ = trim_tick(mut a)? }
-                assert a.mode == .Trim && !is_exporting(a) && !a.export_temp
-                assert std.sys.Fs.exists(failed_gif)?
-                close(mut a)
-                assert !std.sys.Fs.exists(failed_gif)?
+                let until = os.Clock.now() + 30_000_000
+                while a.mode == .Trim && os.Clock.now() < until { let _ = trim_tick(mut a)? }
+                assert a.mode == .Idle
+                let copied_gif = a.clipboard_file.clone()
+                assert copied_gif.starts_with(temp_root) && copied_gif.ends_with(".gif")
+                assert std.sys.Fs.exists(copied_gif)?
+                assert !std.sys.Fs.exists(raw_gif)?
+                let bytes = std.sys.Fs.read(copied_gif)?
+                assert bytes[0] == 71 && bytes[1] == 73 && bytes[2] == 70
+                let stats = gif_stats(bytes)
+                assert stats.0 == 160 && stats.1 == 90
+                assert stats.2 == 5 && stats.3 == 50
+                track_clipboard(mut a, "")
+                assert !std.sys.Fs.exists(copied_gif)?
+
+                let failed_gif = std.text.replace("${dir.path()}/failed_gif.mp4", "/", "\\")
+                std.sys.Fs.write(failed_gif, sample_bytes)?
+                provide { os.Desktop.SilentTrim } {
+                    a = App {
+                        g, area: geo.Rect { x: 0, y: 0, w: 1280, h: 720 }, scale: 1.0,
+                        temp_clip: failed_gif.clone(),
+                        settings: settings.Values { gif_fps: 10, gif_max_dim: 160 },
+                    }
+                    show_clip(mut a, open_clip(g, failed_gif)?)?
+                    if a.clip.take() is .Some(held) {
+                        let c = held
+                        c.range = clip.Range { start: 0, end: 0, count: c.range.count }
+                        a.clip = .Some(c)
+                    }
+                    act(mut a, .CopyGif)?
+                    assert is_exporting(a) && a.export_temp
+                    let fail_until = os.Clock.now() + 30_000_000
+                    while is_exporting(a) && os.Clock.now() < fail_until { let _ = trim_tick(mut a)? }
+                    assert a.mode == .Trim && !is_exporting(a) && !a.export_temp
+                    assert std.sys.Fs.exists(failed_gif)?
+                    close(mut a)
+                    assert !std.sys.Fs.exists(failed_gif)?
+                }
             }
         }
     }
+}
+
+priv layer os.Clipboard.FakeTrim: os.Clipboard {
+    fn encode_png(pixels: Vec<u8>, w: i32, h: i32, deep: bool) -> Vec<u8> fails { os.Failed } { [] }
+    fn copy_image(owner: Option<os.Surface>, image: output.Image) fails { os.Failed } { }
+    fn copy_file(owner: Option<os.Surface>, path: str) -> bool { true }
+    fn copy_text(owner: Option<os.Surface>, text: str) -> bool { true }
+    fn pasted_text(owner: Option<os.Surface>) -> str { "" }
 }
 
 priv layer os.Desktop.SilentTrim: os.Desktop needs { com.Windows } {

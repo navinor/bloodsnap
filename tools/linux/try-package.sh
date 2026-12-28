@@ -19,8 +19,19 @@ else
 fi
 . /etc/os-release
 echo "== $PRETTY_NAME, $(ldd --version | head -1), $(ffmpeg -version | head -1 | cut -d' ' -f1-3)"
-if ldd "$exe" | grep "not found"; then exit 1; fi
+bsnap="$(dirname "$exe")/bsnap"
+for bin in "$exe" "$bsnap"; do
+    out_ldd=$(ldd -r "$bin" 2>&1) || { echo "$out_ldd"; exit 1; }
+    if echo "$out_ldd" | grep -E "not found|undefined symbol"; then exit 1; fi
+done
 echo "ok   every library is there"
+if [ -n "${ABI_ONLY:-}" ]; then
+    LD_BIND_NOW=1 "$bsnap" --help >/dev/null
+    msg=$(DISPLAY= LD_BIND_NOW=1 "$exe" --quit 2>&1 || true)
+    echo "$msg" | grep -q "^Bloodsnap:" || { echo "unexpected bloodsnap output: $msg"; exit 1; }
+    echo "ok   both binaries link and start cleanly"
+    exit 0
+fi
 if command -v apt-get >/dev/null; then
     apt-get install -y -qq --no-install-recommends xvfb openbox dbus pulseaudio pulseaudio-utils xdotool xclip x11-utils x11-xserver-utils imagemagick libglib2.0-bin python3 python3-dbus python3-gi procps fonts-dejavu-core ${COMPOSITED:+picom feh} >/dev/null
 else

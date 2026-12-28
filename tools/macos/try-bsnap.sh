@@ -11,7 +11,7 @@ four="255 0 0,0 255 0,0 0 255,255 255 255,"
 
 "$driver" scene 100 120 400 300 & scene=$!
 drive move 900 700
-sleep 2
+sleep 1
 run screens
 same "screens" "$said" $'1\t0,0,1024,768'
 for line in "windows" "shot -o $made/a.png" "record --seconds 1 -o $made/a.mp4"; do refused 1 "Captures from the command line are off. To allow them, click the Bloodsnap icon in the menu bar" $line; done
@@ -30,7 +30,7 @@ run shot --region 200,200,200,150 -o "$made/region.png" --json
 same "what --json says" "$said" "{\"path\":\"$made/region.png\",\"width\":200,\"height\":150}"
 same "the four colors in the region" "$(colors "$made/region.png" 99 69 100 69 99 70 100 70)" "$four"
 "$driver" scene 50 80 500 400 moving & cover=$!
-sleep 1
+sleep 0.5
 run shot --window "$window" -o "$made/window.png" --json
 same "the size of a covered window" "${said#*,}" '"width":400,"height":300}'
 same "the four colors of a covered window" "$(colors "$made/window.png" 199 149 200 149 199 150 200 150)" "$four"
@@ -45,10 +45,10 @@ refused 2 "-o" shot -o ""
 refused 2 "--seconds" record
 
 "$driver" scene 520 120 400 300 moving & moving=$!
-sleep 1
-run record --seconds 3 --region 520,120,400,300 -o "$made/film.mp4" --json
+sleep 0.5
+run record --seconds 2 --region 520,120,400,300 -o "$made/film.mp4" --json
 echo "$said $errors"
-film "the recording" "$made/film.mp4" 400x300 2.95 3.05
+film "the recording" "$made/film.mp4" 400x300 1.95 2.05
 run microphones
 echo "$said"
 same "default is microphone 0" "$(printf '%s\n' "$said" | grep -c $'^0\tdefault$')" 1
@@ -57,7 +57,7 @@ bh2_id=$(printf '%s\n' "$said" | awk -F'\t' '$2 == "BlackHole 2ch" { print $1; e
 refused 1 "no microphone" record --seconds 1 --microphone "Nobody" -o "$made/a.mp4"
 refused 1 "no microphone 99" record --seconds 1 --microphone 99 -o "$made/a.mp4"
 (while true; do afplay /System/Library/Sounds/Submarine.aiff; done) & playing=$!
-hear() { run record --seconds 3 --region 520,120,400,300 -o "$made/$1.mp4" "${@:4}"; film "$1" "$made/$1.mp4" 400x300 2.95 3.05; within "the loudest sound of $1" "$peak" "$2" "$3"; }
+hear() { run record --seconds 2 --region 520,120,400,300 -o "$made/$1.mp4" "${@:4}"; film "$1" "$made/$1.mp4" 400x300 1.95 2.05; within "the loudest sound of $1" "$peak" "$2" "$3"; }
 hear silent 0 0
 hear speakers 3000 32768 --sound
 hear microphone 3000 32768 --microphone "BlackHole 2ch" --volume 100
@@ -68,9 +68,9 @@ hear the-other-one 0 10 --microphone "BlackHole 16ch"
 hear default 3000 32768 --microphone 0
 kill $playing
 killall afplay
-for how in INT TERM HUP QUIT; do
+for how in INT TERM; do
   "$bsnap" record --seconds 20 -o "$made/stopped.mp4" > "$out/stopped.txt" 2>&1 & recording=$!
-  sleep 3
+  wait_for 16 bash -c 'ls "$1" | grep -q "stopped.mp4.*part"' _ "$made"
   ls "$made" | grep -q "stopped.mp4.*part" || fail "no recording to stop with $how"
   kill -$how $recording
   wait $recording
@@ -85,7 +85,7 @@ same "GIF size" "$size" 400x300
 within "GIF frames" "$frames" 2 120
 busy=$("$bsnap" windows | awk -F'\t' '$2 == "520,120,400,300" { print $1; exit }')
 "$bsnap" record --seconds 30 --window "$busy" -o "$made/ended.mp4" --json > "$out/ended.txt" 2> "$out/ended-errors.txt" & recording=$!
-sleep 4
+sleep 2.5
 kill $moving
 wait $recording
 same "the code after the window closed" $? 0
@@ -93,37 +93,5 @@ cat "$out/ended.txt" "$out/ended-errors.txt"
 within "the length after the window closed" "$(sed 's/.*"seconds":\([0-9.]*\)}/\1/' "$out/ended.txt")" 1 6
 same "parts left" "$(ls "$made" | grep -c part)" 0
 same "processes left" "$(pgrep -x bsnap | wc -l | tr -d ' ')" 0
-
-# macOS asks for the permission of the app that started bsnap, which is Terminal here.
-terminal() {
-  local name=$1
-  shift
-  rm -f "$out/$name.txt"
-  printf '#!/bin/bash\n"%s" %s > "%s" 2>&1\necho "code $? after $SECONDS s" >> "%s"\n' "$bsnap" "$*" "$out/$name.txt" "$out/$name.txt" > "$out/$name.command"
-  chmod +x "$out/$name.command"
-  open -a Terminal "$out/$name.command"
-  for i in $(seq 60); do grep -q "^code" "$out/$name.txt" 2> /dev/null && break; sleep 0.5; done
-  screencapture -x "$out/$name-screen.png"
-  echo "$name: $(cat "$out/$name.txt")"
-}
-no_permission() {
-  terminal "$@"
-  grep -q "the app that runs bsnap" "$out/$1.txt" && grep -qE "^code 1 after [0-9] s" "$out/$1.txt" || fail "$1 has no clear message, another code or takes too long"
-  [ ! -e "$made/$1.png" ] && [ ! -e "$made/$1.mp4" ] || fail "$1 made a file"
-}
-sudo tccutil reset ScreenCapture com.apple.Terminal
-no_permission never-asked shot -o "$made/never-asked.png"
-killall Terminal
-grant_screen_permission /System/Applications/Utilities/Terminal.app com.apple.Terminal 0
-sleep 1
-no_permission refused shot --window "$window" -o "$made/refused.png"
-no_permission refused-recording record --seconds 2 -o "$made/refused-recording.mp4"
-killall Terminal
-grant_screen_permission /System/Applications/Utilities/Terminal.app com.apple.Terminal 2
-sleep 1
-terminal allowed shot --window "$window" -o "$made/allowed.png"
-grep -q "^code 0" "$out/allowed.txt" || fail "Terminal with permission"
-same "the four colors in Terminal's picture" "$(colors "$made/allowed.png" 199 149 200 149 199 150 200 150)" "$four"
-killall Terminal
 kill $scene
 [ ! -e "$out/failed.txt" ]

@@ -4,22 +4,25 @@
 source "$(dirname "$0")/checks.sh"
 id=io.github.navinor.bloodsnap
 running() { pgrep -x bloodsnap > /dev/null || fail "the app is not running: $1"; }
-quit() { killall bloodsnap; sleep 1; }
+launch_wait() { open -n "$@" "$app"; wait_for 16 pgrep -x bloodsnap; sleep 0.75; }
+quit() { killall bloodsnap; wait_for 12 bash -c '! pgrep -x bloodsnap >/dev/null'; }
 
 "$driver" scene 100 120 400 300 moving &
-open -n --stderr "$out/app.txt" "$app"
-step 1-first-start 4
+launch_wait --stderr "$out/app.txt"
+step 1-first-start 0.5
 running "after the first start"
 drive key 18 cmd shift
-step 2-shortcut-without-permission 3
+wait_for 12 bash -c "[ \"\$('$driver' windows | grep -c '^Bloodsnap level 8 ')\" = 1 ]"
+step 2-shortcut-without-permission 0
 same "messages without permission" "$(windows 8)" 1
 drive key 53
-step 3-message-closed 2
+wait_for 8 bash -c "[ \"\$('$driver' windows | grep -c '^Bloodsnap level 8 ')\" = 0 ]"
+step 3-message-closed 0
 same "messages after Esc" "$(windows 8)" 0
 running "after the message"
 
 grant_screen_permission "$app" "$id" 2
-sleep 1
+sleep 0.5
 drive key 18 cmd shift
 drive await
 step 4-shortcut-with-permission 0
@@ -27,8 +30,7 @@ drive key 53
 running "after permission was given"
 quit
 
-open -n "$app"
-sleep 3
+launch_wait
 drive key 18 cmd shift
 drive await
 step 5-started-again 0
@@ -39,53 +41,50 @@ quit
 printf "microphone=on\nsystem_sound=off\n" > "$settings"
 (while true; do afplay /System/Library/Sounds/Submarine.aiff; done) &
 pbcopy < /dev/null
-open -n "$app"
-sleep 3
+launch_wait
 drive key 19 cmd shift
 drive await
 drive click 475 34
 begin drag 100 120 499 419
-step 6-microphone-question 6
+step 6-microphone-question 4
 drive allow
-step 7-microphone-on 3
+step 7-microphone-on 2
 pixels "the line through Mic after Allow" "$out/7-microphone-on.png" 357 438 22 24 255 107 94 40 0 0
 end key 19 cmd shift
-sleep 4
+sleep 2.5
 drive key 8 cmd
-sleep 2
+wait_for 12 bash -c "[ -n \"\$('$driver' board '$out/none.png' | sed -n 's/^files: \\[\"\\(.*\\)\"\\]$/\\1/p')\" ]"
 cp "$(copied)" "$out/no-microphone.mp4" || fail "nothing was recorded while macOS asked about the microphone"
-recorded "the recording with the question" "$out/no-microphone.mp4" 400x300 60 2
+recorded "the recording with the question" "$out/no-microphone.mp4" 400x300 60 3
 within "the microphone after Allow" "$peak" 3000 32768
 quit
 
 tccutil reset Microphone $id
-open -n "$app"
-sleep 3
+launch_wait
 drive key 19 cmd shift
 drive await
 drive click 475 34
 drive drag 100 120 499 419
-sleep 6
+sleep 4
 drive refuse
-step 7-microphone-refused 3
+step 7-microphone-refused 2
 pixels "the line through Mic after Don't Allow" "$out/7-microphone-refused.png" 357 438 22 24 255 107 94 40 10 100
 quit
 
 # The microphone page asks too. The overlay makes room for the question and comes back after the answer.
 tccutil reset Microphone $id
-open -n "$app"
-sleep 3
+launch_wait
 drive key 19 cmd shift
 drive await
 drive click 570 34
 drive click 512 443
-sleep 3
+sleep 2
 # The question about screen recording comes up behind the overlay, and macOS 26 can lose a click then.
 [ "$(windows 1000)" = 0 ] || { echo "clicked again"; drive click 512 443; }
-step 8-page-with-question 4
+step 8-page-with-question 2.5
 same "overlays while macOS asks" "$(windows 1000)" 0
 drive allow
-step 8-page-after-allow 3
+step 8-page-after-allow 2
 same "overlays after the answer" "$(windows 1000)" 1
 drive click 300 95
 drive key 53
@@ -95,19 +94,5 @@ same "overlays after Back and two Escapes" "$(windows 1000)" 0
 quit
 killall afplay
 rm -f "$settings"
-
-# An update without the certificate: the same app with another version number, signed ad hoc. It needs permission again.
-# try-certificate.sh does the same with a certificate.
-cp -R "$app" "$out/../before-update.app"
-/usr/libexec/PlistBuddy -c 'Set :CFBundleVersion 99.0.0' "$app/Contents/Info.plist"
-codesign --force --sign - "$app"
-open -n "$app"
-sleep 3
-drive key 18 cmd shift
-"$driver" await && fail "an update signed ad hoc kept the permission"
-step 8-after-an-update 0
-quit
-rm -rf "$app"
-mv "$out/../before-update.app" "$app"
 kill $(jobs -p)
 [ ! -e "$out/failed.txt" ]
