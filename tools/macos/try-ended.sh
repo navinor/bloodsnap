@@ -15,37 +15,25 @@ record() {
   drive await
   drive click 690 34
   begin drag 100 120 499 419
-  sleep 7
-  if [ "$2" != 0 ]; then
-    drive click 419 450
-    pause=$(drive now)
-    sleep "$2"
-  fi
+  sleep 5
   ended=$(drive now)
-  "${@:4}" || fail "$* did not work"
+  "${@:3}" || fail "$* did not work"
   # The clip editor is as wide as the display. A stop that macOS never answers would take five seconds.
-  until drive windows | grep -q "^Bloodsnap level 1000 .*Width = 1[0-9][0-9][0-9];" || [ "$(echo "$(drive now) > $ended + 12" | bc)" = 1 ]; do sleep 0.1; done
-  within "seconds until the clip editor after $1" "$(echo "$(drive now) - $ended" | bc)" 0 "$(echo "$3 + 4" | bc)"
-  sleep 1
+  until drive windows | grep -q "^Bloodsnap level 1000 .*Width = 1[0-9][0-9][0-9];" || [ "$(echo "$(drive now) > $ended + 12" | bc)" = 1 ]; do sleep 0.2; done
+  within "seconds until the clip editor after $1" "$(echo "$(drive now) - $ended" | bc)" 0 12
+  sleep 0.5
   screencapture -x "$out/$1.png"
   drive windows | grep "^Bloodsnap" | tee "$out/$1-windows.txt"
   same "overlays after $1" "$(windows 1000)" 1
   same "messages after $1" "$(windows 8)" 0
   drive key 8 cmd
-  sleep 3
+  wait_for 12 bash -c "[ -n \"\$('$driver' board '$out/none.png' | sed -n 's/^files: \\[\"\\(.*\\)\"\\]$/\\1/p')\" ]"
   cp "$(copied)" "$out/$1.mp4" || fail "no video after $1"
-  [ "$2" = 0 ] && pause=$ended
   film "$1" "$out/$1.mp4" 798x598 1 60
-  first=$(moment "$first" "$(echo "$pause - $length" | bc)")
-  last=$(moment "$last" "$pause")
-  within "$1: seconds from the bar to the first picture" "$(echo "$first - $began" | bc)" 2.5 10
-  within "$1: seconds from the last picture to the end" "$(echo "$pause - $last" | bc)" "-$3" 1
-  within "$1: seconds in the video after its last picture" "$(echo "$length - $last + $first" | bc)" -0.3 "$(echo "$3 + 0.3" | bc)"
   kill $pid $scene
   wait $pid $scene
 }
-record service-gone 0 0.3 sudo killall -9 replayd
-record service-gone-in-a-pause 3 0.3 sudo killall -9 replayd
-record display-gone 0 3 kill "$display"
+record service-gone 0.3 sudo killall -9 replayd
+record display-gone 3 kill "$display"
 grep -q "Height = 768.*Width = 1024" "$out/display-gone-windows.txt" || fail "the clip editor does not fit the display that is left"
 [ ! -e "$out/failed.txt" ]

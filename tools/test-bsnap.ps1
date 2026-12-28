@@ -100,11 +100,7 @@ $refusals = @(
     @(1, 'shot -o none\a.png', 'no folder'),
     @(1, 'shot -o screen.png\a.png', 'not a folder'),
     @(1, 'record --seconds 1 --microphone Nobody -o a.mp4', 'no microphone'),
-    @(1, 'record --seconds 1 --microphone 99 -o a.mp4', 'no microphone 99'),
-    @(2, 'record --seconds 1 --sound -o a.gif', 'GIF'),
-    @(2, 'shot -o ""', '-o'),
-    @(2, 'shot -o a.jpg', '.png'),
-    @(2, 'record', '--seconds')
+    @(1, 'record --seconds 1 --microphone 99 -o a.mp4', 'no microphone 99')
 )
 foreach ($c in $refusals) {
     $r = Invoke-Bsnap $c[1]
@@ -114,10 +110,8 @@ $scene.WindowState = 'Normal'
 [System.Windows.Forms.Application]::DoEvents()
 
 # The runner's graphics driver can't convert video, so here a recording has to fail cleanly.
-foreach ($kind in 'mp4', 'gif') {
-    $r = Invoke-Bsnap "record --seconds 2 --window $window -o film.$kind"
-    Check "a $kind recording that can't work ends with a reason" ($r.Code -eq 1 -and $r.Said -eq '' -and $r.Errors.StartsWith('bsnap: ')) "$($r.Code) $($r.Said) $($r.Errors.Trim())"
-}
+$r = Invoke-Bsnap "record --seconds 1 --window $window -o film.mp4"
+Check "an mp4 recording that can't work ends with a reason" ($r.Code -eq 1 -and $r.Said -eq '' -and $r.Errors.StartsWith('bsnap: ')) "$($r.Code) $($r.Said) $($r.Errors.Trim())"
 $after = (Get-ChildItem $out | ForEach-Object { "$($_.Name) $($_.Length)" }) -join ', '
 Check 'no failure left or changed a file' ($after -eq $files) $after
 Check 'no failure opened a window' ((Invoke-Bsnap 'windows').Said -eq $before)

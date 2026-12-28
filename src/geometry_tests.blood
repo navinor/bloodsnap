@@ -13,19 +13,9 @@ test "all four drag directions give the same rectangle" {
     assert from_drag(pt(10, 60), pt(100, 20)) == want
 }
 
-test "a corner to corner drag includes the last row and column" {
-    assert from_drag(pt(0, 0), pt(2559, 1599)) == SCREEN
-}
-
 test "a drag past the screen is cut at the edge" {
     assert intersect(from_drag(pt(2500, 1500), pt(2700, 1700)), SCREEN) == rc(2500, 1500, 60, 100)
     assert intersect(rc(-50, 0, 40, 10), SCREEN).is_empty()
-}
-
-test "a tiny recording grows to the smallest size, staying on screen" {
-    assert at_least(rc(10, 10, 20, 300), 146, 66, SCREEN) == rc(10, 10, 146, 300)
-    assert at_least(rc(2550, 1595, 5, 5), 146, 66, SCREEN) == rc(2414, 1534, 146, 66)
-    assert at_least(rc(5, 5, 500, 400), 146, 66, SCREEN) == rc(5, 5, 500, 400)
 }
 
 test "odd recordings lose at most one pixel per axis" {

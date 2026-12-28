@@ -13,19 +13,28 @@ record() {
   drive await
   drive click 475 34
   begin click "$2" "$3"
-  sleep 5
+  sleep 4
   screencapture -x "$out/$1-recording.png"
   drive key 53
-  sleep 1
-  end key 19 cmd shift
-  sleep 5
+  sleep 0.5
+  if [ "$1" = window ]; then
+    # After a click the bar takes the keyboard: Shift+Tab chooses Stop, and Return presses it.
+    drive click 266 450
+    drive key 48 shift
+    step bar-with-keyboard 0.3
+    end key 36
+  else
+    end key 19 cmd shift
+  fi
+  sleep 2.5
+  same "overlays after Stop ($1)" "$(windows 1000)" 1
   screencapture -x "$out/$1-clip.png"
   drive key 8 cmd
-  sleep 3
+  wait_for 12 bash -c "[ -n \"\$('$driver' board '$out/none.png' | sed -n 's/^files: \\[\"\\(.*\\)\"\\]$/\\1/p')\" ]"
   cp "$(copied)" "$out/$1.mp4" || fail "no video of the $1 was copied"
-  recorded "$1" "$out/$1.mp4" "$4" 60 2
+  recorded "$1" "$out/$1.mp4" "$4" 60 3
   drive key 53
-  sleep 1
+  sleep 0.5
 }
 record window 300 270 400x300
 record screen 650 34 1024x768
@@ -34,29 +43,13 @@ pixels "the bar in the video" "$out/screen-0.png" 749 708 275 60 255 107 94 20 0
 pixels "the border on the screen" "$out/screen-recording.png" 0 60 3 600 255 107 94 20 1700 1800
 pixels "the border in the video" "$out/screen-0.png" 0 60 3 600 255 107 94 20 0 0
 
-# After a click the bar takes the keyboard, as on Windows: Shift+Tab chooses Stop, and Return presses it.
 drive key 19 cmd shift
 drive await
 drive click 475 34
 drive drag 100 120 499 419
-sleep 5
-drive click 266 450
-drive key 48 shift
-step bar-with-keyboard 0.3
-drive key 36
-sleep 3
-same "overlays after Stop with the keyboard" "$(windows 1000)" 1
-step stopped-with-keyboard 0
-drive key 53
-sleep 1
-
-drive key 19 cmd shift
-drive await
-drive click 475 34
-drive drag 100 120 499 419
-sleep 4.5
+sleep 3.5
 kill -9 $pid
-sleep 1
+sleep 0.5
 start_app
 drive key 19 cmd shift
 drive await

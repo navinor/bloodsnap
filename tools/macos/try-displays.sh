@@ -13,14 +13,14 @@ record() {
   drive await
   drive click "$4" "$5"
   begin drag "$2" "$3" $(($2 + 399)) $(($3 + 299))
-  sleep 6
+  sleep 4.5
   screencapture -x "$out/$1.png" "$out/$1-other.png"
   end key 19 cmd shift
-  sleep 5
+  sleep 2.5
   drive key 8 cmd
-  sleep 3
+  wait_for 12 bash -c "[ -n \"\$('$driver' board '$out/none.png' | sed -n 's/^files: \\[\"\\(.*\\)\"\\]$/\\1/p')\" ]"
   cp "$(copied)" "$out/$1.mp4" || fail "no video of the $1 display was copied"
-  recorded "$1" "$out/$1.mp4" "$6"
+  film "$1" "$out/$1.mp4" "$6" 1 60
   pixels "green in the $1 recording" "$out/$1-30.png" $7 0 255 0 40 $8
   kill $scene
   sleep 0.5

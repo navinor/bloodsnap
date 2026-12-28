@@ -34,13 +34,11 @@ test "spec and outcome round-trip including negative multi-monitor coordinates" 
 }
 
 @tag("windows")
-test "delegated recording closes pick overlay and records a clamped request without touching clipboard" {
+test "delegated recording leaves pick mode and builds a record request without touching clipboard" {
     provide { std.sys.Host, std.Unsafe } {
         provide { win.Backend } {
-            let _ = com.Call.ro_init(0)
-            let g = os.Gpu.open()?
             let a = app.App {
-                g,
+                g: os.Device { accent: 0 },
                 mode: .Pick,
                 recording: true,
                 monitor: 0x10001,
@@ -50,7 +48,7 @@ test "delegated recording closes pick overlay and records a clamped request with
                 scale: 1.5,
             }
             app.act(mut a, .Full)?
-            assert a.mode == .Idle
+            assert a.mode == .Idle && !a.clipboard_touched
             let .Some(req) = a.record_request else { assert false; return }
             assert req.monitor == 0x10001
             assert req.dpi == 144
@@ -60,31 +58,24 @@ test "delegated recording closes pick overlay and records a clamped request with
     }
 }
 
-@tag("windows")
 test "apply_outcome_state updates ink and preserves or replaces clipboard tracking on normal exit and crash" {
-    provide { std.sys.Host, std.Unsafe } {
-        provide { win.Backend } {
-            let _ = com.Call.ro_init(0)
-            let g = os.Gpu.open()?
-            let old_clip = "C:\\temp\\old.mp4"
-            let new_clip = "C:\\temp\\new.mp4"
+    let old_clip = "C:\\temp\\old.mp4"
+    let new_clip = "C:\\temp\\new.mp4"
 
-            let a = app.App { g, ink: 0xff5140, clipboard_file: old_clip.clone() }
-            assert apply_outcome_state(mut a, .None) == .None
-            assert a.ink == 0xff5140
-            assert a.clipboard_file == old_clip
+    let a = app.App { g: os.Device { accent: 0 }, ink: 0xff5140, clipboard_file: old_clip.clone() }
+    assert apply_outcome_state(mut a, .None) == .None
+    assert a.ink == 0xff5140
+    assert a.clipboard_file == old_clip
 
-            assert apply_outcome_state(mut a, .Some(Outcome { ink: 0x112233, clipboard_changed: false, clipboard_file: "" })) == .None
-            assert a.ink == 0x112233
-            assert a.clipboard_file == old_clip
+    assert apply_outcome_state(mut a, .Some(Outcome { ink: 0x112233, clipboard_changed: false, clipboard_file: "" })) == .None
+    assert a.ink == 0x112233
+    assert a.clipboard_file == old_clip
 
-            assert apply_outcome_state(mut a, .Some(Outcome { ink: 0x445566, clipboard_changed: true, clipboard_file: new_clip.clone() })) == .Some(old_clip)
-            assert a.ink == 0x445566
-            assert a.clipboard_file == new_clip
+    assert apply_outcome_state(mut a, .Some(Outcome { ink: 0x445566, clipboard_changed: true, clipboard_file: new_clip.clone() })) == .Some(old_clip)
+    assert a.ink == 0x445566
+    assert a.clipboard_file == new_clip
 
-            assert apply_outcome_state(mut a, .Some(Outcome { ink: 0x778899, clipboard_changed: true, clipboard_file: "" })) == .Some(new_clip)
-            assert a.ink == 0x778899
-            assert a.clipboard_file.is_empty()
-        }
-    }
+    assert apply_outcome_state(mut a, .Some(Outcome { ink: 0x778899, clipboard_changed: true, clipboard_file: "" })) == .Some(new_clip)
+    assert a.ink == 0x778899
+    assert a.clipboard_file.is_empty()
 }
