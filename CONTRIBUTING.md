@@ -48,12 +48,13 @@ The scripts that drive the real app stay away from your desktop:
 - **Linux:** `tools/linux/smoke.sh` uses virtual X11 desktops, and `tools/linux/wayland.sh` runs GNOME on Wayland in a container.
 - **macOS:** `tools/macos/try-*.sh` only run on GitHub's machines, because they empty folders and the clipboard.
 
-Pull requests skip workflows for platforms they cannot affect, run a single macOS 26 smoke shard unless macOS files changed (or the `full-macos` label is set), and post a performance report comment comparing capture latency, idle, capture and recording CPU and RAM, and editing spikes against `master`, with binary sizes and work counters folded below. Pushes to `master` run Windows, Linux, and both macOS 26 shards; macOS 15 runs nightly and on manual dispatch.
+Pull requests skip workflows for platforms they cannot affect, run a single macOS 26 smoke shard unless macOS files changed (or the `full-macos` label is set), and post a performance report comment comparing capture latency, idle, capture and recording CPU and RAM, and editing spikes against `master`, with binary sizes and work counters folded below. A timing that takes twice as long as on `master` is measured again on a second machine, and that result decides whether it counts as a regression. Pushes to `master` run Windows, Linux, and both macOS 26 shards; macOS 15 runs nightly and on manual dispatch.
 
 ## Pull requests
 
 - Keep a pull request to one change, and keep the change small. Put other ideas in an issue.
 - Follow the style of the code around it. Write a comment only for what the code can't say, such as a workaround, with a link.
+- CI runs `blood check` and `blood lint`. Lint warnings fail it, and advice doesn't.
 - For a bug, add a test that fails without your fix, if the bug can be tested. Tests that only repeat the code aren't needed.
 - Say what you ran and on which system, and what you couldn't test.
 - Show what changed with a screenshot or a GIF. Check that nothing private is in it.
@@ -85,7 +86,7 @@ Windows, Linux and macOS are done, so `src/linux` and `src/macos` are good examp
    pub bundle Backend = { linux.C, os.Clock.Linux, os.Gpu.Linux, .. }
    ```
 
-4. Add your arm to `main` in `src/main.blood`: `.Linux => provide { linux.Backend } { launch() }`.
+4. Add your arm to `main` in `src/main.blood`: `.Linux => provide { linux.Backend } { launch() }`. Do the same in `src/bsnap.blood`. A program called `bsnap` runs that one, so your package only needs a link with that name.
 5. Add your libraries to `ffi.linux` in `package.blood`.
 6. Put `@target(os = "linux")` above every `@c_fn` that calls system functions. Test programs can keep a callback that nothing uses, and then fail to link on the other systems.
 
@@ -175,7 +176,8 @@ A borderless window that stays above everything, isn't in the taskbar, and has p
 |---|---|
 | `open(g, area, click_through) -> Surface` | `area` is in screen coordinates and must be covered exactly, panels and docks included. With `click_through`, input goes to whatever is below. |
 | `close(s)` | |
-| `begin(s, g)`, `end(s, g, wait)` | Draws a frame. Every frame redraws everything. With `wait`, `end` waits for the screen's refresh, which paces the fade-in. |
+| `begin(s, g)`, `end(s, g, wait, parts)` | Draws a frame. `begin` must leave the pixels of an earlier frame in place, because shared code draws only what changed since then. `parts` are the areas that differ from that frame. With `wait`, `end` waits for the screen's refresh, which paces the fade-in. |
+| `age() -> u64` | How many frames ago `begin` finds the surface as it was drawn: 1 with one buffer, 2 with two that take turns. The default body returns 2. |
 | `scale(s) -> f32` | Physical pixels per logical pixel, such as 1.5. |
 | `show(s)` | Shows it at `s.area` on top, with keyboard focus. |
 | `show_quietly(s)` | Shows it without taking focus, and keeps it out of screen captures. The recording bar and border use this. If the system can't exclude a window, say so in your README. |
@@ -197,7 +199,7 @@ A borderless window that stays above everything, isn't in the taskbar, and has p
 | `is_minimized(handle)`, `is_open(handle)` | |
 | `start(g, source, hdr) -> Session` | Starts a live capture with the mouse pointer. `w, h` is the source's size. |
 | `pace(s, fps)` | A hint for the fastest rate needed. |
-| `newest(s, g, area) -> Option<u64>` | Never waits. The newest frame since the last call as a new texture of `area`'s size, or `.None`, also after the capture has ended. `area` is relative to the source. Fill parts outside the source with opaque black. The caller releases it. |
+| `newest(s, g, area, last) -> Option<u64>` | Never waits. The newest frame since the last call as a texture of `area`'s size, or `.None`, also after the capture has ended. `area` is relative to the source. Fill parts outside the source with opaque black. `last` is the texture from the call before, or 0. You can draw into it again and return it with one more reference. The caller releases both. |
 | `has_ended(s) -> bool` | True once the system has ended the capture, for example because the monitor is gone. The recording then ends as if the person had pressed Stop. The default body returns false. |
 | `films_overlays() -> bool` | True if `show_quietly` can't keep our windows out of a recording. The recording then has no border inside its region, and no bar unless there is room outside. The default body returns false. |
 | `stop_hint() -> str` | One line under the countdown of a recording without a bar: how to stop it. The default body returns an empty text. |
@@ -218,7 +220,10 @@ MP4 files with one H.264 or HEVC stream and one AAC stream. Sound is 48 kHz, 16-
 | `finish(w)` | Completes the file and frees the writer. If it fails, the writer is still open and the caller calls `abandon`. |
 | `abandon(w)` | Frees the writer. The caller deletes the file. |
 | `open(g, path) -> Reader` | `length` is in 100 ns units, `fps` is rounded. |
-| `crop(r, area) -> Reader` | Before the first seek, return a reader that decodes just the requested area and reports its size. The default keeps the full frame. |
+| `narrow(r, area, w, h, every) -> Reader` | Before the first seek, return a reader that gives just `area` in the size `w` x `h`, and one of `every` frames, where that saves work. It reports its size. The default keeps all of it. |
+| `cut(r, to, area, first, count, prefs) -> Option<u64>` | Starts to write a part of the video to a new file by itself, for a clip without marks. The default returns `.None`, and shared code then reads and writes each frame. |
+| `cut_step(c) -> Option<i64>` | The number of frames written so far, or `.None` once the file is complete. If it fails, the caller calls `abandon_cut`. |
+| `abandon_cut(c)` | Stops it, deletes the file and frees everything. |
 | `seek(r, time)` | The next frame and the next sound are at or before `time`. |
 | `next_frame(r) -> Option<video.Frame>` | Every frame in order, also those that `leaves_out` skipped, with `time` from the start of the video. `.None` at the end. The caller calls `release_frame`. |
 | `next_sound(r) -> Option<video.Sound>` | The next piece of sound. `time` is in 100 ns units. `.None` at the end or without sound. Reading sound must not lose frames, and the other way round. |
