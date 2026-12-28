@@ -127,6 +127,34 @@ const KEY_SECTIONS = [
   },
 ];
 
+const OTHER_SECTIONS = [
+  {
+    title: "Binary & package sizes",
+    ids: [
+      "win-bloodsnap-bytes", "linux-bloodsnap-bytes", "macos-bloodsnap-bytes",
+      "win-bsnap-bytes", "linux-bsnap-bytes", "macos-bsnap-bytes",
+      "win-zip-bytes", "macos-zip-bytes", "linux-deb-bytes", "win-setup-bytes",
+    ],
+  },
+  {
+    title: "Region capture & export timings",
+    ids: [
+      "win-bsnap-shot-region-ms", "linux-bsnap-shot-region-ms", "macos-bsnap-shot-region-ms",
+      "linux-trim-4k-paint-us", "linux-mp4-crop-export-ms",
+    ],
+  },
+  {
+    title: "Work counters",
+    ids: [
+      "x11-paused-snapshots",
+      "trim-backdrop-draws",
+      "edit-opaque-image-draws",
+      "edit-opaque-dim-pixels",
+      "mp4-crop-decode-bytes",
+    ],
+  },
+];
+
 const SHORT_LABELS = {
   "win-warm-capture-us": "Windows warm capture",
   "linux-warm-capture-us": "Linux warm capture",
@@ -497,6 +525,11 @@ function renderReport({ prSha, suites }) {
     }
   }
 
+  const otherOrder = new Map(OTHER_SECTIONS.flatMap((s) => s.ids).map((id, i) => [id, i]));
+  const byOtherOrder = (a, b) => (otherOrder.get(a.metric.id) ?? Infinity) - (otherOrder.get(b.metric.id) ?? Infinity);
+  promotedRegressions.sort(byOtherOrder);
+  promotedTimings.sort(byOtherOrder);
+
   if (promotedRegressions.length > 0) {
     lines.push("| **Other regressions** | | | | |");
     for (const { metric: m, baseObserved, status } of promotedRegressions) {
@@ -524,12 +557,27 @@ function renderReport({ prSha, suites }) {
     lines.push("");
     lines.push(`| Metric | ${baseCol} | PR | Change | Budget | Status |`);
     lines.push("|---|---:|---:|---:|---:|:---:|");
-    for (const { metric: m, baseObserved, status } of otherRows) {
+    const otherById = new Map(otherRows.map((row) => [row.metric.id, row]));
+    const emitOtherRow = ({ metric: m, baseObserved, status }) => {
       const name = SHORT_LABELS[m.id] || m.label;
       const budget = m.ceiling !== null ? formatValue(m.ceiling, m.unit) : "-";
       lines.push(
         `| ${name} | ${formatValue(baseObserved, m.unit)} | ${formatValue(m.observed, m.unit)} | ${formatDelta(m.observed, baseObserved, m.unit)} | ${budget} | ${formatStatusCell(status)} |`
       );
+    };
+    for (const section of OTHER_SECTIONS) {
+      const present = section.ids.filter((id) => otherById.has(id)).map((id) => {
+        const row = otherById.get(id);
+        otherById.delete(id);
+        return row;
+      });
+      if (present.length === 0) continue;
+      lines.push(`| **${section.title}** | | | | | |`);
+      for (const row of present) emitOtherRow(row);
+    }
+    if (otherById.size > 0) {
+      lines.push("| **Other** | | | | | |");
+      for (const row of otherById.values()) emitOtherRow(row);
     }
     lines.push("");
     lines.push("</details>");

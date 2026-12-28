@@ -262,3 +262,61 @@ test("committed v1.1.0 seed baselines validate across all three platforms", () =
   assert.match(body, /\| macOS bloodsnap \| 701\.2 KB \| 701\.2 KB \| 0 \| 927\.7 KB \| 〜 \|/);
   assert.match(body, /shared, software-rendered GitHub CI VMs/);
 });
+
+test("Other metrics & budgets groups metrics by type across OSes and keeps unknown metrics under Other", () => {
+  const winPr = sampleWindowsReport({ "win-bloodsnap-bytes": 900000 });
+  const linPr = sampleLinuxReport();
+  const macPr = sampleMacosReport({ "macos-bloodsnap-bytes": 960000 });
+  macPr.metrics.push({
+    id: "macos-custom-metric",
+    group: "runtime",
+    label: "macOS custom probe",
+    unit: "ms",
+    observed: 12,
+    ceiling: 100,
+    kind: "timed",
+  });
+
+  const body = reporter.renderReport({
+    prSha: "1234567890abcdef",
+    suites: {
+      windows: { pr: winPr, baseline: sampleWindowsReport(), baselineSha: "aaaaaaa1111111", matchesBase: true },
+      linux: { pr: linPr, baseline: sampleLinuxReport(), baselineSha: "aaaaaaa1111111", matchesBase: true },
+      macos: { pr: macPr, baseline: sampleMacosReport(), baselineSha: "aaaaaaa1111111", matchesBase: true },
+    },
+  });
+
+  const detailsIdx = body.indexOf("<details>");
+  const top = body.slice(0, detailsIdx);
+  const collapsed = body.slice(detailsIdx);
+
+  // Promoted regressions follow the same type order (Windows then macOS bloodsnap).
+  const winReg = top.indexOf("Windows bloodsnap.exe");
+  const macReg = top.indexOf("macOS bloodsnap");
+  assert.ok(winReg > 0 && macReg > winReg);
+
+  // Collapsed table groups by section, and groups OS variants within each type.
+  const sections = ["Binary & package sizes", "Region capture & export timings", "Work counters", "Other"].map((t) =>
+    collapsed.indexOf(`| **${t}** | | | | | |`)
+  );
+  assert.ok(sections[0] > 0 && sections.every((at, i) => i === 0 || at > sections[i - 1]), sections.join());
+
+  const sizeOrder = [
+    "Linux bloodsnap",
+    "Windows bsnap.exe",
+    "Linux bsnap",
+    "macOS bsnap",
+    "Windows zip",
+    "macOS zip",
+    "Linux .deb",
+    "Windows installer",
+  ].map((name) => collapsed.indexOf(`| ${name} |`));
+  assert.ok(sizeOrder[0] > sections[0] && sizeOrder.every((at, i) => i === 0 || at > sizeOrder[i - 1]), sizeOrder.join());
+
+  const regionOrder = ["Windows bsnap region", "Linux bsnap region", "macOS bsnap region", "Linux Trim paint", "Linux cropped MP4 export"].map(
+    (name) => collapsed.indexOf(`| ${name} |`)
+  );
+  assert.ok(regionOrder[0] > sections[1] && regionOrder.every((at, i) => i === 0 || at > regionOrder[i - 1]), regionOrder.join());
+
+  assert.ok(collapsed.indexOf("| macOS custom probe |") > sections[3]);
+});
