@@ -282,7 +282,9 @@ priv fn paint_measure(a: App) needs { Running } fails { os.Failed } {
         text = "${r.w} x ${r.h}"
     } else if a.tool == .Some(.Crop) && a.grip.is_none() {
         if !is_drag(a, from) { return }
-        let r = geo.intersect(dragged(a, a.fit.to_source(from), spot(a), a.shot), a.shot)
+        let raw = geo.intersect(dragged(a, a.fit.to_source(from), spot(a), a.shot), a.shot)
+        if raw.is_empty() { return }
+        let r = big_enough(a, raw)
         box = a.fit.to_view(r)
         text = "${r.w} x ${r.h}"
     } else if a.grip.is_none() { return }

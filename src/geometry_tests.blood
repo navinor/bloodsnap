@@ -220,3 +220,8 @@ test "a straight line keeps to 45 degrees and stays inside" {
     assert straight_end(pt(10, 10), pt(60, 50), area) == pt(60, 60)
     assert straight_end(pt(10, 50), pt(190, 190), area) == pt(59, 99)
 }
+
+test "steps of 15 degrees end upright again after a full turn" {
+    assert snap_to_step(6.2) == 0.0 && snap_to_step(-6.2) == 0.0
+    assert (snap_to_step(-7.6) + 1.308997).abs() < 0.001
+}

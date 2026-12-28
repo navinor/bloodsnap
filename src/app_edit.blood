@@ -107,7 +107,7 @@ priv fn snap_by(mut a: App, index: u64, m: marks.Mark, upright: bool) -> i32 {
     let others = lines_of(a.shot, upright)
     for i in 0..a.marks.len() {
         if i == index || marks.angle_of(a.marks[i]) != 0.0 { continue }
-        if marks.bounds(a.marks[i]) is .Some(o) { others.append_move(lines_of(o, upright)) }
+        if marks.bounds(a.marks[i]) is .Some(o) && !geo.intersect(o, a.shot).is_empty() { others.append_move(lines_of(o, upright)) }
     }
     for x in own {
         for to in others {

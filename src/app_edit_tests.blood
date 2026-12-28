@@ -57,6 +57,12 @@ test "text is selected, replaced and undone with the keyboard" {
             assert draft_text(a) == "one two\nthree" && picked(a) == "one"
             tap(mut a, 0x59, settings.CTRL)?
             assert draft_text(a) == "1 two\nthree"
+            tap(mut a, 35, settings.CTRL)?
+            tap(mut a, 37, settings.SHIFT)?
+            tap(mut a, 8, settings.CTRL)?
+            assert draft_text(a) == "1 two\nthre"
+            handle_input(mut a, .Typed(8))?
+            assert draft_text(a) == "1 two\nthr"
             tap(mut a, 0x41, settings.CTRL)?
             tap(mut a, 46, 0)?
             assert draft_text(a).is_empty()

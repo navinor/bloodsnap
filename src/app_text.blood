@@ -80,13 +80,10 @@ pub fn typed(mut a: App, unit: u32) needs { Running } {
         if !added.is_empty() { put_text(mut a, from, to, added, true) }
     } else if from != to {
         put_text(mut a, from, to, "", true)
-    } else if a.mods & WORD_KEY == 0 {
+    } else {
         put_text(mut a, typing.left_of(draft_text(a), to), to, "", true)
     }
 }
-
-// With these keys held, `text_key` has already deleted a whole word.
-const WORD_KEY: u32 = settings.CTRL | settings.ALT
 
 /// Characters outside the first plane come in two halves. Empty for a half, and for control characters.
 priv fn decode(mut a: App, unit: u32) -> str {
@@ -200,7 +197,7 @@ priv fn text_key(mut a: App, code: u32, mods: u32) -> bool needs { Running } {
         return true
     }
     match code {
-        8 => if (word || edge) && from == to { put_text(mut a, if edge { typing.line_start(text, at) } else { typing.word_left(text, at) }, at, "", false) }
+        8 => if word || edge { put_text(mut a, if from != to { from } else if edge { typing.line_start(text, at) } else { typing.word_left(text, at) }, to, "", false) }
         46 => put_text(mut a, from, if from != to { to } else if word { typing.word_right(text, at) } else { typing.right_of(text, at) }, "", false)
         13 => if ctrl { finish_draft(mut a) } else { put_text(mut a, from, to, "\n", false) }
         9 => {}
@@ -217,7 +214,10 @@ priv fn text_key(mut a: App, code: u32, mods: u32) -> bool needs { Running } {
                     track_clipboard(mut a, "")
                     if code == 88 { put_text(mut a, from, to, "", false) }
                 }
-                86 => put_text(mut a, from, to, typing.clean(os.Clipboard.pasted_text(a.overlay)), false)
+                86 => {
+                    let added = typing.clean(os.Clipboard.pasted_text(a.overlay))
+                    if !added.is_empty() { put_text(mut a, from, to, added, false) }
+                }
                 89 => redo_text(mut a)
                 90 => if shift { redo_text(mut a) } else { undo_text(mut a) }
                 _ => return false

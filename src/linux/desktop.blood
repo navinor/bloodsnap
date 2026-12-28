@@ -75,7 +75,8 @@ priv fn key_event(e: XEvent, window: u64) needs { Eventful } {
         Memory.set(s)
     }
     if key != 0 { Memory.push(.Key { code: key, mods, down: is_down }) }
-    if is_down && s.typing != 0 { type_text(s.typing, e) }
+    // Ctrl+Backspace deletes a word, but X11 also types it as a plain Backspace.
+    if is_down && s.typing != 0 && !(key == 8 && mods & settings.CTRL != 0) { type_text(s.typing, e) }
 }
 
 priv fn type_text(ic: u64, pressed: XEvent) needs { Eventful } {

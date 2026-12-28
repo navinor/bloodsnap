@@ -236,7 +236,7 @@ pub fn resize_rotated(r: Rect, angle: f32, g: Grip, p: Point, min_w: i32, min_h:
 
 pub fn snap_to_step(angle: f32) -> f32 {
     let step = std.f64.PI / 12.0
-    (std.f64.round(angle.to_f64() / step) * step).to_f32()
+    snap_angle((std.f64.round(angle.to_f64() / step) * step).to_f32())
 }
 
 pub fn snap_angle(angle: f32) -> f32 {

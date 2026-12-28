@@ -272,9 +272,14 @@ pub fn keep_clipboard(args: Vec<str>) needs { Memory, Xlib, XCallbacks } {
     }
 }
 
-/// Answers pastes until an event of `kind` comes, or for `ms`.
+/// Answers pastes until an event of `kind` comes, or for `ms`. Other events stay in line for `take_event`.
 priv fn serve_until(kind: i32, ms: i32) -> Option<XEvent> needs { Memory, Xlib } {
     let raw = Memory.get().x.raw
+    let others: Vec<XEvent> = []
+    defer { for i in 0..others.len() {
+        let e = others[others.len() - 1 - i]
+        let _ = X.put_back(raw, mut e)
+    } }
     let until = ticks() + ms.to_i64() * 10_000
     while ms < 0 || ticks() < until {
         while X.pending(raw) != 0 {
@@ -284,7 +289,7 @@ priv fn serve_until(kind: i32, ms: i32) -> Option<XEvent> needs { Memory, Xlib }
             match e.kind() {
                 SELECTION_REQUEST => serve_selection(e)
                 PROPERTY => property_changed(e)
-                _ => {}
+                _ => others.push(e)
             }
         }
         let one: [Watch; 1] = [Watch { fd: X.connection_fd(raw) }]
