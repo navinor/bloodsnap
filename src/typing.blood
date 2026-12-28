@@ -88,3 +88,24 @@ pub fn clean(text: str) -> str {
     }
     out
 }
+
+priv fn is_emoji(c: u32) -> bool {
+    c >= 0x1f000 || (c >= 0x2600 && c <= 0x27bf) || (c >= 0x2b00 && c <= 0x2bff) || (c >= 0x23e9 && c <= 0x23fa) || c == 0x231a || c == 0x231b || c == 0xfe0f || c == 0x200d
+}
+
+/// The parts of a line between its emojis, which have their own colors and need no outline.
+pub fn letters(line: str) -> Vec<(u64, u64)> {
+    let out: Vec<(u64, u64)> = []
+    let from: u64 = 0
+    let at: u64 = 0
+    for c in line.chars() {
+        let next = right_of(line, at)
+        if is_emoji(c) {
+            if at > from { out.push((from, at)) }
+            from = next
+        }
+        at = next
+    }
+    if at > from { out.push((from, at)) }
+    out
+}

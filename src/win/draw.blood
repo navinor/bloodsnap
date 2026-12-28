@@ -53,6 +53,7 @@ pub extern service D2 {
 pub bundle Drawing = { com.Windows, gpu.D3, D2 }
 
 const TEXT: str = "Segoe UI Variable Text"
+const COLOR_EMOJIS: u32 = 4
 const ICONS: str = "Segoe Fluent Icons"
 const CROP: com.Guid = com.Guid { a: 0xe23f7110, b: 0x0e9a, c: 0x4324, d: [0xaf, 0x47, 0x6a, 0x2c, 0x0c, 0x46, 0xf3, 0x5b] }
 const BLUR: com.Guid = com.Guid { a: 0x1feb6d69, b: 0x2fe6, c: 0x4ac9, d: [0x8c, 0x58, 0x1d, 0x7f, 0x93, 0xe7, 0xa6, 0xa5] }
@@ -228,7 +229,7 @@ priv fn format(g: gpu.Device, family: str, size: f32, weight: u32, align: Align)
 
 priv fn write(g: gpu.Device, s: str, f: u64, r: RectF, c: u32) needs { Drawing } {
     let w = win.wide(s)
-    D2.text(com.method(g.dc, 27), g.dc, w, (w.len() - 1).to_u32(), f, r, ink(g, c, 1.0), 0, 0)
+    D2.text(com.method(g.dc, 27), g.dc, w, (w.len() - 1).to_u32(), f, r, ink(g, c, 1.0), COLOR_EMOJIS, 0)
 }
 
 pub fn label(g: gpu.Device, s: str, r: geo.Rect, size: f32, weight: u32, c: u32) needs { Drawing } fails { os.Failed } {

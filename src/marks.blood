@@ -182,7 +182,10 @@ priv fn write(g: os.Device, m: Mark, unit: f32) needs { os.Draw } fails { os.Fai
         y += tall
         if line.is_empty() { continue }
         if look == .Outline {
-            for step in EDGE { os.Draw.note(g, line, geo.Point { x: to.x + step.0 * d, y: to.y + step.1 * d }, px, contrast(color))? }
+            for (from, end) in typing.letters(line) {
+                let x = to.x + if from == 0 { 0 } else { os.Draw.measure(g, "${line[..from]}", px, WEIGHT)?.x.round().to_i32() }
+                for step in EDGE { os.Draw.note(g, "${line[from..end]}", geo.Point { x: x + step.0 * d, y: to.y + step.1 * d }, px, contrast(color))? }
+            }
         }
         os.Draw.note(g, line, to, px, ink)?
     }
@@ -485,36 +488,43 @@ priv fn to_point(p: draw.PointF) -> geo.Point { geo.Point { x: p.x.floor().to_i3
 
 priv fn overlaps(m: Mark, hole: Mark, unit: f32) -> bool { !geo.intersect(extent(m, unit), extent(hole, unit)).is_empty() }
 
-/// The marks with `hole` in each one that it can reach, or nothing if it touches none.
+/// The marks with `hole` in each one that it takes something from, or nothing if there is no such mark.
 pub fn with_hole(list: Vec<Mark>, hole: Mark, unit: f32) -> Option<Vec<Mark>> {
     let .Erase { points, width } = hole else { return .None }
+    let path = along(points)
     let out: Vec<Mark> = []
-    let touched = false
     let i: u64 = 0
     while i < list.len() {
         let end = end_of(list, i)
         for k in i..end { out.push(list[k].clone()) }
-        if overlaps(list[i], hole, unit) {
-            out.push(hole.clone())
-            touched = touched || crosses(list[i], points, width * unit / 2.0 + 2.0, unit)
-        }
+        if overlaps(list[i], hole, unit) && takes_from(list, i, path, width * unit / 2.0, unit) { out.push(hole.clone()) }
         i = end
     }
-    if touched { .Some(out) } else { .None }
+    if out.len() == list.len() { .None } else { .Some(out) }
 }
 
-priv fn crosses(m: Mark, points: Vec<geo.Point>, reach: f32, unit: f32) -> bool {
+priv fn takes_from(list: Vec<Mark>, index: u64, path: Vec<draw.PointF>, reach: f32, unit: f32) -> bool {
+    path.any { p => is_touched(list[index], p, reach + 1.0, unit) && !is_cut_away(list, index, p, reach - 1.0, unit) }
+}
+
+/// Places a few pixels apart on the stroke that `Draw.curve` makes of `points`.
+priv fn along(points: Vec<geo.Point>) -> Vec<draw.PointF> {
     let from = draw.center(points[0])
-    for q in points {
-        let to = draw.center(q)
-        let steps = (std.num.max((to.x - from.x).abs(), (to.y - from.y).abs()) / 4.0).to_i32() + 1
+    let out = [from]
+    for i in 1..=points.len() {
+        let bend = draw.center(points[i - 1])
+        let next = draw.center(points[std.num.min(i, points.len() - 1)])
+        let to = if i == points.len() { next } else { draw.PointF { x: (bend.x + next.x) / 2.0, y: (bend.y + next.y) / 2.0 } }
+        let far = (bend.x - from.x).abs() + (bend.y - from.y).abs() + (to.x - bend.x).abs() + (to.y - bend.y).abs()
+        let steps = (far / 4.0).to_i32() + 1
         for s in 1..=steps {
-            let t = s.to_f32() / steps.to_f32()
-            if is_touched(m, draw.PointF { x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t }, reach, unit) { return true }
+            let v = s.to_f32() / steps.to_f32()
+            let u = 1.0 - v
+            out.push(draw.PointF { x: u * u * from.x + 2.0 * u * v * bend.x + v * v * to.x, y: u * u * from.y + 2.0 * u * v * bend.y + v * v * to.y })
         }
         from = to
     }
-    false
+    out
 }
 
 /// Whether a hole takes away all that the mark at `index` paints within `reach` of `p`.

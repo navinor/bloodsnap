@@ -339,3 +339,23 @@ test "a hole stays at its place on the mark" {
     let words = Mark.Text { at: pt(100, 80), text: "abcd", color: 0, size: 20.0, angle: 0.0, w: 160, h: 30, look: .Plain }
     assert same_mark(carry(hole, word, words), hole)
 }
+
+test "a hole goes into the marks it takes something from, and erasing the same place again adds none" {
+    let box = Mark.Box { rect: geo.Rect { x: 100, y: 100, w: 100, h: 50 }, color: 0, width: 4.0, angle: 0.0 }
+    let line = Mark.Segment { from: pt(100, 120), to: pt(200, 120), color: 0, width: 4.0 }
+    let hole = Mark.Erase { points: [pt(150, 90), pt(150, 100)], width: 10.0 }
+    let once = with_hole([box, line.clone()], hole, 1.0) ?? []
+    assert once.len() == 3 && same_mark(once[1], hole) && same_mark(once[2], line)
+    assert with_hole(once, hole, 1.0).is_none()
+    assert with_hole(once, .Erase { points: [pt(130, 110)], width: 4.0 }, 1.0).is_none()
+    assert with_hole(once, .Erase { points: [pt(150, 90), pt(150, 130)], width: 10.0 }, 1.0).is_some()
+    assert (with_hole(once, .Erase { points: [pt(170, 100)], width: 10.0 }, 1.0) ?? []).len() == 4
+}
+
+test "many small moves of a turned shape leave its hole exactly where it was" {
+    let box = Mark.Box { rect: geo.Rect { x: 100, y: 100, w: 101, h: 50 }, color: 0, width: 4.0, angle: 0.7 }
+    let start = Mark.Erase { points: [pt(150, 90), pt(163, 131)], width: 10.0 }
+    let hole = start.clone()
+    for i in 0i32..200 { hole = carry(hole, move_by(box, i, -i), move_by(box, i + 1, -i - 1)) }
+    assert same_mark(hole, .Erase { points: [pt(350, -110), pt(363, -69)], width: 10.0 })
+}
