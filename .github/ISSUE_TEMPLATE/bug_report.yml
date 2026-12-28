@@ -27,7 +27,7 @@ body:
     attributes:
       label: Bloodsnap version
       description: It is at the top of the settings.
-      placeholder: 1.1.0
+      placeholder: 1.2.0
     validations:
       required: true
   - type: dropdown
