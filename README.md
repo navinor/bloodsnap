@@ -12,7 +12,7 @@
   <a href="#install">Install</a> · <a href="#use">Use</a> · <a href="#command-line">Command line</a> · <a href="#settings">Settings</a> · <a href="#how-it-works">How it works</a> · <a href="#build">Build</a>
 </p>
 
-A ~670 KB native screenshot and screen-recording app with zero Electron or runtime bloat, written in [Blood](https://github.com/anomalyco/blood).
+A ~715 KB native screenshot and screen-recording app with zero Electron or runtime bloat, written in [Blood](https://github.com/anomalyco/blood).
 
 On Windows, Bloodsnap freezes your screen within 1 to 6 ms of the hotkey, so menus and tooltips stay where they were when you pressed the key. Press **Print Screen** (`PrtSc`) to drag straight to your clipboard, or **Ctrl+PrtSc** to annotate or record.
 
@@ -22,7 +22,7 @@ On Windows, Bloodsnap freezes your screen within 1 to 6 ms of the hotkey, so men
 
 ### Why Bloodsnap
 
-- **Instant capture, tiny footprint.** Single ~670 KB native executable that trims to under 1 MB of idle RAM on Windows after five idle seconds, releases GPU memory, and runs recording and trimming in a separate worker process that exits when the clip closes.
+- **Instant capture, tiny footprint.** Single ~715 KB native executable that trims to under 1 MB of idle RAM on Windows after five idle seconds, releases GPU memory, and runs recording and trimming in a separate worker process that exits when the clip closes. Idle RAM is about 10 MB on Linux and 14 MB on macOS.
 - **Two-speed workflow.** `PrtSc` copies a region to your clipboard with no toolbar and no files written to disk. `Ctrl+PrtSc` opens the full capture bar for markup or recording.
 - **4K 120 fps recording and built-in clip editor.** Hardware-accelerated H.264/HEVC MP4 and GIF recording on Windows. Toggle system audio and microphone right under Record, then trim, crop, or draw on your clip before saving or copying.
 - **Live microphone mixer.** Pick any input, set gain from 0 to 200%, watch a real-time dB meter with peak hold, and monitor through headphones inside Settings.
@@ -87,7 +87,7 @@ Support for Linux is **experimental**. Everything works on X11; on Wayland, GNOM
 <summary>Packages, Wayland notes, shortcuts, and file paths</summary>
 
 - **Ubuntu 22.04+ / Debian 12+:** `sudo apt install ./bloodsnap_*_amd64.deb` (installs `ffmpeg` and a desktop entry). Run the same command to update.
-- **Other distros (glibc 2.34+, e.g. Fedora):** Unpack the `.tar.gz` and run `bloodsnap`. Requires `libX11`, `libX11-xcb`, `libxcb`, `libXext`, `libXrandr`, `libXfixes`, `libXcomposite`, `libXi`, `cairo`, `pango`/`pangocairo`, `GLib`, `D-Bus`, `libpulse`, `ffmpeg` (for recording), and PipeWire on Wayland.
+- **Other distros (glibc 2.34+, e.g. Fedora):** Unpack the `.tar.gz` and run `bloodsnap`. Requires `libX11`, `libX11-xcb`, `libxcb`, `libXext`, `libXrandr`, `libXfixes`, `libXcomposite`, `libXi`, `cairo`, `pango`/`pangocairo`, `GLib`, `D-Bus`, `libpulse` (for sound), `ffmpeg` (for recording), and PipeWire on Wayland.
 - **Encoding:** Uses NVIDIA NVENC, VAAPI on AMD/Intel (untested on real hardware), or CPU fallback. HEVC requires a supported GPU or `ffmpeg` with `libx265`.
 - **GNOME on Wayland:**
   - GNOME prompts once for screenshots, once per screen for recordings (leave "Remember this selection" on), and on GNOME 48+ once for global shortcuts. Older GNOME versions need two custom keyboard shortcuts (Bloodsnap prints the commands). If your full capture shortcut uses `--screenshot`, change it to `--capture` to skip the 300 ms launcher menu delay.
@@ -157,7 +157,7 @@ Run `bsnap --help` for the complete reference (targets, sound flags, GIFs, outpu
 - **Visibility:** `bsnap` shows no on-screen indicator while capturing (except GNOME Wayland's orange top-bar indicator during recording). Only enable it for agents you trust.
 - **Headless servers:** Set `agent_capture=on` in `settings.ini`.
 - **Windows:** The installer adds `bsnap` to your PATH when ticked (open a new terminal afterward).
-- **Linux:** Works fully on X11. On GNOME Wayland, `windows` and `--window` are unavailable; GNOME prompts once for screenshots and once per screen for recordings (separate from Bloodsnap). The `.deb` installs `bsnap` to PATH; from `.tar.gz`, run `ln -s "$PWD/bsnap" ~/.local/bin/`.
+- **Linux:** Works fully on X11. On GNOME Wayland, `windows` and `--window` are unavailable; GNOME prompts once for screenshots and once per screen for recordings (separate from Bloodsnap). The `.deb` installs `bsnap` to PATH; from `.tar.gz`, run `ln -s "$PWD/bsnap" ~/.local/bin/`. `bsnap` is itself a link to `bloodsnap`, so keep both in the same folder.
 - **macOS:** Symlink from inside the bundle: `ln -s /Applications/Bloodsnap.app/Contents/MacOS/bsnap ~/.local/bin/`. Screen and microphone permissions belong to the host app running `bsnap` (such as Terminal).
 
 </details>
@@ -192,9 +192,11 @@ Settings are stored in `settings.ini` (`%LOCALAPPDATA%\Bloodsnap` on Windows, `~
 
 On Windows, Bloodsnap initializes Direct3D once at startup (avoiding a ~160 ms cold start on every shot) and reads the next presented frame via Desktop Duplication (1 to 6 ms at 2560 x 1600 on a tested RTX 5060 laptop). HDR capture, rotated monitors, secondary GPUs, and video recordings use Windows Graphics Capture.
 
+The editor repaints only the parts of a frame that changed, on every system. A 1080p frame with six marks takes about 0.3 ms on the same laptop.
+
 Recording and trimming run in a separate worker process that exits as soon as the clip closes, returning all media memory to the OS.
 
-On macOS, Bloodsnap uses ScreenCaptureKit and AVFoundation. On Linux, capture runs through X11 or GNOME's desktop portal and PipeWire on Wayland, with `ffmpeg` for encoding. See [CONTRIBUTING.md](CONTRIBUTING.md) for the platform architecture.
+On macOS, Bloodsnap uses ScreenCaptureKit and AVFoundation. On Linux, capture runs through X11 or GNOME's desktop portal and PipeWire on Wayland, with `ffmpeg` for encoding. On both, `bsnap` is the same program as Bloodsnap under another name. See [CONTRIBUTING.md](CONTRIBUTING.md) for the platform architecture.
 
 ## Build
 
@@ -204,14 +206,14 @@ Requires [Blood](https://github.com/anomalyco/blood) `0.0.25`.
 
 ```powershell
 blood check
-blood test --skip-tag gpu --skip-tag linux --skip-tag macos
+blood test --skip-tag gpu --skip-tag linux --skip-tag macos --skip-tag perf
 powershell -ExecutionPolicy Bypass -File tools\build.ps1
 ```
 
 **macOS** (Xcode command line tools):
 
 ```sh
-blood test --skip-tag gpu --skip-tag windows --skip-tag linux --skip-tag displays
+blood test --skip-tag gpu --skip-tag windows --skip-tag linux --skip-tag perf
 bash tools/macos/package.sh
 ```
 
@@ -219,12 +221,12 @@ bash tools/macos/package.sh
 
 ```sh
 sudo apt install clang lld libx11-dev libx11-xcb-dev libxext-dev libxrandr-dev libxfixes-dev libxcomposite-dev libxi-dev libcairo2-dev libpango1.0-dev libdbus-1-dev libpulse-dev ffmpeg
-blood test --skip-tag gpu --skip-tag windows --skip-tag macos
+blood test --skip-tag gpu --skip-tag windows --skip-tag macos --skip-tag perf
 bash tools/linux/package.sh
 ```
 
 > [!NOTE]
-> Tests tagged `gpu` record real videos and overwrite your clipboard; plain `blood test` runs them too.
+> Tests tagged `gpu` record real videos and overwrite your clipboard, and tests tagged `perf` measure speed and capture your screen. Plain `blood test` runs them too.
 
 ## Contribute
 
