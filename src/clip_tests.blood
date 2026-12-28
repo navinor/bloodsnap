@@ -66,10 +66,10 @@ priv service FakeExportLog {
 }
 
 priv layer FakeExportLog.Live: FakeExportLog {
-    let next_id: std.sync.Mutex<u64> = std.sync.Mutex.new(10u64)
-    let copies: std.sync.Mutex<u64> = std.sync.Mutex.new(0u64)
-    let paints: std.sync.Mutex<u64> = std.sync.Mutex.new(0u64)
-    let frame_idx: std.sync.Mutex<i64> = std.sync.Mutex.new(0i64)
+    let next_id: std.sync.Mutex<u64> = std.sync.Mutex.new(10)
+    let copies: std.sync.Mutex<u64> = std.sync.Mutex.new(0)
+    let paints: std.sync.Mutex<u64> = std.sync.Mutex.new(0)
+    let frame_idx: std.sync.Mutex<i64> = std.sync.Mutex.new(0)
     let handles: std.sync.Mutex<Vec<u64>> = std.sync.Mutex.new<Vec<u64>>([])
     fn alloc() -> u64 { next_id.with { mut n => n += 1; n } }
     fn copied() { copies.with { mut n => n += 1 } }

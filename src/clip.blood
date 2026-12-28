@@ -282,7 +282,7 @@ priv fn GifJob.close(j: GifJob) needs { Clipping } {
 }
 
 priv fn GifJob.emit(mut j: GifJob, delay: u16) {
-    let pixels = std.mem.replace(mut j.pending_pixels, Vec.new<u8>())
+    let pixels = std.mem.replace(mut j.pending_pixels, [])
     if j.writer.take() is .Some(w) {
         let writer = w
         writer.frame_exact(pixels, delay)
@@ -291,7 +291,7 @@ priv fn GifJob.emit(mut j: GifJob, delay: u16) {
 }
 
 priv fn GifJob.start_encoding(mut j: GifJob) needs { Clipping } fails { os.Failed } {
-    let hist = std.mem.replace(mut j.hist, Vec.new<u32>())
+    let hist = std.mem.replace(mut j.hist, [])
     let palette = gif.build_palette(hist)
     os.Video.seek(j.reader, j.start_time)?
     j.writer = .Some(gif.start_with_palette(j.size.w, j.size.h, palette))
@@ -342,7 +342,7 @@ priv fn GifJob.finish(mut j: GifJob) -> Vec<u8> needs { Clipping } fails { os.Fa
         let writer = w
         writer.finish()
     } else {
-        Vec.new<u8>()
+        []
     }
 }
 
@@ -389,7 +389,7 @@ pub fn Clip.gif_step(mut c: Clip, g: os.Device) -> bool needs { Clipping } fails
         fail os.Failed { what: e.what.clone(), code: e.code }
     }
     if done {
-        c.gif_bytes = std.mem.replace(mut j.data, Vec.new<u8>())
+        c.gif_bytes = std.mem.replace(mut j.data, [])
         j.close()
         return true
     }
@@ -416,7 +416,7 @@ pub fn make_gif(g: os.Device, path: str, range: Range, fps: i64, crop: geo.Rect,
             fail os.Failed { what: e.what.clone(), code: e.code }
         }
     }
-    let out = std.mem.replace(mut j.data, Vec.new<u8>())
+    let out = std.mem.replace(mut j.data, [])
     j.close()
     out
 }

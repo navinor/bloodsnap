@@ -646,7 +646,7 @@ pub fn is_touched(m: Mark, p: draw.PointF, reach: f32, unit: f32) -> bool {
             let pad = reach + width * unit / 2.0
             if q.x < e.l - pad || q.x > e.r + pad || q.y < e.t - pad || q.y > e.b + pad { return false }
             let around: Vec<draw.PointF> = []
-            for i in 0i32..=64 {
+            for i in 0..=64 {
                 let turn = i.to_f64() * std.f64.TAU / 64.0
                 around.push(draw.PointF { x: c.x + std.f64.cos(turn).to_f32() * (e.r - e.l) / 2.0, y: c.y + std.f64.sin(turn).to_f32() * (e.b - e.t) / 2.0 })
             }

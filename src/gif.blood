@@ -129,7 +129,6 @@ pub fn build_palette(hist: Vec<u32>) -> Vec<u8> {
     out
 }
 
-@overflow(wrap)
 priv fn sort_box(mut buckets: Vec<Bucket>, mut scratch: Vec<Bucket>, start: u64, end: u64, axis: u8) {
     let counts: [u64; 32] = [0; 32]
     for i in start..end {
@@ -140,7 +139,7 @@ priv fn sort_box(mut buckets: Vec<Bucket>, mut scratch: Vec<Bucket>, start: u64,
     }
     let offsets: [u64; 32] = [0; 32]
     let pos: u64 = start
-    for k in 0u64..32u64 {
+    for k in 0..32 {
         offsets[k] = pos
         pos += counts[k]
     }
@@ -370,7 +369,10 @@ priv fn blocks(mut out: Vec<u8>, compressed: Vec<u8>) {
     out.push(0)
 }
 
+@inline(always)
 @overflow(wrap)
+priv fn lzw_slot(key: u32) -> u64 { ((key * 2654435761) >> 19).to_u64() }
+
 priv fn compress(image: Vec<u8>) -> Vec<u8> {
     let l = Lzw { keys: Vec.filled<u32>(8192, EMPTY), values: Vec.filled<u32>(8192, 0) }
     l.put(CLEAR)
@@ -381,7 +383,7 @@ priv fn compress(image: Vec<u8>) -> Vec<u8> {
         for i in 1..image.len() {
             let next = image[i].to_u32()
             let key = (prefix << 8) | next
-            let start = ((key * 2654435761) >> 19).to_u64()
+            let start = lzw_slot(key)
             let found = false
             let empty_at: u64 = 8192
             for n in 0..8192 {
@@ -427,7 +429,6 @@ priv fn Lzw.reset(mut l: Lzw) {
 }
 
 @inline(always)
-@overflow(wrap)
 priv fn Lzw.put(mut l: Lzw, code: u32) {
     l.pending |= code << l.bits
     l.bits += l.width

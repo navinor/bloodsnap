@@ -14,7 +14,7 @@ record() {
   drive await
   drive click 475 34
   begin drag 100 120 499 419
-  sleep 4.5
+  sleep "${1:-4.5}"
   end key 19 cmd shift
   sleep 2.5
 }
@@ -31,7 +31,8 @@ same "codec" "$codec" hvc1
 stop
 
 rm -f "$settings" "$HOME/Movies/Screen Recordings"/*
-record
+# The moving bar spends 2 s of its 4 s cycle in the right half, outside the 200x150 crop.
+record 6
 drive click 281 345
 drive drag 362 258 562 408
 step 2-cropped

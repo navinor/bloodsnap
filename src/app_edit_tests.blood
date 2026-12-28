@@ -12,7 +12,7 @@ priv fn editor() -> App needs { Running, Upload, std.Unsafe } fails { os.Failed 
 priv fn tap(mut a: App, code: u32, mods: u32) needs { Running } fails { os.Failed } { handle_input(mut a, .Key { code, mods, down: true })? }
 
 priv fn write(mut a: App, text: str) needs { Running } fails { os.Failed } {
-    for c in text.chars() { if c == 10 { tap(mut a, 13, 0)? } else { handle_input(mut a, .Typed(c))? } }
+    for c in text.chars() { if c == '\n' { tap(mut a, 13, 0)? } else { handle_input(mut a, .Typed(c))? } }
 }
 
 priv fn click(mut a: App, x: i32, y: i32) needs { Running } fails { os.Failed } { drag(mut a, x, y, x, y)? }
@@ -265,7 +265,7 @@ test "a hole moves, turns and grows with its shape, and leaves what is under it 
             let a = editor()?
             let under = marks.Mark.Stroke { points: [geo.Point { x: 220, y: 130 }, geo.Point { x: 480, y: 130 }], color: 0x00ff00, highlight: false, width: 9.0 }
             let box = marks.Mark.Box { rect: geo.Rect { x: 250, y: 150, w: 100, h: 80 }, color: 0xff0000, width: 6.0, angle: 0.0 }
-            a.marks = [under.clone(), box]
+            a.marks = [under, box]
             a.tool = .Some(.Eraser)
             a.erases_pixels = true
             a.thickness = 4

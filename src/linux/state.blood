@@ -41,7 +41,7 @@ pub service Memory {
 
 pub layer Memory.Live: Memory {
     let cell: std.sync.Mutex<State> = std.sync.Mutex.new(State {})
-    let cur_pen: std.sync.Atomic<u64> = std.sync.Atomic.new(0u64)
+    let cur_pen: std.sync.Atomic<u64> = std.sync.Atomic.new(0)
     let events: std.sync.Mutex<std.VecDeque<os.Event>> = std.sync.Mutex.new(std.VecDeque.new<os.Event>())
     fn get() -> State { cell.with { mut s => s } }
     fn set(s: State) { cell.with { mut now => now = s } }

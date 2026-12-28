@@ -50,7 +50,6 @@ priv fn build_pq_lut() -> Vec<u16> {
 priv fn pq_u16_slow(y: f32) -> u16 { pq_u16(y.to_f64()) }
 
 @inline(always)
-@overflow(wrap)
 priv fn pq_lut_u16(lut: Vec<u16>, y: f32) -> u16 {
     if !(y > 0.0) { return 0 }
     if y >= 1.0 { return 65535 }
@@ -64,7 +63,6 @@ priv fn pq_lut_u16(lut: Vec<u16>, y: f32) -> u16 {
     (a + (((b - a) * frac + 16384) >> 15)).to_u16()
 }
 
-@overflow(wrap)
 pub fn hdr_to_rgb48(fp16: Vec<u8>) -> Vec<u8> {
     let lut = build_pq_lut()
     let n = fp16.len() / 8
