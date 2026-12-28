@@ -359,3 +359,11 @@ test "many small moves of a turned shape leave its hole exactly where it was" {
     for i in 0i32..200 { hole = carry(hole, move_by(box, i, -i), move_by(box, i + 1, -i - 1)) }
     assert same_mark(hole, .Erase { points: [pt(350, -110), pt(363, -69)], width: 10.0 })
 }
+
+test "the corner that a bent hole leaves standing can be erased, and the bend itself is gone" {
+    let area = Mark.Blur(geo.Rect { x: 50, y: 50, w: 250, h: 250 })
+    let bent = Mark.Erase { points: [pt(100, 100), pt(220, 100), pt(220, 220)], width: 12.0 }
+    let once = with_hole([area], bent, 1.0) ?? []
+    assert once.len() == 2 && with_hole(once, bent, 1.0).is_none()
+    assert with_hole(once, .Erase { points: [pt(220, 100)], width: 12.0 }, 1.0).is_some()
+}

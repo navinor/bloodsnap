@@ -504,7 +504,8 @@ pub fn with_hole(list: Vec<Mark>, hole: Mark, unit: f32) -> Option<Vec<Mark>> {
 }
 
 priv fn takes_from(list: Vec<Mark>, index: u64, path: Vec<draw.PointF>, reach: f32, unit: f32) -> bool {
-    path.any { p => is_touched(list[index], p, reach + 1.0, unit) && !is_cut_away(list, index, p, reach - 1.0, unit) }
+    let cuts = cuts_in(list, index, unit)
+    path.any { p => is_touched(list[index], p, reach + 1.0, unit) && !is_inside(cuts, p, reach - 1.0) }
 }
 
 /// Places a few pixels apart on the stroke that `Draw.curve` makes of `points`.
@@ -529,9 +530,18 @@ priv fn along(points: Vec<geo.Point>) -> Vec<draw.PointF> {
 
 /// Whether a hole takes away all that the mark at `index` paints within `reach` of `p`.
 pub fn is_cut_away(list: Vec<Mark>, index: u64, p: draw.PointF, reach: f32, unit: f32) -> bool {
-    for k in index + 1..end_of(list, index) {
-        if list[k] is .Erase { points, width } && is_near([draw.center(q) for q in points], p, width * unit / 2.0 - reach) { return true }
-    }
+    is_inside(cuts_in(list, index, unit), p, reach)
+}
+
+/// The path of each hole in the mark at `index`, with half its width.
+priv fn cuts_in(list: Vec<Mark>, index: u64, unit: f32) -> Vec<(Vec<draw.PointF>, f32)> {
+    let out: Vec<(Vec<draw.PointF>, f32)> = []
+    for k in index + 1..end_of(list, index) { if list[k] is .Erase { points, width } { out.push((along(points), width * unit / 2.0)) } }
+    out
+}
+
+priv fn is_inside(cuts: Vec<(Vec<draw.PointF>, f32)>, p: draw.PointF, reach: f32) -> bool {
+    for i in 0..cuts.len() { if is_near(cuts[i].0, p, cuts[i].1 - reach) { return true } }
     false
 }
 

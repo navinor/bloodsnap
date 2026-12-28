@@ -29,4 +29,5 @@ test "the letters of a line leave out its emojis, with everything that belongs t
     assert letters("héllo") == [(0, 6)]
     assert letters("a \u{1f44d}\u{1f3fd}b\u{2764}\u{fe0f}") == [(0, 2), (10, 11)]
     assert letters("\u{1f600}").is_empty() && letters("").is_empty()
+    assert letters("\u{20bb7}") == [(0, 4)]
 }
