@@ -221,7 +221,7 @@ test "the eraser takes whole marks in one step, or paints the picture back" {
             a.tool = .Some(.Eraser)
             a.thickness = 5
             for y in [150i32, 200] { drag(mut a, 230, y, 470, y)? }
-            assert a.marks.len() == 5
+            assert a.marks.len() == 5 && a.history.len() == 5
             let top = geo.Rect { x: 200, y: 100, w: 500, h: 125 }
             assert farthest(output.render(a.g, a.picture, top, a.marks, 1.0)?.pixels, cut(clean, 500, geo.Rect { x: 0, y: 0, w: 500, h: 125 })) <= 1
             assert farthest(output.render(a.g, a.picture, a.shot, a.marks, 1.0)?.pixels, clean) > 100
@@ -255,4 +255,43 @@ test "a moving shape snaps to another one, and arrow keys move it by a pixel in 
             assert a.marks.len() == 3 && a.selected == .Some(2)
         }
     }
+}
+
+@tag("windows")
+test "a hole moves, turns and grows with its shape, and leaves what is under it alone" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { win.Backend, Upload } {
+            let _ = com.Call.ro_init(0)
+            let a = editor()?
+            let under = marks.Mark.Stroke { points: [geo.Point { x: 220, y: 130 }, geo.Point { x: 480, y: 130 }], color: 0x00ff00, highlight: false, width: 9.0 }
+            let box = marks.Mark.Box { rect: geo.Rect { x: 250, y: 150, w: 100, h: 80 }, color: 0xff0000, width: 6.0, angle: 0.0 }
+            a.marks = [under.clone(), box]
+            a.tool = .Some(.Eraser)
+            a.erases_pixels = true
+            a.thickness = 4
+            drag(mut a, 300, 152, 300, 152)?
+            assert a.marks.len() == 3 && a.history.len() == 1
+
+            a.tool = .None
+            a.thickness = 3
+            drag(mut a, 252, 200, 272, 178)?
+            let pixels = output.render(a.g, a.picture, a.bounds, a.marks, 1.0)?.pixels
+            assert is_red(pixels, 900, 280, 131) && !is_red(pixels, 900, 320, 131) && is_red(pixels, 900, 350, 131)
+            assert pixels[(130 * 900 + 320) * 4 + 1] == 255 && pixels[(130 * 900 + 320) * 4 + 2] == 0
+            act(mut a, .Undo)?
+            assert output.render(a.g, a.picture, a.bounds, a.marks, 1.0)?.pixels[(152 * 900 + 280) * 4 + 2] == 255
+            assert !is_red(output.render(a.g, a.picture, a.bounds, a.marks, 1.0)?.pixels, 900, 300, 152)
+
+            a.selected = .Some(1)
+            tap(mut a, 0x44, settings.CTRL)?
+            assert a.marks.len() == 5 && a.selected == .Some(3)
+            tap(mut a, 46, 0)?
+            assert a.marks.len() == 3
+        }
+    }
+}
+
+priv fn is_red(pixels: Vec<u8>, w: i32, x: i32, y: i32) -> bool {
+    let at = ((y * w + x) * 4).to_u64()
+    pixels[at] == 0 && pixels[at + 1] == 0 && pixels[at + 2] == 255
 }

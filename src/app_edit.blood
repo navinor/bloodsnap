@@ -11,7 +11,19 @@ priv fn push_snapshot(mut a: App, move was: marks.Snapshot) {
     a.future = []
 }
 
-priv fn without(list: Vec<marks.Mark>, index: u64) -> Vec<marks.Mark> { [list[i].clone() for i in 0..list.len() if i != index] }
+priv fn without(list: Vec<marks.Mark>, index: u64) -> Vec<marks.Mark> {
+    let end = marks.end_of(list, index)
+    [list[i].clone() for i in 0..list.len() if i < index || i >= end]
+}
+
+/// A mark and its holes.
+priv fn group_at(list: Vec<marks.Mark>, index: u64) -> Vec<marks.Mark> { [list[i].clone() for i in index..marks.end_of(list, index)] }
+
+/// Changes the mark at `index` to `to`. `was` is the mark and its holes before the change.
+priv fn put(mut a: App, index: u64, was: Vec<marks.Mark>, to: marks.Mark) {
+    a.marks[index] = to.clone()
+    for k in 1..was.len() { a.marks[index + k] = marks.carry(was[k], was[0], to) }
+}
 
 priv fn snapshot(a: App) -> marks.Snapshot { marks.Snapshot { marks: a.marks.clone(), shot: a.shot } }
 
@@ -42,7 +54,7 @@ priv fn let_go(mut a: App) {
     a.selected = .None
     a.hover_mark = .None
     a.handle = .None
-    a.drag_mark = .None
+    a.dragged = []
     a.held = .None
     a.popover = .None
     a.size_sliding = false
@@ -79,24 +91,30 @@ priv fn wipe(mut a: App, from: geo.Point, to: geo.Point) {
     for i in 0..=steps {
         let p = geo.Point { x: from.x + (to.x - from.x) * i / steps, y: from.y + (to.y - from.y) * i / steps }
         if !a.shot.contains(a.fit.to_source(p)) { continue }
-        let kept = [m.clone() for m in a.marks if !marks.is_touched(m, a.fit.to_source_point(draw.center(p)), reach, unit(a))]
+        let at = a.fit.to_source_point(draw.center(p))
+        let kept: Vec<marks.Mark> = []
+        let keeps = true
+        for k in 0..a.marks.len() {
+            if !(a.marks[k] is .Erase { .. }) { keeps = !marks.is_touched(a.marks[k], at, reach, unit(a)) || marks.is_cut_away(a.marks, k, at, reach, unit(a)) }
+            if keeps { kept.push(a.marks[k].clone()) }
+        }
         if kept.len() != a.marks.len() { a.marks = kept }
     }
 }
 
-priv fn drag_selected(mut a: App, index: u64, was: marks.Mark, h: marks.Handle, from: geo.Point) {
+priv fn drag_selected(mut a: App, index: u64, was: Vec<marks.Mark>, h: marks.Handle, from: geo.Point) {
     let start = a.fit.to_source(from)
     let now = spot(a)
-    let moved = marks.drag_handle(was, h, start, now, a.bounds, is_shift(a))
+    let moved = marks.drag_handle(was[0], h, start, now, a.bounds, is_shift(a))
     a.guides = []
     if h != .Body || now == start {
-        a.marks[index] = moved
+        put(mut a, index, was, moved)
         return
     }
     let wide = (now.x - start.x).abs() >= (now.y - start.y).abs()
     let dx = if is_shift(a) && !wide { 0 } else { snap_by(mut a, index, moved, true) }
     let dy = if is_shift(a) && wide { 0 } else { snap_by(mut a, index, moved, false) }
-    a.marks[index] = marks.move_by(moved, dx, dy)
+    put(mut a, index, was, marks.move_by(moved, dx, dy))
 }
 
 /// How far to move along one axis, so that an edge or the middle meets the frame or another upright shape.
@@ -131,7 +149,8 @@ priv fn change_selected(mut a: App, to: marks.Mark) {
     let .Some(i) = a.selected else { return }
     if i >= a.marks.len() || marks.same_mark(a.marks[i], to) { return }
     if a.held.is_none() { push_snapshot(mut a, snapshot(a)) }
-    a.marks[i] = to.clone()
+    let was = group_at(if a.held is .Some(start) { start.marks } else { a.marks }, i)
+    put(mut a, i, was, to)
 }
 
 priv fn selected_mark(a: App) -> Option<marks.Mark> {
@@ -151,15 +170,17 @@ priv fn nudge(mut a: App, code: u32, shift: bool) {
         39 => marks.move_by(m, n, 0)
         _ => marks.move_by(m, 0, n)
     }
-    if a.selected is .Some(i) { a.marks[i] = to }
+    if a.selected is .Some(i) { put(mut a, i, group_at(a.marks, i), to) }
 }
 
 priv fn duplicate(mut a: App) {
     let .Some(m) = selected_mark(a) else { return }
     push_snapshot(mut a, snapshot(a))
     let n = ui.px(14, unit(a))
-    a.marks.push(marks.move_by(m, n, n))
-    a.selected = .Some(a.marks.len() - 1)
+    let to = marks.move_by(m, n, n)
+    let was = group_at(a.marks, a.selected ?? 0)
+    a.selected = .Some(a.marks.len())
+    for k in 0..was.len() { a.marks.push(if k == 0 { to.clone() } else { marks.carry(was[k], m, to) }) }
 }
 
 priv fn tool_of(code: u32) -> Option<ui.Action> {

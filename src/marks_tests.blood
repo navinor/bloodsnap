@@ -320,3 +320,22 @@ test "the eraser touches the painted line, not the inside of a shape or its empt
     assert touches(words, 125.0, 120.0) && touches(words, 159.0, 120.0) && !touches(words, 161.0, 120.0)
     assert touches(set_look(words, .Label), 175.0, 120.0)
 }
+
+test "a hole stays at its place on the mark" {
+    let hole = Mark.Erase { points: [pt(150, 100)], width: 10.0 }
+    let box = Mark.Box { rect: geo.Rect { x: 100, y: 100, w: 100, h: 50 }, color: 0, width: 4.0, angle: 0.0 }
+    let larger = Mark.Box { rect: geo.Rect { x: 200, y: 300, w: 200, h: 100 }, color: 0, width: 4.0, angle: 0.0 }
+    assert same_mark(carry(hole, box, larger), .Erase { points: [pt(301, 301)], width: 20.0 })
+    assert same_mark(carry(hole, box, box), hole)
+    let turned = Mark.Box { rect: geo.Rect { x: 100, y: 100, w: 100, h: 50 }, color: 0, width: 4.0, angle: 1.5707964 }
+    assert same_mark(carry(hole, box, turned), .Erase { points: [pt(174, 125)], width: 10.0 })
+    assert same_mark(carry(carry(hole, box, turned), turned, box), hole)
+
+    let line = Mark.Segment { from: pt(100, 100), to: pt(200, 100), color: 0, width: 4.0 }
+    let longer = Mark.Segment { from: pt(100, 100), to: pt(100, 300), color: 0, width: 4.0 }
+    assert same_mark(carry(hole, line, longer), .Erase { points: [pt(100, 200)], width: 10.0 })
+
+    let word = Mark.Text { at: pt(100, 80), text: "ab", color: 0, size: 20.0, angle: 0.0, w: 80, h: 30, look: .Plain }
+    let words = Mark.Text { at: pt(100, 80), text: "abcd", color: 0, size: 20.0, angle: 0.0, w: 160, h: 30, look: .Plain }
+    assert same_mark(carry(hole, word, words), hole)
+}

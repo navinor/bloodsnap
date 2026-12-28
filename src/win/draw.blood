@@ -16,6 +16,10 @@ pub struct Matrix { a: f32, b: f32, c: f32, d: f32, x: f32, y: f32 }
 @repr(C)
 pub struct Metrics { left: f32, top: f32, width: f32, trailing: f32, height: f32, layout_w: f32, layout_h: f32, depth: u32, lines: u32 }
 
+@derive(Copy)
+@repr(C)
+struct Layer { area: RectF, mask: u64 = 0, smooth: u32 = 0, turn: Matrix = Matrix { a: 1.0, b: 0.0, c: 0.0, d: 1.0, x: 0.0, y: 0.0 }, opacity: f32 = 1.0, brush: u64 = 0, options: u32 = 0 }
+
 @derive(Copy, Eq)
 pub enum Align { Left, Center, Caption }
 
@@ -29,7 +33,8 @@ pub extern service D2 {
     @indirect fn ellipse(f: u64, me: u64, e: EllipseF, brush: u64, w: f32, style: u64)
     @indirect fn fill_ellipse(f: u64, me: u64, e: EllipseF, brush: u64)
     @indirect fn geometry(f: u64, me: u64, g: u64, brush: u64, w: f32, style: u64)
-    @indirect fn picture_brush(f: u64, me: u64, b: u64, edges: u64, look: u64, mut out: u64) -> i32
+    @indirect fn push_layer(f: u64, me: u64, p: Layer, layer: u64)
+    @indirect fn blend(f: u64, me: u64, mode: u32)
     @indirect fn image(f: u64, me: u64, b: u64, to: RectF, opacity: f32, mode: u32, from: RectF)
     @indirect fn effect_image(f: u64, me: u64, image: u64, at: PointF, from: RectF, mode: u32, composite: u32)
     @indirect fn text(f: u64, me: u64, @ptr s: [u16], n: u32, format: u64, r: RectF, brush: u64, options: u32, measure: u32)
@@ -169,13 +174,15 @@ pub fn curve(g: gpu.Device, points: Vec<geo.Point>, w: f32, c: u32, a: f32) need
     D2.geometry(com.method(g.dc, 22), g.dc, path, ink(g, c, a), w, g.round)
 }
 
-pub fn reveal(g: gpu.Device, bitmap: u64, points: Vec<geo.Point>, w: f32) needs { Drawing } fails { os.Failed } {
-    let path = trace(g, points)?
-    defer com.release(path)
-    let brush: u64 = 0
-    com.ok(D2.picture_brush(com.method(g.dc, 7), g.dc, bitmap, 0, 0, mut brush), "picture brush")?
-    defer com.release(brush)
-    D2.geometry(com.method(g.dc, 22), g.dc, path, brush, w, g.round)
+pub fn begin_layer(g: gpu.Device, r: geo.Rect) needs { Drawing } { D2.push_layer(com.method(g.dc, 40), g.dc, Layer { area: rectf(r) }, 0) }
+
+pub fn end_layer(g: gpu.Device) needs { Drawing } { com.Call.v0(com.method(g.dc, 41), g.dc) }
+
+/// With the copy blend, a transparent stroke replaces what is there.
+pub fn cut(g: gpu.Device, points: Vec<geo.Point>, w: f32) needs { Drawing } fails { os.Failed } {
+    D2.blend(com.method(g.dc, 78), g.dc, 1)
+    defer D2.blend(com.method(g.dc, 78), g.dc, 0)
+    curve(g, points, w, 0, 0.0)?
 }
 
 priv fn effect(g: gpu.Device, id: com.Guid) -> u64 needs { Drawing } fails { os.Failed } {

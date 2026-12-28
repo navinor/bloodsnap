@@ -365,3 +365,31 @@ test "a paused X11 recorder retains the last live picture and requests another o
         }
     }
 }
+
+@tag("linux")
+test "a hole in a shape shows exactly what is under the shape, also when the picture is scaled" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { Backend } {
+            let g = os.Gpu.open()?
+            let under = os.Gpu.texture(g, 80, 60)?
+            os.Gpu.begin(g, under)?
+            os.Draw.clear(g, 0x336699, 1.0)
+            os.Draw.fill(g, geo.Rect { x: 40, y: 0, w: 40, h: 60 }, 0x20c040, 1.0)
+            os.Gpu.end(g)?
+            let picture = os.Gpu.picture(g, under)?
+            let list: Vec<marks.Mark> = [
+                .Box { rect: geo.Rect { x: 10, y: 10, w: 60, h: 40 }, color: 0xff0000, width: 8.0, angle: 0.0 },
+                .Erase { points: [geo.Point { x: 30, y: 13 }, geo.Point { x: 50, y: 13 }], width: 16.0 },
+            ]
+            let spots: [(i32, i32); 6] = [(33, 13), (47, 13), (12, 13), (68, 13), (40, 46), (30, 30)]
+            for scale in [1i32, 2] {
+                let to = os.Gpu.texture(g, 80 * scale, 60 * scale)?
+                output.paint_scaled(g, to, picture, geo.Rect { x: 0, y: 0, w: 80, h: 60 }, 80 * scale, 60 * scale, list, 1.0)?
+                let pixels = os.Gpu.read(g, to, 80 * scale, 60 * scale)?
+                let seen = [pixels.slice(((y * 80 * scale + x) * scale * 4).to_u64(), ((y * 80 * scale + x) * scale * 4 + 3).to_u64()) for (x, y) in spots]
+                assert seen == [[0x99, 0x66, 0x33], [0x40, 0xc0, 0x20], [0, 0, 255], [0, 0, 255], [0, 0, 255], [0x99, 0x66, 0x33]]
+                os.Gpu.release(to)
+            }
+        }
+    }
+}

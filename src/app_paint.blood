@@ -223,10 +223,7 @@ priv fn paint_edit(a: App, keep_shot: bool) needs { Running } fails { os.Failed 
     os.Draw.place(g, a.fit.scale, a.fit.x, a.fit.y)
     if !keep_shot { os.Draw.image(g, a.picture, draw.rectf(r), draw.rectf(r), smooth) }
     os.Draw.clip(g, r)
-    for i in 0..a.marks.len() {
-        if a.editing == .Some(i) { if a.draft is .Some(m) { marks.draw_one(g, m, a.picture, u)? } } else { marks.draw_one(g, a.marks[i], a.picture, u)? }
-    }
-    if a.editing.is_none() { if a.draft is .Some(m) { marks.draw_one(g, m, a.picture, u)? } }
+    marks.draw_all(g, a.marks, a.draft, a.editing, a.picture, u)?
     let cursor: Option<geo.Rect> = .None
     if a.draft is .Some(m) { if m is .Text { .. } { cursor = .Some(paint_caret(a, m)?) } }
     if a.overlay is .Some(s) { os.Desktop.text_at(s, cursor) }

@@ -49,7 +49,9 @@ pub layer os.Draw.Linux: os.Draw needs { Memory, Painting } {
     fn ring(g: os.Device, p: draw.PointF, radius: f32, w: f32, c: u32, a: f32) { ring(pen(), p.x.to_f64(), p.y.to_f64(), radius.to_f64(), w.to_f64(), c, a) }
     fn line(g: os.Device, a: draw.PointF, b: draw.PointF, w: f32, c: u32, alpha: f32) { line(pen(), a.x.to_f64(), a.y.to_f64(), b.x.to_f64(), b.y.to_f64(), w.to_f64(), c, alpha) }
     fn curve(g: os.Device, points: Vec<geo.Point>, w: f32, c: u32, a: f32) { curve(pen(), points, w.to_f64(), c, a) }
-    fn reveal(g: os.Device, picture: u64, points: Vec<geo.Point>, w: f32) { paint_back(pen(), picture, points, w.to_f64()) }
+    fn begin_layer(g: os.Device, r: geo.Rect) { begin_layer(pen(), area_of(r)) }
+    fn cut(g: os.Device, points: Vec<geo.Point>, w: f32) { cut(pen(), points, w.to_f64()) }
+    fn end_layer(g: os.Device) { end_layer(pen()) }
     fn image(g: os.Device, picture: u64, to: draw.RectF, from: draw.RectF, smooth: bool) { draw_picture(pen(), picture, edges(to), edges(from), smooth) }
     fn blur(g: os.Device, picture: u64, r: geo.Rect, sigma: f32) fails { os.Failed } { blur(pen(), picture, r, sigma.to_f64())? }
     fn place(g: os.Device, scale: f32, x: f32, y: f32) { place(pen(), scale.to_f64(), x.to_f64(), y.to_f64()) }

@@ -121,7 +121,7 @@ Bloodsnap runs in the notification area (tray). Double-click the icon to capture
 
 - **Screenshots:** Drag a region, click a window, or choose full screen. Mark up with pen, highlighter, shapes (rectangle, oval, line, arrow), text, blur, and crop. With the pointer at the top of the tools, select a shape or a text to move, resize, or rotate it, or drag the border of the capture to move that. Saves to `Pictures\Screenshots`.
 - **Text:** `Enter` starts a new line, and `Esc` or a click elsewhere finishes. Select by dragging, with a double-click, or with `Shift` and the arrow keys, then type, copy, cut, or paste. Double-click a finished text to change it. The bar below it switches between plain, on a label, and outlined.
-- **Eraser:** It removes whole strokes and shapes, or only the pixels under it. **Size** sets how wide it is. The screenshot itself stays as it is.
+- **Eraser:** It removes whole strokes and shapes, or only the pixels under it. **Size** sets how wide it is. What you erase from a shape moves along with it. The screenshot itself stays as it is.
 - **Recordings:** Click **Record**, toggle speakers and microphone right below it, then pick a region, window, or screen. After a 3-second countdown, record and stop; then trim, crop, or draw on the clip and copy or save as MP4 or GIF. Saves to `Videos\Screen Recordings`.
 - **Admin windows on Windows:** Windows blocks unmodified `PrtSc` while an elevated window (like Task Manager) is focused. Use `Ctrl+PrtSc`, or pick **Restart as administrator** from the tray menu.
 

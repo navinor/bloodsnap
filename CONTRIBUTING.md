@@ -153,7 +153,8 @@ Works on the target of `Gpu.begin` or `Overlay.begin`. Sizes are in pixels befor
 | `ring(g, p, radius, w, c, a)` | A circle's outline, centered on the radius. |
 | `line(g, a, b, w, c, alpha)` | Round ends. |
 | `curve(g, points, w, c, a)` | One stroke with round ends and joins. Start at `points[0]`. For each next point, draw a quadratic curve to the midpoint, with the previous point as control. Finish with a line to the last point. Use `draw.center` for the pixel centers. Alpha must stay even where the stroke crosses itself. There can be a single point. |
-| `reveal(g, picture, points, w)` | The same stroke as `curve`, painted with the picture's own pixels, for the eraser. At scale 1, every pixel inside must be exact. |
+| `begin_layer(g, r)`, `end_layer(g)` | What is drawn between them goes on an empty layer inside `r`, which then lands on what was there before. |
+| `cut(g, points, w)` | The same stroke as `curve`, as a hole in the layer. What was there before the layer shows through it, with exact pixels. |
 | `image(g, picture, to, from, smooth)` | Draws `from` in the picture over `to`. `smooth` is linear filtering, otherwise nearest pixel. At the same size, every pixel must stay exact. `from` can reach past the picture, as with the magnifier at a screen edge. Draw nothing there, and don't stretch the rest. |
 | `blur(g, picture, r, sigma)` | A Gaussian blur of `r` in the picture, drawn on `r`. Repeat the edge pixels, so nothing from outside `r` leaks in and the edge stays hard. `r` is in picture pixels and can reach past the picture. Like all drawing, the result follows `place` and `clip`. |
 | `place(g, scale, x, y)` | Replaces the transform: scale first, then move by `x, y`. Shared code sets it back to `1, 0, 0` before `end`. |

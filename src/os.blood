@@ -118,8 +118,11 @@ pub service Draw {
     fn ring(g: Device, p: draw.PointF, radius: f32, w: f32, c: u32, a: f32)
     fn line(g: Device, a: draw.PointF, b: draw.PointF, w: f32, c: u32, alpha: f32)
     fn curve(g: Device, points: Vec<geo.Point>, w: f32, c: u32, a: f32) fails { Failed }
-    /// The same stroke as `curve`, painted with the picture's own pixels.
-    fn reveal(g: Device, picture: u64, points: Vec<geo.Point>, w: f32) fails { Failed }
+    /// What follows is drawn on its own, inside `r`, until `end_layer` puts it on what was there before.
+    fn begin_layer(g: Device, r: geo.Rect)
+    /// The same stroke as `curve`, as a hole in the layer.
+    fn cut(g: Device, points: Vec<geo.Point>, w: f32) fails { Failed }
+    fn end_layer(g: Device)
     fn image(g: Device, picture: u64, to: draw.RectF, from: draw.RectF, smooth: bool)
     fn blur(g: Device, picture: u64, r: geo.Rect, sigma: f32) fails { Failed }
     fn place(g: Device, scale: f32, x: f32, y: f32)

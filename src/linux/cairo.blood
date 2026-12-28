@@ -49,6 +49,8 @@ pub extern service Cairo {
     fn arc(c: u64, x: f64, y: f64, r: f64, from: f64, to: f64) = "cairo_arc"
     fn rectangle(c: u64, x: f64, y: f64, w: f64, h: f64) = "cairo_rectangle"
     fn clip(c: u64) = "cairo_clip"
+    fn push_group(c: u64) = "cairo_push_group"
+    fn pop_group(c: u64) = "cairo_pop_group_to_source"
     fn translate(c: u64, x: f64, y: f64) = "cairo_translate"
     fn rotate(c: u64, angle: f64) = "cairo_rotate"
     fn scale(c: u64, x: f64, y: f64) = "cairo_scale"
@@ -86,6 +88,7 @@ const ROUND: i32 = 1
 const REPLACE: i32 = 1
 const OVER: i32 = 2
 const PAD: i32 = 3
+const CUT: i32 = 8
 const NEAREST: i32 = 3
 const BILINEAR: i32 = 4
 const GOOD: i32 = 1
@@ -295,12 +298,21 @@ pub fn curve(c: u64, points: Vec<geo.Point>, w: f64, color: u32, a: f32) needs {
     trace(c, points, w)
 }
 
-pub fn paint_back(c: u64, picture: u64, points: Vec<geo.Point>, w: f64) needs { Cairo } {
-    Cairo.save(c)
-    Cairo.source(c, picture, 0.0, 0.0)
-    Cairo.extend(Cairo.pattern(c), PAD)
-    trace(c, points, w)
-    Cairo.restore(c)
+pub fn begin_layer(c: u64, r: Area) needs { Cairo } {
+    clip_to(c, r)
+    Cairo.push_group(c)
+}
+
+pub fn cut(c: u64, points: Vec<geo.Point>, w: f64) needs { Cairo } {
+    Cairo.operator(c, CUT)
+    curve(c, points, w, 0, 1.0)
+    Cairo.operator(c, OVER)
+}
+
+pub fn end_layer(c: u64) needs { Cairo } {
+    Cairo.pop_group(c)
+    Cairo.paint(c)
+    unclip(c)
 }
 
 priv fn trace(c: u64, points: Vec<geo.Point>, w: f64) needs { Cairo } {

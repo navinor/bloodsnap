@@ -8,7 +8,7 @@ pub enum Mark {
     Oval { rect: geo.Rect, color: u32, width: f32, angle: f32 }
     Text { at: geo.Point, text: str, color: u32, size: f32, angle: f32, w: i32, h: i32, look: TextLook }
     Blur { rect: geo.Rect }
-    /// Paints the picture back over what was drawn before it.
+    /// A hole in the last mark before it that is not a hole. It belongs to that mark and follows it.
     Erase { points: Vec<geo.Point>, width: f32 }
 }
 
@@ -230,7 +230,7 @@ pub fn draw_one(g: os.Device, m: Mark, picture: u64, unit: f32) needs { os.Draw 
             write(g, m, unit)?
         }
         .Blur(rect) => os.Draw.blur(g, picture, rect, 12.0 * unit)?,
-        .Erase { points, width } => os.Draw.reveal(g, picture, points, width * unit)?
+        .Erase { .. } => {}
     }
 }
 
@@ -411,6 +411,168 @@ pub fn hit_body(m: Mark, view_p: geo.Point, fit: geo.Fit, scale: f32, unit: f32)
     }
 }
 
+/// Draws all marks with their holes. `draft` is on top, takes the place of the mark at `editing`, or cuts what it touches.
+pub fn draw_all(g: os.Device, list: Vec<Mark>, draft: Option<Mark>, editing: Option<u64>, picture: u64, unit: f32) needs { os.Draw } fails { os.Failed } {
+    let i: u64 = 0
+    while i < list.len() {
+        let end = end_of(list, i)
+        let holes = [list[k].clone() for k in i + 1..end]
+        let m = list[i].clone()
+        if draft is .Some(d) {
+            if editing == .Some(i) {
+                holes = [carry(h, m, d) for h in holes]
+                m = d.clone()
+            } else if d is .Erase { .. } && overlaps(m, d, unit) { holes.push(d.clone()) }
+        }
+        draw_cut(g, m, holes, picture, unit)?
+        i = end
+    }
+    if draft is .Some(d) && editing.is_none() { draw_one(g, d, picture, unit)? }
+}
+
+priv fn draw_cut(g: os.Device, m: Mark, holes: Vec<Mark>, picture: u64, unit: f32) needs { os.Draw } fails { os.Failed } {
+    if holes.is_empty() {
+        draw_one(g, m, picture, unit)?
+        return
+    }
+    os.Draw.begin_layer(g, extent(m, unit))
+    let drawn = try {
+        draw_one(g, m, picture, unit)?
+        for h in holes { if h is .Erase { points, width } { os.Draw.cut(g, points, width * unit)? } }
+    }
+    os.Draw.end_layer(g)
+    os.pass(drawn)?
+}
+
+/// Where the mark at `index` and its holes end in the list.
+pub fn end_of(list: Vec<Mark>, index: u64) -> u64 {
+    let end = index + 1
+    while end < list.len() && (list[end] is .Erase { .. }) { end += 1 }
+    end
+}
+
+/// Everything a mark can paint on.
+priv fn extent(m: Mark, unit: f32) -> geo.Rect {
+    match m {
+        .Stroke { points, width, .. } | .Erase { points, width } => around(points, width * unit / 2.0)
+        .Segment { from, to, width, .. } => around([from, to], width * unit / 2.0)
+        .Arrow { from, to, width, .. } => around([from, to], width * unit * 4.0)
+        .Box { rect, width, angle, .. } | .Oval { rect, width, angle, .. } => around_turned(rect, angle, width * unit)
+        .Text { at, w, h, size, angle, .. } => around_turned(geo.Rect { x: at.x, y: at.y, w, h }, angle, size * unit * 0.6)
+        .Blur(rect) => rect
+    }
+}
+
+priv fn around(points: Vec<geo.Point>, reach: f32) -> geo.Rect {
+    let n = reach.ceil().to_i32() + 2
+    let r = draw.RectF { l: 1.0e9, t: 1.0e9, r: -1.0e9, b: -1.0e9 }
+    for q in points {
+        let p = draw.center(q)
+        r = draw.RectF { l: std.num.min(r.l, p.x), t: std.num.min(r.t, p.y), r: std.num.max(r.r, p.x), b: std.num.max(r.b, p.y) }
+    }
+    geo.Rect { x: r.l.to_i32() - n, y: r.t.to_i32() - n, w: (r.r - r.l).to_i32() + 2 * n, h: (r.b - r.t).to_i32() + 2 * n }
+}
+
+priv fn around_turned(r: geo.Rect, angle: f32, reach: f32) -> geo.Rect {
+    let c = geo.rect_center(r)
+    let e = draw.rectf(r)
+    around([to_point(geo.rotate_point(p, c, angle)) for p in [
+        draw.PointF { x: e.l, y: e.t }, draw.PointF { x: e.r, y: e.t }, draw.PointF { x: e.r, y: e.b }, draw.PointF { x: e.l, y: e.b },
+    ]], reach)
+}
+
+priv fn to_point(p: draw.PointF) -> geo.Point { geo.Point { x: p.x.floor().to_i32(), y: p.y.floor().to_i32() } }
+
+priv fn overlaps(m: Mark, hole: Mark, unit: f32) -> bool { !geo.intersect(extent(m, unit), extent(hole, unit)).is_empty() }
+
+/// The marks with `hole` in each one that it can reach, or nothing if it touches none.
+pub fn with_hole(list: Vec<Mark>, hole: Mark, unit: f32) -> Option<Vec<Mark>> {
+    let .Erase { points, width } = hole else { return .None }
+    let out: Vec<Mark> = []
+    let touched = false
+    let i: u64 = 0
+    while i < list.len() {
+        let end = end_of(list, i)
+        for k in i..end { out.push(list[k].clone()) }
+        if overlaps(list[i], hole, unit) {
+            out.push(hole.clone())
+            touched = touched || crosses(list[i], points, width * unit / 2.0 + 2.0, unit)
+        }
+        i = end
+    }
+    if touched { .Some(out) } else { .None }
+}
+
+priv fn crosses(m: Mark, points: Vec<geo.Point>, reach: f32, unit: f32) -> bool {
+    let from = draw.center(points[0])
+    for q in points {
+        let to = draw.center(q)
+        let steps = (std.num.max((to.x - from.x).abs(), (to.y - from.y).abs()) / 4.0).to_i32() + 1
+        for s in 1..=steps {
+            let t = s.to_f32() / steps.to_f32()
+            if is_touched(m, draw.PointF { x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t }, reach, unit) { return true }
+        }
+        from = to
+    }
+    false
+}
+
+/// Whether a hole takes away all that the mark at `index` paints within `reach` of `p`.
+pub fn is_cut_away(list: Vec<Mark>, index: u64, p: draw.PointF, reach: f32, unit: f32) -> bool {
+    for k in index + 1..end_of(list, index) {
+        if list[k] is .Erase { points, width } && is_near([draw.center(q) for q in points], p, width * unit / 2.0 - reach) { return true }
+    }
+    false
+}
+
+/// Moves, turns and stretches a hole the way its mark changed from `was` to `now`.
+pub fn carry(hole: Mark, was: Mark, now: Mark) -> Mark {
+    let .Erase { points, width } = hole else { return hole.clone() }
+    if ends_of(was) is .Some((a, b)) && ends_of(now) is .Some((c, d)) {
+        if a.x == c.x && a.y == c.y && b.x == d.x && b.y == d.y { return hole.clone() }
+        let (u, long) = direction(a, b)
+        let (v, new_long) = direction(c, d)
+        let out: Vec<geo.Point> = []
+        for q in points {
+            let p = draw.center(q)
+            let along = ((p.x - a.x) * u.x + (p.y - a.y) * u.y) * new_long / long
+            let across = (p.y - a.y) * u.x - (p.x - a.x) * u.y
+            out.push(to_point(draw.PointF { x: c.x + v.x * along - v.y * across, y: c.y + v.y * along + v.x * across }))
+        }
+        return .Erase { points: out, width }
+    }
+    let (.Some(r), .Some(to)) = (bounds(was), bounds(now)) else { return hole.clone() }
+    let turn = angle_of(now)
+    // A text keeps its holes on its letters when others are added.
+    let (sx, sy) = if was is .Text { size, .. } && now is .Text { size: new_size, .. } {
+        (new_size / size, new_size / size)
+    } else {
+        (to.w.to_f32() / std.num.max(r.w, 1).to_f32(), to.h.to_f32() / std.num.max(r.h, 1).to_f32())
+    }
+    if r.x == to.x && r.y == to.y && sx == 1.0 && sy == 1.0 && turn == angle_of(was) && (turn == 0.0 || r == to) { return hole.clone() }
+    let out: Vec<geo.Point> = []
+    for q in points {
+        let p = geo.rotate_point(draw.center(q), geo.rect_center(r), -angle_of(was))
+        let placed = draw.PointF { x: to.x.to_f32() + (p.x - r.x.to_f32()) * sx, y: to.y.to_f32() + (p.y - r.y.to_f32()) * sy }
+        out.push(to_point(geo.rotate_point(placed, geo.rect_center(to), turn)))
+    }
+    .Erase { points: out, width: width * (sx * sy).sqrt() }
+}
+
+priv fn ends_of(m: Mark) -> Option<(draw.PointF, draw.PointF)> {
+    match m {
+        .Segment { from, to, .. } | .Arrow { from, to, .. } => .Some((draw.center(from), draw.center(to)))
+        _ => .None
+    }
+}
+
+priv fn direction(a: draw.PointF, b: draw.PointF) -> (draw.PointF, f32) {
+    let dx = b.x - a.x
+    let dy = b.y - a.y
+    let long = std.num.max((dx * dx + dy * dy).sqrt(), 1.0)
+    (draw.PointF { x: dx / long, y: dy / long }, long)
+}
+
 /// Whether a round eraser at `p`, `reach` wide to each side, touches what `m` paints. All in the picture's pixels.
 pub fn is_touched(m: Mark, p: draw.PointF, reach: f32, unit: f32) -> bool {
     match m {
@@ -468,7 +630,7 @@ pub fn hit_list(list: Vec<Mark>, view_p: geo.Point, fit: geo.Fit, scale: f32, un
     let i = list.len()
     while i > 0 {
         i -= 1
-        if hit_body(list[i], view_p, fit, scale, unit) { return .Some(i) }
+        if hit_body(list[i], view_p, fit, scale, unit) && !is_cut_away(list, i, to_source_f(view_p, fit), 0.0, unit) { return .Some(i) }
     }
     .None
 }

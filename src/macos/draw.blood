@@ -43,6 +43,7 @@ pub extern service Kit {
 struct Extent { w: f64, ascent: f64, descent: f64 }
 
 const REPLACE: i32 = 17
+const CUT: i32 = 23
 const ROUND: i32 = 1
 
 pub fn accent() -> u32 needs { Painting } {
@@ -240,22 +241,26 @@ pub layer os.Draw.MacOs: os.Draw needs { Painting } {
         Graphics.stroke_path(to)
     }
 
-    fn reveal(g: os.Device, picture: u64, points: Vec<geo.Point>, w: f32) fails { os.Failed } {
+    fn begin_layer(g: os.Device, r: geo.Rect) {
+        let c = target(g).context
+        Graphics.save(c)
+        Graphics.clip(c, frame(r))
+        Graphics.begin_layer(c, 0)
+    }
+
+    fn cut(g: os.Device, points: Vec<geo.Point>, w: f32) fails { os.Failed } {
         let to = pen(g, 0, 1.0, w)
         Graphics.save(to)
-        if points.len() == 1 {
-            Graphics.add_ellipse(to, circle(draw.center(points[0]), w / 2.0))
-        } else {
-            trace(to, points)
-            Graphics.stroke_outline(to)
-        }
-        Graphics.clip_path(to)
-        let _ = Graphics.lock(picture, READ_ONLY)
-        let whole = borrow_image(g, picture)
-        upright(to, whole, frame(geo.Rect { x: 0, y: 0, w: Graphics.width(picture).to_i32(), h: Graphics.height(picture).to_i32() }))
-        release(whole)
-        let _ = Graphics.unlock(picture, READ_ONLY)
+        Graphics.blend(to, CUT)
+        trace(to, points)
+        Graphics.stroke_path(to)
         Graphics.restore(to)
+    }
+
+    fn end_layer(g: os.Device) {
+        let c = target(g).context
+        Graphics.end_layer(c)
+        Graphics.restore(c)
     }
 
     fn image(g: os.Device, picture: u64, to: draw.RectF, from: draw.RectF, smooth: bool) {

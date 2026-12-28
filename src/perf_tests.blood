@@ -36,7 +36,9 @@ priv layer os.Draw.PerfCount: os.Draw needs { PerfCount } {
     fn ring(g: os.Device, p: draw.PointF, radius: f32, w: f32, c: u32, a: f32) { }
     fn line(g: os.Device, a: draw.PointF, b: draw.PointF, w: f32, c: u32, alpha: f32) { }
     fn curve(g: os.Device, points: Vec<geo.Point>, w: f32, c: u32, a: f32) fails { os.Failed } { }
-    fn reveal(g: os.Device, picture: u64, points: Vec<geo.Point>, w: f32) fails { os.Failed } { }
+    fn begin_layer(g: os.Device, r: geo.Rect) { }
+    fn cut(g: os.Device, points: Vec<geo.Point>, w: f32) fails { os.Failed } { }
+    fn end_layer(g: os.Device) { }
     fn image(g: os.Device, picture: u64, to: draw.RectF, from: draw.RectF, smooth: bool) { PerfCount.add_image() }
     fn blur(g: os.Device, picture: u64, r: geo.Rect, sigma: f32) fails { os.Failed } { }
     fn place(g: os.Device, scale: f32, x: f32, y: f32) { }

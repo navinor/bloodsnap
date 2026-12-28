@@ -20,7 +20,7 @@ priv fn paint_marks(g: os.Device, picture: u64, shot: geo.Rect, out_w: i32, out_
     let smooth = out_w != shot.w || out_h != shot.h
     os.Draw.place(g, sx, -shot.x.to_f32() * sx, -shot.y.to_f32() * sx)
     os.Draw.image(g, picture, draw.rectf(shot), draw.rectf(shot), smooth)
-    for m in list { marks.draw_one(g, m, picture, unit)? }
+    marks.draw_all(g, list, .None, .None, picture, unit)?
 }
 
 pub fn render(g: os.Device, picture: u64, shot: geo.Rect, list: Vec<marks.Mark>, unit: f32) -> Image needs { os.Gpu, os.Draw } fails { os.Failed } {

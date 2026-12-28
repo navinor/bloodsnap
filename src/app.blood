@@ -44,7 +44,8 @@ pub struct App {
     marks: Vec<marks.Mark> = []
     selected: Option<u64> = .None
     handle: Option<marks.Handle> = .None
-    drag_mark: Option<marks.Mark> = .None
+    /// The selected mark and its holes before a drag.
+    dragged: Vec<marks.Mark> = []
     draft: Option<marks.Mark> = .None
     history: Vec<marks.Snapshot> = []
     future: Vec<marks.Snapshot> = []
@@ -319,11 +320,8 @@ priv fn is_drag(a: App, from: geo.Point) -> bool {
 }
 
 priv fn cancel_drag(mut a: App) {
-    if a.drag_mark.take() is .Some(before) {
-        if a.selected is .Some(idx) && idx < a.marks.len() {
-            a.marks[idx] = before
-        }
-    }
+    let was = std.mem.replace(mut a.dragged, [])
+    if !was.is_empty() && a.selected is .Some(idx) && idx < a.marks.len() { put(mut a, idx, was, was[0]) }
     if a.grip.take().is_some() {
         a.shot = a.before
         a.down = .None
@@ -382,8 +380,8 @@ pub fn pointer_move(mut a: App, p: geo.Point) needs { Running } {
                 layout(mut a)
             } else if a.held.is_some() {
                 wipe(mut a, last, p)
-            } else if a.handle is .Some(h) && a.selected is .Some(idx) && a.drag_mark is .Some(orig) && idx < a.marks.len() {
-                drag_selected(mut a, idx, orig, h, from)
+            } else if a.handle is .Some(h) && a.selected is .Some(idx) && !a.dragged.is_empty() && idx < a.marks.len() {
+                drag_selected(mut a, idx, a.dragged.clone(), h, from)
             } else {
                 let held = std.mem.replace(mut a.draft, .None)
                 if held is .Some(m) { a.draft = .Some(marks.stretch(m.clone(), a.fit.to_source(from), spot(a), is_shift(a), a.bounds)) }
@@ -547,7 +545,7 @@ priv fn press_down(mut a: App) needs { Running } {
     if a.selected is .Some(idx) && idx < a.marks.len() {
         if marks.hit_handle(a.marks[idx], a.pointer, a.fit, a.area, a.scale) is .Some(h) {
             a.handle = .Some(h)
-            a.drag_mark = .Some(a.marks[idx].clone())
+            a.dragged = group_at(a.marks, idx)
             a.down = .Some(a.pointer)
             return
         }
@@ -558,7 +556,7 @@ priv fn press_down(mut a: App) needs { Running } {
                 return
             }
             a.handle = .Some(.Body)
-            a.drag_mark = .Some(a.marks[idx].clone())
+            a.dragged = group_at(a.marks, idx)
             a.down = .Some(a.pointer)
             return
         }
@@ -569,7 +567,7 @@ priv fn press_down(mut a: App) needs { Running } {
             a.selected = .Some(idx)
             if marks.thickness_of(a.marks[idx]) is .Some(t) { a.thickness = t }
             a.handle = .Some(.Body)
-            a.drag_mark = .Some(a.marks[idx].clone())
+            a.dragged = group_at(a.marks, idx)
             a.down = .Some(a.pointer)
             return
         }
@@ -610,8 +608,6 @@ priv fn press_down(mut a: App) needs { Running } {
             wipe(mut a, a.pointer, a.pointer)
             return
         }
-        // With nothing to erase, a video can still be cropped without encoding every frame again.
-        if !(a.marks.any { m => !(m is .Erase { .. }) }) { return }
     }
     if a.tool is .Some(t) { a.draft = marks.start(t, spot(a), a.ink, a.thickness, a.text_look) }
 }
@@ -665,19 +661,19 @@ priv fn let_up(mut a: App) needs { Running } fails { os.Failed } {
     }
     a.down = .None
     if a.handle.is_some() {
-        let orig = a.drag_mark.take()
+        let was = std.mem.replace(mut a.dragged, [])
         let h = a.handle.take()
-        if a.selected is .Some(idx) && idx < a.marks.len() && orig is .Some(before) {
+        if a.selected is .Some(idx) && idx < a.marks.len() && !was.is_empty() {
             if h is .Some(.Grip(g_dir)) && (a.marks[idx] is .Text { .. }) {
                 match try marks.remeasure_keep_anchor(a.g, a.marks[idx].clone(), g_dir, unit(a)) {
-                    .Ok(measured) => a.marks[idx] = measured
+                    .Ok(measured) => put(mut a, idx, was, measured)
                     .Err(_) => {}
                 }
                 if marks.thickness_of(a.marks[idx]) is .Some(t) { a.thickness = t }
             }
-            if !marks.same_mark(before, a.marks[idx]) {
+            if !marks.same_mark(was[0], a.marks[idx]) {
                 let prev_marks = a.marks.clone()
-                prev_marks[idx] = before
+                for k in 0..was.len() { prev_marks[idx + k] = was[k].clone() }
                 push_snapshot(mut a, marks.Snapshot { marks: prev_marks, shot: a.shot })
             }
         }
@@ -769,6 +765,13 @@ priv fn finish_draft(mut a: App) needs { Running } {
         return
     }
     if marks.is_blank(made) { return }
+    if made is .Erase { .. } {
+        if marks.with_hole(a.marks, made, unit(a)) is .Some(list) {
+            push_snapshot(mut a, snapshot(a))
+            a.marks = list
+        }
+        return
+    }
     push_snapshot(mut a, snapshot(a))
     let selects = marks.is_vector(made)
     a.marks.push(made)
