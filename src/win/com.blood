@@ -43,6 +43,11 @@ pub fn query(me: u64, id: Guid, what: str) -> u64 needs { Windows } fails { os.F
     out
 }
 
+pub fn retain(me: u64) -> u64 needs { Windows } {
+    let _ = Call.r0(method(me, 1), me)
+    me
+}
+
 pub fn release(me: u64) needs { Windows } {
     if me != 0 { let _ = Call.r0(method(me, 2), me) }
 }

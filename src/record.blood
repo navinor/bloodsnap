@@ -76,7 +76,7 @@ pub fn start(g: os.Device, source: os.Source, wanted: geo.Rect, path: str, prefs
 }
 
 priv fn update_picture(mut r: Recorder, g: os.Device) needs { Recording } fails { os.Failed } {
-    if os.Screen.newest(r.session, g, r.area)? is .Some(tex) {
+    if os.Screen.newest(r.session, g, r.area, r.latest)? is .Some(tex) {
         os.Gpu.release(r.latest)
         r.latest = tex
     }

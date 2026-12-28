@@ -85,7 +85,7 @@ priv layer os.Screen.PerfCount: os.Screen needs { PerfCount } {
     fn is_open(handle: u64) -> bool { true }
     fn start(g: os.Device, source: os.Source, hdr: bool) -> os.Session fails { os.Failed } { os.Session { x11: true, w: 100, h: 100 } }
     fn pace(s: os.Session, fps: i64) { }
-    fn newest(s: os.Session, g: os.Device, area: geo.Rect) -> Option<u64> fails { os.Failed } {
+    fn newest(s: os.Session, g: os.Device, area: geo.Rect, last: u64) -> Option<u64> fails { os.Failed } {
         PerfCount.add_snapshot()
         .None
     }

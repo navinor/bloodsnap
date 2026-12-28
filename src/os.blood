@@ -162,7 +162,8 @@ pub service Screen {
     fn is_open(handle: u64) -> bool
     fn start(g: Device, source: Source, hdr: bool) -> Session fails { Failed }
     fn pace(s: Session, fps: i64)
-    fn newest(s: Session, g: Device, area: geo.Rect) -> Option<u64> fails { Failed }
+    /// `last` is the picture from the call before, or 0. A system can draw into it again, and then hands it out once more.
+    fn newest(s: Session, g: Device, area: geo.Rect, last: u64) -> Option<u64> fails { Failed }
     /// Whether the system ended the capture, so no new picture will come.
     fn has_ended(s: Session) -> bool { false }
     fn stop(s: Session)

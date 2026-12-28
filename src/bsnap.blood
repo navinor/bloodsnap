@@ -350,7 +350,7 @@ priv fn window_picture(g: os.Device, source: os.Source) -> output.Image needs { 
     let whole = geo.Rect { x: 0, y: 0, w: session.w, h: session.h }
     let started = os.Clock.now()
     while os.Clock.now() - started < PATIENCE {
-        if os.Screen.newest(session, g, whole)? is .Some(texture) {
+        if os.Screen.newest(session, g, whole, 0)? is .Some(texture) {
             defer os.Gpu.release(texture)
             return output.Image { pixels: os.Gpu.read(g, texture, whole.w, whole.h)?, w: whole.w, h: whole.h }
         }

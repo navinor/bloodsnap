@@ -110,7 +110,7 @@ pub layer os.Screen.Windows: os.Screen needs { capture.Capturing } {
         os.Session { win: s, w, h, hdr }
     }
     fn pace(s: os.Session, fps: i64) { s.win.pace(fps) }
-    fn newest(s: os.Session, g: os.Device, area: geo.Rect) -> Option<u64> fails { os.Failed } { s.win.newest(g.win, area)? }
+    fn newest(s: os.Session, g: os.Device, area: geo.Rect, last: u64) -> Option<u64> fails { os.Failed } { s.win.newest(g.win, area, last)? }
     fn has_ended(s: os.Session) -> bool { s.win.has_ended() }
     fn stop(s: os.Session) { s.win.close() }
 }

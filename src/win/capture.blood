@@ -109,7 +109,7 @@ priv fn newest_frame(s: Session) -> u64 needs { Capturing } fails { os.Failed } 
     frame
 }
 
-pub fn Session.newest(s: Session, g: gpu.Device, area: geo.Rect) -> Option<u64> needs { Capturing } fails { os.Failed } {
+pub fn Session.newest(s: Session, g: gpu.Device, area: geo.Rect, last: u64) -> Option<u64> needs { Capturing } fails { os.Failed } {
     let frame = newest_frame(s)?
     if frame == 0 { return .None }
     defer com.release(frame)
@@ -125,7 +125,7 @@ pub fn Session.newest(s: Session, g: gpu.Device, area: geo.Rect) -> Option<u64> 
     com.ok(com.Call.o0(com.method(frame, 8), frame, mut size), "capture size")?
     let content = geo.Rect { x: 0, y: 0, w: (size & 0xffff_ffff).to_i32(), h: (size >> 32).to_i32() }
     let seen = geo.intersect(area, content)
-    let out = if s.hdr { gpu.texture_hdr(g, area.w, area.h)? } else { gpu.texture(g, area.w, area.h)? }
+    let out = if last != 0 { com.retain(last) } else if s.hdr { gpu.texture_hdr(g, area.w, area.h)? } else { gpu.texture(g, area.w, area.h)? }
     errdefer com.release(out)
     if seen != area {
         if s.hdr { gpu.blacken_hdr(g, out)? } else { gpu.blacken(g, out)? }
@@ -151,7 +151,7 @@ pub fn still_hdr(g: gpu.Device, monitor: u64, hdr: bool) -> Still needs { Captur
     let area = geo.Rect { x: 0, y: 0, w: s.w, h: s.h }
     let started = win.now()
     while win.now() - started < 20_000_000 {
-        if s.newest(g, area)? is .Some(texture) { return Still { texture, area, hdr: s.hdr } }
+        if s.newest(g, area, 0)? is .Some(texture) { return Still { texture, area, hdr: s.hdr } }
         win.Api.sleep(1)
     }
     fail os.Failed { what: "screen capture timed out", code: 0 }
