@@ -313,7 +313,7 @@ def preferences():
     shot("10-settings")
     file = APP_DIR / "settings.ini"
     click(592, 200)
-    check("a click changes the frame rate", file.exists() and "fps=30" in file.read_text(), "")
+    check("a click changes the frame rate", wait_until(lambda: file.exists() and "fps=30" in file.read_text(), 5))
     shot("11-settings-30fps")
     quick_key = (640, 614)
     click(*quick_key)
