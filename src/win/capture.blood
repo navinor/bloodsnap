@@ -1,16 +1,13 @@
 namespace capture
 
-@derive(Copy)
 pub struct Session { monitor: u64 = 0, display: [u16; 32] = [0; 32], item: u64 = 0, pool: u64 = 0, session: u64 = 0, w: i32 = 0, h: i32 = 0, hdr: bool = false }
 
 @derive(Copy)
 pub struct Still { texture: u64, area: geo.Rect, hdr: bool = false }
 
-@derive(Copy)
 @repr(C)
 struct OutputDesc { name: [u16; 32], area: win.Bounds, attached: i32, rotation: u32, monitor: u64 }
 
-@derive(Copy)
 @repr(C)
 struct OutputDesc1 { basic: OutputDesc, bits: u32 = 0, color_space: u32 = 0, primaries: [f32; 8], luminance: [f32; 3] }
 

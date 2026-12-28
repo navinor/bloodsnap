@@ -106,7 +106,8 @@ pub layer os.Screen.Windows: os.Screen needs { capture.Capturing } {
     fn is_open(handle: u64) -> bool { Api.is_window(handle) != 0 }
     fn start(g: os.Device, source: os.Source, hdr: bool) -> os.Session fails { os.Failed } {
         let s = capture.open_hdr(g.win, source, true, hdr && capture.is_hdr_screen(source))?
-        os.Session { win: s, w: s.w, h: s.h, hdr: s.hdr }
+        let (w, h, hdr) = (s.w, s.h, s.hdr)
+        os.Session { win: s, w, h, hdr }
     }
     fn pace(s: os.Session, fps: i64) { s.win.pace(fps) }
     fn newest(s: os.Session, g: os.Device, area: geo.Rect) -> Option<u64> fails { os.Failed } { s.win.newest(g.win, area)? }
@@ -117,7 +118,8 @@ pub layer os.Screen.Windows: os.Screen needs { capture.Capturing } {
 pub layer os.Video.Windows: os.Video needs { video.Media } {
     fn create(g: os.Device, path: str, w: i32, h: i32, prefs: settings.Values) -> os.Writer fails { os.Failed } {
         let made = video.create_configured(g.win, path, w, h, prefs)?
-        os.Writer { win: made, fps: made.fps }
+        let fps = made.fps
+        os.Writer { win: made, fps }
     }
     fn write_frame(w: os.Writer, g: os.Device, texture: u64, n: i64) fails { os.Failed } { w.win.frame(g.win, texture, n)? }
     fn write_sound(w: os.Writer, samples: Vec<i16>, at: i64) fails { os.Failed } { w.win.sound(samples, at)? }
@@ -125,7 +127,8 @@ pub layer os.Video.Windows: os.Video needs { video.Media } {
     fn abandon(w: os.Writer) { w.win.abandon() }
     fn open(g: os.Device, path: str) -> os.Reader fails { os.Failed } {
         let r = video.read(g.win, path)?
-        os.Reader { win: r, w: r.w, h: r.h, length: r.length, fps: r.fps }
+        let (w, h, length, fps) = (r.w, r.h, r.length, r.fps)
+        os.Reader { win: r, w, h, length, fps }
     }
     fn seek(r: os.Reader, time: i64) fails { os.Failed } { r.win.seek(time)? }
     fn next_frame(r: os.Reader) -> Option<video.Frame> fails { os.Failed } { r.win.frame()? }

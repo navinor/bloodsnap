@@ -311,7 +311,6 @@ test "Ctrl+S during a crop drag keeps the original area through MP4 rendering" {
             assert join_process(start_process(args, false, false, false)?)
             let g = os.Gpu.open()?
             let player = os.Playback.open(g, path, 320, 240, 60)?
-            defer os.Playback.close(player)
             let bounds = geo.Rect { x: 0, y: 0, w: 320, h: 240 }
             let before = geo.Rect { x: 11, y: 13, w: 280, h: 128 }
             let shot = geo.Rect { w: 160, ..before }
@@ -324,6 +323,7 @@ test "Ctrl+S during a crop drag keeps the original area through MP4 rendering" {
             app.pointer_up(mut a)?
             assert a.shot.w == 300 && a.marks.is_empty() && a.history.is_empty()
             let .Some(edit) = a.clip.take() else { assert false; return }
+            defer os.Playback.close(edit.player)
             assert edit.job.is_some()
             while !edit.export_step(g, 1.0)? {}
             let r = os.Video.open(g, a.out)?

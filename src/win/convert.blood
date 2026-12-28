@@ -19,7 +19,6 @@ pub struct InputView { fourcc: u32 = 0, dimension: u32 = 1, mip: u32 = 0, slice:
 @repr(C)
 pub struct OutputView { dimension: u32 = 1, mip: u32 = 0, first: u32 = 0, count: u32 = 0 }
 
-@derive(Copy)
 @repr(C)
 pub struct Stream {
     enable: i32 = 1

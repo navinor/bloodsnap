@@ -213,7 +213,7 @@ pub layer os.Video.Linux: os.Video needs { Memory, Processes, Painting, std.sys.
     fn abandon(w: os.Writer) { drop_encoder(w.linux) }
     fn open(g: os.Device, path: str) -> os.Reader fails { os.Failed } { start_decoder(path)? }
     fn narrow(r: os.Reader, area: geo.Rect, w: i32, h: i32, every: i64) -> os.Reader {
-        os.Reader { w, h, linux_part: Part { area, every }, ..r }
+        os.Reader { linux: r.linux, linux_part: Part { area, every }, w, h, length: r.length, fps: r.fps }
     }
     fn cut(r: os.Reader, to: str, area: geo.Rect, first: i64, count: i64, prefs: settings.Values) -> Option<u64> fails { os.Failed } {
         .Some(start_cut(r, to, area, first, count, prefs)?)

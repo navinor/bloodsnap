@@ -14,7 +14,7 @@ pub extern service Displays {
 
 pub bundle Placing = { Base, Displays }
 
-@derive(Copy, Show)
+@derive(Show)
 pub struct Display { id: u32, x: f64, y: f64, w: f64, h: f64, scale: f64, area: geo.Rect, rate: f64 }
 
 // Stands in for a display when there is none. No screen has the id 0, so capturing it fails.

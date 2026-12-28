@@ -3,7 +3,7 @@ namespace app
 @derive(Copy, Eq)
 pub enum Mode { Idle, Pick, Edit, Countdown, Record, Trim, Settings }
 
-@derive(Copy, Eq)
+@derive(Eq)
 pub struct RecordRequest {
     monitor: u64
     screen: geo.Rect
@@ -123,15 +123,15 @@ pub fn open(mut a: App) needs { Running } fails { os.Failed } {
     a.bounds = still.area
     a.picture = os.Gpu.picture(a.g, a.still)?
     let s = os.Overlay.open(a.g, a.screen, false)?
+    a.scale = os.Overlay.scale(s)
     a.overlay = .Some(s)
     a.seen = []
-    a.scale = os.Overlay.scale(s)
     a.pointer = geo.Point { x: p.x - a.screen.x, y: p.y - a.screen.y }
     a.mode = .Pick
     a.opened = os.Clock.now()
     layout(mut a)
     paint(mut a)?
-    os.Overlay.show(s)
+    if a.overlay is .Some(s) { os.Overlay.show(s) }
 }
 
 pub fn close(mut a: App) needs { Running } {

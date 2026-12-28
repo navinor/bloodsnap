@@ -19,21 +19,21 @@ pub fn start_recording(mut a: App, source: os.Source, wanted: geo.Rect) needs { 
     a.mode = .Countdown
     let edge = ui.px(3, a.scale)
     let around = geo.intersect(r.inset(-edge), a.area)
-    let border = os.Overlay.open(a.g, around.offset(a.screen.x, a.screen.y), true)?
-    a.border = .Some(border)
+    a.border = .Some(os.Overlay.open(a.g, around.offset(a.screen.x, a.screen.y), true)?)
     let bar = ui.row(record_buttons(a), a.scale)
     let at = geo.place_bottom(bar.rect.w, bar.rect.h, r, a.area, ui.px(8, a.scale))
     let s = os.Overlay.open(a.g, at.offset(a.screen.x, a.screen.y).inset(-ui.px(8, a.scale)), false)?
-    a.overlay = .Some(s)
     a.seen = []
     if os.Screen.films_overlays() && !geo.intersect(s.area, r.offset(a.screen.x, a.screen.y)).is_empty() {
         os.Overlay.close(s)
         a.overlay = .None
+    } else {
+        a.overlay = .Some(s)
     }
     paint_border(a, COUNTDOWN_SECONDS)?
     layout(mut a)
     paint(mut a)?
-    os.Overlay.show_quietly(border)
+    if a.border is .Some(b) { os.Overlay.show_quietly(b) }
     if a.overlay is .Some(w) { os.Overlay.show_quietly(w) }
     let shown = os.Clock.now()
     let path = output.temp_path("Recording", "mp4")?
