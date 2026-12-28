@@ -281,6 +281,16 @@ priv fn GifJob.close(j: GifJob) needs { Clipping } {
     os.Video.close(j.reader)
 }
 
+/// The pixels of the frame that `show` put into the texture, at the size of the GIF.
+priv fn GifJob.pixels(j: GifJob, g: os.Device) -> Vec<u8> needs { Clipping } fails { os.Failed } {
+    if j.list.is_empty() && j.size.w == j.crop.w && j.size.h == j.crop.h {
+        os.Gpu.copy(g, j.rendered, 0, 0, j.texture, j.crop)
+    } else {
+        output.paint_scaled(g, j.rendered, j.picture, j.crop, j.size.w, j.size.h, j.list, j.unit)?
+    }
+    os.Gpu.read(g, j.rendered, j.size.w, j.size.h)?
+}
+
 priv fn GifJob.emit(mut j: GifJob, delay: u16) {
     let pixels = std.mem.replace(mut j.pending_pixels, [])
     if j.writer.take() is .Some(w) {
@@ -323,9 +333,7 @@ priv fn GifJob.sample_step(mut j: GifJob, g: os.Device) -> bool needs { Clipping
     if picked is .Some(f) {
         defer os.Video.release_frame(f)
         os.Video.show(j.reader, f, g, j.texture)?
-        output.paint_scaled(g, j.rendered, j.picture, j.crop, j.size.w, j.size.h, j.list, j.unit)?
-        let pixels = os.Gpu.read(g, j.rendered, j.size.w, j.size.h)?
-        gif.sample(mut j.hist, pixels)
+        gif.sample(mut j.hist, j.pixels(g)?)
     } else {
         j.at_sample = j.samples
     }
@@ -363,8 +371,7 @@ pub fn GifJob.step(mut j: GifJob, g: os.Device) -> bool needs { Clipping } fails
             if turn.keep {
                 if turn.emit { j.emit(turn.delay) }
                 os.Video.show(j.reader, f, g, j.texture)?
-                output.paint_scaled(g, j.rendered, j.picture, j.crop, j.size.w, j.size.h, j.list, j.unit)?
-                j.pending_pixels = os.Gpu.read(g, j.rendered, j.size.w, j.size.h)?
+                j.pending_pixels = j.pixels(g)?
                 j.accepted += 1
             }
         }
