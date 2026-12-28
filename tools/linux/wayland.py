@@ -793,7 +793,7 @@ def screenshots(place=SCREEN):
     again("--screenshot")
     wait_until(lambda: overlay(place))
     drag(200, 80, 799, 479, monitor)
-    click(170, 80 + 152, monitor)
+    click(170, 80 + 185, monitor)
     click(400, 250, monitor)
     keys("H", 0.1)
     keys("i", 0.3)

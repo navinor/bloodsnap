@@ -38,9 +38,30 @@ pub struct App {
     before: geo.Rect = geo.Rect { x: 0, y: 0, w: 0, h: 0 }
     tool: Option<ui.Action> = .None
     ink: u32 = 0xff5140
-    palette: bool = false
+    popover: Option<ui.Action> = .None
+    shape_tool: ui.Action = .Box
+    thickness: i32 = 3
     marks: Vec<marks.Mark> = []
+    selected: Option<u64> = .None
+    handle: Option<marks.Handle> = .None
+    /// The selected mark and its holes before a drag.
+    dragged: Vec<marks.Mark> = []
     draft: Option<marks.Mark> = .None
+    history: Vec<marks.Snapshot> = []
+    future: Vec<marks.Snapshot> = []
+    size_sliding: bool = false
+    /// The marks before a drag that changes them as it goes.
+    held: Option<marks.Snapshot> = .None
+    moving_frame: bool = false
+    nudging: bool = false
+    guides: Vec<Guide> = []
+    hover_mark: Option<u64> = .None
+    erases_pixels: bool = false
+    text_look: marks.TextLook = .Plain
+    mods: u32 = 0
+    clicks: i32 = 0
+    clicked: geo.Point = geo.Point { x: -100, y: -100 }
+    clicked_at: i64 = 0
     high: u32 = 0
     hover: Option<ui.Action> = .None
     focus: Option<ui.Action> = .None
@@ -72,12 +93,20 @@ pub struct App {
     sliding: bool = false
     /// Where typed text goes, in bytes from the start of the text.
     caret: u64 = 0
+    /// The other end of the selected text. The same as `caret` if nothing is selected.
+    anchor: u64 = 0
+    selecting: bool = false
+    /// Which mark the draft replaces.
+    editing: Option<u64> = .None
+    edits: Vec<TextStep> = []
+    undone: Vec<TextStep> = []
+    typed_at: i64 = 0
     desktop_sets_keys: bool = false
 }
 
 pub bundle Running = { os.Backend, std.sys.Fs }
 
-const TOOLS: [ui.Action; 10] = [.Pen, .Highlighter, .Arrow, .Box, .Text, .Blur, .Crop, .Line, .Color, .Undo]
+const TOOLS: [ui.Action; 13] = [.Select, .Pen, .Highlighter, .Eraser, .Shapes, .Text, .Blur, .Crop, .Line, .Color, .Size, .Undo, .Redo]
 
 pub fn open(mut a: App) needs { Running } fails { os.Failed } {
     let p = os.Screen.pointer()
@@ -120,7 +149,8 @@ pub fn close(mut a: App) needs { Running } {
     drop_picture(mut a)
     let clipboard_file = a.clipboard_file.clone()
     a = App {
-        g: a.g, ink: a.ink, settings: a.settings, settings_path: a.settings_path.clone(), tray: a.tray,
+        g: a.g, ink: a.ink, shape_tool: a.shape_tool, thickness: a.thickness, erases_pixels: a.erases_pixels, text_look: a.text_look, settings: a.settings,
+        settings_path: a.settings_path.clone(), tray: a.tray,
         clipboard_file, clipboard_touched: a.clipboard_touched, desktop_sets_keys: a.desktop_sets_keys,
     }
 }
@@ -164,6 +194,8 @@ pub fn tick(mut a: App) -> u32 needs { Running } fails { os.Failed } {
 
 priv fn is_editing(a: App) -> bool { a.mode is .Edit | .Trim }
 
+priv fn is_shape(a: ui.Action) -> bool { a is .Box | .Oval | .Segment | .Arrow }
+
 priv fn unit(a: App) -> f32 { a.scale / a.fit.scale }
 
 priv fn spot(a: App) -> geo.Point { a.fit.to_source(a.pointer) }
@@ -189,6 +221,7 @@ pub fn layout(mut a: App) {
             a.panels.push(bottom.at(b.x, b.y))
             let shot = a.shot
             add_tools(mut a, shot, b)
+            add_looks(mut a)
         }
         .Countdown => {
             let m = ui.px(8, s)
@@ -206,6 +239,7 @@ pub fn layout(mut a: App) {
             let b = geo.Rect { x: (a.area.w - bottom.rect.w) / 2, y: view.bottom() + gap, ..bottom.rect }
             a.panels.push(bottom.at(b.x, b.y))
             add_tools(mut a, view, b)
+            add_looks(mut a)
         }
     }
     a.hover = ui.hit(a.panels, a.pointer)
@@ -225,20 +259,47 @@ priv fn add_sound(mut a: App) {
 
 priv fn add_tools(mut a: App, view: geo.Rect, bottom: geo.Rect) {
     let gap = ui.px(8, a.scale)
-    let tools = ui.column(TOOLS.to_vec(), a.scale)
+    let s = a.scale
+    let tools = ui.column(TOOLS.to_vec(), s)
+    while tools.rect.h > a.area.h - 2 * gap && s > 0.3 {
+        s *= 0.97
+        tools = ui.column(TOOLS.to_vec(), s)
+    }
     let at = geo.place_side(tools.rect.w, tools.rect.h, view, a.area, gap, bottom)
     a.panels.push(tools.at(at.x, at.y))
-    if !a.palette { return }
-    let .Some(button) = ui.rect_of(a.panels, .Color) else { return }
-    let inks = ui.column([.Ink(0), .Ink(1), .Ink(2), .Ink(3), .Ink(4), .Ink(5)], a.scale)
-    let p = geo.place_inks(inks.rect.w, inks.rect.h, button, at, view, a.area, gap, bottom)
-    a.panels.push(inks.at(p.x, p.y))
+    match a.popover {
+        .Some(.Shapes) => {
+            let .Some(button) = ui.rect_of(a.panels, .Shapes) else { return }
+            let shapes = ui.column([.Box, .Oval, .Segment, .Arrow], a.scale)
+            let p = geo.place_inks(shapes.rect.w, shapes.rect.h, button, at, view, a.area, gap, bottom)
+            a.panels.push(shapes.at(p.x, p.y))
+        }
+        .Some(.Eraser) => {
+            let .Some(button) = ui.rect_of(a.panels, .Eraser) else { return }
+            let modes = ui.column([.EraseMarks, .ErasePixels], a.scale)
+            let p = geo.place_inks(modes.rect.w, modes.rect.h, button, at, view, a.area, gap, bottom)
+            a.panels.push(modes.at(p.x, p.y))
+        }
+        .Some(.Color) => {
+            let .Some(button) = ui.rect_of(a.panels, .Color) else { return }
+            let inks = ui.column([.Ink(0), .Ink(1), .Ink(2), .Ink(3), .Ink(4), .Ink(5)], a.scale)
+            let p = geo.place_inks(inks.rect.w, inks.rect.h, button, at, view, a.area, gap, bottom)
+            a.panels.push(inks.at(p.x, p.y))
+        }
+        .Some(.Size) => {
+            let .Some(button) = ui.rect_of(a.panels, .Size) else { return }
+            let size = ui.size_panel(a.scale)
+            let p = geo.place_inks(size.rect.w, size.rect.h, button, at, view, a.area, gap, bottom)
+            a.panels.push(size.at(p.x, p.y))
+        }
+        _ => {}
+    }
 }
 
 priv fn target(a: App) -> Option<geo.Rect> {
     if a.down is .Some(from) {
         if is_drag(a, from) {
-            let r = geo.intersect(geo.from_drag(from, a.pointer), a.area)
+            let r = geo.intersect(dragged(a, from, a.pointer, a.area), a.area)
             return .Some(if a.recording { geo.at_least(r, video.MIN_W, video.MIN_H, a.area) } else { r })
         }
     }
@@ -249,23 +310,55 @@ priv fn target(a: App) -> Option<geo.Rect> {
     .None
 }
 
+priv fn dragged(a: App, from: geo.Point, to: geo.Point, bounds: geo.Rect) -> geo.Rect {
+    geo.from_drag(from, if is_shift(a) { geo.square_corner(from, to, bounds) } else { to })
+}
+
 priv fn is_drag(a: App, from: geo.Point) -> bool {
     let reach = ui.px(3, a.scale)
     (a.pointer.x - from.x).abs() > reach || (a.pointer.y - from.y).abs() > reach
+}
+
+priv fn cancel_drag(mut a: App) {
+    let was = std.mem.replace(mut a.dragged, [])
+    if !was.is_empty() && a.selected is .Some(idx) && idx < a.marks.len() { put(mut a, idx, was, was[0]) }
+    if a.grip.take().is_some() {
+        a.shot = a.before
+        a.down = .None
+        layout(mut a)
+    }
+    if a.handle.take().is_some() { a.down = .None }
+    if a.moving_frame {
+        a.moving_frame = false
+        a.shot = a.before
+        a.down = .None
+        layout(mut a)
+    }
+    if a.size_sliding {
+        a.size_sliding = false
+        keep_held(mut a)
+    } else if a.held.take() is .Some(was) {
+        a.marks = was.marks
+        a.down = .None
+    }
+    a.guides = []
 }
 
 priv fn track_pointer(mut a: App, p: geo.Point) {
     let previous = a.hover
     a.pointer = p
     a.hover = ui.hit(a.panels, p)
-    if !is_editing(a) || a.hover != previous || a.down.is_some() || a.grab.is_some() || a.sliding {
+    if !is_editing(a) || a.hover != previous || a.down.is_some() || a.grab.is_some() || a.sliding || a.size_sliding || a.tool == .Some(.Eraser) {
         a.dirty = true
     }
 }
 
 pub fn pointer_move(mut a: App, p: geo.Point) needs { Running } {
+    let last = a.pointer
     track_pointer(mut a, p)
-    if has_movable_bar(a) && a.bar_from is .Some(from) {
+    if a.size_sliding {
+        slide_thickness(mut a)
+    } else if has_movable_bar(a) && a.bar_from is .Some(from) {
         if a.bar_moving || is_drag(a, from) { move_bar(mut a, from) }
     } else if a.sliding {
         slide(mut a)
@@ -274,11 +367,30 @@ pub fn pointer_move(mut a: App, p: geo.Point) needs { Running } {
     } else if is_editing(a) {
         if a.down is .Some(from) {
             if a.grip is .Some(grip) {
-                a.shot = big_enough(a, geo.resize(a.before, grip, spot(a), a.bounds))
+                a.shot = big_enough(a, if is_shift(a) { geo.resize_square(a.before, grip, spot(a), a.bounds) } else { geo.resize(a.before, grip, spot(a), a.bounds) })
                 layout(mut a)
+            } else if a.selecting {
+                drag_text(mut a, from)
+            } else if a.moving_frame {
+                let start = a.fit.to_source(from)
+                let dx = spot(a).x - start.x
+                let dy = spot(a).y - start.y
+                let wide = dx.abs() >= dy.abs()
+                a.shot = geo.at_least(a.before.offset(if is_shift(a) && !wide { 0 } else { dx }, if is_shift(a) && wide { 0 } else { dy }), 0, 0, a.bounds)
+                layout(mut a)
+            } else if a.held.is_some() {
+                wipe(mut a, last, p)
+            } else if a.handle is .Some(h) && a.selected is .Some(idx) && !a.dragged.is_empty() && idx < a.marks.len() {
+                drag_selected(mut a, idx, a.dragged.clone(), h, from)
             } else {
                 let held = std.mem.replace(mut a.draft, .None)
-                if held is .Some(m) { a.draft = .Some(marks.stretch(m.clone(), a.fit.to_source(from), spot(a))) }
+                if held is .Some(m) { a.draft = .Some(marks.stretch(m.clone(), a.fit.to_source(from), spot(a), is_shift(a), a.bounds)) }
+            }
+        } else {
+            let over = if a.tool.is_none() && !ui.covers(a.panels, p) { mark_under_pointer(a) } else { Option<u64>.None }
+            if over != a.hover_mark {
+                a.hover_mark = over
+                a.dirty = true
             }
         }
     }
@@ -307,24 +419,89 @@ priv fn move_bar(mut a: App, from: geo.Point) needs { Running } {
     a.overlay = .Some(os.Surface { area: to, ..s })
 }
 
+priv fn grip_cursor(g: geo.Grip, angle: f32) -> os.Cursor {
+    let base = match g {
+        .NW => geo.Point { x: -1, y: -1 }
+        .N => geo.Point { x: 0, y: -1 }
+        .NE => geo.Point { x: 1, y: -1 }
+        .W => geo.Point { x: -1, y: 0 }
+        .E => geo.Point { x: 1, y: 0 }
+        .SW => geo.Point { x: -1, y: 1 }
+        .S => geo.Point { x: 0, y: 1 }
+        .SE => geo.Point { x: 1, y: 1 }
+    }
+    let c = std.f64.cos(angle.to_f64())
+    let s = std.f64.sin(angle.to_f64())
+    let x = base.x.to_f64() * c - base.y.to_f64() * s
+    let y = base.x.to_f64() * s + base.y.to_f64() * c
+    let ax = if x < 0.0 { -x } else { x }
+    let ay = if y < 0.0 { -y } else { y }
+    if ax > ay * 2.414213562373095 {
+        .WestEast
+    } else if ay > ax * 2.414213562373095 {
+        .NorthSouth
+    } else if x * y > 0.0 {
+        .NwSe
+    } else {
+        .NeSw
+    }
+}
+
 priv fn cursor(a: App) -> os.Cursor {
     if a.bar_moving { return .Move }
     if a.hover.is_some() { return .Hand }
     if ui.covers(a.panels, a.pointer) { return if has_movable_bar(a) { .Move } else { .Arrow } }
     if a.mode == .Pick { return .Cross }
     if a.mode is .Settings | .Countdown | .Record { return .Arrow }
-    let grip = if a.grip.is_some() { a.grip } else if a.tool is .None | .Some(.Crop) { geo.grip_at(a.fit.to_view(a.shot), a.pointer, ui.px(9, a.scale)) } else { Option<geo.Grip>.None }
+    if a.moving_frame { return .Move }
+    if is_typing(a) && (a.selecting || is_over_draft(a)) { return .Text }
+    if a.selected is .Some(idx) && idx < a.marks.len() {
+        let h = if a.handle.is_some() { a.handle } else { marks.hit_handle(a.marks[idx], a.pointer, a.fit, a.area, a.scale) }
+        let c: os.Cursor = match h {
+            .Some(.Rotate) => .Hand
+            .Some(.Start) | .Some(.End) | .Some(.Body) => .Move
+            .Some(.Grip(g)) => grip_cursor(g, marks.angle_of(a.marks[idx]))
+            .None => {
+                if marks.hit_body(a.marks[idx], a.pointer, a.fit, a.scale, unit(a)) {
+                    if a.tool == .Some(.Text) && (a.marks[idx] is .Text { .. }) { .Text } else { .Move }
+                } else if a.tool.is_none() && a.shot.contains(spot(a)) && marks.hit_list(a.marks, a.pointer, a.fit, a.scale, unit(a)).is_some() {
+                    .Move
+                } else if a.tool == .Some(.Text) {
+                    .Text
+                } else if a.tool.is_some() {
+                    .Cross
+                } else {
+                    .Arrow
+                }
+            }
+        }
+        return c
+    }
+    if a.tool.is_none() && a.shot.contains(spot(a)) && marks.hit_list(a.marks, a.pointer, a.fit, a.scale, unit(a)).is_some() { return .Move }
+    let grip = if a.grip.is_some() {
+        a.grip
+    } else if a.tool is .None | .Some(.Crop) {
+        geo.grip_at(a.fit.to_view(a.shot), a.pointer, ui.px(9, a.scale))
+    } else {
+        Option<geo.Grip>.None
+    }
     match grip {
         .Some(.NW) | .Some(.SE) => .NwSe
         .Some(.NE) | .Some(.SW) => .NeSw
         .Some(.W) | .Some(.E) => .WestEast
         .Some(.N) | .Some(.S) => .NorthSouth
-        _ => if a.tool == .Some(.Text) { .Text } else if a.tool.is_some() { .Cross } else { .Arrow }
+        _ => if a.tool == .Some(.Text) { .Text } else if a.tool.is_some() { .Cross } else if is_over_border(a) { .Move } else { .Arrow }
     }
 }
 
 pub fn pointer_down(mut a: App) needs { Running } {
+    press_down(mut a)
+    if is_editing(a) { layout(mut a) }
+}
+
+priv fn press_down(mut a: App) needs { Running } {
     a.focus = .None
+    a.nudging = false
     a.listening = .None
     a.dirty = true
     if has_movable_bar(a) && ui.covers(a.panels, a.pointer) { a.bar_from = .Some(a.pointer) }
@@ -337,37 +514,119 @@ pub fn pointer_down(mut a: App) needs { Running } {
         slide(mut a)
         return
     }
+    if a.hover == .Some(.Thickness) {
+        if !is_exporting(a) {
+            a.size_sliding = true
+            a.held = .Some(snapshot(a))
+            slide_thickness(mut a)
+        }
+        return
+    }
     if a.hover.is_some() {
         a.pressed = a.hover
         return
     }
     if ui.covers(a.panels, a.pointer) { return }
-    finish_draft(mut a)
-    if a.palette {
-        a.palette = false
-        layout(mut a)
-    }
-    a.down = .Some(a.pointer)
-    if is_exporting(a) || a.mode is .Countdown | .Record | .Settings {
-        a.down = .None
+    count_click(mut a)
+    if is_typing(a) && !is_exporting(a) && is_over_draft(a) {
+        press_text(mut a)
         return
     }
-    if !is_editing(a) { return }
-    if a.tool is .None | .Some(.Crop) {
+    finish_draft(mut a)
+    if a.popover.is_some() {
+        a.popover = .None
+        layout(mut a)
+    }
+    if is_exporting(a) || a.mode is .Countdown | .Record | .Settings { return }
+    if !is_editing(a) {
+        a.down = .Some(a.pointer)
+        return
+    }
+    if a.selected is .Some(idx) && idx < a.marks.len() {
+        if marks.hit_handle(a.marks[idx], a.pointer, a.fit, a.area, a.scale) is .Some(h) {
+            a.handle = .Some(h)
+            a.dragged = group_at(a.marks, idx)
+            a.down = .Some(a.pointer)
+            return
+        }
+        if marks.hit_body(a.marks[idx], a.pointer, a.fit, a.scale, unit(a)) {
+            if (a.marks[idx] is .Text { .. }) && (a.tool == .Some(.Text) || a.clicks == 2) {
+                begin_text(mut a, a.marks[idx].clone(), .Some(idx))
+                press_text(mut a)
+                return
+            }
+            a.handle = .Some(.Body)
+            a.dragged = group_at(a.marks, idx)
+            a.down = .Some(a.pointer)
+            return
+        }
+    }
+    if a.tool.is_none() {
+        let was_selected = a.selected.is_some()
+        if a.shot.contains(spot(a)) && marks.hit_list(a.marks, a.pointer, a.fit, a.scale, unit(a)) is .Some(idx) {
+            a.selected = .Some(idx)
+            if marks.thickness_of(a.marks[idx]) is .Some(t) { a.thickness = t }
+            a.handle = .Some(.Body)
+            a.dragged = group_at(a.marks, idx)
+            a.down = .Some(a.pointer)
+            return
+        }
+        a.selected = .None
+        if was_selected {
+            a.down = .None
+            return
+        }
+        a.down = .Some(a.pointer)
+        a.grip = geo.grip_at(a.fit.to_view(a.shot), a.pointer, ui.px(9, a.scale))
+        a.before = a.shot
+        a.moving_frame = a.grip.is_none() && is_over_border(a)
+        return
+    }
+    if a.tool == .Some(.Crop) {
+        a.selected = .None
+        a.down = .Some(a.pointer)
         a.grip = geo.grip_at(a.fit.to_view(a.shot), a.pointer, ui.px(9, a.scale))
         a.before = a.shot
         return
     }
-    if a.tool is .Some(t) {
-        a.draft = marks.start(t, spot(a), a.ink)
-        a.caret = 0
+    a.selected = .None
+    if a.tool == .Some(.Text) {
+        if mark_under_pointer(a) is .Some(idx) {
+            if a.marks[idx] is .Text { .. } {
+                begin_text(mut a, a.marks[idx].clone(), .Some(idx))
+                press_text(mut a)
+                return
+            }
+        }
+        if marks.start(.Text, spot(a), a.ink, a.thickness, a.text_look) is .Some(m) { begin_text(mut a, m, .None) }
+        return
     }
+    a.down = .Some(a.pointer)
+    if a.tool == .Some(.Eraser) {
+        if !a.erases_pixels {
+            a.held = .Some(snapshot(a))
+            wipe(mut a, a.pointer, a.pointer)
+            return
+        }
+    }
+    if a.tool is .Some(t) { a.draft = marks.start(t, spot(a), a.ink, a.thickness, a.text_look) }
 }
 
 pub fn pointer_up(mut a: App) needs { Running } fails { os.Failed } {
+    let_up(mut a)?
+    if is_editing(a) { layout(mut a) }
+}
+
+priv fn let_up(mut a: App) needs { Running } fails { os.Failed } {
     a.dirty = true
+    a.guides = []
     a.bar_from = .None
     a.bar_moving = false
+    if a.size_sliding {
+        a.size_sliding = false
+        keep_held(mut a)
+        return
+    }
     if a.grab.is_some() {
         a.grab = .None
         return
@@ -401,15 +660,43 @@ pub fn pointer_up(mut a: App) needs { Running } fails { os.Failed } {
         return
     }
     a.down = .None
-    if a.grip.is_some() {
+    if a.handle.is_some() {
+        let was = std.mem.replace(mut a.dragged, [])
+        let h = a.handle.take()
+        if a.selected is .Some(idx) && idx < a.marks.len() && !was.is_empty() {
+            if h is .Some(.Grip(g_dir)) && (a.marks[idx] is .Text { .. }) {
+                match try marks.remeasure_keep_anchor(a.g, a.marks[idx].clone(), g_dir, unit(a)) {
+                    .Ok(measured) => put(mut a, idx, was, measured)
+                    .Err(_) => {}
+                }
+                if marks.thickness_of(a.marks[idx]) is .Some(t) { a.thickness = t }
+            }
+            if !marks.same_mark(was[0], a.marks[idx]) {
+                let prev_marks = a.marks.clone()
+                for k in 0..was.len() { prev_marks[idx + k] = was[k].clone() }
+                push_snapshot(mut a, marks.Snapshot { marks: prev_marks, shot: a.shot })
+            }
+        }
+        return
+    }
+    if a.selecting {
+        a.selecting = false
+        return
+    }
+    if a.held.is_some() {
+        keep_held(mut a)
+        return
+    }
+    if a.grip.is_some() || a.moving_frame {
         a.grip = .None
+        a.moving_frame = false
         a.shot = big_enough(a, a.shot)
-        if a.shot != a.before { a.marks.push(.Crop(a.before)) }
+        if a.shot != a.before { push_snapshot(mut a, marks.Snapshot { marks: a.marks.clone(), shot: a.before }) }
         layout(mut a)
     } else if a.tool == .Some(.Crop) {
-        let r = geo.intersect(geo.from_drag(a.fit.to_source(from), spot(a)), a.shot)
+        let r = geo.intersect(dragged(a, a.fit.to_source(from), spot(a), a.shot), a.shot)
         if is_drag(a, from) && !r.is_empty() {
-            a.marks.push(.Crop(a.shot))
+            push_snapshot(mut a, snapshot(a))
             a.shot = big_enough(a, r)
             layout(mut a)
         }
@@ -439,13 +726,21 @@ pub fn handle_input(mut a: App, e: os.Event) needs { Running } fails { os.Failed
             pointer_up(mut a)?
         }
         .Key { code, mods, down } => {
+            let was = is_shift(a)
+            // The state that comes with Shift itself is from before it changed, on X11.
+            a.mods = if code != 16 { mods } else if down { mods | settings.SHIFT } else { mods & (settings.CTRL | settings.ALT) }
+            let here = a.pointer
+            if a.down.is_some() && is_shift(a) != was { pointer_move(mut a, here) }
             if a.listening.is_some() {
                 hear(mut a, settings.Shortcut { mods, key: code }, down)
-            } else if down && mods & (settings.CTRL | settings.ALT) != settings.ALT {
+            } else if down && (mods & (settings.CTRL | settings.ALT) != settings.ALT || (is_typing(a) && (std.os.target() is .MacOs))) {
                 key(mut a, code, mods)?
             }
         }
-        .Typed(unit) => if a.listening.is_none() { typed(mut a, unit) }
+        .Typed(unit) => if a.listening.is_none() {
+            typed(mut a, unit)
+            if is_typing(a) { layout(mut a) }
+        }
         _ => {}
     }
 }
@@ -454,9 +749,55 @@ priv fn big_enough(a: App, r: geo.Rect) -> geo.Rect {
     if a.mode == .Trim { geo.at_least(r, video.MIN_W, video.MIN_H, a.bounds) } else { r }
 }
 
-priv fn finish_draft(mut a: App) {
-    let held = std.mem.replace(mut a.draft, .None)
-    if held is .Some(m) { if !marks.is_blank(m) { a.marks.push(m.clone()) } }
+priv fn finish_draft(mut a: App) needs { Running } {
+    let .Some(m) = a.draft.take() else { return }
+    let index = a.editing
+    let made = if m is .Text { .. } { fitted(a, m) } else { m.clone() }
+    end_text(mut a)
+    if index is .Some(i) {
+        if marks.is_blank(made) {
+            push_snapshot(mut a, snapshot(a))
+            a.marks = without(a.marks, i)
+            return
+        }
+        a.selected = index
+        change_selected(mut a, made)
+        return
+    }
+    if marks.is_blank(made) { return }
+    if made is .Erase { .. } {
+        if marks.with_hole(a.marks, made, unit(a)) is .Some(list) {
+            push_snapshot(mut a, snapshot(a))
+            a.marks = list
+        }
+        return
+    }
+    push_snapshot(mut a, snapshot(a))
+    let selects = marks.is_vector(made)
+    a.marks.push(made)
+    if selects { a.selected = .Some(a.marks.len() - 1) }
+}
+
+priv fn slide_thickness(mut a: App) needs { Running } {
+    let .Some(r) = ui.rect_of(a.panels, .Thickness) else { return }
+    apply_thickness(mut a, ui.thickness_at(r, a.pointer.y, a.scale))
+}
+
+priv fn apply_thickness(mut a: App, val: i32) needs { Running } {
+    a.thickness = marks.clamp_thickness(val)
+    a.dirty = true
+    if a.draft is .Some(m) {
+        restyle(mut a, marks.set_text_size(m.clone(), a.thickness))
+        layout(mut a)
+        return
+    }
+    let .Some(m) = selected_mark(a) else { return }
+    let to = marks.set_thickness(m, a.thickness)
+    change_selected(mut a, match try marks.remeasure_keep_center(a.g, to.clone(), unit(a)) {
+        .Ok(x) => x
+        .Err(_) => to
+    })
+    layout(mut a)
 }
 
 pub fn take(mut a: App, r: geo.Rect) {
@@ -470,6 +811,8 @@ priv fn is_exporting(a: App) -> bool { a.clip is .Some(c) && (c.job.is_some() ||
 
 pub fn act(mut a: App, action: ui.Action) needs { Running } fails { os.Failed } {
     if is_exporting(a) && action != .Close { return }
+    cancel_drag(mut a)
+    a.nudging = false
     match action {
         .Shot | .Record => {
             close_page(mut a)
@@ -506,21 +849,88 @@ pub fn act(mut a: App, action: ui.Action) needs { Running } fails { os.Failed } 
             }
         }
         .Close => close(mut a)
-        .Pen | .Highlighter | .Arrow | .Box | .Text | .Blur | .Crop => {
+        .Shapes => {
             finish_draft(mut a)
+            if a.tool is .Some(t) && is_shape(t) {
+                if a.popover == .Some(.Shapes) {
+                    a.popover = .None
+                    a.tool = .None
+                } else {
+                    a.popover = .Some(.Shapes)
+                }
+            } else {
+                a.selected = .None
+                a.tool = .Some(a.shape_tool)
+                a.popover = .Some(.Shapes)
+            }
+            layout(mut a)
+        }
+        .Box | .Oval | .Segment | .Arrow => {
+            finish_draft(mut a)
+            a.selected = .None
+            a.shape_tool = action
+            a.tool = .Some(action)
+            a.popover = .None
+            layout(mut a)
+        }
+        .Select => {
+            finish_draft(mut a)
+            a.popover = .None
+            a.tool = .None
+            layout(mut a)
+        }
+        .Eraser => {
+            finish_draft(mut a)
+            a.selected = .None
+            let again = a.tool == .Some(.Eraser) && a.popover == .Some(.Eraser)
+            a.tool = if again { .None } else { .Some(.Eraser) }
+            a.popover = if again { .None } else { .Some(.Eraser) }
+            layout(mut a)
+        }
+        .EraseMarks | .ErasePixels => {
+            a.erases_pixels = action == .ErasePixels
+            a.popover = .None
+            layout(mut a)
+        }
+        .Look(look) => {
+            a.text_look = look
+            if a.draft is .Some(m) {
+                restyle(mut a, marks.set_look(m.clone(), look))
+            } else if selected_mark(a) is .Some(m) {
+                change_selected(mut a, marks.set_look(m, look))
+            }
+        }
+        .Pen | .Highlighter | .Text | .Blur | .Crop => {
+            finish_draft(mut a)
+            a.selected = .None
+            a.popover = .None
             a.tool = if a.tool == .Some(action) { .None } else { .Some(action) }
+            layout(mut a)
         }
         .Color => {
-            a.palette = !a.palette
+            a.popover = if a.popover == .Some(.Color) { .None } else { .Some(.Color) }
+            layout(mut a)
+        }
+        .Size => {
+            a.popover = if a.popover == .Some(.Size) { .None } else { .Some(.Size) }
             layout(mut a)
         }
         .Ink(index) => {
             a.ink = ui.INKS[index]
-            a.palette = false
+            a.popover = .None
+            if a.draft is .Some(m) {
+                restyle(mut a, marks.set_color(m.clone(), a.ink))
+            } else if selected_mark(a) is .Some(m) {
+                change_selected(mut a, marks.set_color(m, a.ink))
+            }
             layout(mut a)
         }
         .Undo => {
-            if a.draft.is_some() { a.draft = .None } else { marks.undo(mut a.marks, mut a.shot) }
+            if is_typing(a) { undo_text(mut a) } else if a.draft.is_some() { a.draft = .None } else { step_history(mut a, true) }
+            layout(mut a)
+        }
+        .Redo => {
+            if is_typing(a) { redo_text(mut a) } else if a.draft.is_none() { step_history(mut a, false) }
             layout(mut a)
         }
         .Copy => {
@@ -620,72 +1030,96 @@ priv fn save(a: App) -> bool needs { Running } {
 pub fn complain(a: App, text: str) needs { os.Desktop } { os.Desktop.alert(a.overlay, text) }
 
 pub fn key(mut a: App, code: u32, mods: u32) needs { Running } fails { os.Failed } {
-    let typing = a.draft is .Some(.Text { .. })
-    if a.draft is .Some(.Text { text, .. }) && (code == 37 || code == 39) {
-        a.caret = if code == 37 { left_of(text, a.caret) } else { right_of(text, a.caret) }
-        a.dirty = true
+    let typing = is_typing(a)
+    a.dirty = true
+    if a.size_sliding { cancel_drag(mut a) }
+    if typing && text_key(mut a, code, mods) {
+        layout(mut a)
         return
     }
     let ctrl = mods & (settings.CTRL | settings.ALT) == settings.CTRL
-    a.dirty = true
+    let is_arrow = code >= 37 && code <= 40
+    if !is_arrow { a.nudging = false }
+    if code == 27 && !typing && is_editing(a) && a.down.is_some() && a.handle.is_none() {
+        cancel_drag(mut a)
+        a.draft = .None
+        a.down = .None
+        layout(mut a)
+        return
+    }
+    if code == 27 || code == 8 || code == 46 || ((code == 13 || code == 32) && a.focus.is_some()) {
+        cancel_drag(mut a)
+    }
     if code == 27 {
-        if typing { finish_draft(mut a) } else if a.page.is_some() {
+        if !typing && is_exporting(a) {
+            close(mut a)
+        } else if typing {
+            finish_draft(mut a)
+            layout(mut a)
+        } else if a.page.is_some() {
             act(mut a, .Back)?
         } else if a.mode == .Settings {
             a.focus = .None
             act(mut a, .Settings)?
-        } else { close(mut a) }
+        } else if a.popover.is_some() {
+            a.popover = .None
+            a.focus = .None
+            layout(mut a)
+        } else if a.selected.is_some() {
+            a.selected = .None
+            layout(mut a)
+        } else {
+            close(mut a)
+        }
     } else if code == 9 {
         a.focus = ui.next_focus(a.panels, a.focus, mods & settings.SHIFT != 0)
-    } else if (code == 13 || code == 32) && !typing && a.focus.is_some() {
+    } else if (code == 13 || code == 32) && a.focus.is_some() {
         if a.focus is .Some(f) { act(mut a, f)? }
     } else if (code == 37 || code == 39) && a.focus == .Some(.Volume) {
         set_volume(mut a, a.settings.microphone_volume + if code == 37 { -10 } else { 10 })
         let _ = store(mut a, a.settings.clone())
-    } else if code == 13 && typing {
-        finish_draft(mut a)
-    } else if code == 32 && !typing && a.mode == .Trim {
+    } else if (code == 37 || code == 38 || code == 39 || code == 40) && a.focus == .Some(.Thickness) && !is_exporting(a) {
+        let delta = if code == 38 || code == 39 { 1 } else { -1 }
+        apply_thickness(mut a, a.thickness + delta)
+    } else if code == 32 && a.mode == .Trim {
         act(mut a, .Play)?
+    } else if (code == 8 || code == 46) && !is_exporting(a) && is_editing(a) {
+        if a.selected is .Some(idx) && idx < a.marks.len() {
+            push_snapshot(mut a, snapshot(a))
+            a.marks = without(a.marks, idx)
+            a.selected = .None
+            a.hover_mark = .None
+            layout(mut a)
+        }
     } else if ctrl && is_editing(a) {
         let trim = a.mode == .Trim
-        if code == 67 { act(mut a, if trim { .CopyVideo } else { .Copy })? } else if code == 83 { act(mut a, if trim { .Export } else { .Save })? } else if code == 90 { act(mut a, .Undo)? }
-    }
-}
-
-pub fn left_of(text: str, caret: u64) -> u64 { if caret == 0 { 0 } else { text.floor_char_boundary(caret - 1) } }
-
-pub fn right_of(text: str, caret: u64) -> u64 {
-    if caret == text.len() { return caret }
-    let to = caret + 1
-    while !text.is_char_boundary(to) { to += 1 }
-    to
-}
-
-pub fn typed(mut a: App, unit: u32) {
-    let held = std.mem.replace(mut a.draft, .None)
-    a.draft = match move held {
-        .Some(.Text { at, text: old, color }) => {
-            let added = ""
-            if unit >= 0xd800 && unit < 0xdc00 {
-                a.high = unit
-            } else if unit >= 0xdc00 && unit < 0xe000 {
-                let high = a.high
-                a.high = 0
-                if high >= 0xd800 && high < 0xdc00 {
-                    added = std.text.from_scalar(0x10000 + ((high - 0xd800) << 10) + (unit - 0xdc00))
-                }
-            } else {
-                a.high = 0
-                if unit >= 32 && unit != 127 {
-                    added = std.text.from_scalar(unit)
+        if code == 67 { act(mut a, if trim { .CopyVideo } else { .Copy })? } else if code == 83 { act(mut a, if trim { .Export } else { .Save })? } else if code == 89 || (code == 90 && mods & settings.SHIFT != 0) { act(mut a, .Redo)? } else if code == 90 { act(mut a, .Undo)? } else if code == 68 && a.down.is_none() && !is_exporting(a) {
+            duplicate(mut a)
+            layout(mut a)
+        }
+    } else if is_editing(a) && !is_exporting(a) && a.down.is_none() {
+        if is_arrow {
+            nudge(mut a, code, mods & settings.SHIFT != 0)
+            layout(mut a)
+        } else if code == 13 {
+            if selected_mark(a) is .Some(m) {
+                if m is .Text { text, .. } {
+                    let end = text.len()
+                    let index = a.selected
+                    begin_text(mut a, m, index)
+                    a.anchor = 0
+                    a.caret = end
+                    layout(mut a)
                 }
             }
-            let from = if unit == 8 { left_of(old, a.caret) } else { a.caret }
-            let text = "${old[..from]}$added${old[a.caret..]}"
-            a.caret = from + added.len()
-            .Some(.Text { at, text, color })
+        } else if mods == 0 {
+            if tool_of(code) is .Some(tool) {
+                if a.tool != .Some(tool) { act(mut a, tool)? }
+                if a.popover.is_some() {
+                    a.popover = .None
+                    layout(mut a)
+                }
+            }
         }
-        other => other
     }
-    a.dirty = true
 }

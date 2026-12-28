@@ -10,6 +10,34 @@ priv fn plain(w: i32, h: i32, color: u32) -> u64 needs { Painting } fails { os.F
 
 priv fn red_at(pixels: Vec<u8>, w: u64, x: u64, y: u64) -> u8 { pixels[(y * w + x) * 4 + 2] }
 
+priv fn box_frame(g: os.Device, rect: geo.Rect, angle: f32) -> Vec<u8> needs { Backend, std.Unsafe } fails { os.Failed } {
+    let target = new_image(200, 180, ARGB)?
+    defer Cairo.drop_surface(target)
+    os.Gpu.begin(g, target)?
+    os.Draw.clear(g, 0x101820, 1.0)
+    os.Draw.place(g, 1.0, 20.0, 30.0)
+    let saved = os.Draw.push_rotate(g, 90.0, 80.0, angle)
+    os.Draw.outline(g, rect, 0.0, 4.0, 0xffffff, 1.0)
+    os.Draw.pop_rotate(g, saved)
+    os.Draw.place(g, 1.0, 0.0, 0.0)
+    os.Gpu.end(g)?
+    read_image(target)
+}
+
+@tag("linux")
+test "a 90 degree rotated box renders like the swapped box under place" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { Backend } {
+            let g = os.Gpu.open()?
+            let rotated = box_frame(g, geo.Rect { x: 50, y: 65, w: 80, h: 30 }, 1.5707964)?
+            let swapped = box_frame(g, geo.Rect { x: 75, y: 40, w: 30, h: 80 }, 0.0)?
+            assert rotated == swapped
+            assert rotated[(68 * 200 + 110) * 4] > 200
+            assert rotated[(110 * 200 + 110) * 4] < 40
+        }
+    }
+}
+
 @tag("linux")
 test "the magnifier in a screen corner shows nothing past the edge, and doesn't stretch the rest" {
     provide { std.Unsafe } {
@@ -66,11 +94,11 @@ test "a trimmed export keeps picture and sound together and has every frame" {
             make_clip(from)?
             let g = os.Gpu.open()?
             let shot = geo.Rect { x: 11, y: 13, w: 200, h: 100 }
-            let list: Vec<marks.Mark> = [.Crop(geo.Rect { x: 0, y: 0, w: 320, h: 240 })]
+            let list: Vec<marks.Mark> = []
             let job = clip.begin_export_configured(g, from, to, clip.Range { start: 30, end: 120, count: 120 }, shot, settings.Values {}, list)?
             assert job.reader.w == shot.w && job.reader.h == shot.h
-            list.push(.Blur(shot))
-            assert job.list.len() == 1
+            list.push(.Blur { rect: shot })
+            assert job.list.is_empty()
             while !job.step(g, 1.0)? {}
             let r = os.Video.open(g, to)?
             assert r.w == 200 && r.h == 100 && r.fps == 60
@@ -220,7 +248,7 @@ test "an MP4 export paints the frozen marks even after the caller clears them" {
             defer os.Gpu.close(g)
             let shot = geo.Rect { x: 11, y: 13, w: 200, h: 100 }
             let points: Vec<geo.Point> = [geo.Point { x: 40, y: 60 }, geo.Point { x: 160, y: 60 }]
-            let list: Vec<marks.Mark> = [.Stroke { points, color: 0xffffff, highlight: false }]
+            let list: Vec<marks.Mark> = [.Stroke { points, color: 0xffffff, highlight: false, width: 3.0 }]
             let job = clip.begin_export_configured(g, from, to, clip.Range { start: 0, end: 3, count: 6 }, shot, settings.Values {}, list)?
             list.clear()
             assert job.reader.w == 320 && job.reader.h == 240 && job.area == shot
@@ -290,21 +318,22 @@ test "Ctrl+S during a crop drag keeps the original area through MP4 rendering" {
             let c = clip.Clip { path, player, range: clip.Range { start: 0, end: 6, count: 6 }, strip: 0, strip_picture: 0 }
             let a = app.App { g, mode: .Trim, bounds, area: geo.Rect { x: 0, y: 0, w: 1280, h: 800 }, shot, before, grip: .Some(.E), down: .Some(geo.Point { x: 290, y: 70 }), clip: .Some(c) }
             app.key(mut a, 83, settings.CTRL)?
-            // Continue the drag without moving a desktop cursor.
+            assert a.shot == before && a.grip.is_none() && a.down.is_none()
+            // Mutate the selection after export starts to verify the job keeps its frozen area.
             a.shot = geo.resize(before, .E, geo.Point { x: 310, y: 70 }, bounds)
             app.pointer_up(mut a)?
-            assert a.shot.w == 300 && a.marks.len() == 1
+            assert a.shot.w == 300 && a.marks.is_empty() && a.history.is_empty()
             let .Some(edit) = a.clip.take() else { assert false; return }
             assert edit.job.is_some()
             while !edit.export_step(g, 1.0)? {}
             let r = os.Video.open(g, a.out)?
             defer os.Video.close(r)
-            assert r.w == shot.w && r.h == shot.h
+            assert r.w == before.w && r.h == before.h
             let .Some(f) = os.Video.next_frame(r)? else { fail os.Failed { what: "export", code: 0 } }
             defer os.Video.release_frame(f)
             let pixels = read_image(f.sample)
-            assert red_at(pixels, 160, 12, 12) > 220
-            let gray = red_at(pixels, 160, 152, 120)
+            assert red_at(pixels, before.w.to_u64(), 12, 12) > 220
+            let gray = red_at(pixels, before.w.to_u64(), 152, 120)
             assert gray > 90 && gray < 165
         }
     }
@@ -333,6 +362,34 @@ test "a paused X11 recorder retains the last live picture and requests another o
             r.session.x11 = true
             r.toggle_pause()
             assert (try r.step(g)) is .Err(e) && e.what == "picture memory"
+        }
+    }
+}
+
+@tag("linux")
+test "a hole in a shape shows exactly what is under the shape, also when the picture is scaled" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { Backend } {
+            let g = os.Gpu.open()?
+            let under = os.Gpu.texture(g, 80, 60)?
+            os.Gpu.begin(g, under)?
+            os.Draw.clear(g, 0x336699, 1.0)
+            os.Draw.fill(g, geo.Rect { x: 40, y: 0, w: 40, h: 60 }, 0x20c040, 1.0)
+            os.Gpu.end(g)?
+            let picture = os.Gpu.picture(g, under)?
+            let list: Vec<marks.Mark> = [
+                .Box { rect: geo.Rect { x: 10, y: 10, w: 60, h: 40 }, color: 0xff0000, width: 8.0, angle: 0.0 },
+                .Erase { points: [geo.Point { x: 30, y: 13 }, geo.Point { x: 50, y: 13 }], width: 16.0 },
+            ]
+            let spots: [(i32, i32); 6] = [(33, 13), (47, 13), (12, 13), (68, 13), (40, 46), (30, 30)]
+            for scale in [1i32, 2] {
+                let to = os.Gpu.texture(g, 80 * scale, 60 * scale)?
+                output.paint_scaled(g, to, picture, geo.Rect { x: 0, y: 0, w: 80, h: 60 }, 80 * scale, 60 * scale, list, 1.0)?
+                let pixels = os.Gpu.read(g, to, 80 * scale, 60 * scale)?
+                let seen = [pixels.slice(((y * 80 * scale + x) * scale * 4).to_u64(), ((y * 80 * scale + x) * scale * 4 + 3).to_u64()) for (x, y) in spots]
+                assert seen == [[0x99, 0x66, 0x33], [0x40, 0xc0, 0x20], [0, 0, 255], [0, 0, 255], [0, 0, 255], [0x99, 0x66, 0x33]]
+                os.Gpu.release(to)
+            }
         }
     }
 }

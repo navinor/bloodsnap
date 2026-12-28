@@ -32,7 +32,7 @@ stop
 
 rm -f "$settings" "$HOME/Movies/Screen Recordings"/*
 record
-drive click 281 425
+drive click 281 345
 drive drag 362 258 562 408
 step 2-cropped
 drive click 843 538
@@ -59,7 +59,7 @@ kill $pid
 wait $pid
 
 printf "microphone=on\nsystem_sound=off\n" > "$settings"
-(while true; do afplay /System/Library/Sounds/Submarine.aiff; done) &
+play_tone &
 record
 drive key 8 cmd
 wait_copied 12

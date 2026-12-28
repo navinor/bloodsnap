@@ -48,10 +48,59 @@ pub fn scene(a: App, fade: f32) needs { Running } fails { os.Failed } {
     }
     let look = ui.Look {
         active: active(a), off: off(a), hover: a.hover, focus: a.focus, ink: a.ink, time: a.time.clone(), scale: a.scale,
+        thickness: a.thickness, idle: idle(a),
     }
     for p in a.panels { ui.draw(a.g, p, look)? }
+    if is_editing(a) { paint_tip(a)? }
     if a.mode == .Settings { if a.page is .Some(p) { paint_microphones(a, p)? } else { paint_settings(a)? } }
     if a.mode == .Trim { paint_strip(a) }
+}
+
+/// Buttons that have nothing to do right now.
+priv fn idle(a: App) -> Vec<ui.Action> {
+    let out: Vec<ui.Action> = []
+    if !is_editing(a) { return out }
+    if a.draft.is_none() && a.history.is_empty() { out.push(.Undo) }
+    if if is_typing(a) { a.undone.is_empty() } else { a.future.is_empty() } { out.push(.Redo) }
+    out
+}
+
+/// The name and the key of the button under the pointer, beside its panel.
+priv fn paint_tip(a: App) needs { Running } fails { os.Failed } {
+    let .Some(over) = a.hover else { return }
+    let text = ui.tip(over)
+    if text.is_empty() || a.down.is_some() || a.size_sliding { return }
+    let s = a.scale
+    let gap = ui.px(8, s)
+    for panel in a.panels {
+        for b in panel.buttons {
+            if b.action != over { continue }
+            let w = os.Draw.measure(a.g, text, 12.5 * s, 600)?.x.ceil().to_i32() + ui.px(18, s)
+            let h = ui.px(26, s)
+            let beside = geo.Rect { x: panel.rect.right() + gap, y: b.rect.y + (b.rect.h - h) / 2, w, h }
+            let under = geo.Rect { x: std.num.clamp(b.rect.x + (b.rect.w - w) / 2, gap, std.num.max(a.area.w - gap - w, gap)), y: panel.rect.bottom() + gap, w, h }
+            let sides: Vec<geo.Rect> = [beside, geo.Rect { x: panel.rect.x - gap - w, ..beside }]
+            for o in a.panels {
+                if o.column {
+                    sides.push(geo.Rect { x: o.rect.right() + gap, ..beside })
+                    sides.push(geo.Rect { x: o.rect.x - gap - w, ..beside })
+                }
+            }
+            if !panel.column { sides = [under, geo.Rect { y: panel.rect.y - gap - h, ..under }] }
+            for r in sides {
+                if geo.intersect(r, a.area) != r || (a.panels.any { o => !geo.intersect(o.rect, r).is_empty() }) { continue }
+                chip(a, r, text)?
+                return
+            }
+        }
+    }
+}
+
+priv fn chip(a: App, r: geo.Rect, text: str) needs { Running } fails { os.Failed } {
+    let s = a.scale
+    os.Draw.fill_round(a.g, r, 6.0 * s, ui.SURFACE, 1.0)
+    os.Draw.outline(a.g, r, 6.0 * s, 1.0, 0xffffff, 0.16)
+    os.Draw.label(a.g, text, r, 12.5 * s, 600, 0xffffff)?
 }
 
 priv fn off(a: App) -> Vec<ui.Action> {
@@ -94,8 +143,14 @@ priv fn active(a: App) -> Vec<ui.Action> {
     }
     if a.mode == .Pick { return [if a.recording { .Record } else { .Shot }] }
     let out: Vec<ui.Action> = []
-    if a.tool is .Some(t) { out.push(t) }
-    if a.palette { out.push(.Color) }
+    out.push(if a.erases_pixels { .ErasePixels } else { .EraseMarks })
+    if a.draft is .Some(.Text { look, .. }) { out.push(.Look(look)) } else if selected_mark(a) is .Some(.Text { look, .. }) { out.push(.Look(look)) }
+    if a.tool.is_none() { out.push(.Select) }
+    if a.tool is .Some(t) {
+        out.push(t)
+        if t is .Box | .Oval | .Segment | .Arrow { out.push(.Shapes) }
+    }
+    if a.popover is .Some(p) { if !out.contains(p) { out.push(p) } }
     out
 }
 
@@ -168,20 +223,14 @@ priv fn paint_edit(a: App, keep_shot: bool) needs { Running } fails { os.Failed 
     os.Draw.place(g, a.fit.scale, a.fit.x, a.fit.y)
     if !keep_shot { os.Draw.image(g, a.picture, draw.rectf(r), draw.rectf(r), smooth) }
     os.Draw.clip(g, r)
-    for m in a.marks { marks.draw_one(g, m, a.picture, u)? }
-    if a.draft is .Some(m) { marks.draw_one(g, m, a.picture, u)? }
+    marks.draw_all(g, a.marks, a.draft, a.editing, a.picture, u)?
     let cursor: Option<geo.Rect> = .None
-    if a.draft is .Some(.Text { at, text, color }) {
-        let size = os.Draw.measure(g, "${text[..a.caret]}", 20.0 * u, 650)?
-        let line = geo.Rect { x: at.x + size.x.round().to_i32() - ui.px(1, u), y: at.y + ui.px(3, u), w: ui.px(2, u), h: ui.px(22, u) }
-        os.Draw.fill(g, line, color, 1.0)
-        cursor = .Some(a.fit.to_view(line))
-    }
+    if a.draft is .Some(m) { if m is .Text { .. } { cursor = .Some(paint_caret(a, m)?) } }
     if a.overlay is .Some(s) { os.Desktop.text_at(s, cursor) }
     os.Draw.unclip(g)
     if a.down is .Some(from) {
         if a.tool == .Some(.Crop) && a.grip.is_none() && is_drag(a, from) {
-            let raw = geo.intersect(geo.from_drag(a.fit.to_source(from), spot(a)), r)
+            let raw = geo.intersect(dragged(a, a.fit.to_source(from), spot(a), r), r)
             if !raw.is_empty() {
                 let cut = big_enough(a, raw)
                 os.Draw.fill(g, r, DIM, 0.5)
@@ -193,10 +242,87 @@ priv fn paint_edit(a: App, keep_shot: bool) needs { Running } fails { os.Failed 
     os.Draw.place(g, 1.0, 0.0, 0.0)
     let view = a.fit.to_view(r)
     os.Draw.outline(g, view, 0.0, (2.0 * a.scale).round(), g.accent, 1.0)
-    if a.tool is .None | .Some(.Crop) {
+    if a.selected.is_none() && a.tool is .None | .Some(.Crop) {
         for grip in geo.grips(view) {
             os.Draw.dot(g, draw.center(grip.1), 6.0 * a.scale, ui.SURFACE, 1.0)
             os.Draw.dot(g, draw.center(grip.1), 4.0 * a.scale, g.accent, 1.0)
+        }
+    }
+    if a.selected is .Some(idx) {
+        if idx < a.marks.len() { paint_selection(a, a.marks[idx]) }
+    }
+    if a.hover_mark is .Some(i) { if a.hover_mark != a.selected && a.down.is_none() && i < a.marks.len() { frame_mark(a, a.marks[i], 0.6) } }
+    if a.draft is .Some(m) { if m is .Text { .. } { frame_mark(a, m, 0.6) } }
+    for line in a.guides {
+        let at = line.at.to_f32()
+        let p = a.fit.to_view_point(draw.PointF { x: at, y: at })
+        let v = draw.rectf(view)
+        let (from, to) = if line.upright { (draw.PointF { x: p.x, y: v.t }, draw.PointF { x: p.x, y: v.b }) } else { (draw.PointF { x: v.l, y: p.y }, draw.PointF { x: v.r, y: p.y }) }
+        os.Draw.line(g, from, to, std.num.max(a.scale, 1.0), 0xff4fa3, 1.0)
+    }
+    paint_measure(a)?
+    if a.tool == .Some(.Eraser) && !ui.covers(a.panels, a.pointer) {
+        let radius = marks.stroke_width(a.thickness, true) * a.scale / 2.0
+        os.Draw.ring(g, draw.center(a.pointer), radius + a.scale, a.scale, 0x000000, 0.6)
+        os.Draw.ring(g, draw.center(a.pointer), radius, a.scale, 0xffffff, 1.0)
+    }
+}
+
+/// The size or the angle of what is being dragged, above it.
+priv fn paint_measure(a: App) needs { Running } fails { os.Failed } {
+    let .Some(from) = a.down else { return }
+    let box = a.fit.to_view(a.shot)
+    let text = "${a.shot.w} x ${a.shot.h}"
+    if a.handle is .Some(h) {
+        let .Some(m) = selected_mark(a) else { return }
+        let .Some(r) = marks.bounds(m) else { return }
+        if h == .Body { return }
+        box = marks.view_box(m, a.fit)
+        text = if h == .Rotate { "${(marks.angle_of(m).to_f64() * 180.0 / std.f64.PI).round().to_i32()}°" } else { "${r.w} x ${r.h}" }
+    } else if a.draft is .Some(m) {
+        if m is .Text { .. } { return }
+        let .Some(r) = marks.bounds(m) else { return }
+        box = marks.view_box(m, a.fit)
+        text = "${r.w} x ${r.h}"
+    } else if a.tool == .Some(.Crop) && a.grip.is_none() {
+        if !is_drag(a, from) { return }
+        let raw = geo.intersect(dragged(a, a.fit.to_source(from), spot(a), a.shot), a.shot)
+        if raw.is_empty() { return }
+        let r = big_enough(a, raw)
+        box = a.fit.to_view(r)
+        text = "${r.w} x ${r.h}"
+    } else if a.grip.is_none() { return }
+    let w = os.Draw.measure(a.g, text, 12.5 * a.scale, 600)?.x.ceil().to_i32() + ui.px(18, a.scale)
+    let h = ui.px(26, a.scale)
+    let gap = ui.px(10, a.scale)
+    let y = if box.y - gap - h >= gap { box.y - gap - h } else { box.y + gap }
+    chip(a, geo.Rect { x: std.num.clamp(box.x, gap, std.num.max(a.area.w - gap - w, gap)), y, w, h }, text)?
+}
+
+priv fn frame_mark(a: App, m: marks.Mark, alpha: f32) needs { Running } {
+    let list = marks.corners_view(m, a.fit)
+    for i in 0..list.len() { os.Draw.line(a.g, list[i], list[(i + 1) % list.len()], 1.5 * a.scale, a.g.accent, alpha) }
+    if m is .Segment { from, to, .. } | .Arrow { from, to, .. } {
+        os.Draw.line(a.g, a.fit.to_view_point(draw.center(from)), a.fit.to_view_point(draw.center(to)), 1.5 * a.scale, a.g.accent, alpha)
+    }
+}
+
+priv fn paint_selection(a: App, m: marks.Mark) needs { Running } {
+    let g = a.g
+    let s = a.scale
+    if marks.bounds(m).is_some() { frame_mark(a, m, 0.9) }
+    if marks.rot_stem_view(m, a.fit, a.area, s) is .Some((edge, knob)) {
+        os.Draw.line(g, edge, knob, 1.5 * s, g.accent, 0.9)
+    }
+    for (h, pt) in marks.handle_points_view(m, a.fit, a.area, s) {
+        if h == .Rotate {
+            os.Draw.dot(g, pt, 6.5 * s, ui.SURFACE, 1.0)
+            os.Draw.ring(g, pt, 6.5 * s, 1.8 * s, g.accent, 1.0)
+            os.Draw.dot(g, pt, 2.5 * s, 0xffffff, 1.0)
+        } else {
+            os.Draw.dot(g, pt, 5.5 * s, ui.SURFACE, 1.0)
+            os.Draw.dot(g, pt, 3.8 * s, g.accent, 1.0)
+            os.Draw.dot(g, pt, 1.6 * s, 0xffffff, 1.0)
         }
     }
 }

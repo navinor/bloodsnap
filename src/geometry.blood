@@ -103,6 +103,23 @@ pub fn grips(r: Rect) -> [(Grip, Point); 8] {
     ]
 }
 
+pub fn grip_point(r: Rect, g: Grip) -> Point {
+    let cx = r.x + r.w / 2
+    let cy = r.y + r.h / 2
+    let rx = r.right() - 1
+    let by = r.bottom() - 1
+    match g {
+        .N => Point { x: cx, y: r.y },
+        .S => Point { x: cx, y: by },
+        .W => Point { x: r.x, y: cy },
+        .E => Point { x: rx, y: cy },
+        .NW => Point { x: r.x, y: r.y },
+        .NE => Point { x: rx, y: r.y },
+        .SW => Point { x: r.x, y: by },
+        .SE => Point { x: rx, y: by },
+    }
+}
+
 pub fn grip_at(r: Rect, p: Point, reach: i32) -> Option<Grip> {
     for g in grips(r) {
         if (g.1.x - p.x).abs() <= reach && (g.1.y - p.y).abs() <= reach { return .Some(g.0) }
@@ -143,4 +160,151 @@ pub fn Fit.to_view(f: Fit, r: Rect) -> Rect {
         w: (r.w.to_f32() * f.scale).to_i32(),
         h: (r.h.to_f32() * f.scale).to_i32(),
     }
+}
+
+pub fn Fit.to_view_point(f: Fit, p: draw.PointF) -> draw.PointF {
+    draw.PointF { x: p.x * f.scale + f.x, y: p.y * f.scale + f.y }
+}
+
+pub fn Fit.to_source_point(f: Fit, p: draw.PointF) -> draw.PointF {
+    draw.PointF { x: (p.x - f.x) / f.scale, y: (p.y - f.y) / f.scale }
+}
+
+pub fn rect_center(r: Rect) -> draw.PointF {
+    draw.PointF { x: r.x.to_f32() + r.w.to_f32() / 2.0, y: r.y.to_f32() + r.h.to_f32() / 2.0 }
+}
+
+pub fn rotate_point(p: draw.PointF, center: draw.PointF, angle: f32) -> draw.PointF {
+    let c = std.f64.cos(angle.to_f64())
+    let s = std.f64.sin(angle.to_f64())
+    let dx = (p.x - center.x).to_f64()
+    let dy = (p.y - center.y).to_f64()
+    draw.PointF {
+        x: (center.x.to_f64() + dx * c - dy * s).to_f32(),
+        y: (center.y.to_f64() + dx * s + dy * c).to_f32(),
+    }
+}
+
+pub fn dist_to_segment(p: draw.PointF, a: draw.PointF, b: draw.PointF) -> f32 {
+    let px = p.x.to_f64()
+    let py = p.y.to_f64()
+    let ax = a.x.to_f64()
+    let ay = a.y.to_f64()
+    let abx = b.x.to_f64() - ax
+    let aby = b.y.to_f64() - ay
+    let len2 = abx * abx + aby * aby
+    let t = if len2 == 0.0 {
+        0.0
+    } else {
+        std.num.clamp(((px - ax) * abx + (py - ay) * aby) / len2, 0.0, 1.0)
+    }
+    let dx = px - (ax + t * abx)
+    let dy = py - (ay + t * aby)
+    std.f64.sqrt(dx * dx + dy * dy).to_f32()
+}
+
+pub fn resize_unclamped(r: Rect, g: Grip, p: Point, min_w: i32, min_h: i32) -> Rect {
+    let x1 = r.x
+    let x2 = r.right()
+    let y1 = r.y
+    let y2 = r.bottom()
+    if g is .NW | .W | .SW { x1 = std.num.min(p.x, x2 - min_w) }
+    if g is .NE | .E | .SE { x2 = std.num.max(p.x + 1, x1 + min_w) }
+    if g is .NW | .N | .NE { y1 = std.num.min(p.y, y2 - min_h) }
+    if g is .SW | .S | .SE { y2 = std.num.max(p.y + 1, y1 + min_h) }
+    Rect { x: x1, y: y1, w: x2 - x1, h: y2 - y1 }
+}
+
+const ANYWHERE: Rect = Rect { x: -1_000_000, y: -1_000_000, w: 2_000_000, h: 2_000_000 }
+
+priv fn resize_as(r: Rect, g: Grip, p: Point, min_w: i32, min_h: i32, square: bool, bounds: Rect) -> Rect {
+    let free = resize_unclamped(r, g, p, min_w, min_h)
+    if !square { return free }
+    let out = resize_square(r, g, grip_point(free, g), bounds)
+    // A shape that is mostly past the edge has no room for a square.
+    if out.w < min_w || out.h < min_h { r } else { out }
+}
+
+/// With `square`, `bounds` limits an upright shape only: the sides of a turned one don't follow the screen's.
+pub fn resize_rotated(r: Rect, angle: f32, g: Grip, p: Point, min_w: i32, min_h: i32, square: bool, bounds: Rect) -> Rect {
+    if angle == 0.0 { return resize_as(r, g, p, min_w, min_h, square, bounds) }
+    let c0 = rect_center(r)
+    let local_f = rotate_point(draw.PointF { x: p.x.to_f32(), y: p.y.to_f32() }, c0, -angle)
+    let local_p = Point { x: local_f.x.round().to_i32(), y: local_f.y.round().to_i32() }
+    let r1 = resize_as(r, g, local_p, min_w, min_h, square, ANYWHERE)
+    let c1 = rect_center(r1)
+    let c_world = rotate_point(c1, c0, angle)
+    r1.offset((c_world.x - c1.x).round().to_i32(), (c_world.y - c1.y).round().to_i32())
+}
+
+pub fn snap_to_step(angle: f32) -> f32 {
+    let step = std.f64.PI / 12.0
+    snap_angle((std.f64.round(angle.to_f64() / step) * step).to_f32())
+}
+
+pub fn snap_angle(angle: f32) -> f32 {
+    let raw = angle.to_f64()
+    if !raw.is_finite() { return 0.0 }
+    // Avoid fmod (`%` on f64), which binds to GLIBC_2.38 on Ubuntu 24.04 and fails on older distros.
+    let a = if raw > std.f64.PI + 0.000001 || raw < -std.f64.PI - 0.000001 {
+        raw - std.f64.round(raw / std.f64.TAU) * std.f64.TAU
+    } else {
+        raw
+    }
+    let nearest = std.f64.round(a / std.f64.HALF_PI) * std.f64.HALF_PI
+    let out = if std.f64.abs(a - nearest) <= 0.05235987756 { nearest } else { a }
+    if out == 0.0 { return 0.0 }
+    out.to_f32()
+}
+
+pub fn raw_angle_from(center: draw.PointF, p: draw.PointF) -> f32 {
+    let a = std.f64.atan2((p.y - center.y).to_f64(), (p.x - center.x).to_f64()) + 1.5707963267948966
+    a.to_f32()
+}
+
+priv fn toward(d: i32, from: i32, low: i32, high: i32) -> i32 {
+    if d > 0 || (d == 0 && high - from > from - low) { 1 } else { -1 }
+}
+
+/// The corner across from `from` of the square that a drag to `p` means, as large as `bounds` allows.
+pub fn square_corner(from: Point, p: Point, bounds: Rect) -> Point {
+    let sx = toward(p.x - from.x, from.x, bounds.x, bounds.right() - 1)
+    let sy = toward(p.y - from.y, from.y, bounds.y, bounds.bottom() - 1)
+    let room_x = if sx > 0 { bounds.right() - 1 - from.x } else { from.x - bounds.x }
+    let room_y = if sy > 0 { bounds.bottom() - 1 - from.y } else { from.y - bounds.y }
+    let far = std.num.max((p.x - from.x).abs(), (p.y - from.y).abs())
+    let d = std.num.max(std.num.min(far, std.num.min(room_x, room_y)), 0)
+    Point { x: from.x + sx * d, y: from.y + sy * d }
+}
+
+priv fn flip(r: Rect) -> Rect { Rect { x: r.y, y: r.x, w: r.h, h: r.w } }
+
+/// Resizes to a square. A corner keeps the corner across from it, and a side keeps the middle of the other axis.
+pub fn resize_square(r: Rect, g: Grip, p: Point, bounds: Rect) -> Rect {
+    let from = Point {
+        x: if g is .NW | .W | .SW { r.right() - 1 } else { r.x },
+        y: if g is .NW | .N | .NE { r.bottom() - 1 } else { r.y },
+    }
+    match g {
+        .NW | .NE | .SW | .SE => from_drag(from, square_corner(from, p, bounds))
+        .N => flip(resize_square(flip(r), .W, Point { x: p.y, y: p.x }, flip(bounds)))
+        .S => flip(resize_square(flip(r), .E, Point { x: p.y, y: p.x }, flip(bounds)))
+        .W | .E => {
+            let sx = toward(p.x - from.x, from.x, bounds.x, bounds.right() - 1)
+            let room = if sx > 0 { bounds.right() - from.x } else { from.x - bounds.x + 1 }
+            let mid = 2 * r.y + r.h
+            let across = std.num.min(mid - 2 * bounds.y, 2 * bounds.bottom() - mid)
+            let n = std.num.max(std.num.min((p.x - from.x).abs() + 1, std.num.min(room, across)), 1)
+            Rect { x: if sx > 0 { from.x } else { from.x - n + 1 }, y: (mid - n) / 2, w: n, h: n }
+        }
+    }
+}
+
+/// The end of a line from `from` toward `p`, turned to the nearest 45 degrees, inside `bounds`.
+pub fn straight_end(from: Point, p: Point, bounds: Rect) -> Point {
+    let dx = (p.x - from.x).abs()
+    let dy = (p.y - from.y).abs()
+    if dy * 1000 < dx * 414 { return Point { x: std.num.clamp(p.x, bounds.x, bounds.right() - 1), y: from.y } }
+    if dx * 1000 < dy * 414 { return Point { x: from.x, y: std.num.clamp(p.y, bounds.y, bounds.bottom() - 1) } }
+    square_corner(from, p, bounds)
 }

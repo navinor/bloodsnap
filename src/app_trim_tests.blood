@@ -156,7 +156,7 @@ test "copying edited MP4 and GIF writes to temp, pins clipboard, deletes raw cli
                     a.clip = .Some(c)
                 }
                 a.shot = geo.Rect { x: 20, y: 4, w: 120, h: 80 }
-                a.marks.push(.Box { rect: geo.Rect { x: 30, y: 14, w: 40, h: 30 }, color: 0xff5140 })
+                a.marks.push(.Box { rect: geo.Rect { x: 30, y: 14, w: 40, h: 30 }, color: 0xff5140, width: 3.0, angle: 0.0 })
                 act(mut a, .CopyVideo)?
                 assert is_exporting(a) && a.export_temp
                 let copied_mp4 = a.out.clone()
@@ -232,6 +232,8 @@ priv layer os.Clipboard.FakeTrim: os.Clipboard {
     fn encode_png(pixels: Vec<u8>, w: i32, h: i32, deep: bool) -> Vec<u8> fails { os.Failed } { [] }
     fn copy_image(owner: Option<os.Surface>, image: output.Image) fails { os.Failed } { }
     fn copy_file(owner: Option<os.Surface>, path: str) -> bool { true }
+    fn copy_text(owner: Option<os.Surface>, text: str) -> bool { true }
+    fn pasted_text(owner: Option<os.Surface>) -> str { "" }
 }
 
 priv layer os.Desktop.SilentTrim: os.Desktop needs { com.Windows } {
@@ -270,7 +272,7 @@ test "Trim matches both passes at fractional edges and outside a crop" {
             linux.write_image(picture, noise(bounds.w, bounds.h))
             let target = linux.new_image(200, 140, linux.ARGB)?
             defer os.Gpu.release(target)
-            let a = App { g, mode: .Trim, bounds, picture, marks: [.Box { rect: geo.Rect { x: 15, y: 20, w: 60, h: 40 }, color: 0xff0000 }] }
+            let a = App { g, mode: .Trim, bounds, picture, marks: [.Box { rect: geo.Rect { x: 15, y: 20, w: 60, h: 40 }, color: 0xff0000, width: 3.0, angle: 0.0 }] }
             for scale in [1.0f32, 0.9, 0.637] {
                 a.fit = geo.Fit { x: 16.0, y: 19.0, scale }
                 let view = a.fit.to_view(bounds)

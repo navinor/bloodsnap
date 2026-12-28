@@ -30,14 +30,20 @@ priv layer os.Draw.PerfCount: os.Draw needs { PerfCount } {
         if c == DIM { PerfCount.add_dim_pixels(r.w.to_i64() * r.h.to_i64()) }
     }
     fn outline(g: os.Device, r: geo.Rect, radius: f32, w: f32, c: u32, a: f32) { }
+    fn oval(g: os.Device, r: geo.Rect, w: f32, c: u32, a: f32) { }
     fn fill_round(g: os.Device, r: geo.Rect, radius: f32, c: u32, a: f32) { }
     fn dot(g: os.Device, p: draw.PointF, radius: f32, c: u32, a: f32) { }
     fn ring(g: os.Device, p: draw.PointF, radius: f32, w: f32, c: u32, a: f32) { }
     fn line(g: os.Device, a: draw.PointF, b: draw.PointF, w: f32, c: u32, alpha: f32) { }
     fn curve(g: os.Device, points: Vec<geo.Point>, w: f32, c: u32, a: f32) fails { os.Failed } { }
+    fn begin_layer(g: os.Device, r: geo.Rect) { }
+    fn cut(g: os.Device, points: Vec<geo.Point>, w: f32) fails { os.Failed } { }
+    fn end_layer(g: os.Device) { }
     fn image(g: os.Device, picture: u64, to: draw.RectF, from: draw.RectF, smooth: bool) { PerfCount.add_image() }
     fn blur(g: os.Device, picture: u64, r: geo.Rect, sigma: f32) fails { os.Failed } { }
     fn place(g: os.Device, scale: f32, x: f32, y: f32) { }
+    fn push_rotate(g: os.Device, cx: f32, cy: f32, angle: f32) -> draw.Transform { draw.Transform {} }
+    fn pop_rotate(g: os.Device, saved: draw.Transform) { }
     fn clip(g: os.Device, r: geo.Rect) { }
     fn unclip(g: os.Device) { }
     fn label(g: os.Device, s: str, r: geo.Rect, size: f32, weight: u32, c: u32) fails { os.Failed } { }
@@ -155,12 +161,12 @@ priv fn edit_marks(shot: geo.Rect, step: i32) -> Vec<marks.Mark> {
     let y = shot.y + step * 3
     let line = [geo.Point { x: x + i * 12, y: y + 420 + i * 7 % 60 } for i in 0i32..40]
     [
-        .Box { rect: geo.Rect { x: x + 40, y: y + 40, w: 320, h: 180 }, color: 0xff5140 },
-        .Arrow { from: geo.Point { x: x + 60, y: y + 300 }, to: geo.Point { x: x + 420, y: y + 120 }, color: 0xff5140 },
-        .Text { at: geo.Point { x: x + 80, y: y + 260 }, text: "Step $step", color: 0xff5140 },
-        .Blur(geo.Rect { x: x + 300, y: y + 200, w: 240, h: 160 }),
-        .Stroke { points: line.clone(), color: 0xff5140, highlight: false },
-        .Stroke { points: line, color: 0xffd60a, highlight: true },
+        .Box { rect: geo.Rect { x: x + 40, y: y + 40, w: 320, h: 180 }, color: 0xff5140, width: 3.0, angle: 0.0 },
+        .Arrow { from: geo.Point { x: x + 60, y: y + 300 }, to: geo.Point { x: x + 420, y: y + 120 }, color: 0xff5140, width: 4.0 },
+        .Text { at: geo.Point { x: x + 80, y: y + 260 }, text: "Step $step", color: 0xff5140, size: 20.0, angle: 0.0, w: 80, h: 24, look: .Plain },
+        .Blur { rect: geo.Rect { x: x + 300, y: y + 200, w: 240, h: 160 } },
+        .Stroke { points: line.clone(), color: 0xff5140, highlight: false, width: 3.0 },
+        .Stroke { points: line, color: 0xffd60a, highlight: true, width: 18.0 },
     ]
 }
 
@@ -169,7 +175,7 @@ priv fn edit_burst(name: str, g: os.Device, still: u64, target: u64, area: geo.R
     defer os.Gpu.release(picture)
     let probe = os.Gpu.texture(g, 1, 1)?
     defer os.Gpu.release(probe)
-    let a = App { g, mode: .Edit, area, bounds: area, shot, still, picture, palette: true }
+    let a = App { g, mode: .Edit, area, bounds: area, shot, still, picture, popover: .Some(.Color) }
     let times_us: Vec<i64> = []
     for i in 0i32..33 {
         let t0 = os.Clock.now()

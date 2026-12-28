@@ -44,10 +44,14 @@ pub layer os.Draw.Linux: os.Draw needs { Memory, Painting } {
     fn fill(g: os.Device, r: geo.Rect, c: u32, a: f32) { fill(pen(), area_of(r), c, a) }
     fn outline(g: os.Device, r: geo.Rect, radius: f32, w: f32, c: u32, a: f32) { outline(pen(), area_of(r), radius.to_f64(), w.to_f64(), c, a) }
     fn fill_round(g: os.Device, r: geo.Rect, radius: f32, c: u32, a: f32) { fill_round(pen(), area_of(r), radius.to_f64(), c, a) }
+    fn oval(g: os.Device, r: geo.Rect, w: f32, c: u32, a: f32) { oval(pen(), area_of(r), w.to_f64(), c, a) }
     fn dot(g: os.Device, p: draw.PointF, radius: f32, c: u32, a: f32) { dot(pen(), p.x.to_f64(), p.y.to_f64(), radius.to_f64(), c, a) }
     fn ring(g: os.Device, p: draw.PointF, radius: f32, w: f32, c: u32, a: f32) { ring(pen(), p.x.to_f64(), p.y.to_f64(), radius.to_f64(), w.to_f64(), c, a) }
     fn line(g: os.Device, a: draw.PointF, b: draw.PointF, w: f32, c: u32, alpha: f32) { line(pen(), a.x.to_f64(), a.y.to_f64(), b.x.to_f64(), b.y.to_f64(), w.to_f64(), c, alpha) }
     fn curve(g: os.Device, points: Vec<geo.Point>, w: f32, c: u32, a: f32) { curve(pen(), points, w.to_f64(), c, a) }
+    fn begin_layer(g: os.Device, r: geo.Rect) { begin_layer(pen(), area_of(r)) }
+    fn cut(g: os.Device, points: Vec<geo.Point>, w: f32) { cut(pen(), points, w.to_f64()) }
+    fn end_layer(g: os.Device) { end_layer(pen()) }
     fn image(g: os.Device, picture: u64, to: draw.RectF, from: draw.RectF, smooth: bool) { draw_picture(pen(), picture, edges(to), edges(from), smooth) }
     fn blur(g: os.Device, picture: u64, r: geo.Rect, sigma: f32) fails { os.Failed } { blur(pen(), picture, r, sigma.to_f64())? }
     fn place(g: os.Device, scale: f32, x: f32, y: f32) { place(pen(), scale.to_f64(), x.to_f64(), y.to_f64()) }
@@ -58,9 +62,14 @@ pub layer os.Draw.Linux: os.Draw needs { Memory, Painting } {
     fn icon(g: os.Device, code: u32, r: geo.Rect, size: f32, c: u32) { draw_icon(pen(), code, area_of(r), size.to_f64(), c) }
     fn note(g: os.Device, s: str, at: geo.Point, size: f32, c: u32) { draw_text(pen(), s, Area { x: at.x.to_f64(), y: at.y.to_f64(), w: 0.0, h: 0.0 }, size.to_f64(), 650, c, .Left) }
     fn measure(g: os.Device, s: str, size: f32, weight: u32) -> draw.PointF {
-        let m = measure(pen(), s, size.to_f64(), weight.to_i32())
+        let m = measure_any(pen(), s, size.to_f64(), weight.to_i32())
         draw.PointF { x: m.0.to_f32(), y: m.1.to_f32() }
     }
+    fn push_rotate(g: os.Device, cx: f32, cy: f32, angle: f32) -> draw.Transform {
+        push_rotate(pen(), cx.to_f64(), cy.to_f64(), angle.to_f64())
+        draw.Transform {}
+    }
+    fn pop_rotate(g: os.Device, saved: draw.Transform) { pop_rotate(pen()) }
 }
 
 pub layer os.Overlay.Linux: os.Overlay needs { Capturing } {
@@ -184,13 +193,15 @@ pub layer os.Clipboard.Linux: os.Clipboard needs { Memory, Xlib, Cairo, PngCallb
         png_from(pixels, w, h, 3)?
     }
     fn copy_image(owner: Option<os.Surface>, image: output.Image) fails { os.Failed } {
-        if !copy_bytes(png_from(image.pixels, image.w, image.h, 4)?, false) { fail os.Failed { what: "the clipboard is busy", code: 0 } }
+        if !copy_bytes(png_from(image.pixels, image.w, image.h, 4)?, .Image) { fail os.Failed { what: "the clipboard is busy", code: 0 } }
     }
     fn copy_file(owner: Option<os.Surface>, path: str) -> bool {
         if Memory.get().is_session && hand_over(path) { return true }
-        copy_bytes(std.bytes.of_str(path), true)
+        copy_bytes(std.bytes.of_str(path), .File)
     }
     fn copied_file() -> str { copied_file() }
+    fn copy_text(owner: Option<os.Surface>, text: str) -> bool { copy_bytes(std.bytes.of_str(text), .Text) }
+    fn pasted_text(owner: Option<os.Surface>) -> str { pasted_text() }
 }
 
 pub layer os.Video.Linux: os.Video needs { Memory, Processes, Painting, std.sys.Env, std.sys.Fs } {

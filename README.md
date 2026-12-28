@@ -12,17 +12,17 @@
   <a href="#install">Install</a> · <a href="#use">Use</a> · <a href="#command-line">Command line</a> · <a href="#settings">Settings</a> · <a href="#how-it-works">How it works</a> · <a href="#build">Build</a>
 </p>
 
-A ~650 KB native screenshot and screen-recording app with zero Electron or runtime bloat, written in [Blood](https://github.com/anomalyco/blood).
+A ~670 KB native screenshot and screen-recording app with zero Electron or runtime bloat, written in [Blood](https://github.com/anomalyco/blood).
 
 On Windows, Bloodsnap freezes your screen within 1 to 6 ms of the hotkey, so menus and tooltips stay where they were when you pressed the key. Press **Print Screen** (`PrtSc`) to drag straight to your clipboard, or **Ctrl+PrtSc** to annotate or record.
 
 <p align="center">
-  <img src="docs/assets/editor.png" alt="The Bloodsnap editor: a selected region of code with a red box, an arrow and a text note, the drawing tools, color and undo on the left, and the Save and Copy buttons below" width="860">
+  <img src="docs/assets/editor.png" alt="The Bloodsnap editor: a selected region of code with a red rectangle, an arrow and a text note, the drawing tools, color, size and undo on the left, and the Save and Copy buttons below" width="860">
 </p>
 
 ### Why Bloodsnap
 
-- **Instant capture, tiny footprint.** Single ~650 KB native executable that trims to under 1 MB of idle RAM on Windows after five idle seconds, releases GPU memory, and runs recording and trimming in a separate worker process that exits when the clip closes.
+- **Instant capture, tiny footprint.** Single ~670 KB native executable that trims to under 1 MB of idle RAM on Windows after five idle seconds, releases GPU memory, and runs recording and trimming in a separate worker process that exits when the clip closes.
 - **Two-speed workflow.** `PrtSc` copies a region to your clipboard with no toolbar and no files written to disk. `Ctrl+PrtSc` opens the full capture bar for markup or recording.
 - **4K 120 fps recording and built-in clip editor.** Hardware-accelerated H.264/HEVC MP4 and GIF recording on Windows. Toggle system audio and microphone right under Record, then trim, crop, or draw on your clip before saving or copying.
 - **Live microphone mixer.** Pick any input, set gain from 0 to 200%, watch a real-time dB meter with peak hold, and monitor through headphones inside Settings.
@@ -107,15 +107,21 @@ Bloodsnap runs in the notification area (tray). Double-click the icon to capture
 |---|---|
 | `PrtSc` | Copy a region directly to clipboard (no toolbar) |
 | `Ctrl+PrtSc` | Open the full capture bar, or stop a recording |
-| `Esc` | Close, cancel countdown, or cancel GIF export |
+| `Esc` | Finish a text, stop drawing, deselect a shape, close, cancel countdown, or cancel GIF export |
 | `Ctrl+C` | Copy screenshot or video |
 | `Ctrl+S` | Save screenshot (PNG) or video (MP4) |
-| `Ctrl+Z` | Undo the last mark |
-| `Left`, `Right` | Move the caret in the text tool |
+| `Ctrl+Z`, `Ctrl+Y` | Undo or redo the last change |
+| `Delete`, `Backspace` | Delete the selected shape |
+| Arrow keys | Move the selected shape by 1 px, or by 10 px with `Shift` |
+| `Ctrl+D` | Duplicate the selected shape |
+| `Shift` while dragging | Make a square or a circle, keep a line at 45°, turn in steps of 15°, or move along one axis |
+| `V` `P` `H` `E` `R` `O` `L` `A` `T` `B` `C` | Select, pen, highlighter, eraser, rectangle, oval, line, arrow, text, blur, crop |
 | `Space` | Play or pause while trimming |
 | `Tab`, `Enter` | Move between buttons, press one |
 
-- **Screenshots:** Drag a region, click a window, or choose full screen. Mark up with pen, highlighter, arrow, box, blur, text, and crop. Saves to `Pictures\Screenshots`.
+- **Screenshots:** Drag a region, click a window, or choose full screen. Mark up with pen, highlighter, shapes (rectangle, oval, line, arrow), text, blur, and crop. With the pointer at the top of the tools, select a shape or a text to move, resize, or rotate it, or drag the border of the capture to move that. Saves to `Pictures\Screenshots`.
+- **Text:** `Enter` starts a new line, and `Esc` or a click elsewhere finishes. Select by dragging, with a double-click, or with `Shift` and the arrow keys, then type, copy, cut, or paste. Double-click a finished text to change it. The bar below it switches between plain, on a label, and outlined.
+- **Eraser:** It removes whole strokes and shapes, or only the pixels under it. **Size** sets how wide it is. What you erase from a shape moves along with it. The screenshot itself stays as it is.
 - **Recordings:** Click **Record**, toggle speakers and microphone right below it, then pick a region, window, or screen. After a 3-second countdown, record and stop; then trim, crop, or draw on the clip and copy or save as MP4 or GIF. Saves to `Videos\Screen Recordings`.
 - **Admin windows on Windows:** Windows blocks unmodified `PrtSc` while an elevated window (like Task Manager) is focused. Use `Ctrl+PrtSc`, or pick **Restart as administrator** from the tray menu.
 

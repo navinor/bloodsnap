@@ -111,14 +111,25 @@ pub service Draw {
     fn clear(g: Device, c: u32, a: f32)
     fn fill(g: Device, r: geo.Rect, c: u32, a: f32)
     fn outline(g: Device, r: geo.Rect, radius: f32, w: f32, c: u32, a: f32)
+    /// Strokes an ellipse outside `r` (expanded by `w / 2`, matching `outline`).
+    fn oval(g: Device, r: geo.Rect, w: f32, c: u32, a: f32)
     fn fill_round(g: Device, r: geo.Rect, radius: f32, c: u32, a: f32)
     fn dot(g: Device, p: draw.PointF, radius: f32, c: u32, a: f32)
     fn ring(g: Device, p: draw.PointF, radius: f32, w: f32, c: u32, a: f32)
     fn line(g: Device, a: draw.PointF, b: draw.PointF, w: f32, c: u32, alpha: f32)
     fn curve(g: Device, points: Vec<geo.Point>, w: f32, c: u32, a: f32) fails { Failed }
+    /// What follows is drawn on its own, inside `r`, until `end_layer` puts it on what was there before.
+    fn begin_layer(g: Device, r: geo.Rect)
+    /// The same stroke as `curve`, as a hole in the layer.
+    fn cut(g: Device, points: Vec<geo.Point>, w: f32) fails { Failed }
+    fn end_layer(g: Device)
     fn image(g: Device, picture: u64, to: draw.RectF, from: draw.RectF, smooth: bool)
     fn blur(g: Device, picture: u64, r: geo.Rect, sigma: f32) fails { Failed }
     fn place(g: Device, scale: f32, x: f32, y: f32)
+    /// Pushes a clockwise rotation of `angle` radians around `(cx, cy)` and returns the previous transform.
+    fn push_rotate(g: Device, cx: f32, cy: f32, angle: f32) -> draw.Transform
+    /// Restores the transform returned by `push_rotate`.
+    fn pop_rotate(g: Device, saved: draw.Transform)
     fn clip(g: Device, r: geo.Rect)
     fn unclip(g: Device)
     fn label(g: Device, s: str, r: geo.Rect, size: f32, weight: u32, c: u32) fails { Failed }
@@ -232,6 +243,9 @@ pub service Clipboard {
     fn encode_png(pixels: Vec<u8>, w: i32, h: i32, deep: bool) -> Vec<u8> fails { Failed }
     fn copy_image(owner: Option<Surface>, image: output.Image) fails { Failed }
     fn copy_file(owner: Option<Surface>, path: str) -> bool
+    fn copy_text(owner: Option<Surface>, text: str) -> bool
+    /// The text on the clipboard, or an empty text.
+    fn pasted_text(owner: Option<Surface>) -> str
     /// The file on the clipboard, on systems where a copied file has to outlive the app that copied it.
     fn copied_file() -> str { "" }
 }

@@ -1,0 +1,316 @@
+namespace app
+
+const PAGE: geo.Rect = geo.Rect { x: 0, y: 0, w: 900, h: 700 }
+
+priv fn editor() -> App needs { Running, Upload, std.Unsafe } fails { os.Failed } {
+    let a = staged(os.Gpu.open()?, noise(900, 700), 900, 700)?
+    a.scale = 1.0
+    take(mut a, geo.Rect { x: 200, y: 100, w: 500, h: 400 })
+    a
+}
+
+priv fn tap(mut a: App, code: u32, mods: u32) needs { Running } fails { os.Failed } { handle_input(mut a, .Key { code, mods, down: true })? }
+
+priv fn write(mut a: App, text: str) needs { Running } fails { os.Failed } {
+    for c in text.chars() { if c == 10 { tap(mut a, 13, 0)? } else { handle_input(mut a, .Typed(c))? } }
+}
+
+priv fn click(mut a: App, x: i32, y: i32) needs { Running } fails { os.Failed } { drag(mut a, x, y, x, y)? }
+
+priv fn shift(mut a: App, down: bool) needs { Running } fails { os.Failed } { handle_input(mut a, .Key { code: 16, mods: if down { 0 } else { settings.SHIFT }, down })? }
+
+/// The soft edge of a stroke mixes a color with itself, which can round differently by one.
+priv fn farthest(a: Vec<u8>, b: Vec<u8>) -> i32 {
+    let most = 0
+    for i in 0..a.len() { most = std.num.max(most, (a[i].to_i32() - b[i].to_i32()).abs()) }
+    most
+}
+
+priv fn picked(a: App) -> str {
+    let (from, to) = selection(a)
+    let text = draft_text(a)
+    "${text[from..to]}"
+}
+
+@tag("windows")
+test "text is selected, replaced and undone with the keyboard" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { win.Backend, Upload } {
+            let _ = com.Call.ro_init(0)
+            let a = editor()?
+            tap(mut a, 0x54, 0)?
+            click(mut a, 300, 200)?
+            write(mut a, "one two\nthree")?
+            assert draft_text(a) == "one two\nthree" && a.tool == .Some(.Text)
+            tap(mut a, 37, settings.CTRL | settings.SHIFT)?
+            assert picked(a) == "three"
+            tap(mut a, 38, settings.SHIFT)?
+            assert picked(a) == "one two\nthree"
+            tap(mut a, 36, 0)?
+            tap(mut a, 39, settings.SHIFT)?
+            tap(mut a, 39, settings.SHIFT)?
+            tap(mut a, 39, settings.SHIFT)?
+            assert picked(a) == "one"
+            write(mut a, "1")?
+            assert draft_text(a) == "1 two\nthree"
+            tap(mut a, 0x5a, settings.CTRL)?
+            assert draft_text(a) == "one two\nthree" && picked(a) == "one"
+            tap(mut a, 0x59, settings.CTRL)?
+            assert draft_text(a) == "1 two\nthree"
+            tap(mut a, 35, settings.CTRL)?
+            tap(mut a, 37, settings.SHIFT)?
+            tap(mut a, 8, settings.CTRL)?
+            assert draft_text(a) == "1 two\nthre"
+            handle_input(mut a, .Typed(8))?
+            assert draft_text(a) == "1 two\nthr"
+            tap(mut a, 0x41, settings.CTRL)?
+            tap(mut a, 46, 0)?
+            assert draft_text(a).is_empty()
+            tap(mut a, 27, 0)?
+            assert a.marks.is_empty() && a.history.is_empty() && a.mode == .Edit
+        }
+    }
+}
+
+@tag("windows")
+test "a finished text opens again with a double-click, in place, and its change is one step" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { win.Backend, Upload } {
+            let _ = com.Call.ro_init(0)
+            let a = editor()?
+            tap(mut a, 0x54, 0)?
+            click(mut a, 300, 200)?
+            write(mut a, "hello world")?
+            tap(mut a, 27, 0)?
+            tap(mut a, 0x56, 0)?
+            assert a.marks.len() == 1 && a.tool.is_none() && a.history.len() == 1
+            let .Some(r) = marks.bounds(a.marks[0]) else { return }
+            a.marks[0] = marks.drag_handle(a.marks[0], .Rotate, geo.Point { x: r.x + r.w / 2, y: r.y - 20 }, geo.Point { x: r.x + r.w, y: r.y - 20 }, PAGE, false)
+            let c = geo.rect_center(r)
+            click(mut a, c.x.to_i32(), c.y.to_i32())?
+            click(mut a, c.x.to_i32(), c.y.to_i32())?
+            assert is_typing(a) && a.editing == .Some(0) && (picked(a) == "hello" || picked(a) == "world")
+            let turned = marks.angle_of(a.marks[0])
+            tap(mut a, 0x41, settings.CTRL)?
+            write(mut a, "bye")?
+            click(mut a, 680, 480)?
+            assert a.marks.len() == 1 && a.history.len() == 2 && marks.angle_of(a.marks[0]) == turned
+            assert a.marks[0] is .Text { text, .. } && text == "bye"
+            tap(mut a, 0x5a, settings.CTRL)?
+            assert a.marks[0] is .Text { text, .. } && text == "hello world"
+            tap(mut a, 0x5a, settings.CTRL | settings.SHIFT)?
+            assert a.marks[0] is .Text { text, .. } && text == "bye"
+        }
+    }
+}
+
+@tag("windows")
+test "letters type into a text and pick tools elsewhere, and Ctrl+C in a text never closes the editor" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { win.Backend, Upload } {
+            let _ = com.Call.ro_init(0)
+            let a = editor()?
+            tap(mut a, 0x45, 0)?
+            assert a.tool == .Some(.Eraser) && a.popover.is_none()
+            tap(mut a, 0x54, 0)?
+            click(mut a, 300, 200)?
+            tap(mut a, 0x45, 0)?
+            write(mut a, "e")?
+            tap(mut a, 0x43, settings.CTRL)?
+            assert a.tool == .Some(.Text) && draft_text(a) == "e" && a.mode == .Edit
+        }
+    }
+}
+
+@tag("windows")
+test "Shift makes a square while it is held, also at the edge of the screen" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { win.Backend, Upload } {
+            let _ = com.Call.ro_init(0)
+            let a = editor()?
+            tap(mut a, 0x52, 0)?
+            pointer_move(mut a, geo.Point { x: 850, y: 300 })
+            pointer_down(mut a)
+            pointer_move(mut a, geo.Point { x: 890, y: 420 })
+            shift(mut a, true)?
+            assert a.draft is .Some(.Box { rect, .. }) && rect == geo.Rect { x: 850, y: 300, w: 50, h: 50 }
+            shift(mut a, false)?
+            assert a.draft is .Some(.Box { rect, .. }) && rect == geo.Rect { x: 850, y: 300, w: 41, h: 121 }
+            tap(mut a, 27, 0)?
+            assert a.draft.is_none() && a.mode == .Edit && a.marks.is_empty()
+            pointer_up(mut a)?
+
+            tap(mut a, 0x56, 0)?
+            pointer_move(mut a, geo.Point { x: 699, y: 499 })
+            pointer_down(mut a)
+            shift(mut a, true)?
+            pointer_move(mut a, geo.Point { x: 600, y: 350 })
+            pointer_up(mut a)?
+            assert a.shot == geo.Rect { x: 200, y: 100, w: 401, h: 401 }
+        }
+    }
+}
+
+@tag("windows")
+test "the tools fit on a small screen at 200 %, and none of them is lost" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { win.Backend, Upload } {
+            let _ = com.Call.ro_init(0)
+            let a = editor()?
+            a.area = geo.Rect { x: 0, y: 0, w: 1024, h: 768 }
+            a.scale = 2.0
+            for popover in [ui.Action.Shapes, ui.Action.Eraser, ui.Action.Color, ui.Action.Size] {
+                a.popover = .Some(popover)
+                layout(mut a)
+                for p in a.panels { assert geo.intersect(p.rect, a.area) == p.rect }
+            }
+            assert a.panels[1].buttons.len() == TOOLS.len()
+        }
+    }
+}
+
+@tag("windows")
+test "the capture moves by its border, stays on the screen, and comes back" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { win.Backend, Upload } {
+            let _ = com.Call.ro_init(0)
+            let a = editor()?
+            let was = a.shot
+            drag(mut a, 400, 300, 460, 350)?
+            assert a.shot == was && a.history.is_empty()
+            drag(mut a, 330, 100, 380, 20)?
+            assert a.shot == geo.Rect { x: 250, y: 20, w: 500, h: 400 }
+            drag(mut a, 330, 20, 330, -300)?
+            assert a.shot.y == 0 && a.shot.h == 400
+            act(mut a, .Undo)?
+            act(mut a, .Undo)?
+            assert a.shot == was
+            act(mut a, .Redo)?
+            assert a.shot.x == 250 && a.shot.y == 20
+        }
+    }
+}
+
+@tag("windows")
+test "the eraser takes whole marks in one step, or paints the picture back" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { win.Backend, Upload } {
+            let _ = com.Call.ro_init(0)
+            let a = editor()?
+            let clean = output.render(a.g, a.picture, a.shot, a.marks, 1.0)?.pixels
+            for y in [150i32, 200, 250] {
+                act(mut a, .Pen)?
+                a.tool = .Some(.Pen)
+                drag(mut a, 250, y, 450, y)?
+            }
+            assert a.marks.len() == 3
+            tap(mut a, 0x45, 0)?
+            drag(mut a, 350, 120, 350, 220)?
+            assert a.marks.len() == 1 && a.history.len() == 4
+            act(mut a, .Undo)?
+            assert a.marks.len() == 3
+            a.thickness = 2
+            drag(mut a, 350, 185, 350, 186)?
+            assert a.marks.len() == 3
+            a.thickness = 6
+            drag(mut a, 350, 185, 350, 186)?
+            assert a.marks.len() == 2
+            act(mut a, .Undo)?
+
+            act(mut a, .ErasePixels)?
+            a.tool = .Some(.Eraser)
+            a.thickness = 5
+            for y in [150i32, 200] { drag(mut a, 230, y, 470, y)? }
+            assert a.marks.len() == 5 && a.history.len() == 5
+            let top = geo.Rect { x: 200, y: 100, w: 500, h: 125 }
+            assert farthest(output.render(a.g, a.picture, top, a.marks, 1.0)?.pixels, cut(clean, 500, geo.Rect { x: 0, y: 0, w: 500, h: 125 })) <= 1
+            assert farthest(output.render(a.g, a.picture, a.shot, a.marks, 1.0)?.pixels, clean) > 100
+
+            a.marks = []
+            drag(mut a, 230, 300, 470, 300)?
+            assert a.marks.is_empty()
+        }
+    }
+}
+
+@tag("windows")
+test "a moving shape snaps to another one, and arrow keys move it by a pixel in one step" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { win.Backend, Upload } {
+            let _ = com.Call.ro_init(0)
+            let a = editor()?
+            for r in [geo.Rect { x: 300, y: 150, w: 80, h: 60 }, geo.Rect { x: 450, y: 320, w: 80, h: 60 }] {
+                a.marks.push(.Box { rect: r, color: 0xff5140, width: 3.0, angle: 0.0 })
+            }
+            pointer_move(mut a, geo.Point { x: 451, y: 350 })
+            pointer_down(mut a)
+            pointer_move(mut a, geo.Point { x: 304, y: 350 })
+            assert a.guides == [Guide { upright: true, at: 300 }]
+            pointer_up(mut a)?
+            assert marks.bounds(a.marks[1]) == .Some(geo.Rect { x: 300, y: 320, w: 80, h: 60 }) && a.guides.is_empty()
+            for _ in 0..3 { tap(mut a, 39, 0)? }
+            tap(mut a, 40, settings.SHIFT)?
+            assert marks.bounds(a.marks[1]) == .Some(geo.Rect { x: 303, y: 330, w: 80, h: 60 }) && a.history.len() == 2
+            tap(mut a, 0x44, settings.CTRL)?
+            assert a.marks.len() == 3 && a.selected == .Some(2)
+        }
+    }
+}
+
+@tag("windows")
+test "a hole moves, turns and grows with its shape, and leaves what is under it alone" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { win.Backend, Upload } {
+            let _ = com.Call.ro_init(0)
+            let a = editor()?
+            let under = marks.Mark.Stroke { points: [geo.Point { x: 220, y: 130 }, geo.Point { x: 480, y: 130 }], color: 0x00ff00, highlight: false, width: 9.0 }
+            let box = marks.Mark.Box { rect: geo.Rect { x: 250, y: 150, w: 100, h: 80 }, color: 0xff0000, width: 6.0, angle: 0.0 }
+            a.marks = [under.clone(), box]
+            a.tool = .Some(.Eraser)
+            a.erases_pixels = true
+            a.thickness = 4
+            drag(mut a, 300, 152, 300, 152)?
+            assert a.marks.len() == 3 && a.history.len() == 1
+
+            a.tool = .None
+            a.thickness = 3
+            drag(mut a, 252, 200, 272, 178)?
+            let pixels = output.render(a.g, a.picture, a.bounds, a.marks, 1.0)?.pixels
+            assert is_red(pixels, 900, 280, 131) && !is_red(pixels, 900, 320, 131) && is_red(pixels, 900, 350, 131)
+            assert pixels[(130 * 900 + 320) * 4 + 1] == 255 && pixels[(130 * 900 + 320) * 4 + 2] == 0
+            act(mut a, .Undo)?
+            assert output.render(a.g, a.picture, a.bounds, a.marks, 1.0)?.pixels[(152 * 900 + 280) * 4 + 2] == 255
+            assert !is_red(output.render(a.g, a.picture, a.bounds, a.marks, 1.0)?.pixels, 900, 300, 152)
+
+            a.selected = .Some(1)
+            tap(mut a, 0x44, settings.CTRL)?
+            assert a.marks.len() == 5 && a.selected == .Some(3)
+            tap(mut a, 46, 0)?
+            assert a.marks.len() == 3
+        }
+    }
+}
+
+priv fn is_red(pixels: Vec<u8>, w: i32, x: i32, y: i32) -> bool {
+    let at = ((y * w + x) * 4).to_u64()
+    pixels[at] == 0 && pixels[at + 1] == 0 && pixels[at + 2] == 255
+}
+
+@tag("windows")
+test "a key ends the drag of the size slider before it does its own thing" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { win.Backend, Upload } {
+            let _ = com.Call.ro_init(0)
+            let a = editor()?
+            a.marks.push(.Box { rect: geo.Rect { x: 300, y: 150, w: 80, h: 60 }, color: 0xff5140, width: 3.0, angle: 0.0 })
+            a.selected = .Some(0)
+            a.size_sliding = true
+            a.held = .Some(snapshot(a))
+            apply_thickness(mut a, 9)
+            tap(mut a, 0x44, settings.CTRL)?
+            assert !a.size_sliding && a.held.is_none() && a.marks.len() == 2 && a.selected == .Some(1) && a.history.len() == 2
+            apply_thickness(mut a, 12)
+            assert a.marks.len() == 2 && a.history.len() == 3
+        }
+    }
+}

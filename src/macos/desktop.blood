@@ -252,10 +252,13 @@ pub fn take_event() -> Option<os.Event> needs { Desk } {
     .None
 }
 
+const FLAGS_CHANGED: u64 = 12
+const SHIFT: u32 = 0x10
+
 priv fn translate(e: Id) -> Option<os.Event> needs { Desk } {
     let kind = Session.kind(e)
     if kind == APP_EVENT && Session.subtype(e) >= NOTE_TYPED && Session.subtype(e) <= NOTE_QUIT { return note_event(e) }
-    let w = if kind >= 1 && kind <= 11 { Session.window(e) } else { 0 }
+    let w = if kind >= 1 && kind <= FLAGS_CHANGED { Session.window(e) } else { 0 }
     if w == 0 || Session.is_kind(id(w), Windows.find_class(c"BloodsnapPanel")) == 0 {
         Session.send(shared_app(), e.raw())
         return .None
@@ -275,10 +278,17 @@ priv fn translate(e: Id) -> Option<os.Event> needs { Desk } {
             if Session.flags(e) & COMMAND_KEY == 0 {
                 let view = Windows.content(id(w))
                 if !is_typing(view) { queue_text(id(Session.characters(e))) } else if type_key(view, e) { return .None }
+            } else {
+                stop_marking(Windows.content(id(w)))
             }
             .Some(.Key { code: shared_key(Session.key_code(e)), mods: shared_mods(Session.flags(e)), down: true })
         }
         11 => .Some(.Key { code: shared_key(Session.key_code(e)), mods: shared_mods(Session.flags(e)), down: false })
+        FLAGS_CHANGED => {
+            let key = shared_key(Session.key_code(e))
+            if key != SHIFT { return .None }
+            .Some(.Key { code: key, mods: shared_mods(Session.flags(e)), down: shared_mods(Session.flags(e)) & settings.SHIFT != 0 })
+        }
         _ => .None
     }
 }

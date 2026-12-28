@@ -39,7 +39,7 @@ quit
 
 # macOS asks about the microphone. The recording goes on, and after Allow the microphone works by itself.
 printf "microphone=on\nsystem_sound=off\n" > "$settings"
-(while true; do afplay /System/Library/Sounds/Submarine.aiff; done) &
+play_tone &
 pbcopy < /dev/null
 launch_wait
 drive key 19 cmd shift

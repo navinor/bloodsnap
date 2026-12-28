@@ -1,82 +1,883 @@
 namespace marks
 
 pub enum Mark {
-    Stroke { points: Vec<geo.Point>, color: u32, highlight: bool }
-    Arrow { from: geo.Point, to: geo.Point, color: u32 }
-    Box { rect: geo.Rect, color: u32 }
-    Text { at: geo.Point, text: str, color: u32 }
+    Stroke { points: Vec<geo.Point>, color: u32, highlight: bool, width: f32 }
+    Segment { from: geo.Point, to: geo.Point, color: u32, width: f32 }
+    Arrow { from: geo.Point, to: geo.Point, color: u32, width: f32 }
+    Box { rect: geo.Rect, color: u32, width: f32, angle: f32 }
+    Oval { rect: geo.Rect, color: u32, width: f32, angle: f32 }
+    Text { at: geo.Point, text: str, color: u32, size: f32, angle: f32, w: i32, h: i32, look: TextLook }
     Blur { rect: geo.Rect }
-    Crop { before: geo.Rect }
+    /// A hole in the last mark before it that is not a hole. It belongs to that mark and follows it.
+    Erase { points: Vec<geo.Point>, width: f32 }
 }
 
-pub fn undo(mut list: Vec<Mark>, mut shot: geo.Rect) {
-    let .Ok(last) = try list.pop() else { return }
-    if last is .Crop(before) { shot = before }
+@derive(Copy, Eq, Show)
+pub enum TextLook { Plain, Label, Outline }
+
+const WEIGHT: u32 = 650
+const EDGE: [(i32, i32); 8] = [(-1, -1), (0, -1), (1, -1), (-1, 0), (1, 0), (-1, 1), (0, 1), (1, 1)]
+
+pub struct Snapshot { marks: Vec<Mark>, shot: geo.Rect }
+
+@derive(Copy, Eq, Show)
+pub enum Handle {
+    Body
+    Grip { grip: geo.Grip }
+    Rotate
+    Start
+    End
 }
 
-pub fn start(tool: ui.Action, p: geo.Point, color: u32) -> Option<Mark> {
-    match tool {
-        .Pen => .Some(.Stroke { points: [p], color, highlight: false })
-        .Highlighter => .Some(.Stroke { points: [p], color, highlight: true })
-        .Arrow => .Some(.Arrow { from: p, to: p, color })
-        .Box => .Some(.Box { rect: geo.from_drag(p, p), color })
-        .Text => .Some(.Text { at: p, text: "", color })
-        .Blur => .Some(.Blur(geo.from_drag(p, p)))
+pub fn clamp_thickness(n: i32) -> i32 { std.num.clamp(n, 1, 20) }
+
+pub fn stroke_width(n: i32, highlight: bool) -> f32 {
+    let c = clamp_thickness(n)
+    if highlight { (6 * c).to_f32() } else { c.to_f32() }
+}
+
+pub fn shape_width(n: i32) -> f32 { clamp_thickness(n).to_f32() }
+
+pub fn arrow_width(n: i32) -> f32 { (clamp_thickness(n) + 1).to_f32() }
+
+pub fn text_size(n: i32) -> f32 { (8 + 4 * clamp_thickness(n)).to_f32() }
+
+pub fn thickness_of(m: Mark) -> Option<i32> {
+    match m {
+        .Segment { width, .. } | .Box { width, .. } | .Oval { width, .. } => .Some(clamp_thickness(width.round().to_i32())),
+        .Arrow { width, .. } => .Some(clamp_thickness(width.round().to_i32() - 1)),
+        .Text { size, .. } => .Some(clamp_thickness(((size - 8.0) / 4.0).round().to_i32())),
         _ => .None
     }
 }
 
-pub fn stretch(move m: Mark, from: geo.Point, p: geo.Point) -> Mark {
+pub fn start(tool: ui.Action, p: geo.Point, color: u32, thickness: i32, look: TextLook) -> Option<Mark> {
+    match tool {
+        .Pen => .Some(.Stroke { points: [p], color, highlight: false, width: stroke_width(thickness, false) }),
+        .Highlighter => .Some(.Stroke { points: [p], color, highlight: true, width: stroke_width(thickness, true) }),
+        .Segment => .Some(.Segment { from: p, to: p, color, width: shape_width(thickness) }),
+        .Arrow => .Some(.Arrow { from: p, to: p, color, width: arrow_width(thickness) }),
+        .Box => .Some(.Box { rect: geo.from_drag(p, p), color, width: shape_width(thickness), angle: 0.0 }),
+        .Oval => .Some(.Oval { rect: geo.from_drag(p, p), color, width: shape_width(thickness), angle: 0.0 }),
+        .Text => .Some(.Text { at: p, text: "", color, size: text_size(thickness), angle: 0.0, w: 16, h: text_size(thickness).round().to_i32(), look }),
+        .Blur => .Some(.Blur(geo.from_drag(p, p))),
+        .Eraser => .Some(.Erase { points: [p], width: stroke_width(thickness, true) }),
+        _ => .None
+    }
+}
+
+/// With `straight`, boxes are square, ovals round, and lines keep to 45 degrees.
+pub fn stretch(move m: Mark, from: geo.Point, p: geo.Point, straight: bool, bounds: geo.Rect) -> Mark {
+    let corner = if straight { geo.square_corner(from, p, bounds) } else { p }
+    let end = if straight { geo.straight_end(from, p, bounds) } else { p }
     match move m {
-        .Stroke { points, color, highlight } => {
-            if points[points.len() - 1] != p { points.push(p) }
-            .Stroke { points, color, highlight }
-        }
-        .Arrow { from: start, color, .. } => .Arrow { from: start, to: p, color }
-        .Box { color, .. } => .Box { rect: geo.from_drag(from, p), color }
-        .Blur(_) => .Blur(geo.from_drag(from, p))
+        .Stroke { points, color, highlight, width } => .Stroke { points: follow(move points, end, straight), color, highlight, width },
+        .Erase { points, width } => .Erase { points: follow(move points, end, straight), width },
+        .Segment { from: start, color, width, .. } => .Segment { from: start, to: end, color, width },
+        .Arrow { from: start, color, width, .. } => .Arrow { from: start, to: end, color, width },
+        .Box { color, width, angle, .. } => .Box { rect: geo.from_drag(from, corner), color, width, angle },
+        .Oval { color, width, angle, .. } => .Oval { rect: geo.from_drag(from, corner), color, width, angle },
+        .Blur(_) => .Blur(geo.from_drag(from, corner)),
         other => other
     }
 }
 
+priv fn follow(move points: Vec<geo.Point>, p: geo.Point, straight: bool) -> Vec<geo.Point> {
+    if straight { return if points[0] == p { [p] } else { [points[0], p] } }
+    if points[points.len() - 1] != p { points.push(p) }
+    points
+}
+
 pub fn is_blank(m: Mark) -> bool {
     match m {
-        .Arrow { from, to, .. } => from == to
-        .Box { rect, .. } => rect.w < 3 || rect.h < 3
-        .Blur(rect) => rect.w < 3 && rect.h < 3
-        .Text { text, .. } => text.is_empty()
+        .Segment { from, to, .. } | .Arrow { from, to, .. } => from == to,
+        .Box { rect, .. } | .Oval { rect, .. } => rect.w < 3 || rect.h < 3,
+        .Blur(rect) => rect.w < 3 && rect.h < 3,
+        .Text { text, .. } => text.is_empty(),
         _ => false
+    }
+}
+
+pub fn is_vector(m: Mark) -> bool { !(m is .Stroke { .. } | .Erase { .. }) }
+
+pub fn measure_text(g: os.Device, move m: Mark, unit: f32) -> Mark needs { os.Draw } fails { os.Failed } {
+    match move m {
+        .Text { at, text, color, size, angle, look, .. } => {
+            let w: f32 = 8.0
+            let tall = std.num.max(os.Draw.measure(g, "Mg", size * unit, WEIGHT)?.y, size * unit)
+            for line in text.split("\n") {
+                let sz = os.Draw.measure(g, line, size * unit, WEIGHT)?
+                w = std.num.max(w, sz.x)
+                tall = std.num.max(tall, sz.y)
+            }
+            let h = tall.ceil().to_i32() * rows(text)
+            .Text { at, text, color, size, angle, w: w.ceil().to_i32(), h, look }
+        }
+        other => other
+    }
+}
+
+priv fn rows(text: str) -> i32 { typing.row_of(text, text.len()).to_i32() + 1 }
+
+/// The caret before byte `at`, before the text is turned.
+pub fn caret_box(g: os.Device, m: Mark, at: u64, unit: f32) -> geo.Rect needs { os.Draw } fails { os.Failed } {
+    let .Text { at: corner, text, size, h, .. } = m else { return geo.Rect { x: 0, y: 0, w: 0, h: 0 } }
+    let tall = h / rows(text)
+    let line = os.Draw.measure(g, "${text[typing.line_start(text, at)..at]}", size * unit, WEIGHT)?
+    geo.Rect { x: corner.x + line.x.round().to_i32(), y: corner.y + typing.row_of(text, at).to_i32() * tall, w: 0, h: tall }
+}
+
+/// The place in the text nearest to `p`, which is in the picture's pixels.
+pub fn text_index(g: os.Device, m: Mark, p: draw.PointF, unit: f32) -> u64 needs { os.Draw } fails { os.Failed } {
+    let .Text { at, text, angle, w, h, .. } = m else { return 0 }
+    let q = geo.rotate_point(p, geo.rect_center(geo.Rect { x: at.x, y: at.y, w, h }), -angle)
+    let n = rows(text)
+    let row = std.num.clamp(((q.y - at.y.to_f32()) * n.to_f32() / h.to_f32()).floor().to_i32(), 0, n - 1)
+    index_in_row(g, m, row.to_u64(), q.x, unit)?
+}
+
+/// The place in one line of the text that is nearest to `at_x`, before the text is turned.
+pub fn index_in_row(g: os.Device, m: Mark, row: u64, at_x: f32, unit: f32) -> u64 needs { os.Draw } fails { os.Failed } {
+    let .Text { at, text, size, .. } = m else { return 0 }
+    let first = typing.row_start(text, row)
+    let last = typing.line_end(text, first)
+    let x = at_x - at.x.to_f32()
+    let low = first
+    let high = last
+    while low < high {
+        let mid = std.num.max(text.floor_char_boundary((low + high + 1) / 2), typing.right_of(text, low))
+        if os.Draw.measure(g, "${text[first..mid]}", size * unit, WEIGHT)?.x <= x { low = mid } else { high = typing.left_of(text, mid) }
+    }
+    if low == last { return low }
+    let next = typing.right_of(text, low)
+    let before = os.Draw.measure(g, "${text[first..low]}", size * unit, WEIGHT)?.x
+    let after = os.Draw.measure(g, "${text[first..next]}", size * unit, WEIGHT)?.x
+    if x - before > after - x { next } else { low }
+}
+
+/// Black or white, whichever is easier to see next to `c`.
+pub fn contrast(c: u32) -> u32 {
+    let light = ((c >> 16) & 255) * 299 + ((c >> 8) & 255) * 587 + (c & 255) * 114
+    if light > 140_000 { 0x111111 } else { 0xffffff }
+}
+
+priv fn label_box(r: geo.Rect, px: f32) -> geo.Rect {
+    let side = std.num.max((px * 0.4).round().to_i32(), 3)
+    let top = (px * 0.12).round().to_i32()
+    geo.Rect { x: r.x - side, y: r.y - top, w: r.w + 2 * side, h: r.h + 2 * top }
+}
+
+priv fn write(g: os.Device, m: Mark, unit: f32) needs { os.Draw } fails { os.Failed } {
+    let .Text { at, text, color, size, w, h, look, .. } = m else { return }
+    let px = size * unit
+    if look == .Label && !text.is_empty() {
+        os.Draw.fill_round(g, label_box(geo.Rect { x: at.x, y: at.y, w, h }, px), px * 0.3, color, 1.0)
+    }
+    let ink = if look == .Label { contrast(color) } else { color }
+    let tall = h.to_f32() / rows(text).to_f32()
+    let y = at.y.to_f32()
+    let d = std.num.max((px * 0.06).round().to_i32(), 1)
+    for line in text.split("\n") {
+        let to = geo.Point { x: at.x, y: y.round().to_i32() }
+        y += tall
+        if line.is_empty() { continue }
+        if look == .Outline {
+            for (from, end) in typing.letters(line) {
+                let x = to.x + if from == 0 { 0 } else { os.Draw.measure(g, "${line[..from]}", px, WEIGHT)?.x.round().to_i32() }
+                for step in EDGE { os.Draw.note(g, "${line[from..end]}", geo.Point { x: x + step.0 * d, y: to.y + step.1 * d }, px, contrast(color))? }
+            }
+        }
+        os.Draw.note(g, line, to, px, ink)?
     }
 }
 
 pub fn draw_one(g: os.Device, m: Mark, picture: u64, unit: f32) needs { os.Draw } fails { os.Failed } {
     match m {
-        .Stroke { points, color, highlight } => {
-            let w = if highlight { 18.0 * unit } else { 3.0 * unit }
-            os.Draw.curve(g, points, w, color, if highlight { 0.42 } else { 1.0 })?
-        }
-        .Arrow { from, to, color } => arrow(g, draw.center(from), draw.center(to), color, unit)
-        .Box { rect, color } => {
+        .Stroke { points, color, highlight, width } => os.Draw.curve(g, points, width * unit, color, if highlight { 0.42 } else { 1.0 })?,
+        .Segment { from, to, color, width } => os.Draw.line(g, draw.center(from), draw.center(to), width * unit, color, 1.0),
+        .Arrow { from, to, color, width } => arrow(g, draw.center(from), draw.center(to), width, color, unit),
+        .Box { rect, color, width, angle } => {
             if rect.is_empty() { return }
-            let pad = std.num.min(ui.px(2, unit), std.num.min(rect.w - 1, rect.h - 1) / 2)
-            os.Draw.outline(g, rect.inset(pad), 2.0 * unit, 3.0 * unit, color, 1.0)
+            let turned = angle != 0.0
+            let saved = draw.Transform {}
+            if turned {
+                let c = geo.rect_center(rect)
+                saved = os.Draw.push_rotate(g, c.x, c.y, angle)
+            }
+            defer if turned { os.Draw.pop_rotate(g, saved) }
+            let inset_px = std.num.max((width - 1.0) * unit, 0.0).round().to_i32()
+            let pad = std.num.min(inset_px, std.num.min(rect.w - 1, rect.h - 1) / 2)
+            os.Draw.outline(g, rect.inset(pad), 2.0 * unit, width * unit, color, 1.0)
         }
-        .Text { at, text, color } => os.Draw.note(g, text, at, 20.0 * unit, color)?
-        .Blur(rect) => os.Draw.blur(g, picture, rect, 12.0 * unit)?
-        .Crop(_) => {}
+        .Oval { rect, color, width, angle } => {
+            if rect.is_empty() { return }
+            let turned = angle != 0.0
+            let saved = draw.Transform {}
+            if turned {
+                let c = geo.rect_center(rect)
+                saved = os.Draw.push_rotate(g, c.x, c.y, angle)
+            }
+            defer if turned { os.Draw.pop_rotate(g, saved) }
+            let inset_px = std.num.max((width - 1.0) * unit, 0.0).round().to_i32()
+            let pad = std.num.min(inset_px, std.num.min(rect.w - 1, rect.h - 1) / 2)
+            os.Draw.oval(g, rect.inset(pad), width * unit, color, 1.0)
+        }
+        .Text { at, angle, w, h, .. } => {
+            let turned = angle != 0.0
+            let saved = draw.Transform {}
+            if turned {
+                let c = geo.rect_center(geo.Rect { x: at.x, y: at.y, w, h })
+                saved = os.Draw.push_rotate(g, c.x, c.y, angle)
+            }
+            defer if turned { os.Draw.pop_rotate(g, saved) }
+            write(g, m, unit)?
+        }
+        .Blur(rect) => os.Draw.blur(g, picture, rect, 12.0 * unit)?,
+        .Erase { .. } => {}
     }
 }
 
-priv fn arrow(g: os.Device, a: draw.PointF, b: draw.PointF, color: u32, unit: f32) needs { os.Draw } {
+/// The ends of the two short lines of an arrow's head.
+priv fn barbs(a: draw.PointF, b: draw.PointF, w: f32) -> (draw.PointF, draw.PointF) {
     let dx = b.x - a.x
     let dy = b.y - a.y
     let len = (dx * dx + dy * dy).sqrt()
-    if len < 1.0 { return }
-    let head = std.num.min(16.0 * unit, len * 0.6)
+    if len < 1.0 { return (b, b) }
+    let head = std.num.min(4.0 * w, len * 0.6)
     let ux = dx / len * head
     let uy = dy / len * head
-    let w = 4.0 * unit
-    os.Draw.line(g, a, b, w, color, 1.0)
-    os.Draw.line(g, b, draw.PointF { x: b.x - ux * 0.82 + uy * 0.57, y: b.y - uy * 0.82 - ux * 0.57 }, w, color, 1.0)
-    os.Draw.line(g, b, draw.PointF { x: b.x - ux * 0.82 - uy * 0.57, y: b.y - uy * 0.82 + ux * 0.57 }, w, color, 1.0)
+    (draw.PointF { x: b.x - ux * 0.82 + uy * 0.57, y: b.y - uy * 0.82 - ux * 0.57 }, draw.PointF { x: b.x - ux * 0.82 - uy * 0.57, y: b.y - uy * 0.82 + ux * 0.57 })
+}
+
+priv fn arrow(g: os.Device, a: draw.PointF, b: draw.PointF, width: f32, color: u32, unit: f32) needs { os.Draw } {
+    let w = width * unit
+    let (left, right) = barbs(a, b, w)
+    if left.x == b.x && left.y == b.y { return }
+    for (from, to) in [(a, b), (b, left), (b, right)] { os.Draw.line(g, from, to, w, color, 1.0) }
+}
+
+pub fn bounds(m: Mark) -> Option<geo.Rect> {
+    match m {
+        .Box { rect, .. } | .Oval { rect, .. } => .Some(rect),
+        .Blur(rect) => .Some(rect),
+        .Text { at, w, h, .. } => .Some(geo.Rect { x: at.x, y: at.y, w, h }),
+        _ => .None
+    }
+}
+
+pub fn angle_of(m: Mark) -> f32 {
+    match m {
+        .Box { angle, .. } | .Oval { angle, .. } | .Text { angle, .. } => angle,
+        _ => 0.0
+    }
+}
+
+pub fn corners_view(m: Mark, fit: geo.Fit) -> Vec<draw.PointF> {
+    let .Some(r) = bounds(m) else { return [] }
+    let c = geo.rect_center(r)
+    let a = draw.rectf(r)
+    [fit.to_view_point(geo.rotate_point(p, c, angle_of(m))) for p in [
+        draw.PointF { x: a.l, y: a.t }, draw.PointF { x: a.r, y: a.t }, draw.PointF { x: a.r, y: a.b }, draw.PointF { x: a.l, y: a.b },
+    ]]
+}
+
+/// The smallest upright box around a turned mark, on the overlay.
+pub fn view_box(m: Mark, fit: geo.Fit) -> geo.Rect {
+    let list = corners_view(m, fit)
+    if list.is_empty() { return geo.Rect { x: 0, y: 0, w: 0, h: 0 } }
+    let r = draw.RectF { l: list[0].x, t: list[0].y, r: list[0].x, b: list[0].y }
+    for p in list { r = draw.RectF { l: std.num.min(r.l, p.x), t: std.num.min(r.t, p.y), r: std.num.max(r.r, p.x), b: std.num.max(r.b, p.y) } }
+    geo.Rect { x: r.l.to_i32(), y: r.t.to_i32(), w: (r.r - r.l).ceil().to_i32(), h: (r.b - r.t).ceil().to_i32() }
+}
+
+pub fn rot_stem_view(m: Mark, fit: geo.Fit, area: geo.Rect, scale: f32) -> Option<(draw.PointF, draw.PointF)> {
+    let (r, angle) = match m {
+        .Box { rect, angle, .. } | .Oval { rect, angle, .. } => (rect, angle),
+        .Text { at, angle, w, h, .. } => (geo.Rect { x: at.x, y: at.y, w, h }, angle),
+        _ => return .None
+    }
+    let c = geo.rect_center(r)
+    let top_v = fit.to_view_point(geo.rotate_point(draw.PointF { x: c.x, y: r.y.to_f32() }, c, angle))
+    let nx = std.f64.sin(angle.to_f64()).to_f32()
+    let ny = -std.f64.cos(angle.to_f64()).to_f32()
+    let reach = 24.0 * scale
+    let knob = draw.PointF { x: top_v.x + nx * reach, y: top_v.y + ny * reach }
+    let margin = 10.0 * scale
+    if knob.x >= area.x.to_f32() + margin && knob.x <= area.right().to_f32() - margin && knob.y >= area.y.to_f32() + margin && knob.y <= area.bottom().to_f32() - margin {
+        return .Some((top_v, knob))
+    }
+    let bot_v = fit.to_view_point(geo.rotate_point(draw.PointF { x: c.x, y: r.bottom().to_f32() }, c, angle))
+    .Some((bot_v, draw.PointF { x: bot_v.x - nx * reach, y: bot_v.y - ny * reach }))
+}
+
+pub fn handle_points_view(m: Mark, fit: geo.Fit, area: geo.Rect, scale: f32) -> Vec<(Handle, draw.PointF)> {
+    let out: Vec<(Handle, draw.PointF)> = []
+    let stem = rot_stem_view(m, fit, area, scale)
+    match m {
+        .Segment { from, to, .. } | .Arrow { from, to, .. } => {
+            out.push((.Start, fit.to_view_point(draw.center(from))))
+            out.push((.End, fit.to_view_point(draw.center(to))))
+        }
+        .Box { rect, angle, .. } | .Oval { rect, angle, .. } => {
+            let c = geo.rect_center(rect)
+            for g in geo.grips(rect) { out.push((.Grip(g.0), view_grip(fit, g.1, c, angle))) }
+            if stem is .Some(s) { out.push((.Rotate, s.1)) }
+        }
+        .Text { at, angle, w, h, .. } => {
+            let rect = geo.Rect { x: at.x, y: at.y, w, h }
+            let c = geo.rect_center(rect)
+            let corners: [(geo.Grip, geo.Point); 4] = [
+                (.NW, geo.Point { x: rect.x, y: rect.y }),
+                (.NE, geo.Point { x: rect.right() - 1, y: rect.y }),
+                (.SW, geo.Point { x: rect.x, y: rect.bottom() - 1 }),
+                (.SE, geo.Point { x: rect.right() - 1, y: rect.bottom() - 1 }),
+            ]
+            for corner in corners { out.push((.Grip(corner.0), view_grip(fit, corner.1, c, angle))) }
+            if stem is .Some(s) { out.push((.Rotate, s.1)) }
+        }
+        .Blur(rect) => {
+            for g in geo.grips(rect) { out.push((.Grip(g.0), fit.to_view_point(draw.PointF { x: g.1.x.to_f32(), y: g.1.y.to_f32() }))) }
+        }
+        .Stroke { .. } | .Erase { .. } => {}
+    }
+    out
+}
+
+priv fn view_grip(fit: geo.Fit, p: geo.Point, center: draw.PointF, angle: f32) -> draw.PointF {
+    fit.to_view_point(geo.rotate_point(draw.PointF { x: p.x.to_f32(), y: p.y.to_f32() }, center, angle))
+}
+
+pub fn hit_handle(m: Mark, view_p: geo.Point, fit: geo.Fit, area: geo.Rect, scale: f32) -> Option<Handle> {
+    let reach = 9.0 * scale
+    let vp = draw.center(view_p)
+    for h in handle_points_view(m, fit, area, scale) {
+        let dx = h.1.x - vp.x
+        let dy = h.1.y - vp.y
+        if dx * dx + dy * dy <= reach * reach { return .Some(h.0) }
+    }
+    .None
+}
+
+priv fn to_source_f(p: geo.Point, fit: geo.Fit) -> draw.PointF { fit.to_source_point(draw.PointF { x: p.x.to_f32(), y: p.y.to_f32() }) }
+
+pub fn hit_body(m: Mark, view_p: geo.Point, fit: geo.Fit, scale: f32, unit: f32) -> bool {
+    let sp = to_source_f(view_p, fit)
+    match m {
+        .Stroke { .. } | .Erase { .. } => false,
+        .Segment { from, to, width, .. } | .Arrow { from, to, width, .. } => {
+            let a = fit.to_view_point(draw.center(from))
+            let b = fit.to_view_point(draw.center(to))
+            let vp = draw.center(view_p)
+            let reach = std.num.max(width * scale / 2.0, 6.0 * scale)
+            geo.dist_to_segment(vp, a, b) <= reach
+        }
+        .Box { rect, width, angle, .. } => {
+            let lp = geo.rotate_point(sp, geo.rect_center(rect), -angle)
+            let outer = 6.0 * unit
+            let inner = std.num.max(width, 6.0) * unit
+            let x0 = rect.x.to_f32()
+            let y0 = rect.y.to_f32()
+            let x1 = rect.right().to_f32()
+            let y1 = rect.bottom().to_f32()
+            let in_outer = lp.x >= x0 - outer && lp.x <= x1 + outer && lp.y >= y0 - outer && lp.y <= y1 + outer
+            let in_inner = lp.x > x0 + inner && lp.x < x1 - inner && lp.y > y0 + inner && lp.y < y1 - inner
+            in_outer && !in_inner
+        }
+        .Oval { rect, width, angle, .. } => {
+            let c = geo.rect_center(rect)
+            let lp = geo.rotate_point(sp, c, -angle)
+            let dx = lp.x - c.x
+            let dy = lp.y - c.y
+            let rx = std.num.max(rect.w.to_f32() / 2.0, 0.5)
+            let ry = std.num.max(rect.h.to_f32() / 2.0, 0.5)
+            let outer = 6.0 * unit
+            let inner = std.num.max(width, 6.0) * unit
+            let rx_out = rx + outer
+            let ry_out = ry + outer
+            let out_val = (dx / rx_out) * (dx / rx_out) + (dy / ry_out) * (dy / ry_out)
+            if out_val > 1.0 { return false }
+            let rx_in = rx - inner
+            let ry_in = ry - inner
+            if rx_in <= 0.0 || ry_in <= 0.0 { return true }
+            (dx / rx_in) * (dx / rx_in) + (dy / ry_in) * (dy / ry_in) >= 1.0
+        }
+        .Text { at, angle, w, h, .. } => {
+            let r = geo.Rect { x: at.x, y: at.y, w, h }
+            let lp = geo.rotate_point(sp, geo.rect_center(r), -angle)
+            let pad = 4.0 * unit
+            lp.x >= r.x.to_f32() - pad && lp.x <= r.right().to_f32() + pad && lp.y >= r.y.to_f32() - pad && lp.y <= r.bottom().to_f32() + pad
+        }
+        .Blur(rect) => {
+            let pad = 4.0 * unit
+            sp.x >= rect.x.to_f32() - pad && sp.x <= rect.right().to_f32() + pad && sp.y >= rect.y.to_f32() - pad && sp.y <= rect.bottom().to_f32() + pad
+        }
+    }
+}
+
+/// Draws all marks with their holes. `draft` is on top, takes the place of the mark at `editing`, or cuts what it touches.
+pub fn draw_all(g: os.Device, list: Vec<Mark>, draft: Option<Mark>, editing: Option<u64>, picture: u64, unit: f32) needs { os.Draw } fails { os.Failed } {
+    let i: u64 = 0
+    while i < list.len() {
+        let end = end_of(list, i)
+        let holes = [list[k].clone() for k in i + 1..end]
+        let m = list[i].clone()
+        if draft is .Some(d) {
+            if editing == .Some(i) {
+                holes = [carry(h, m, d) for h in holes]
+                m = d.clone()
+            } else if d is .Erase { .. } && overlaps(m, d, unit) { holes.push(d.clone()) }
+        }
+        draw_cut(g, m, holes, picture, unit)?
+        i = end
+    }
+    if draft is .Some(d) && editing.is_none() { draw_one(g, d, picture, unit)? }
+}
+
+priv fn draw_cut(g: os.Device, m: Mark, holes: Vec<Mark>, picture: u64, unit: f32) needs { os.Draw } fails { os.Failed } {
+    if holes.is_empty() {
+        draw_one(g, m, picture, unit)?
+        return
+    }
+    os.Draw.begin_layer(g, extent(m, unit))
+    let drawn = try {
+        draw_one(g, m, picture, unit)?
+        for h in holes { if h is .Erase { points, width } { os.Draw.cut(g, points, width * unit)? } }
+    }
+    os.Draw.end_layer(g)
+    os.pass(drawn)?
+}
+
+/// Where the mark at `index` and its holes end in the list.
+pub fn end_of(list: Vec<Mark>, index: u64) -> u64 {
+    let end = index + 1
+    while end < list.len() && (list[end] is .Erase { .. }) { end += 1 }
+    end
+}
+
+/// Everything a mark can paint on.
+priv fn extent(m: Mark, unit: f32) -> geo.Rect {
+    match m {
+        .Stroke { points, width, .. } | .Erase { points, width } => around(points, width * unit / 2.0)
+        .Segment { from, to, width, .. } => around([from, to], width * unit / 2.0)
+        .Arrow { from, to, width, .. } => around([from, to], width * unit * 4.0)
+        .Box { rect, width, angle, .. } | .Oval { rect, width, angle, .. } => around_turned(rect, angle, width * unit)
+        .Text { at, w, h, size, angle, .. } => around_turned(geo.Rect { x: at.x, y: at.y, w, h }, angle, size * unit * 0.6)
+        .Blur(rect) => rect
+    }
+}
+
+priv fn around(points: Vec<geo.Point>, reach: f32) -> geo.Rect {
+    let n = reach.ceil().to_i32() + 2
+    let r = draw.RectF { l: 1.0e9, t: 1.0e9, r: -1.0e9, b: -1.0e9 }
+    for q in points {
+        let p = draw.center(q)
+        r = draw.RectF { l: std.num.min(r.l, p.x), t: std.num.min(r.t, p.y), r: std.num.max(r.r, p.x), b: std.num.max(r.b, p.y) }
+    }
+    geo.Rect { x: r.l.to_i32() - n, y: r.t.to_i32() - n, w: (r.r - r.l).to_i32() + 2 * n, h: (r.b - r.t).to_i32() + 2 * n }
+}
+
+priv fn around_turned(r: geo.Rect, angle: f32, reach: f32) -> geo.Rect {
+    let c = geo.rect_center(r)
+    let e = draw.rectf(r)
+    around([to_point(geo.rotate_point(p, c, angle)) for p in [
+        draw.PointF { x: e.l, y: e.t }, draw.PointF { x: e.r, y: e.t }, draw.PointF { x: e.r, y: e.b }, draw.PointF { x: e.l, y: e.b },
+    ]], reach)
+}
+
+priv fn to_point(p: draw.PointF) -> geo.Point { geo.Point { x: p.x.floor().to_i32(), y: p.y.floor().to_i32() } }
+
+priv fn overlaps(m: Mark, hole: Mark, unit: f32) -> bool { !geo.intersect(extent(m, unit), extent(hole, unit)).is_empty() }
+
+/// The marks with `hole` in each one that it takes something from, or nothing if there is no such mark.
+pub fn with_hole(list: Vec<Mark>, hole: Mark, unit: f32) -> Option<Vec<Mark>> {
+    let .Erase { points, width } = hole else { return .None }
+    let path = along(points)
+    let out: Vec<Mark> = []
+    let i: u64 = 0
+    while i < list.len() {
+        let end = end_of(list, i)
+        for k in i..end { out.push(list[k].clone()) }
+        if overlaps(list[i], hole, unit) && takes_from(list, i, path, width * unit / 2.0, unit) { out.push(hole.clone()) }
+        i = end
+    }
+    if out.len() == list.len() { .None } else { .Some(out) }
+}
+
+priv fn takes_from(list: Vec<Mark>, index: u64, path: Vec<draw.PointF>, reach: f32, unit: f32) -> bool {
+    let cuts = cuts_in(list, index, unit)
+    path.any { p => is_touched(list[index], p, reach + 1.0, unit) && !is_inside(cuts, p, reach - 1.0) }
+}
+
+/// Places a few pixels apart on the stroke that `Draw.curve` makes of `points`.
+priv fn along(points: Vec<geo.Point>) -> Vec<draw.PointF> {
+    let from = draw.center(points[0])
+    let out = [from]
+    for i in 1..=points.len() {
+        let bend = draw.center(points[i - 1])
+        let next = draw.center(points[std.num.min(i, points.len() - 1)])
+        let to = if i == points.len() { next } else { draw.PointF { x: (bend.x + next.x) / 2.0, y: (bend.y + next.y) / 2.0 } }
+        let far = (bend.x - from.x).abs() + (bend.y - from.y).abs() + (to.x - bend.x).abs() + (to.y - bend.y).abs()
+        let steps = (far / 4.0).to_i32() + 1
+        for s in 1..=steps {
+            let v = s.to_f32() / steps.to_f32()
+            let u = 1.0 - v
+            out.push(draw.PointF { x: u * u * from.x + 2.0 * u * v * bend.x + v * v * to.x, y: u * u * from.y + 2.0 * u * v * bend.y + v * v * to.y })
+        }
+        from = to
+    }
+    out
+}
+
+/// Whether a hole takes away all that the mark at `index` paints within `reach` of `p`.
+pub fn is_cut_away(list: Vec<Mark>, index: u64, p: draw.PointF, reach: f32, unit: f32) -> bool {
+    is_inside(cuts_in(list, index, unit), p, reach)
+}
+
+/// The path of each hole in the mark at `index`, with half its width.
+priv fn cuts_in(list: Vec<Mark>, index: u64, unit: f32) -> Vec<(Vec<draw.PointF>, f32)> {
+    let out: Vec<(Vec<draw.PointF>, f32)> = []
+    for k in index + 1..end_of(list, index) { if list[k] is .Erase { points, width } { out.push((along(points), width * unit / 2.0)) } }
+    out
+}
+
+priv fn is_inside(cuts: Vec<(Vec<draw.PointF>, f32)>, p: draw.PointF, reach: f32) -> bool {
+    for i in 0..cuts.len() { if is_near(cuts[i].0, p, cuts[i].1 - reach) { return true } }
+    false
+}
+
+/// Moves, turns and stretches a hole the way its mark changed from `was` to `now`.
+pub fn carry(hole: Mark, was: Mark, now: Mark) -> Mark {
+    let .Erase { points, width } = hole else { return hole.clone() }
+    if ends_of(was) is .Some((a, b)) && ends_of(now) is .Some((c, d)) {
+        if a.x == c.x && a.y == c.y && b.x == d.x && b.y == d.y { return hole.clone() }
+        let (u, long) = direction(a, b)
+        let (v, new_long) = direction(c, d)
+        let out: Vec<geo.Point> = []
+        for q in points {
+            let p = draw.center(q)
+            let along = ((p.x - a.x) * u.x + (p.y - a.y) * u.y) * new_long / long
+            let across = (p.y - a.y) * u.x - (p.x - a.x) * u.y
+            out.push(to_point(draw.PointF { x: c.x + v.x * along - v.y * across, y: c.y + v.y * along + v.x * across }))
+        }
+        return .Erase { points: out, width }
+    }
+    let (.Some(r), .Some(to)) = (bounds(was), bounds(now)) else { return hole.clone() }
+    let turn = angle_of(now)
+    // A text keeps its holes on its letters when others are added.
+    let (sx, sy) = if was is .Text { size, .. } && now is .Text { size: new_size, .. } {
+        (new_size / size, new_size / size)
+    } else {
+        (to.w.to_f32() / std.num.max(r.w, 1).to_f32(), to.h.to_f32() / std.num.max(r.h, 1).to_f32())
+    }
+    if r.x == to.x && r.y == to.y && sx == 1.0 && sy == 1.0 && turn == angle_of(was) && (turn == 0.0 || r == to) { return hole.clone() }
+    let out: Vec<geo.Point> = []
+    for q in points {
+        let p = geo.rotate_point(draw.center(q), geo.rect_center(r), -angle_of(was))
+        let placed = draw.PointF { x: to.x.to_f32() + (p.x - r.x.to_f32()) * sx, y: to.y.to_f32() + (p.y - r.y.to_f32()) * sy }
+        out.push(to_point(geo.rotate_point(placed, geo.rect_center(to), turn)))
+    }
+    .Erase { points: out, width: width * (sx * sy).sqrt() }
+}
+
+priv fn ends_of(m: Mark) -> Option<(draw.PointF, draw.PointF)> {
+    match m {
+        .Segment { from, to, .. } | .Arrow { from, to, .. } => .Some((draw.center(from), draw.center(to)))
+        _ => .None
+    }
+}
+
+priv fn direction(a: draw.PointF, b: draw.PointF) -> (draw.PointF, f32) {
+    let dx = b.x - a.x
+    let dy = b.y - a.y
+    let long = std.num.max((dx * dx + dy * dy).sqrt(), 1.0)
+    (draw.PointF { x: dx / long, y: dy / long }, long)
+}
+
+/// Whether a round eraser at `p`, `reach` wide to each side, touches what `m` paints. All in the picture's pixels.
+pub fn is_touched(m: Mark, p: draw.PointF, reach: f32, unit: f32) -> bool {
+    match m {
+        .Stroke { points, width, .. } => is_near([draw.center(q) for q in points], p, reach + width * unit / 2.0)
+        .Segment { from, to, width, .. } => is_near([draw.center(from), draw.center(to)], p, reach + width * unit / 2.0)
+        .Arrow { from, to, width, .. } => {
+            let tip = draw.center(to)
+            let (left, right) = barbs(draw.center(from), tip, width * unit)
+            is_near([draw.center(from), tip, left, tip, right], p, reach + width * unit / 2.0)
+        }
+        .Box { rect, width, angle, .. } => {
+            let e = middle_of_line(rect, width * unit)
+            let q = geo.rotate_point(p, geo.rect_center(rect), -angle)
+            is_near([draw.PointF { x: e.l, y: e.t }, draw.PointF { x: e.r, y: e.t }, draw.PointF { x: e.r, y: e.b }, draw.PointF { x: e.l, y: e.b }, draw.PointF { x: e.l, y: e.t }], q, reach + width * unit / 2.0)
+        }
+        .Oval { rect, width, angle, .. } => {
+            let e = middle_of_line(rect, width * unit)
+            let c = geo.rect_center(rect)
+            let around: Vec<draw.PointF> = []
+            for i in 0i32..=64 {
+                let turn = i.to_f64() * std.f64.TAU / 64.0
+                around.push(draw.PointF { x: c.x + std.f64.cos(turn).to_f32() * (e.r - e.l) / 2.0, y: c.y + std.f64.sin(turn).to_f32() * (e.b - e.t) / 2.0 })
+            }
+            is_near(around, geo.rotate_point(p, c, -angle), reach + width * unit / 2.0)
+        }
+        .Text { at, w, h, size, angle, look, .. } => {
+            let r = geo.Rect { x: at.x, y: at.y, w, h }
+            let edge = if look == .Outline { std.num.max((size * unit * 0.06).round(), 1.0) } else { 0.0 }
+            is_near_area(if look == .Label { label_box(r, size * unit) } else { r }, geo.rotate_point(p, geo.rect_center(r), -angle), reach + edge)
+        }
+        .Blur(rect) => is_near_area(rect, p, reach)
+        .Erase { .. } => false
+    }
+}
+
+priv fn is_near(path: Vec<draw.PointF>, p: draw.PointF, reach: f32) -> bool {
+    for i in 0..path.len() { if geo.dist_to_segment(p, path[if i == 0 { 0 } else { i - 1 }], path[i]) <= reach { return true } }
+    false
+}
+
+priv fn is_near_area(r: geo.Rect, p: draw.PointF, reach: f32) -> bool {
+    let e = draw.rectf(r)
+    let dx = p.x - std.num.clamp(p.x, e.l, std.num.max(e.l, e.r))
+    let dy = p.y - std.num.clamp(p.y, e.t, std.num.max(e.t, e.b))
+    dx * dx + dy * dy <= reach * reach
+}
+
+/// Boxes and ovals draw their line inside `r`.
+priv fn middle_of_line(r: geo.Rect, width: f32) -> draw.RectF {
+    let e = draw.rectf(r)
+    let d = std.num.min(width / 2.0, std.num.min(e.r - e.l, e.b - e.t) / 2.0)
+    draw.RectF { l: e.l + d, t: e.t + d, r: e.r - d, b: e.b - d }
+}
+
+pub fn hit_list(list: Vec<Mark>, view_p: geo.Point, fit: geo.Fit, scale: f32, unit: f32) -> Option<u64> {
+    let i = list.len()
+    while i > 0 {
+        i -= 1
+        if hit_body(list[i], view_p, fit, scale, unit) && !is_cut_away(list, i, to_source_f(view_p, fit), 0.0, unit) { return .Some(i) }
+    }
+    .None
+}
+
+pub fn move_by(orig: Mark, dx: i32, dy: i32) -> Mark {
+    match orig {
+        .Stroke { points, color, highlight, width } => .Stroke {
+            points: [geo.Point { x: p.x + dx, y: p.y + dy } for p in points], color, highlight, width
+        },
+        .Segment { from, to, color, width } => .Segment {
+            from: geo.Point { x: from.x + dx, y: from.y + dy }, to: geo.Point { x: to.x + dx, y: to.y + dy }, color, width
+        },
+        .Arrow { from, to, color, width } => .Arrow {
+            from: geo.Point { x: from.x + dx, y: from.y + dy }, to: geo.Point { x: to.x + dx, y: to.y + dy }, color, width
+        },
+        .Box { rect, color, width, angle } => .Box { rect: rect.offset(dx, dy), color, width, angle },
+        .Oval { rect, color, width, angle } => .Oval { rect: rect.offset(dx, dy), color, width, angle },
+        .Text { at, text, color, size, angle, w, h, look } => .Text {
+            at: geo.Point { x: at.x + dx, y: at.y + dy }, text: text.clone(), color, size, angle, w, h, look
+        },
+        .Blur(rect) => .Blur(rect.offset(dx, dy)),
+        .Erase { .. } => orig.clone()
+    }
+}
+
+priv fn clamp_to_area(p: geo.Point, area: geo.Rect) -> geo.Point {
+    if area.is_empty() { return p }
+    geo.Point {
+        x: std.num.clamp(p.x, area.x, area.right() - 1),
+        y: std.num.clamp(p.y, area.y, area.bottom() - 1),
+    }
+}
+
+priv fn line_end(from: geo.Point, p: geo.Point, area: geo.Rect, straight: bool) -> geo.Point {
+    if straight { geo.straight_end(from, p, area) } else { clamp_to_area(p, area) }
+}
+
+priv fn grip_target(r: geo.Rect, angle: f32, g: geo.Grip, dx: i32, dy: i32, area: geo.Rect) -> geo.Point {
+    let gp = geo.grip_point(r, g)
+    let world = if angle == 0.0 {
+        draw.PointF { x: gp.x.to_f32(), y: gp.y.to_f32() }
+    } else {
+        geo.rotate_point(draw.PointF { x: gp.x.to_f32(), y: gp.y.to_f32() }, geo.rect_center(r), angle)
+    }
+    clamp_to_area(geo.Point {
+        x: (world.x + dx.to_f32()).round().to_i32(),
+        y: (world.y + dy.to_f32()).round().to_i32(),
+    }, area)
+}
+
+priv fn drag_angle(r: geo.Rect, angle: f32, from_src: geo.Point, to_src: geo.Point, steps: bool) -> f32 {
+    let c = geo.rect_center(r)
+    let a0 = geo.raw_angle_from(c, draw.PointF { x: from_src.x.to_f32(), y: from_src.y.to_f32() })
+    let a1 = geo.raw_angle_from(c, draw.PointF { x: to_src.x.to_f32(), y: to_src.y.to_f32() })
+    if steps { geo.snap_to_step(angle + (a1 - a0)) } else { geo.snap_angle(angle + (a1 - a0)) }
+}
+
+pub fn drag_handle(orig: Mark, h: Handle, from_src: geo.Point, to_src: geo.Point, area: geo.Rect, straight: bool) -> Mark {
+    if from_src == to_src { return orig.clone() }
+    let dx = to_src.x - from_src.x
+    let dy = to_src.y - from_src.y
+    if h is .Body {
+        let across = dx.abs() >= dy.abs()
+        return move_by(orig, if straight && !across { 0 } else { dx }, if straight && across { 0 } else { dy })
+    }
+    match orig {
+        .Segment { from, to, color, width } => match h {
+            .Start => .Segment { from: line_end(to, geo.Point { x: from.x + dx, y: from.y + dy }, area, straight), to, color, width },
+            .End => .Segment { from, to: line_end(from, geo.Point { x: to.x + dx, y: to.y + dy }, area, straight), color, width },
+            _ => .Segment { from, to, color, width }
+        },
+        .Arrow { from, to, color, width } => match h {
+            .Start => .Arrow { from: line_end(to, geo.Point { x: from.x + dx, y: from.y + dy }, area, straight), to, color, width },
+            .End => .Arrow { from, to: line_end(from, geo.Point { x: to.x + dx, y: to.y + dy }, area, straight), color, width },
+            _ => .Arrow { from, to, color, width }
+        },
+        .Box { rect, color, width, angle } => match h {
+            .Rotate => .Box { rect, color, width, angle: drag_angle(rect, angle, from_src, to_src, straight) },
+            .Grip(g) => .Box { rect: geo.resize_rotated(rect, angle, g, grip_target(rect, angle, g, dx, dy, area), 6, 6, straight, area), color, width, angle },
+            _ => .Box { rect, color, width, angle }
+        },
+        .Oval { rect, color, width, angle } => match h {
+            .Rotate => .Oval { rect, color, width, angle: drag_angle(rect, angle, from_src, to_src, straight) },
+            .Grip(g) => .Oval { rect: geo.resize_rotated(rect, angle, g, grip_target(rect, angle, g, dx, dy, area), 6, 6, straight, area), color, width, angle },
+            _ => .Oval { rect, color, width, angle }
+        },
+        .Text { at, text, color, size, angle, w, h: th, look } => match h {
+            .Rotate => .Text { at, text: text.clone(), color, size, angle: drag_angle(geo.Rect { x: at.x, y: at.y, w, h: th }, angle, from_src, to_src, straight), w, h: th, look },
+            .Grip(g) => {
+                let old_r = geo.Rect { x: at.x, y: at.y, w, h: th }
+                let resized = geo.resize_rotated(old_r, angle, g, grip_target(old_r, angle, g, dx, dy, area), 8, 8, false, area)
+                let fh = resized.h.to_f32() / std.num.max(old_r.h, 1).to_f32()
+                let fw = resized.w.to_f32() / std.num.max(old_r.w, 1).to_f32()
+                let factor = std.num.max(fw, fh)
+                let new_size = std.num.clamp(size * factor, 8.0, 96.0)
+                let scale_ratio = new_size / std.num.max(size, 1.0)
+                let new_w = std.num.max((w.to_f32() * scale_ratio).round().to_i32(), 8)
+                let new_h = std.num.max((th.to_f32() * scale_ratio).round().to_i32(), 8)
+                let opp_x = if g is .NW | .W | .SW { old_r.right() } else { old_r.x }
+                let opp_y = if g is .NW | .N | .NE { old_r.bottom() } else { old_r.y }
+                let nx = if g is .NW | .W | .SW { opp_x - new_w } else { opp_x }
+                let ny = if g is .NW | .N | .NE { opp_y - new_h } else { opp_y }
+                let r1 = geo.Rect { x: nx, y: ny, w: new_w, h: new_h }
+                let placed = if angle != 0.0 {
+                    let rc = geo.rect_center(r1)
+                    let swung = geo.rotate_point(rc, geo.rect_center(old_r), angle)
+                    geo.Rect { x: nx + (swung.x - rc.x).round().to_i32(), y: ny + (swung.y - rc.y).round().to_i32(), w: new_w, h: new_h }
+                } else {
+                    r1
+                }
+                .Text { at: geo.Point { x: placed.x, y: placed.y }, text: text.clone(), color, size: new_size, angle, w: new_w, h: new_h, look }
+            }
+            _ => .Text { at, text: text.clone(), color, size, angle, w, h: th, look }
+        },
+        .Blur(rect) => match h {
+            .Grip(g) => .Blur(geo.intersect(geo.resize_rotated(rect, 0.0, g, grip_target(rect, 0.0, g, dx, dy, area), 6, 6, straight, area), area)),
+            _ => .Blur(rect)
+        },
+        .Stroke { .. } | .Erase { .. } => orig.clone()
+    }
+}
+
+pub fn set_color(move m: Mark, color: u32) -> Mark {
+    match move m {
+        .Stroke { points, highlight, width, .. } => .Stroke { points, color, highlight, width },
+        .Segment { from, to, width, .. } => .Segment { from, to, color, width },
+        .Arrow { from, to, width, .. } => .Arrow { from, to, color, width },
+        .Box { rect, width, angle, .. } => .Box { rect, color, width, angle },
+        .Oval { rect, width, angle, .. } => .Oval { rect, color, width, angle },
+        .Text { at, text, size, angle, w, h, look, .. } => .Text { at, text, color, size, angle, w, h, look },
+        other => other
+    }
+}
+
+pub fn set_thickness(move m: Mark, thickness: i32) -> Mark {
+    match move m {
+        .Stroke { points, color, highlight, .. } => .Stroke { points, color, highlight, width: stroke_width(thickness, highlight) },
+        .Segment { from, to, color, .. } => .Segment { from, to, color, width: shape_width(thickness) },
+        .Arrow { from, to, color, .. } => .Arrow { from, to, color, width: arrow_width(thickness) },
+        .Box { rect, color, angle, .. } => .Box { rect, color, width: shape_width(thickness), angle },
+        .Oval { rect, color, angle, .. } => .Oval { rect, color, width: shape_width(thickness), angle },
+        .Text { at, text, color, angle, size, w, h, look } => {
+            let ns = text_size(thickness)
+            let ratio = ns / std.num.max(size, 1.0)
+            let nw = std.num.max((w.to_f32() * ratio).round().to_i32(), 8)
+            let nh = std.num.max((h.to_f32() * ratio).round().to_i32(), 8)
+            .Text { at: geo.Point { x: at.x + (w - nw) / 2, y: at.y + (h - nh) / 2 }, text, color, size: ns, angle, w: nw, h: nh, look }
+        }
+        other => other
+    }
+}
+
+pub fn set_text(move m: Mark, move text: str) -> Mark {
+    match move m {
+        .Text { at, color, size, angle, w, h, look, .. } => .Text { at, text, color, size, angle, w, h, look },
+        other => other
+    }
+}
+
+/// Only the size of the letters. The caller measures the text again.
+pub fn set_text_size(move m: Mark, thickness: i32) -> Mark {
+    match move m {
+        .Text { at, text, color, angle, w, h, look, .. } => .Text { at, text, color, size: text_size(thickness), angle, w, h, look },
+        other => other
+    }
+}
+
+pub fn set_look(move m: Mark, look: TextLook) -> Mark {
+    match move m {
+        .Text { at, text, color, size, angle, w, h, .. } => .Text { at, text, color, size, angle, w, h, look },
+        other => other
+    }
+}
+
+pub fn remeasure_keep_center(g: os.Device, move m: Mark, unit: f32) -> Mark needs { os.Draw } fails { os.Failed } {
+    match move m {
+        .Text { at, text, color, size, angle, w, h, look } => {
+            let measured = measure_text(g, .Text { at, text, color, size, angle, w, h, look }, unit)?
+            match move measured {
+                .Text { at, text, color, size, angle, w: nw, h: nh, look } => .Text {
+                    at: geo.Point { x: at.x + (w - nw) / 2, y: at.y + (h - nh) / 2 }, text, color, size, angle, w: nw, h: nh, look
+                },
+                other => other
+            }
+        }
+        other => other
+    }
+}
+
+pub fn remeasure_keep_anchor(g: os.Device, move m: Mark, g_dir: geo.Grip, unit: f32) -> Mark needs { os.Draw } fails { os.Failed } {
+    match move m {
+        .Text { at, text, color, size, angle, w, h, look } => {
+            let measured = measure_text(g, .Text { at, text, color, size, angle, w, h, look }, unit)?
+            match move measured {
+                .Text { text, color, size, angle, w: nw, h: nh, look, .. } => {
+                    let old_r = geo.Rect { x: at.x, y: at.y, w, h }
+                    let opp_x = if g_dir is .NW | .W | .SW { old_r.right() } else { old_r.x }
+                    let opp_y = if g_dir is .NW | .N | .NE { old_r.bottom() } else { old_r.y }
+                    let nx = if g_dir is .NW | .W | .SW { opp_x - nw } else { opp_x }
+                    let ny = if g_dir is .NW | .N | .NE { opp_y - nh } else { opp_y }
+                    let r1 = geo.Rect { x: nx, y: ny, w: nw, h: nh }
+                    let placed = if angle != 0.0 {
+                        let c1 = geo.rect_center(r1)
+                        let swung = geo.rotate_point(c1, geo.rect_center(old_r), angle)
+                        r1.offset((swung.x - c1.x).round().to_i32(), (swung.y - c1.y).round().to_i32())
+                    } else {
+                        r1
+                    }
+                    .Text { at: geo.Point { x: placed.x, y: placed.y }, text, color, size, angle, w: nw, h: nh, look }
+                }
+                other => other
+            }
+        }
+        other => other
+    }
+}
+
+pub fn same_mark(a: Mark, b: Mark) -> bool {
+    match a {
+        .Stroke { points, color, highlight, width } => b is .Stroke { points: bp, color: bc, highlight: bh, width: bw } && points == bp && color == bc && highlight == bh && width == bw,
+        .Segment { from, to, color, width } => b is .Segment { from: bf, to: bt, color: bc, width: bw } && from == bf && to == bt && color == bc && width == bw,
+        .Arrow { from, to, color, width } => b is .Arrow { from: bf, to: bt, color: bc, width: bw } && from == bf && to == bt && color == bc && width == bw,
+        .Box { rect, color, width, angle } => b is .Box { rect: br, color: bc, width: bw, angle: ba } && rect == br && color == bc && width == bw && angle == ba,
+        .Oval { rect, color, width, angle } => b is .Oval { rect: br, color: bc, width: bw, angle: ba } && rect == br && color == bc && width == bw && angle == ba,
+        .Text { at, text, color, size, angle, w, h, look } => b is .Text { at: ba, text: bt, color: bc, size: bs, angle: bang, w: bw, h: bh, look: bl } && look == bl && at == ba && text == bt && color == bc && size == bs && angle == bang && w == bw && h == bh,
+        .Blur(rect) => b is .Blur(br) && rect == br,
+        .Erase { points, width } => b is .Erase { points: bp, width: bw } && points == bp && width == bw
+    }
 }

@@ -1,0 +1,33 @@
+namespace typing
+
+test "the caret steps over whole letters, and stops at both ends" {
+    let text = "aé😀"
+    assert right_of(text, 0) == 1 && right_of(text, 1) == 3 && right_of(text, 3) == 7 && right_of(text, 7) == 7
+    assert left_of(text, 7) == 3 && left_of(text, 3) == 1 && left_of(text, 1) == 0 && left_of(text, 0) == 0
+}
+
+test "words end at spaces, signs and line ends, never inside a letter" {
+    let text = "one, zwölf\nx"
+    assert word_right(text, 0) == 3 && word_right(text, 3) == 5 && word_right(text, 5) == 12
+    assert word_left(text, 11) == 5 && word_left(text, 5) == 3 && word_left(text, 3) == 0
+    assert word_at(text, 1) == (0, 3) && word_at(text, 7) == (5, 11) && word_at(text, 11) == (5, 11) && word_at(text, 13) == (12, 13)
+    assert word_at("a\n\nb", 2) == (2, 2)
+}
+
+test "rows and lines agree, with empty lines too" {
+    let text = "ab\n\ncd"
+    assert row_of(text, 2) == 0 && row_of(text, 3) == 1 && row_of(text, 4) == 2
+    assert row_start(text, 0) == 0 && row_start(text, 1) == 3 && row_start(text, 2) == 4
+    assert line_start(text, 6) == 4 && line_end(text, 4) == 6 && line_end(text, 3) == 3
+}
+
+test "pasted text keeps its lines and loses control characters" {
+    assert clean("a\r\nb\rc\td\u{7}é") == "a\nb\nc    dé"
+}
+
+test "the letters of a line leave out its emojis, with everything that belongs to them" {
+    assert letters("héllo") == [(0, 6)]
+    assert letters("a \u{1f44d}\u{1f3fd}b\u{2764}\u{fe0f}") == [(0, 2), (10, 11)]
+    assert letters("\u{1f600}").is_empty() && letters("").is_empty()
+    assert letters("\u{20bb7}") == [(0, 4)]
+}

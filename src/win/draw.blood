@@ -16,6 +16,10 @@ pub struct Matrix { a: f32, b: f32, c: f32, d: f32, x: f32, y: f32 }
 @repr(C)
 pub struct Metrics { left: f32, top: f32, width: f32, trailing: f32, height: f32, layout_w: f32, layout_h: f32, depth: u32, lines: u32 }
 
+@derive(Copy)
+@repr(C)
+struct Layer { area: RectF, mask: u64 = 0, smooth: u32 = 0, turn: Matrix = Matrix { a: 1.0, b: 0.0, c: 0.0, d: 1.0, x: 0.0, y: 0.0 }, opacity: f32 = 1.0, brush: u64 = 0, options: u32 = 0 }
+
 @derive(Copy, Eq)
 pub enum Align { Left, Center, Caption }
 
@@ -29,10 +33,13 @@ pub extern service D2 {
     @indirect fn ellipse(f: u64, me: u64, e: EllipseF, brush: u64, w: f32, style: u64)
     @indirect fn fill_ellipse(f: u64, me: u64, e: EllipseF, brush: u64)
     @indirect fn geometry(f: u64, me: u64, g: u64, brush: u64, w: f32, style: u64)
+    @indirect fn push_layer(f: u64, me: u64, p: Layer, layer: u64)
+    @indirect fn blend(f: u64, me: u64, mode: u32)
     @indirect fn image(f: u64, me: u64, b: u64, to: RectF, opacity: f32, mode: u32, from: RectF)
     @indirect fn effect_image(f: u64, me: u64, image: u64, at: PointF, from: RectF, mode: u32, composite: u32)
     @indirect fn text(f: u64, me: u64, @ptr s: [u16], n: u32, format: u64, r: RectF, brush: u64, options: u32, measure: u32)
     @indirect fn transform(f: u64, me: u64, m: Matrix)
+    @indirect fn get_transform(f: u64, me: u64, mut m: Matrix)
     @indirect fn clip(f: u64, me: u64, r: RectF, mode: u32)
     @indirect fn effect_rect(f: u64, me: u64, index: u32, kind: u32, v: RectF, n: u32) -> i32
     @indirect fn begin_figure(f: u64, me: u64, move p: PointF, kind: u32)
@@ -46,6 +53,7 @@ pub extern service D2 {
 pub bundle Drawing = { com.Windows, gpu.D3, D2 }
 
 const TEXT: str = "Segoe UI Variable Text"
+const COLOR_EMOJIS: u32 = 4
 const ICONS: str = "Segoe Fluent Icons"
 const CROP: com.Guid = com.Guid { a: 0xe23f7110, b: 0x0e9a, c: 0x4324, d: [0xaf, 0x47, 0x6a, 0x2c, 0x0c, 0x46, 0xf3, 0x5b] }
 const BLUR: com.Guid = com.Guid { a: 0x1feb6d69, b: 0x2fe6, c: 0x4ac9, d: [0x8c, 0x58, 0x1d, 0x7f, 0x93, 0xe7, 0xa6, 0xa5] }
@@ -85,6 +93,16 @@ pub fn fill_round(g: gpu.Device, r: geo.Rect, radius: f32, c: u32, a: f32) needs
     D2.fill_round(com.method(g.dc, 19), g.dc, RoundF { rect: rectf(r), rx: radius, ry: radius }, ink(g, c, a))
 }
 
+pub fn oval(g: gpu.Device, r: geo.Rect, w: f32, c: u32, a: f32) needs { Drawing } {
+    if r.is_empty() { return }
+    let e = w / 2.0
+    let cx = r.x.to_f32() + r.w.to_f32() / 2.0
+    let cy = r.y.to_f32() + r.h.to_f32() / 2.0
+    let rx = r.w.to_f32() / 2.0 + e
+    let ry = r.h.to_f32() / 2.0 + e
+    D2.ellipse(com.method(g.dc, 20), g.dc, EllipseF { x: cx, y: cy, rx, ry }, ink(g, c, a), w, 0)
+}
+
 pub fn dot(g: gpu.Device, p: PointF, radius: f32, c: u32, a: f32) needs { Drawing } {
     D2.fill_ellipse(com.method(g.dc, 21), g.dc, EllipseF { x: p.x, y: p.y, rx: radius, ry: radius }, ink(g, c, a))
 }
@@ -105,14 +123,37 @@ pub fn place(g: gpu.Device, scale: f32, x: f32, y: f32) needs { Drawing } {
     D2.transform(com.method(g.dc, 30), g.dc, Matrix { a: scale, b: 0.0, c: 0.0, d: scale, x, y })
 }
 
+pub fn push_rotate(g: gpu.Device, cx: f32, cy: f32, angle: f32) -> Transform needs { Drawing } {
+    let cur = Matrix { a: 1.0, b: 0.0, c: 0.0, d: 1.0, x: 0.0, y: 0.0 }
+    D2.get_transform(com.method(g.dc, 31), g.dc, mut cur)
+    let saved = Transform { a: cur.a, b: cur.b, c: cur.c, d: cur.d, x: cur.x, y: cur.y }
+    if angle == 0.0 { return saved }
+    let co = std.f64.cos(angle.to_f64()).to_f32()
+    let si = std.f64.sin(angle.to_f64()).to_f32()
+    let rx = cx - cx * co + cy * si
+    let ry = cy - cx * si - cy * co
+    let ma = co * cur.a + si * cur.c
+    let mb = co * cur.b + si * cur.d
+    let mc = -si * cur.a + co * cur.c
+    let md = -si * cur.b + co * cur.d
+    let mx = rx * cur.a + ry * cur.c + cur.x
+    let my = rx * cur.b + ry * cur.d + cur.y
+    D2.transform(com.method(g.dc, 30), g.dc, Matrix { a: ma, b: mb, c: mc, d: md, x: mx, y: my })
+    saved
+}
+
+pub fn pop_rotate(g: gpu.Device, saved: Transform) needs { Drawing } {
+    D2.transform(com.method(g.dc, 30), g.dc, Matrix { a: saved.a, b: saved.b, c: saved.c, d: saved.d, x: saved.x, y: saved.y })
+}
+
 pub fn clip(g: gpu.Device, r: geo.Rect) needs { Drawing } { D2.clip(com.method(g.dc, 45), g.dc, rectf(r), 1) }
 
 pub fn unclip(g: gpu.Device) needs { Drawing } { com.Call.v0(com.method(g.dc, 46), g.dc) }
 
-pub fn curve(g: gpu.Device, points: Vec<geo.Point>, w: f32, c: u32, a: f32) needs { Drawing } fails { os.Failed } {
+priv fn trace(g: gpu.Device, points: Vec<geo.Point>) -> u64 needs { Drawing } fails { os.Failed } {
     let path: u64 = 0
     com.ok(com.Call.o0(com.method(g.d2d, 10), g.d2d, mut path), "path")?
-    defer com.release(path)
+    errdefer com.release(path)
     let sink: u64 = 0
     com.ok(com.Call.o0(com.method(path, 17), path, mut sink), "path sink")?
     defer com.release(sink)
@@ -125,7 +166,24 @@ pub fn curve(g: gpu.Device, points: Vec<geo.Point>, w: f32, c: u32, a: f32) need
     D2.line_to(com.method(sink, 10), sink, center(points[points.len() - 1]))
     com.Call.v1(com.method(sink, 8), sink, 0)
     com.ok(com.Call.r0(com.method(sink, 9), sink), "path end")?
+    path
+}
+
+pub fn curve(g: gpu.Device, points: Vec<geo.Point>, w: f32, c: u32, a: f32) needs { Drawing } fails { os.Failed } {
+    let path = trace(g, points)?
+    defer com.release(path)
     D2.geometry(com.method(g.dc, 22), g.dc, path, ink(g, c, a), w, g.round)
+}
+
+pub fn begin_layer(g: gpu.Device, r: geo.Rect) needs { Drawing } { D2.push_layer(com.method(g.dc, 40), g.dc, Layer { area: rectf(r) }, 0) }
+
+pub fn end_layer(g: gpu.Device) needs { Drawing } { com.Call.v0(com.method(g.dc, 41), g.dc) }
+
+/// With the copy blend, a transparent stroke replaces what is there.
+pub fn cut(g: gpu.Device, points: Vec<geo.Point>, w: f32) needs { Drawing } fails { os.Failed } {
+    D2.blend(com.method(g.dc, 78), g.dc, 1)
+    defer D2.blend(com.method(g.dc, 78), g.dc, 0)
+    curve(g, points, w, 0, 0.0)?
 }
 
 priv fn effect(g: gpu.Device, id: com.Guid) -> u64 needs { Drawing } fails { os.Failed } {
@@ -171,7 +229,7 @@ priv fn format(g: gpu.Device, family: str, size: f32, weight: u32, align: Align)
 
 priv fn write(g: gpu.Device, s: str, f: u64, r: RectF, c: u32) needs { Drawing } {
     let w = win.wide(s)
-    D2.text(com.method(g.dc, 27), g.dc, w, (w.len() - 1).to_u32(), f, r, ink(g, c, 1.0), 0, 0)
+    D2.text(com.method(g.dc, 27), g.dc, w, (w.len() - 1).to_u32(), f, r, ink(g, c, 1.0), COLOR_EMOJIS, 0)
 }
 
 pub fn label(g: gpu.Device, s: str, r: geo.Rect, size: f32, weight: u32, c: u32) needs { Drawing } fails { os.Failed } {

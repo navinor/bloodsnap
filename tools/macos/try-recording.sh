@@ -4,7 +4,7 @@
 source "$(dirname "$0")/checks.sh"
 
 "$driver" scene 100 120 400 300 moving &
-(while true; do afplay /System/Library/Sounds/Submarine.aiff; done) &
+play_tone &
 start_app
 
 drive key 19 cmd shift

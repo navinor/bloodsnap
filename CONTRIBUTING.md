@@ -148,13 +148,18 @@ Works on the target of `Gpu.begin` or `Overlay.begin`. Sizes are in pixels befor
 | `fill(g, r, c, a)` | |
 | `fill_round(g, r, radius, c, a)` | |
 | `outline(g, r, radius, w, c, a)` | A line of width `w` just outside `r`. `radius` is that of `r` itself, and 0 means square corners. |
+| `oval(g, r, w, c, a)` | An ellipse of width `w` just outside `r`, expanded by `w / 2` like `outline`. |
 | `dot(g, p, radius, c, a)` | A filled circle. |
 | `ring(g, p, radius, w, c, a)` | A circle's outline, centered on the radius. |
 | `line(g, a, b, w, c, alpha)` | Round ends. |
 | `curve(g, points, w, c, a)` | One stroke with round ends and joins. Start at `points[0]`. For each next point, draw a quadratic curve to the midpoint, with the previous point as control. Finish with a line to the last point. Use `draw.center` for the pixel centers. Alpha must stay even where the stroke crosses itself. There can be a single point. |
+| `begin_layer(g, r)`, `end_layer(g)` | What is drawn between them goes on an empty layer inside `r`, which then lands on what was there before. |
+| `cut(g, points, w)` | The same stroke as `curve`, as a hole in the layer. What was there before the layer shows through it, with exact pixels. |
 | `image(g, picture, to, from, smooth)` | Draws `from` in the picture over `to`. `smooth` is linear filtering, otherwise nearest pixel. At the same size, every pixel must stay exact. `from` can reach past the picture, as with the magnifier at a screen edge. Draw nothing there, and don't stretch the rest. |
 | `blur(g, picture, r, sigma)` | A Gaussian blur of `r` in the picture, drawn on `r`. Repeat the edge pixels, so nothing from outside `r` leaks in and the edge stays hard. `r` is in picture pixels and can reach past the picture. Like all drawing, the result follows `place` and `clip`. |
 | `place(g, scale, x, y)` | Replaces the transform: scale first, then move by `x, y`. Shared code sets it back to `1, 0, 0` before `end`. |
+| `push_rotate(g, cx, cy, angle) -> draw.Transform` | Adds a clockwise rotation of `angle` radians around `cx, cy` to the current transform, and returns the transform before it. |
+| `pop_rotate(g, saved)` | Restores the transform returned by `push_rotate`. |
 | `clip(g, r)`, `unclip(g)` | One level. `r` follows the current transform. |
 | `label(g, s, r, size, weight, c)` | One line, centered both ways in `r`. `size` is the font size in pixels, `weight` is 100 to 900. |
 | `caption(g, s, r, size, weight, c)` | One line, at the left of `r`, centered vertically. |
@@ -273,7 +278,7 @@ If `open` fails, the recording goes on without that sound.
 #### Events
 
 - `Move`, `Down`, `Up`: the left button and the pointer, relative to the overlay under it, in physical pixels. Keep sending them while the button is held outside the overlay.
-- `Key { code, mods, down }`: `code` is a Windows virtual-key number, on every system. The app uses Esc 27, Tab 9, Enter 13, Space 32, Left 37, Right 39, `C` 67, `S` 83 and `Z` 90, and `settings.key_name` has all keys a shortcut can use. `mods` combines `settings.CTRL`, `ALT` and `SHIFT`. On macOS, Command is `CTRL`, Option is `ALT`, and the Control key is `CONTROL`. Shared code shows them as `Cmd+`, `Option+` and `Control+`. Send repeats while a key is held.
+- `Key { code, mods, down }`: `code` is a Windows virtual-key number, on every system. The app uses Shift 16, Esc 27, Tab 9, Enter 13, Space 32, Delete 46, End 35, Home 36, the arrows 37 to 40, and letters, and `settings.key_name` has all keys a shortcut can use. Pressing and letting go of Shift must each send an event, so that a drag can follow it. `mods` combines `settings.CTRL`, `ALT` and `SHIFT`. On macOS, Command is `CTRL`, Option is `ALT`, and the Control key is `CONTROL`. Shared code shows them as `Cmd+`, `Option+` and `Control+`. Send repeats while a key is held.
 - `Typed { unit }`: text from the keyboard layout, as a Unicode scalar value. Backspace is 8. It comes after its `Key`.
 - `Shortcut { quick, keys }`: a global shortcut. `quick` is true for `quick_key`. Holding the keys sends it once.
 - `Tray { command }`: a click in the menu. Double-clicking the icon sends `Capture`, except on macOS, where one click opens the menu and no double-click is expected.
@@ -288,6 +293,8 @@ If `open` fails, the recording goes on without that sound.
 | `encode_png(pixels, w, h, deep) -> Vec<u8>` | No padding between rows. Normally BGR with 8 bits each. With `deep`, RGB with 16 bits each, little-endian. Only HDR uses `deep`, so fail if you leave HDR out. |
 | `copy_image(owner, image)` | An `output.Image`, with BGRA pixels. Ignore the alpha. Offer at least PNG. |
 | `copy_file(owner, path) -> bool` | Copies the file itself, so it can be pasted in a chat or a file manager. |
+| `copy_text(owner, text) -> bool` | Copies plain text. Lines end with `\n`. |
+| `pasted_text(owner) -> str` | The text on the clipboard, or an empty text. |
 | `copied_file() -> str` | The path of the file on the clipboard, or an empty text. Bloodsnap asks when it starts, so that it doesn't delete a recording someone still wants to paste. The default body returns an empty text. |
 
 ### Worker

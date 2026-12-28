@@ -112,12 +112,7 @@ pub fn Clip.progress(c: Clip) -> i64 {
 pub fn can_crop(w: i32, h: i32, shot: geo.Rect, list: Vec<marks.Mark>) -> bool {
     let full = geo.Rect { x: 0, y: 0, w, h }
     if shot.is_empty() || shot == full || geo.intersect(full, shot) != shot { return false }
-    // Crop history draws nothing. Painted marks can need pixels outside the shot.
-    for m in list {
-        if m is .Crop(_) { continue }
-        return false
-    }
-    true
+    list.is_empty()
 }
 
 pub fn begin_export_configured(g: os.Device, from: str, to: str, range: Range, shot: geo.Rect, prefs: settings.Values, list: Vec<marks.Mark>) -> Job needs { Clipping } fails { os.Failed } {

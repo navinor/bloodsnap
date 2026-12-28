@@ -49,7 +49,10 @@ pub extern service Cairo {
     fn arc(c: u64, x: f64, y: f64, r: f64, from: f64, to: f64) = "cairo_arc"
     fn rectangle(c: u64, x: f64, y: f64, w: f64, h: f64) = "cairo_rectangle"
     fn clip(c: u64) = "cairo_clip"
+    fn push_group(c: u64) = "cairo_push_group"
+    fn pop_group(c: u64) = "cairo_pop_group_to_source"
     fn translate(c: u64, x: f64, y: f64) = "cairo_translate"
+    fn rotate(c: u64, angle: f64) = "cairo_rotate"
     fn scale(c: u64, x: f64, y: f64) = "cairo_scale"
     fn set_matrix(c: u64, m: Matrix) = "cairo_set_matrix"
     fn layout(c: u64) -> u64 = "pango_cairo_create_layout"
@@ -85,6 +88,7 @@ const ROUND: i32 = 1
 const REPLACE: i32 = 1
 const OVER: i32 = 2
 const PAD: i32 = 3
+const CUT: i32 = 9
 const NEAREST: i32 = 3
 const BILINEAR: i32 = 4
 const GOOD: i32 = 1
@@ -244,6 +248,37 @@ pub fn ring(c: u64, x: f64, y: f64, radius: f64, w: f64, color: u32, a: f32) nee
     Cairo.stroke(c)
 }
 
+pub fn oval(c: u64, r: Area, w: f64, color: u32, a: f32) needs { Cairo } {
+    if r.w <= 0.0 || r.h <= 0.0 { return }
+    let e = w / 2.0
+    let rx = std.num.max(r.w / 2.0 + e, 0.5)
+    let ry = std.num.max(r.h / 2.0 + e, 0.5)
+    let cx = r.x + r.w / 2.0
+    let cy = r.y + r.h / 2.0
+    Cairo.save(c)
+    Cairo.translate(c, cx, cy)
+    Cairo.scale(c, rx, ry)
+    Cairo.new_sub_path(c)
+    Cairo.arc(c, 0.0, 0.0, 1.0, 0.0, TAU)
+    Cairo.restore(c)
+    ink(c, color, a)
+    Cairo.line_width(c, w)
+    Cairo.stroke(c)
+}
+
+pub fn push_rotate(c: u64, cx: f64, cy: f64, angle: f64) needs { Cairo } {
+    Cairo.save(c)
+    if angle != 0.0 {
+        Cairo.translate(c, cx, cy)
+        Cairo.rotate(c, angle)
+        Cairo.translate(c, -cx, -cy)
+    }
+}
+
+pub fn pop_rotate(c: u64) needs { Cairo } {
+    Cairo.restore(c)
+}
+
 priv fn round_pen(c: u64, w: f64) needs { Cairo } {
     Cairo.line_width(c, w)
     Cairo.line_cap(c, ROUND)
@@ -260,6 +295,27 @@ pub fn line(c: u64, x: f64, y: f64, x2: f64, y2: f64, w: f64, color: u32, a: f32
 
 pub fn curve(c: u64, points: Vec<geo.Point>, w: f64, color: u32, a: f32) needs { Cairo } {
     ink(c, color, a)
+    trace(c, points, w)
+}
+
+pub fn begin_layer(c: u64, r: Area) needs { Cairo } {
+    clip_to(c, r)
+    Cairo.push_group(c)
+}
+
+pub fn cut(c: u64, points: Vec<geo.Point>, w: f64) needs { Cairo } {
+    Cairo.operator(c, CUT)
+    curve(c, points, w, 0, 1.0)
+    Cairo.operator(c, OVER)
+}
+
+pub fn end_layer(c: u64) needs { Cairo } {
+    Cairo.pop_group(c)
+    Cairo.paint(c)
+    unclip(c)
+}
+
+priv fn trace(c: u64, points: Vec<geo.Point>, w: f64) needs { Cairo } {
     round_pen(c, w)
     let x = points[0].x.to_f64() + 0.5
     let y = points[0].y.to_f64() + 0.5
@@ -391,4 +447,14 @@ pub fn measure(c: u64, s: str, size: f64, weight: i32) -> (f64, f64) needs { Cai
     Cairo.layout_size(l, mut w, mut h)
     Cairo.unref(l)
     (w.to_f64() / PANGO_UNIT, h.to_f64() / PANGO_UNIT)
+}
+
+pub fn measure_any(c: u64, s: str, size: f64, weight: i32) -> (f64, f64) needs { Cairo } {
+    if c != 0 { return measure(c, s, size, weight) }
+    let surf = Cairo.image(ARGB, 1, 1)
+    let tmp = Cairo.create(surf)
+    let m = measure(tmp, s, size, weight)
+    Cairo.destroy(tmp)
+    Cairo.drop_surface(surf)
+    m
 }

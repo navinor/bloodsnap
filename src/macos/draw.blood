@@ -43,6 +43,7 @@ pub extern service Kit {
 struct Extent { w: f64, ascent: f64, descent: f64 }
 
 const REPLACE: i32 = 17
+const CUT: i32 = 23
 const ROUND: i32 = 1
 
 pub fn accent() -> u32 needs { Painting } {
@@ -86,6 +87,17 @@ priv fn add_round(to: u64, r: Rect, radius: f64) needs { Painting } {
 
 priv fn circle(p: draw.PointF, radius: f32) -> Rect {
     from_edges(draw.RectF { l: p.x - radius, t: p.y - radius, r: p.x + radius, b: p.y + radius })
+}
+
+priv fn trace(to: u64, points: Vec<geo.Point>) needs { Painting } {
+    let p = draw.center(points[0])
+    Graphics.move_to(to, p.x.to_f64(), p.y.to_f64())
+    for i in 1..points.len() {
+        let q = draw.center(points[i])
+        Graphics.curve_to(to, p.x.to_f64(), p.y.to_f64(), ((p.x + q.x) / 2.0).to_f64(), ((p.y + q.y) / 2.0).to_f64())
+        p = q
+    }
+    Graphics.line_to(to, p.x.to_f64(), p.y.to_f64())
 }
 
 priv fn upright(to: u64, image: u64, r: Rect) needs { Painting } {
@@ -156,6 +168,8 @@ priv fn symbol_name(code: u32) -> str {
         0xe16b => "doc.on.doc"
         0xe7c4 => "photo.on.rectangle"
         0xe7a7 => "arrow.uturn.backward"
+        0xe7a6 => "arrow.uturn.forward"
+        0xe75c => "eraser"
         0xe74e => "square.and.arrow.down"
         0xe769 => "pause.fill"
         0xe768 => "play.fill"
@@ -206,6 +220,14 @@ pub layer os.Draw.MacOs: os.Draw needs { Painting } {
 
     fn ring(g: os.Device, p: draw.PointF, radius: f32, w: f32, c: u32, a: f32) { Graphics.stroke_ellipse(pen(g, c, a, w), circle(p, radius)) }
 
+    fn oval(g: os.Device, r: geo.Rect, w: f32, c: u32, a: f32) {
+        if r.is_empty() { return }
+        let e = w.to_f64() / 2.0
+        let b = frame(r)
+        let grown = Rect { at: Point { x: b.at.x - e, y: b.at.y - e }, size: Size { w: b.size.w + w.to_f64(), h: b.size.h + w.to_f64() } }
+        Graphics.stroke_ellipse(pen(g, c, a, w), grown)
+    }
+
     fn line(g: os.Device, a: draw.PointF, b: draw.PointF, w: f32, c: u32, alpha: f32) {
         let to = pen(g, c, alpha, w)
         Graphics.move_to(to, a.x.to_f64(), a.y.to_f64())
@@ -215,15 +237,30 @@ pub layer os.Draw.MacOs: os.Draw needs { Painting } {
 
     fn curve(g: os.Device, points: Vec<geo.Point>, w: f32, c: u32, a: f32) fails { os.Failed } {
         let to = pen(g, c, a, w)
-        let p = draw.center(points[0])
-        Graphics.move_to(to, p.x.to_f64(), p.y.to_f64())
-        for i in 1..points.len() {
-            let q = draw.center(points[i])
-            Graphics.curve_to(to, p.x.to_f64(), p.y.to_f64(), ((p.x + q.x) / 2.0).to_f64(), ((p.y + q.y) / 2.0).to_f64())
-            p = q
-        }
-        Graphics.line_to(to, p.x.to_f64(), p.y.to_f64())
+        trace(to, points)
         Graphics.stroke_path(to)
+    }
+
+    fn begin_layer(g: os.Device, r: geo.Rect) {
+        let c = target(g).context
+        Graphics.save(c)
+        Graphics.clip(c, frame(r))
+        Graphics.begin_layer(c, 0)
+    }
+
+    fn cut(g: os.Device, points: Vec<geo.Point>, w: f32) fails { os.Failed } {
+        let to = pen(g, 0, 1.0, w)
+        Graphics.save(to)
+        Graphics.blend(to, CUT)
+        trace(to, points)
+        Graphics.stroke_path(to)
+        Graphics.restore(to)
+    }
+
+    fn end_layer(g: os.Device) {
+        let c = target(g).context
+        Graphics.end_layer(c)
+        Graphics.restore(c)
     }
 
     fn image(g: os.Device, picture: u64, to: draw.RectF, from: draw.RectF, smooth: bool) {
@@ -281,6 +318,21 @@ pub layer os.Draw.MacOs: os.Draw needs { Painting } {
     }
 
     fn unclip(g: os.Device) { Graphics.restore(target(g).context) }
+
+    fn push_rotate(g: os.Device, cx: f32, cy: f32, angle: f32) -> draw.Transform {
+        let c = target(g).context
+        Graphics.save(c)
+        if angle != 0.0 {
+            let co = std.f64.cos(angle.to_f64())
+            let si = std.f64.sin(angle.to_f64())
+            let px = cx.to_f64()
+            let py = cy.to_f64()
+            Graphics.concat(c, Transform { a: co, b: si, c: -si, d: co, x: px - px * co + py * si, y: py - px * si - py * co })
+        }
+        draw.Transform {}
+    }
+
+    fn pop_rotate(g: os.Device, saved: draw.Transform) { Graphics.restore(target(g).context) }
 
     fn label(g: os.Device, s: str, r: geo.Rect, size: f32, weight: u32, c: u32) fails { os.Failed } { write_in(g, s, r, size, weight, c, true) }
 

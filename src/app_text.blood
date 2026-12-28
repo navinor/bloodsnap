@@ -1,0 +1,254 @@
+namespace app
+
+/// The text and its caret before a change.
+pub struct TextStep { mark: marks.Mark, caret: u64, anchor: u64 }
+
+const MERGE_WITHIN: i64 = 10_000_000
+
+priv fn is_typing(a: App) -> bool { a.draft is .Some(.Text { .. }) }
+
+/// Edits the text at `index`, or a new one that isn't among the marks yet.
+priv fn begin_text(mut a: App, m: marks.Mark, index: Option<u64>) needs { Running } {
+    a.draft = .Some(fitted(a, m))
+    a.editing = index
+    a.selected = .None
+    a.edits = []
+    a.undone = []
+    a.typed_at = 0
+    a.caret = 0
+    a.anchor = 0
+    if index.is_some() { if marks.thickness_of(m) is .Some(t) { a.thickness = t } }
+}
+
+priv fn end_text(mut a: App) {
+    a.draft = .None
+    a.editing = .None
+    a.edits = []
+    a.undone = []
+    if a.selecting { a.down = .None }
+    a.selecting = false
+}
+
+/// Measures the text again and keeps its first corner where it is, also when it is turned.
+priv fn fitted(a: App, m: marks.Mark) -> marks.Mark needs { Running } {
+    match try marks.remeasure_keep_anchor(a.g, m.clone(), .SE, unit(a)) {
+        .Ok(done) => done
+        .Err(_) => m.clone()
+    }
+}
+
+/// Changes in quick succession become one step. macOS retypes a composed letter many times in a row.
+priv fn remember_text(mut a: App, merge: bool) needs { Running } {
+    let .Some(m) = a.draft else { return }
+    let now = os.Clock.now()
+    if !merge || a.typed_at == 0 || now - a.typed_at > MERGE_WITHIN {
+        a.edits.push(TextStep { mark: m.clone(), caret: a.caret, anchor: a.anchor })
+    }
+    a.undone = []
+    a.typed_at = if merge { now } else { 0 }
+}
+
+/// Changes how the text looks while it is being edited.
+priv fn restyle(mut a: App, to: marks.Mark) needs { Running } {
+    if a.draft is .Some(m) { if marks.same_mark(m, to) { return } }
+    remember_text(mut a, true)
+    a.draft = .Some(fitted(a, to))
+    a.dirty = true
+}
+
+priv fn draft_text(a: App) -> str { if a.draft is .Some(.Text { text, .. }) { text.clone() } else { "" } }
+
+priv fn put_text(mut a: App, from: u64, to: u64, added: str, merge: bool) needs { Running } {
+    if from == to && added.is_empty() { return }
+    let .Some(held) = a.draft else { return }
+    let m = held.clone()
+    let old = draft_text(a)
+    remember_text(mut a, merge)
+    a.draft = .Some(fitted(a, marks.set_text(m, "${old[..from]}$added${old[to..]}")))
+    a.caret = from + added.len()
+    a.anchor = a.caret
+    a.dirty = true
+}
+
+priv fn selection(a: App) -> (u64, u64) { (std.num.min(a.caret, a.anchor), std.num.max(a.caret, a.anchor)) }
+
+pub fn typed(mut a: App, unit: u32) needs { Running } {
+    let added = decode(mut a, unit)
+    if !is_typing(a) { return }
+    let (from, to) = selection(a)
+    if unit != 8 {
+        if !added.is_empty() { put_text(mut a, from, to, added, true) }
+    } else if from != to {
+        put_text(mut a, from, to, "", true)
+    } else {
+        put_text(mut a, typing.left_of(draft_text(a), to), to, "", true)
+    }
+}
+
+/// Characters outside the first plane come in two halves. Empty for a half, and for control characters.
+priv fn decode(mut a: App, unit: u32) -> str {
+    let high = a.high
+    a.high = 0
+    if unit >= 0xd800 && unit < 0xdc00 {
+        a.high = unit
+        return ""
+    }
+    if unit >= 0xdc00 && unit < 0xe000 {
+        return if high == 0 { "" } else { std.text.from_scalar(0x10000 + ((high - 0xd800) << 10) + (unit - 0xdc00)) }
+    }
+    if unit < 32 || unit == 127 { "" } else { std.text.from_scalar(unit) }
+}
+
+priv fn undo_text(mut a: App) {
+    let .Some(m) = a.draft else { return }
+    let now = TextStep { mark: m.clone(), caret: a.caret, anchor: a.anchor }
+    match try a.edits.pop() {
+        .Ok(step) => {
+            a.undone.push(now)
+            show_step(mut a, step)
+        }
+        .Err(_) => end_text(mut a)
+    }
+}
+
+priv fn redo_text(mut a: App) {
+    let .Some(m) = a.draft else { return }
+    let now = TextStep { mark: m.clone(), caret: a.caret, anchor: a.anchor }
+    let .Ok(step) = try a.undone.pop() else { return }
+    a.edits.push(now)
+    show_step(mut a, step)
+}
+
+priv fn show_step(mut a: App, step: TextStep) {
+    a.draft = .Some(step.mark.clone())
+    a.caret = step.caret
+    a.anchor = step.anchor
+    a.typed_at = 0
+    a.dirty = true
+}
+
+priv fn index_under_pointer(a: App) -> u64 needs { Running } {
+    let .Some(m) = a.draft else { return 0 }
+    match try marks.text_index(a.g, m, a.fit.to_source_point(draw.center(a.pointer)), unit(a)) {
+        .Ok(at) => at
+        .Err(_) => a.caret
+    }
+}
+
+priv fn is_over_draft(a: App) -> bool { a.draft is .Some(m) && marks.hit_body(m, a.pointer, a.fit, a.scale, unit(a)) }
+
+priv fn press_text(mut a: App) needs { Running } {
+    let text = draft_text(a)
+    let at = index_under_pointer(a)
+    a.typed_at = 0
+    a.selecting = true
+    a.down = .Some(a.pointer)
+    if a.clicks == 1 {
+        a.caret = at
+        if !is_shift(a) { a.anchor = at }
+        return
+    }
+    let (from, to) = if a.clicks == 2 { typing.word_at(text, at) } else { (typing.line_start(text, at), typing.line_end(text, at)) }
+    a.anchor = from
+    a.caret = to
+}
+
+priv fn drag_text(mut a: App, from: geo.Point) needs { Running } {
+    if a.clicks == 1 || is_drag(a, from) { a.caret = index_under_pointer(a) }
+}
+
+priv fn row_step(a: App, down: bool) -> u64 needs { Running } {
+    let text = draft_text(a)
+    let row = typing.row_of(text, a.caret)
+    if down && typing.line_end(text, a.caret) == text.len() { return text.len() }
+    if !down && row == 0 { return 0 }
+    let .Some(m) = a.draft else { return 0 }
+    let to = if down { row + 1 } else { row - 1 }
+    try {
+        let x = marks.caret_box(a.g, m, a.caret, unit(a))?.x
+        marks.index_in_row(a.g, m, to, x.to_f32(), unit(a))?
+    } catch { os.Failed { .. } => a.caret }
+}
+
+/// Handles a key while a text is being edited. False if the key means the same as elsewhere.
+priv fn text_key(mut a: App, code: u32, mods: u32) -> bool needs { Running } {
+    let text = draft_text(a)
+    let (from, to) = selection(a)
+    let is_mac = std.os.target() is .MacOs
+    let shift = mods & settings.SHIFT != 0
+    let ctrl = mods & (settings.CTRL | settings.ALT) == settings.CTRL
+    let word = if is_mac { mods & settings.ALT != 0 } else { ctrl }
+    let edge = is_mac && ctrl
+    let at = a.caret
+    let target: Option<u64> = match code {
+        37 => .Some(if edge { typing.line_start(text, at) } else if word { typing.word_left(text, at) } else if from != to && !shift { from } else { typing.left_of(text, at) })
+        39 => .Some(if edge { typing.line_end(text, at) } else if word { typing.word_right(text, at) } else if from != to && !shift { to } else { typing.right_of(text, at) })
+        38 => .Some(if edge { 0 } else { row_step(a, false) })
+        40 => .Some(if edge { text.len() } else { row_step(a, true) })
+        36 => .Some(if ctrl { 0 } else { typing.line_start(text, at) })
+        35 => .Some(if ctrl { text.len() } else { typing.line_end(text, at) })
+        _ => .None
+    }
+    if target is .Some(t) {
+        a.caret = t
+        if !shift { a.anchor = t }
+        a.typed_at = 0
+        a.dirty = true
+        return true
+    }
+    match code {
+        8 => if word || edge { put_text(mut a, if from != to { from } else if edge { typing.line_start(text, at) } else { typing.word_left(text, at) }, to, "", false) }
+        46 => put_text(mut a, from, if from != to { to } else if word { typing.word_right(text, at) } else { typing.right_of(text, at) }, "", false)
+        13 => if ctrl { finish_draft(mut a) } else { put_text(mut a, from, to, "\n", false) }
+        9 => {}
+        27 => return false
+        _ => {
+            if !ctrl { return true }
+            match code {
+                65 => {
+                    a.anchor = 0
+                    a.caret = text.len()
+                    a.dirty = true
+                }
+                67 | 88 => if from != to && os.Clipboard.copy_text(a.overlay, "${text[from..to]}") {
+                    track_clipboard(mut a, "")
+                    if code == 88 { put_text(mut a, from, to, "", false) }
+                }
+                86 => {
+                    let added = typing.clean(os.Clipboard.pasted_text(a.overlay))
+                    if !added.is_empty() { put_text(mut a, from, to, added, false) }
+                }
+                89 => redo_text(mut a)
+                90 => if shift { redo_text(mut a) } else { undo_text(mut a) }
+                _ => return false
+            }
+        }
+    }
+    true
+}
+
+/// The selection and the caret. Returns where the caret is on the overlay, for input methods.
+priv fn paint_caret(a: App, m: marks.Mark) -> geo.Rect needs { Running } fails { os.Failed } {
+    let g = a.g
+    let u = unit(a)
+    let .Text { text, color, look, .. } = m else { return geo.Rect { x: 0, y: 0, w: 0, h: 0 } }
+    let r = marks.bounds(m) ?? geo.Rect { x: 0, y: 0, w: 0, h: 0 }
+    let c = geo.rect_center(r)
+    let saved = os.Draw.push_rotate(g, c.x, c.y, marks.angle_of(m))
+    defer os.Draw.pop_rotate(g, saved)
+    let (from, to) = selection(a)
+    if from != to {
+        for row in typing.row_of(text, from)..=typing.row_of(text, to) {
+            let first = typing.row_start(text, row)
+            let left = marks.caret_box(g, m, std.num.max(from, first), u)?
+            let right = marks.caret_box(g, m, std.num.min(to, typing.line_end(text, first)), u)?
+            os.Draw.fill(g, geo.Rect { w: std.num.max(right.x - left.x, ui.px(3, u)), ..left }, g.accent, 0.4)
+        }
+    }
+    let at = marks.caret_box(g, m, a.caret, u)?
+    let line = geo.Rect { x: at.x - ui.px(1, u), y: at.y + at.h / 10, w: std.num.max(ui.px(2, u), 1), h: at.h - at.h / 5 }
+    os.Draw.fill(g, line, if look == .Label { marks.contrast(color) } else { color }, 1.0)
+    let turned = a.fit.to_view_point(geo.rotate_point(draw.PointF { x: line.x.to_f32(), y: line.y.to_f32() }, c, marks.angle_of(m)))
+    let view = a.fit.to_view(line)
+    geo.Rect { x: turned.x.to_i32(), y: turned.y.to_i32(), ..view }
+}

@@ -109,6 +109,111 @@ test "crop then undo brings back the shot and keeps marks in place" {
     }
 }
 
+@tag("windows")
+test "undo steps back through move, delete, recolor, thickness, and crop" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { win.Backend } {
+            let _ = com.Call.ro_init(0)
+            let g = os.Gpu.open()?
+            let full = geo.Rect { x: 0, y: 0, w: 600, h: 400 }
+            let a = App { g, mode: .Edit, area: full, bounds: full, shot: full }
+            let box: marks.Mark = .Box { rect: geo.Rect { x: 100, y: 100, w: 120, h: 80 }, color: 0xff5140, width: 3.0, angle: 0.0 }
+            let oval: marks.Mark = .Oval { rect: geo.Rect { x: 300, y: 120, w: 100, h: 60 }, color: 0x4cc2ff, width: 3.0, angle: 0.0 }
+            a.marks.push(box.clone())
+            a.marks.push(oval.clone())
+            layout(mut a)
+            a.selected = .Some(0)
+            drag(mut a, 100, 125, 150, 175)?
+            assert a.marks.len() == 2 && a.history.len() == 1
+            assert marks.same_mark(a.marks[0].clone(), .Box { rect: geo.Rect { x: 150, y: 150, w: 120, h: 80 }, color: 0xff5140, width: 3.0, angle: 0.0 })
+            key(mut a, 46, 0)?
+            assert a.marks.len() == 1 && a.selected.is_none() && a.history.len() == 2
+            drag(mut a, 300, 150, 300, 150)?
+            assert a.selected == .Some(0)
+            act(mut a, .Ink(1))?
+            assert a.history.len() == 3
+            assert marks.same_mark(a.marks[0].clone(), .Oval { rect: geo.Rect { x: 300, y: 120, w: 100, h: 60 }, color: ui.INKS[1], width: 3.0, angle: 0.0 })
+            a.focus = .Some(.Thickness)
+            key(mut a, 38, 0)?
+            assert a.thickness == 4 && a.history.len() == 4
+            assert marks.same_mark(a.marks[0].clone(), .Oval { rect: geo.Rect { x: 300, y: 120, w: 100, h: 60 }, color: ui.INKS[1], width: 4.0, angle: 0.0 })
+            act(mut a, .Crop)?
+            drag(mut a, 120, 80, 400, 300)?
+            let cropped = geo.Rect { x: 120, y: 80, w: 281, h: 221 }
+            assert a.shot == cropped && a.history.len() == 5
+
+            act(mut a, .Undo)?
+            assert a.shot == full && a.history.len() == 4
+            assert marks.same_mark(a.marks[0].clone(), .Oval { rect: geo.Rect { x: 300, y: 120, w: 100, h: 60 }, color: ui.INKS[1], width: 4.0, angle: 0.0 })
+            act(mut a, .Undo)?
+            assert marks.same_mark(a.marks[0].clone(), .Oval { rect: geo.Rect { x: 300, y: 120, w: 100, h: 60 }, color: ui.INKS[1], width: 3.0, angle: 0.0 })
+            act(mut a, .Undo)?
+            assert marks.same_mark(a.marks[0], oval)
+            act(mut a, .Undo)?
+            assert a.marks.len() == 2 && a.shot == full
+            assert marks.same_mark(a.marks[0], .Box { rect: geo.Rect { x: 150, y: 150, w: 120, h: 80 }, color: 0xff5140, width: 3.0, angle: 0.0 })
+            assert marks.same_mark(a.marks[1], oval)
+            act(mut a, .Undo)?
+            assert marks.same_mark(a.marks[0], box)
+            act(mut a, .Undo)?
+            assert a.marks.len() == 2 && a.history.is_empty()
+            assert marks.same_mark(a.marks[0], box)
+        }
+    }
+}
+
+@tag("windows")
+test "Esc closes a popover, then a selection, then the editor" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { win.Backend } {
+            let _ = com.Call.ro_init(0)
+            let full = geo.Rect { x: 0, y: 0, w: 600, h: 500 }
+            let a = App { g: os.Gpu.open()?, mode: .Edit, area: full, bounds: full, shot: full }
+            a.marks.push(.Box { rect: geo.Rect { x: 40, y: 40, w: 80, h: 60 }, color: 0xff5140, width: 3.0, angle: 0.0 })
+            layout(mut a)
+            a.popover = .Some(.Color)
+            a.selected = .Some(0)
+            key(mut a, 27, 0)?
+            assert a.popover.is_none() && a.selected == .Some(0) && a.mode == .Edit
+            key(mut a, 27, 0)?
+            assert a.popover.is_none() && a.selected.is_none() && a.mode == .Edit
+            key(mut a, 27, 0)?
+            assert a.mode == .Idle
+        }
+    }
+}
+
+@tag("windows")
+test "Backspace and Delete remove a selected mark unless text typing is active" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { win.Backend } {
+            let _ = com.Call.ro_init(0)
+            let full = geo.Rect { x: 0, y: 0, w: 600, h: 500 }
+            let a = App { g: os.Gpu.open()?, mode: .Edit, area: full, bounds: full, shot: full }
+            let shade: marks.Mark = .Blur { rect: geo.Rect { x: 20, y: 20, w: 60, h: 40 } }
+            a.marks.push(shade.clone())
+            a.marks.push(.Box { rect: geo.Rect { x: 100, y: 50, w: 80, h: 60 }, color: 0xff5140, width: 3.0, angle: 0.0 })
+            a.selected = .Some(0)
+            key(mut a, 8, 0)?
+            assert a.marks.len() == 1 && a.selected.is_none()
+            a.marks.push(shade.clone())
+            a.selected = .Some(1)
+            key(mut a, 46, 0)?
+            assert a.marks.len() == 1
+            a.selected = .Some(0)
+            a.draft = .Some(.Text { at: geo.Point { x: 10, y: 10 }, text: "ab", color: 0, size: 20.0, angle: 0.0, w: 20, h: 20, look: .Plain })
+            a.caret = 2
+            a.anchor = 2
+            key(mut a, 8, 0)?
+            key(mut a, 46, 0)?
+            assert a.marks.len() == 1 && a.selected == .Some(0)
+            typed(mut a, 8)
+            assert a.draft is .Some(.Text { text, .. }) && text == "a"
+            assert a.marks.len() == 1
+        }
+    }
+}
+
 test "quick screenshot hides the top toolbar in pick mode and schedules a copy even when automatic copy is off" {
     let area = geo.Rect { x: 0, y: 0, w: 900, h: 700 }
     let a = App { g: os.Device { accent: 0 }, area, bounds: area, mode: .Pick, scale: 1.5 }
@@ -226,17 +331,13 @@ test "record drag and trim crop resize clamp live to at least 48x48" {
     }
 }
 
-test "the caret steps over whole letters, and stops at both ends" {
-    let text = "aé😀"
-    assert right_of(text, 0) == 1 && right_of(text, 1) == 3 && right_of(text, 3) == 7 && right_of(text, 7) == 7
-    assert left_of(text, 7) == 3 && left_of(text, 3) == 1 && left_of(text, 1) == 0 && left_of(text, 0) == 0
-}
-
 @tag("windows")
 test "typing and Backspace work where the caret is" {
     provide { std.sys.Host, std.Unsafe } {
         provide { win.Backend } {
-            let a = App { g: os.Device { accent: 0 }, mode: .Edit, draft: .Some(.Text { at: geo.Point { x: 0, y: 0 }, text: "", color: 0 }) }
+            let _ = com.Call.ro_init(0)
+            let full = geo.Rect { x: 0, y: 0, w: 600, h: 500 }
+            let a = App { g: os.Gpu.open()?, mode: .Edit, area: full, bounds: full, shot: full, draft: .Some(.Text { at: geo.Point { x: 0, y: 0 }, text: "", color: 0, size: 20.0, angle: 0.0, w: 0, h: 0, look: .Plain }) }
             for unit in [0x61u32, 0x63] { typed(mut a, unit) }
             key(mut a, 37, 0)?
             for unit in [0x62u32, 0xd83d, 0xde00] { typed(mut a, unit) }
@@ -319,18 +420,122 @@ test "selection, crop and trim drags repaint even without a hover change" {
 }
 
 test "typing ignores unpaired surrogates and keeps valid pairs" {
-    let a = App { g: os.Device { accent: 0 }, mode: .Edit, draft: .Some(.Text { at: geo.Point { x: 0, y: 0 }, text: "", color: 0 }) }
-    typed(mut a, 0xdc00)
-    assert a.draft is .Some(.Text { text, .. }) && text == ""
-    typed(mut a, 0xd83d)
-    typed(mut a, 0x61)
-    assert a.draft is .Some(.Text { text, .. }) && text == "a"
-    typed(mut a, 0xd83d)
-    typed(mut a, 0xde00)
-    typed(mut a, 0xdc00)
-    assert a.draft is .Some(.Text { text, .. }) && text == "a😀"
-    typed(mut a, 0x62)
-    assert a.draft is .Some(.Text { text, .. }) && text == "a😀b"
+    let a = App { g: os.Device { accent: 0 } }
+    let units: [u32; 8] = [0xdc00, 0xd83d, 0x61, 0xd83d, 0xde00, 0xdc00, 0x07, 0x62]
+    let text = ""
+    for unit in units { text.push(decode(mut a, unit)) }
+    assert text == "a😀b"
+}
+
+@tag("windows")
+test "recolor, clamped thickness, and thickness on a Blur add no undo steps" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { win.Backend } {
+            let _ = com.Call.ro_init(0)
+            let full = geo.Rect { x: 0, y: 0, w: 600, h: 500 }
+            let a = App { g: os.Gpu.open()?, mode: .Edit, area: full, bounds: full, shot: full }
+            let shade: marks.Mark = .Blur(geo.Rect { x: 20, y: 20, w: 60, h: 40 })
+            let box: marks.Mark = .Box { rect: geo.Rect { x: 100, y: 100, w: 80, h: 60 }, color: 0xff5140, width: 20.0, angle: 0.0 }
+            a.marks.push(shade.clone())
+            a.marks.push(box.clone())
+            layout(mut a)
+            a.selected = .Some(0)
+            act(mut a, .Ink(1))?
+            assert a.history.is_empty() && marks.same_mark(a.marks[0], shade)
+            apply_thickness(mut a, 9)
+            assert a.history.is_empty() && marks.same_mark(a.marks[0], shade)
+            a.thickness = 20
+            a.focus = .Some(.Thickness)
+            key(mut a, 38, 0)?
+            assert a.history.is_empty() && marks.same_mark(a.marks[0], shade)
+            a.selected = .Some(1)
+            a.thickness = 20
+            a.focus = .Some(.Thickness)
+            key(mut a, 38, 0)?
+            assert a.thickness == 20 && a.history.is_empty() && marks.same_mark(a.marks[1], box)
+        }
+    }
+}
+
+@tag("windows")
+test "Esc and Delete mid-drag restore the mark before it changes" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { win.Backend } {
+            let _ = com.Call.ro_init(0)
+            let full = geo.Rect { x: 0, y: 0, w: 600, h: 500 }
+            let a = App { g: os.Gpu.open()?, mode: .Edit, area: full, bounds: full, shot: full }
+            let box: marks.Mark = .Box { rect: geo.Rect { x: 100, y: 100, w: 120, h: 80 }, color: 0xff5140, width: 3.0, angle: 0.0 }
+            a.marks.push(box.clone())
+            layout(mut a)
+            a.selected = .Some(0)
+            pointer_move(mut a, geo.Point { x: 140, y: 179 })
+            pointer_down(mut a)
+            pointer_move(mut a, geo.Point { x: 220, y: 179 })
+            assert !marks.same_mark(a.marks[0], box)
+            key(mut a, 27, 0)?
+            assert marks.same_mark(a.marks[0], box) && a.selected.is_none() && a.down.is_none() && a.handle.is_none()
+            pointer_up(mut a)?
+            assert marks.same_mark(a.marks[0], box) && a.history.is_empty()
+
+            a.selected = .Some(0)
+            pointer_move(mut a, geo.Point { x: 140, y: 179 })
+            pointer_down(mut a)
+            pointer_move(mut a, geo.Point { x: 220, y: 179 })
+            assert !marks.same_mark(a.marks[0], box)
+            key(mut a, 46, 0)?
+            assert a.marks.is_empty() && a.history.len() == 1
+            assert marks.same_mark(a.history[0].marks[0], box)
+            act(mut a, .Undo)?
+            assert a.marks.len() == 1 && marks.same_mark(a.marks[0], box)
+        }
+    }
+}
+
+@tag("windows")
+test "clicks outside a selected mark deselect instead of resizing the shot, and cropped-out marks cannot be selected" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { win.Backend } {
+            let _ = com.Call.ro_init(0)
+            let full = geo.Rect { x: 0, y: 0, w: 600, h: 500 }
+            let shot = geo.Rect { x: 100, y: 100, w: 300, h: 200 }
+            let a = App { g: os.Gpu.open()?, mode: .Edit, area: full, bounds: full, shot }
+            a.marks.push(.Box { rect: geo.Rect { x: 150, y: 150, w: 60, h: 40 }, color: 0xff5140, width: 3.0, angle: 0.0 })
+            a.marks.push(.Box { rect: geo.Rect { x: 450, y: 150, w: 60, h: 40 }, color: 0xff5140, width: 3.0, angle: 0.0 })
+            a.selected = .Some(0)
+            pointer_move(mut a, geo.Point { x: 397, y: 297 })
+            pointer_down(mut a)
+            assert a.selected.is_none() && a.grip.is_none() && a.down.is_none()
+
+            pointer_move(mut a, geo.Point { x: 480, y: 151 })
+            assert cursor(a) == .Arrow
+            pointer_down(mut a)
+            assert a.selected.is_none() && a.grip.is_none() && a.marks.len() == 2
+        }
+    }
+}
+
+@tag("windows")
+test "Esc closing the Size popover clears thickness focus so arrow keys stop changing it" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { win.Backend } {
+            let _ = com.Call.ro_init(0)
+            let full = geo.Rect { x: 0, y: 0, w: 600, h: 500 }
+            let a = App { g: os.Gpu.open()?, mode: .Edit, area: full, bounds: full, shot: full }
+            a.marks.push(.Box { rect: geo.Rect { x: 100, y: 100, w: 80, h: 60 }, color: 0xff5140, width: 3.0, angle: 0.0 })
+            layout(mut a)
+            a.selected = .Some(0)
+            a.popover = .Some(.Size)
+            a.focus = .Some(.Thickness)
+            key(mut a, 38, 0)?
+            assert a.thickness == 4 && a.marks[0] is .Box { width, .. } && width == 4.0
+            a.popover = .Some(.Size)
+            a.focus = .Some(.Thickness)
+            key(mut a, 27, 0)?
+            assert a.popover.is_none() && a.focus.is_none()
+            key(mut a, 38, 0)?
+            assert a.thickness == 4 && a.marks[0] is .Box { width, .. } && width == 4.0
+        }
+    }
 }
 
 priv fn assert_settings_fit(area: geo.Rect, scale: f32) {
@@ -371,7 +576,7 @@ test "keeping the opaque edit selection matches dimming and restoring every pixe
             let picture = os.Gpu.picture(g, still)?
             defer os.Gpu.release(picture)
             let a = App { g, area, picture, mode: .Edit, tool: .Some(.Pen) }
-            a.marks.push(.Box { rect: area.inset(13), color: 0xff0000 })
+            a.marks.push(.Box { rect: area.inset(13), color: 0xff0000, width: 3.0, angle: 0.0 })
             for shot in [area, area.inset(9), geo.Rect { x: 0, y: 17, w: 61, h: 56 }] {
                 a.shot = shot
                 if shot != area {
@@ -392,6 +597,84 @@ test "keeping the opaque edit selection matches dimming and restoring every pixe
             assert !can_keep_shot(a)
             a.fit = geo.Fit { scale: 0.5, x: 0.0, y: 0.0 }
             assert !can_keep_shot(a)
+        }
+    }
+}
+
+@tag("windows")
+test "Delete during a shot-grip drag restores the shot and the next Pen drag draws a stroke" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { win.Backend } {
+            let _ = com.Call.ro_init(0)
+            let g = os.Gpu.open()?
+            let full = geo.Rect { x: 0, y: 0, w: 600, h: 500 }
+            let shot = geo.Rect { x: 100, y: 100, w: 300, h: 200 }
+            let a = App { g, mode: .Edit, area: full, bounds: full, shot }
+            layout(mut a)
+            pointer_move(mut a, geo.Point { x: 399, y: 299 })
+            pointer_down(mut a)
+            assert a.grip == .Some(.SE)
+            pointer_move(mut a, geo.Point { x: 450, y: 380 })
+            assert a.shot != shot
+            key(mut a, 46, 0)?
+            assert a.shot == shot && a.grip.is_none() && a.down.is_none()
+            act(mut a, .Pen)?
+            drag(mut a, 150, 150, 250, 200)?
+            assert a.marks.len() == 1 && a.marks[0] is .Stroke { .. }
+            assert a.shot == shot
+        }
+    }
+}
+
+@tag("windows")
+test "Backspace while drawing a Box keeps the drag alive so release commits it" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { win.Backend } {
+            let _ = com.Call.ro_init(0)
+            let g = os.Gpu.open()?
+            let full = geo.Rect { x: 0, y: 0, w: 600, h: 500 }
+            let a = App { g, mode: .Edit, area: full, bounds: full, shot: full }
+            act(mut a, .Box)?
+            pointer_move(mut a, geo.Point { x: 100, y: 100 })
+            pointer_down(mut a)
+            pointer_move(mut a, geo.Point { x: 150, y: 150 })
+            key(mut a, 8, 0)?
+            assert a.down.is_some()
+            pointer_move(mut a, geo.Point { x: 200, y: 200 })
+            pointer_up(mut a)?
+            assert a.marks.len() == 1 && a.marks[0] is .Box { .. }
+            assert a.marks[0] is .Box { rect, .. } && rect == geo.Rect { x: 100, y: 100, w: 101, h: 101 }
+        }
+    }
+}
+
+@tag("windows")
+test "sliding thickness away and back in one drag leaves no undo step" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { win.Backend } {
+            let _ = com.Call.ro_init(0)
+            let g = os.Gpu.open()?
+            let full = geo.Rect { x: 0, y: 0, w: 600, h: 500 }
+            let a = App { g, mode: .Edit, area: full, bounds: full, shot: full }
+            a.marks.push(.Box { rect: geo.Rect { x: 100, y: 100, w: 80, h: 60 }, color: 0xff5140, width: 3.0, angle: 0.0 })
+            a.selected = .Some(0)
+            a.popover = .Some(.Size)
+            layout(mut a)
+            let .Some(r) = ui.rect_of(a.panels, .Thickness) else { fail os.Failed { what: "no thickness slider", code: 0 } }
+            let x = r.x + r.w / 2
+            let at_three = r.bottom() - 26
+            let at_eight = r.bottom() - 55
+            assert ui.thickness_at(r, at_three, 1.0) == 3
+            assert ui.thickness_at(r, at_eight, 1.0) == 8
+            pointer_move(mut a, geo.Point { x, y: at_three })
+            pointer_down(mut a)
+            pointer_move(mut a, geo.Point { x, y: at_eight })
+            assert a.thickness == 8 && a.marks[0] is .Box { width, .. } && width == 8.0
+            pointer_move(mut a, geo.Point { x, y: at_three })
+            assert a.thickness == 3
+            pointer_up(mut a)?
+            assert a.history.is_empty()
+            assert a.marks[0] is .Box { width, .. } && width == 3.0
         }
     }
 }

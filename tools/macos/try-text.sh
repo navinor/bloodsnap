@@ -11,16 +11,16 @@ write() {
   drive await
   drive click 300 270
   sleep 0.4
-  drive click 69 271
+  drive click 69 304
   drive click 320 300
   sleep 0.3
   "${@:2}"
   step "$1" 0.6
   drive key 53
   sleep 0.2
-  drive key 53
-  sleep 0.5
-  same "overlays after Esc and Esc in $1" "$(windows 1000)" 0
+  [ "$(windows 1000)" = 0 ] || { drive key 53; sleep 0.2; }
+  [ "$(windows 1000)" = 0 ] || { drive key 53; sleep 0.5; }
+  same "overlays after Esc in $1" "$(windows 1000)" 0
 }
 keys() { for code in "$@"; do drive key "$code"; sleep 0.15; done; }
 alike() { same "pixels between $1 and $2" "$(drive differ "$out/$1.png" "$out/$2.png" 310 290 185 60)" 0; }
@@ -54,17 +54,22 @@ moved() { drive type "bd"; keys 123 123; drive type "a"; keys 124; drive type "c
 write moved-keys moved
 alike moved-keys moved-typed
 
-# Return still ends the text, and Cmd+C copies it.
+# Shift with the arrow keys selects, and what is typed replaces it.
+replaced() { drive type "abxx"; drive key 123 shift; drive key 123 shift; drive type "cd"; }
+write replaced replaced
+alike replaced moved-typed
+
+# Esc ends the text, and Cmd+C copies the picture.
 pbcopy < /dev/null
 drive key 19 cmd shift
 drive await
 drive click 300 270
 sleep 0.4
-drive click 69 271
+drive click 69 304
 drive click 320 300
 sleep 0.3
 drive type "é"
-drive key 36
+drive key 53
 drive key 8 cmd
 sleep 1
 drive board "$out/copied.png"

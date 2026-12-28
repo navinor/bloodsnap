@@ -79,3 +79,144 @@ test "fit shrinks but never enlarges and maps points back" {
     assert big.scale == 0.5
     assert big.to_source(pt(500, 500)) == pt(1000, 500)
 }
+
+fn pf(x: f32, y: f32) -> draw.PointF { draw.PointF { x, y } }
+
+fn near(a: f32, b: f32) -> bool { (a - b).abs() <= 0.001 }
+
+fn close(a: draw.PointF, b: draw.PointF, tol: f32) -> bool {
+    (a.x - b.x).abs() <= tol && (a.y - b.y).abs() <= tol
+}
+
+priv fn corner(r: Rect, left: bool, top: bool) -> draw.PointF {
+    let x = if left { r.x } else { r.right() }
+    let y = if top { r.y } else { r.bottom() }
+    draw.PointF { x: x.to_f32(), y: y.to_f32() }
+}
+
+test "rotate_point turns clockwise around a center and round trips" {
+    let c = pf(0.0, 0.0)
+    let q = std.f64.HALF_PI.to_f32()
+    assert close(rotate_point(pf(1.0, 0.0), c, q), pf(0.0, 1.0), 0.001)
+    assert close(rotate_point(pf(0.0, -1.0), c, q), pf(1.0, 0.0), 0.001)
+    let origin = pf(30.0, -12.0)
+    let p = pf(45.0, 7.5)
+    assert close(rotate_point(rotate_point(p, origin, 0.7), origin, -0.7), p, 0.001)
+}
+
+test "dist_to_segment covers endpoints, projection, and degenerate segments" {
+    let a = pf(0.0, 0.0)
+    let b = pf(10.0, 0.0)
+    assert near(dist_to_segment(a, a, b), 0.0)
+    assert near(dist_to_segment(b, a, b), 0.0)
+    assert near(dist_to_segment(pf(5.0, 0.0), a, b), 0.0)
+    assert near(dist_to_segment(pf(5.0, 3.0), a, b), 3.0)
+    assert near(dist_to_segment(pf(5.0, -4.0), a, b), 4.0)
+    assert near(dist_to_segment(pf(-3.0, 4.0), a, b), 5.0)
+    assert near(dist_to_segment(pf(13.0, 4.0), a, b), 5.0)
+    assert near(dist_to_segment(pf(0.0, 10.0), pf(0.0, 0.0), pf(10.0, 10.0)), 7.071068)
+    assert near(dist_to_segment(pf(5.0, 6.0), pf(2.0, 2.0), pf(2.0, 2.0)), 5.0)
+    assert near(dist_to_segment(pf(2.0, 2.0), pf(2.0, 2.0), pf(2.0, 2.0)), 0.0)
+}
+
+test "resize_rotated at zero angle matches resize" {
+    let r = rc(100, 100, 180, 120)
+    let p = pt(400, 350)
+    assert resize_rotated(r, 0.0, .SE, p, 20, 20, false, Rect { x: 0, y: 0, w: 0, h: 0 }) == resize(r, .SE, p, SCREEN)
+    assert resize_rotated(r, 0.0, .NW, pt(50, 60), 20, 20, false, Rect { x: 0, y: 0, w: 0, h: 0 }) == rc(50, 60, 230, 160)
+}
+
+test "resize_rotated keeps the opposite corner fixed in world space" {
+    let angle45 = std.f64.PI.to_f32() / 4.0
+    let r = rc(100, 100, 200, 100)
+    let fixed = rotate_point(corner(r, true, true), rect_center(r), angle45)
+    let moved = resize_rotated(r, angle45, .SE, pt(400, 450), 20, 20, false, Rect { x: 0, y: 0, w: 0, h: 0 })
+    let after = rotate_point(corner(moved, true, true), rect_center(moved), angle45)
+    assert close(fixed, after, 1.0)
+    let q = std.f64.HALF_PI.to_f32()
+    let r90 = rc(140, 80, 160, 120)
+    let fixed90 = rotate_point(corner(r90, false, false), rect_center(r90), q)
+    let moved90 = resize_rotated(r90, q, .NW, pt(20, 10), 20, 20, false, Rect { x: 0, y: 0, w: 0, h: 0 })
+    let after90 = rotate_point(corner(moved90, false, false), rect_center(moved90), q)
+    assert close(fixed90, after90, 1.0)
+}
+
+test "resize_rotated clamps to the minimum size without flipping" {
+    let angle = std.f64.PI.to_f32() / 4.0
+    let r = rc(100, 100, 200, 100)
+    let small_nw = resize_rotated(r, angle, .NW, pt(1000, 1000), 30, 24, false, Rect { x: 0, y: 0, w: 0, h: 0 })
+    assert small_nw.w == 30 && small_nw.h == 24
+    let small_se = resize_rotated(r, angle, .SE, pt(-1000, -2000), 30, 24, false, Rect { x: 0, y: 0, w: 0, h: 0 })
+    assert small_se.w == 30 && small_se.h == 24
+}
+
+test "raw_angle_from measures clockwise from the top handle without snapping" {
+    let c = pf(100.0, 100.0)
+    let half_pi = std.f64.HALF_PI.to_f32()
+    let pi = std.f64.PI.to_f32()
+    assert near(raw_angle_from(c, pf(102.0, 50.0)), 0.04)
+    assert snap_angle(raw_angle_from(c, pf(102.0, 50.0))) == 0.0
+    assert near(raw_angle_from(c, pf(100.0, 50.0)), 0.0)
+    assert near(raw_angle_from(c, pf(150.0, 100.0)), half_pi)
+    assert near(raw_angle_from(c, pf(100.0, 150.0)), pi)
+    assert near(snap_angle(raw_angle_from(c, pf(50.0, 100.0))), -half_pi)
+}
+
+test "grip_point matches every entry in grips" {
+    let r = rc(10, 20, 91, 41)
+    for g in grips(r) { assert grip_point(r, g.0) == g.1 }
+}
+
+test "snap_angle snaps within three degrees of right angles" {
+    let half_pi = std.f64.HALF_PI.to_f32()
+    let pi = std.f64.PI.to_f32()
+    assert snap_angle(0.04) == 0.0
+    assert snap_angle(-0.04) == 0.0
+    assert near(snap_angle(half_pi + 0.04), half_pi)
+    assert near(snap_angle(half_pi - 0.04), half_pi)
+    assert near(snap_angle(pi - 0.04), pi)
+    assert near(snap_angle(-pi + 0.04), -pi)
+    assert near(snap_angle(0.06), 0.06)
+    assert snap_angle(0.06) != 0.0
+    assert near(snap_angle(half_pi + 0.06), half_pi + 0.06)
+    assert snap_angle(std.f64.TAU.to_f32() + 0.04) == 0.0
+    assert near(snap_angle(3.0 * half_pi), -half_pi)
+}
+
+test "a square drag is limited by the nearer edge and keeps its corner" {
+    let area = rc(0, 0, 100, 60)
+    assert square_corner(pt(10, 10), pt(30, 25), area) == pt(30, 30)
+    assert square_corner(pt(10, 10), pt(90, 25), area) == pt(59, 59)
+    assert square_corner(pt(10, 50), pt(0, 0), area) == pt(0, 40)
+    assert square_corner(pt(90, 10), pt(90, 40), area) == pt(60, 40)
+}
+
+test "a square resize keeps the corner across, or the middle for a side" {
+    let area = rc(0, 0, 400, 300)
+    let r = rc(100, 100, 80, 40)
+    assert resize_square(r, .SE, pt(219, 130), area) == rc(100, 100, 120, 120)
+    assert resize_square(r, .NW, pt(150, 90), area) == rc(130, 90, 50, 50)
+    assert resize_square(r, .E, pt(199, 0), area) == rc(100, 70, 100, 100)
+    assert resize_square(r, .S, pt(0, 199), area) == rc(90, 100, 100, 100)
+    assert resize_square(r, .E, pt(399, 0), area) == rc(100, 0, 240, 240)
+    let turned = resize_rotated(r, 0.5, .SE, pt(300, 300), 6, 6, true, area)
+    assert turned.w == turned.h && turned.w > 80
+}
+
+test "a straight line keeps to 45 degrees and stays inside" {
+    let area = rc(0, 0, 200, 100)
+    assert straight_end(pt(10, 10), pt(80, 20), area) == pt(80, 10)
+    assert straight_end(pt(10, 10), pt(20, 80), area) == pt(10, 80)
+    assert straight_end(pt(10, 10), pt(60, 50), area) == pt(60, 60)
+    assert straight_end(pt(10, 50), pt(190, 190), area) == pt(59, 99)
+}
+
+test "steps of 15 degrees end upright again after a full turn" {
+    assert snap_to_step(6.2) == 0.0 && snap_to_step(-6.2) == 0.0
+    assert (snap_to_step(-7.6) + 1.308997).abs() < 0.001
+}
+
+test "a shape that is mostly past the edge keeps its size when there is no room for a square" {
+    let r = Rect { x: 100, y: -25, w: 60, h: 40 }
+    assert resize_rotated(r, 0.0, .E, pt(200, 5), 6, 6, true, SCREEN) == r
+}

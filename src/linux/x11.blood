@@ -87,6 +87,7 @@ pub extern service X {
     fn flush(d: u64) -> i32 = "XFlush"
     fn sync(d: u64, discard: i32) -> i32 = "XSync"
     fn pending(d: u64) -> i32 = "XPending"
+    fn put_back(d: u64, mut e: XEvent) -> i32 = "XPutBackEvent"
     fn next_event(d: u64, mut e: XEvent) -> i32 = "XNextEvent"
     fn typed_event(d: u64, w: u64, kind: i32, mut e: XEvent) -> i32 = "XCheckTypedWindowEvent"
     fn filter_event(mut e: XEvent, w: u64) -> i32 = "XFilterEvent"
