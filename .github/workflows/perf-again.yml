@@ -63,7 +63,7 @@ jobs:
       - name: Measure on Windows
         if: inputs.platform == 'windows'
         run: |
-          Expand-Archive (Get-Item dist\Bloodsnap-v*-win64.zip) .
+          Expand-Archive (Get-Item dist\Bloodsnap-v*-win64.zip) . -Force
           powershell -NoProfile -ExecutionPolicy Bypass -File tools\perf-windows.ps1 -OutPath "$PWD\perf-out\again-perf-windows.json"
 
       - name: Measure on Linux
