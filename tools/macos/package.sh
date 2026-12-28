@@ -10,7 +10,7 @@ rm -rf "$app" "$icons"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$icons"
 
 blood build bloodsnap.main --release --opt z --lto full -o "$app/Contents/MacOS/bloodsnap"
-blood build bsnap.main --release --opt z --lto full -o "$app/Contents/MacOS/bsnap"
+ln -s bloodsnap "$app/Contents/MacOS/bsnap"
 
 for size in 16 32 128 256; do
   sips -z $size $size assets/bloodsnap-preview.png --out "$icons/icon_${size}x${size}.png" > /dev/null
@@ -59,7 +59,6 @@ if [ -n "${MACOS_CERTIFICATE:-}" ]; then
   security list-keychains -d user -s "$keychain" "${existing[@]+"${existing[@]}"}"
   identity=$(security find-identity "$keychain" | sed -n 's/.*) \([0-9A-F]\{40\}\) .*/\1/p' | head -1)
 fi
-codesign --force --sign "$identity" --identifier io.github.navinor.bsnap "$app/Contents/MacOS/bsnap"
 codesign --force --sign "$identity" "$app"
 codesign --verify --strict "$app"
 zip="dist/Bloodsnap-v$version-macos-arm64.zip"

@@ -126,8 +126,15 @@ priv fn launch() -> u8 needs { app.Running, std.sys.Env } {
     }
 }
 
+/// On Linux and macOS, `bsnap` is a link to this program. Windows needs its own, because a program there either has a console or not.
+priv fn is_called_bsnap() -> bool needs { std.sys.Env } {
+    let .Some(name) = std.sys.Env.arg0_bytes() else { return false }
+    std.text.from_utf8_lossy(name).ends_with("bsnap")
+}
+
 pub fn main() -> u8 {
     provide { std.sys.Host, std.Unsafe } {
+        if !(std.os.target() is .Windows) && is_called_bsnap() { return bsnap.main() }
         match std.os.target() {
             .Windows => provide { win.Backend } { launch() }
             .Linux => provide { linux.Backend } { launch() }

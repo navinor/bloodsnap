@@ -29,15 +29,15 @@ def unpack_binaries(tar_path: Path, dest: Path) -> tuple[Path, Path]:
     with tarfile.open(tar_path, "r:gz") as tf:
         for member in tf.getmembers():
             base = os.path.basename(member.name)
-            if base in ("bloodsnap", "bsnap") and member.isfile():
-                target = dest / base
+            target = dest / base
+            if base == "bloodsnap" and member.isfile():
                 with tf.extractfile(member) as src, open(target, "wb") as dst:
                     shutil.copyfileobj(src, dst)
                 target.chmod(0o755)
-                if base == "bloodsnap":
-                    app_path = target
-                else:
-                    cli_path = target
+                app_path = target
+            elif base == "bsnap" and member.issym():
+                target.symlink_to(member.linkname)
+                cli_path = target
     if app_path is None or cli_path is None:
         raise RuntimeError(f"Missing bloodsnap or bsnap inside {tar_path}")
     return app_path, cli_path
@@ -178,7 +178,7 @@ def main() -> None:
         tmp_path = Path(tmp)
         app_path, cli_path = unpack_binaries(tar_path, tmp_path)
         app_bytes = app_path.stat().st_size
-        cli_bytes = cli_path.stat().st_size
+        cli_bytes = cli_path.lstat().st_size
 
         xdg_data = tmp_path / "data"
         (xdg_data / "Bloodsnap").mkdir(parents=True, exist_ok=True)
@@ -197,7 +197,7 @@ def main() -> None:
         "platform": "linux",
         "metrics": [
             {"id": "linux-bloodsnap-bytes", "group": "sizes", "label": "Linux bloodsnap binary size", "unit": "bytes", "observed": app_bytes, "ceiling": 1_400_000, "kind": "deterministic"},
-            {"id": "linux-bsnap-bytes", "group": "sizes", "label": "Linux bsnap binary size", "unit": "bytes", "observed": cli_bytes, "ceiling": 1_200_000, "kind": "deterministic"},
+            {"id": "linux-bsnap-bytes", "group": "sizes", "label": "Linux bsnap link size", "unit": "bytes", "observed": cli_bytes, "ceiling": 100, "kind": "deterministic"},
             {"id": "linux-deb-bytes", "group": "sizes", "label": "Linux .deb package size", "unit": "bytes", "observed": deb_path.stat().st_size, "ceiling": 1_000_000, "kind": "deterministic"},
             {"id": "edit-pointer-move-paints", "group": "counters", "label": "Edit pointer-move repaints (24 moves)", "unit": "count", "observed": measured["edit-pointer-move-paints"], "ceiling": 0, "kind": "deterministic"},
             {"id": "x11-paused-snapshots", "group": "counters", "label": "Paused X11 snapshots (20 ticks)", "unit": "count", "observed": measured["x11-paused-snapshots"], "ceiling": 0, "kind": "deterministic"},

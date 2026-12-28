@@ -146,7 +146,7 @@ def main() -> None:
         "platform": "macos",
         "metrics": [
             {"id": "macos-bloodsnap-bytes", "group": "sizes", "label": "macOS bloodsnap binary size", "unit": "bytes", "observed": APP_BIN.stat().st_size, "ceiling": 950_000, "kind": "deterministic"},
-            {"id": "macos-bsnap-bytes", "group": "sizes", "label": "macOS bsnap binary size", "unit": "bytes", "observed": CLI_BIN.stat().st_size, "ceiling": 800_000, "kind": "deterministic"},
+            {"id": "macos-bsnap-bytes", "group": "sizes", "label": "macOS bsnap link size", "unit": "bytes", "observed": CLI_BIN.lstat().st_size, "ceiling": 100, "kind": "deterministic"},
             {"id": "macos-zip-bytes", "group": "sizes", "label": "macOS zip size", "unit": "bytes", "observed": zip_path.stat().st_size, "ceiling": 950_000, "kind": "deterministic"},
             {"id": "edit-pointer-move-paints", "group": "counters", "label": "Edit pointer-move repaints (24 moves)", "unit": "count", "observed": measured["edit-pointer-move-paints"], "ceiling": 0, "kind": "deterministic"},
             {"id": "x11-paused-snapshots", "group": "counters", "label": "Paused X11 snapshots (20 ticks)", "unit": "count", "observed": measured["x11-paused-snapshots"], "ceiling": 0, "kind": "deterministic"},
