@@ -56,7 +56,7 @@ same "the two test microphones in the list" "$(printf '%s\n' "$said" | grep -c $
 bh2_id=$(printf '%s\n' "$said" | awk -F'\t' '$2 == "BlackHole 2ch" { print $1; exit }')
 refused 1 "no microphone" record --seconds 1 --microphone "Nobody" -o "$made/a.mp4"
 refused 1 "no microphone 99" record --seconds 1 --microphone 99 -o "$made/a.mp4"
-(while true; do afplay /System/Library/Sounds/Submarine.aiff; done) & playing=$!
+play_tone & playing=$!
 hear() { run record --seconds 2 --region 520,120,400,300 -o "$made/$1.mp4" "${@:4}"; film "$1" "$made/$1.mp4" 400x300 1.95 2.05; within "the loudest sound of $1" "$peak" "$2" "$3"; }
 hear silent 0 0
 hear speakers 3000 32768 --sound

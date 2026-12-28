@@ -59,7 +59,7 @@ kill $pid
 wait $pid
 
 printf "microphone=on\nsystem_sound=off\n" > "$settings"
-(while true; do afplay /System/Library/Sounds/Submarine.aiff; done) &
+play_tone &
 record
 drive key 8 cmd
 wait_copied 12
