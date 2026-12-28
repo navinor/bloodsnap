@@ -30,6 +30,7 @@ pub extern service Sharing {
     @objc("initWithDisplay:excludingApplications:exceptingWindows:") fn whole_display(o: Id, display: u64, apps: u64, windows: u64) -> u64
     @objc("setWidth:") fn set_width(o: Id, n: u64)
     @objc("setHeight:") fn set_height(o: Id, n: u64)
+    @objc("setSourceRect:") fn set_part(o: Id, move r: Rect)
     @objc("setShowsCursor:") fn set_cursor(o: Id, on: u8)
     @objc("setPixelFormat:") fn set_format(o: Id, format: u32)
     @objc("setColorSpaceName:") fn set_colors(o: Id, name: u64)
@@ -74,7 +75,8 @@ pub fn display_filter(shared: u64, display: u32) -> u64 needs { Capturing } fail
     fail os.Failed { what: SCREEN_GONE, code: 0 }
 }
 
-priv fn take_still(monitor: u64) -> os.Still needs { Capturing } fails { os.Failed } {
+/// Takes the display, or only a part of it in pixels.
+priv fn take_still(monitor: u64, part: Option<geo.Rect>) -> os.Still needs { Capturing } fails { os.Failed } {
     let pool = Runtime.pool_push()
     defer Runtime.pool_pop(pool)
     let d = NOWHERE
@@ -86,8 +88,13 @@ priv fn take_still(monitor: u64) -> os.Still needs { Capturing } fails { os.Fail
     defer release(filter)
     let look = Kit.make(Sharing.settings_class())
     defer release(look.raw())
-    Sharing.set_width(look, d.area.w.to_u64())
-    Sharing.set_height(look, d.area.h.to_u64())
+    let area = part ?? geo.Rect { x: 0, y: 0, ..d.area }
+    Sharing.set_width(look, area.w.to_u64())
+    Sharing.set_height(look, area.h.to_u64())
+    if part.is_some() {
+        let r = frame(area)
+        Sharing.set_part(look, Rect { at: Point { x: r.at.x / d.scale, y: r.at.y / d.scale }, size: Size { w: r.size.w / d.scale, h: r.size.h / d.scale } })
+    }
     Sharing.set_cursor(look, 0)
     Sharing.set_format(look, BGRA)
     Sharing.set_colors(look, constant(c"kCGColorSpaceSRGB"))
@@ -97,7 +104,7 @@ priv fn take_still(monitor: u64) -> os.Still needs { Capturing } fails { os.Fail
     defer release(sample)
     let pixels = Sharing.sample_image(sample)
     if pixels == 0 { fail os.Failed { what: "screen capture", code: 0 } }
-    os.Still { texture: Runtime.retain(pixels), area: geo.Rect { x: 0, y: 0, w: d.area.w, h: d.area.h } }
+    os.Still { texture: Runtime.retain(pixels), area }
 }
 
 priv fn read_bounds(entry: Id) -> Rect needs { Capturing } {
@@ -165,7 +172,9 @@ pub layer os.Screen.MacOs: os.Screen needs { Streaming, Session } {
 
     fn monitors() -> Vec<os.Monitor> { [os.Monitor { handle: d.id.to_u64(), area: d.area } for d in displays()] }
 
-    fn still(g: os.Device, monitor: u64, hdr: bool) -> os.Still fails { os.Failed } { take_still(monitor)? }
+    fn still(g: os.Device, monitor: u64, hdr: bool) -> os.Still fails { os.Failed } { take_still(monitor, .None)? }
+
+    fn still_region(g: os.Device, monitor: u64, area: geo.Rect) -> Option<u64> fails { os.Failed } { .Some(take_still(monitor, .Some(area))?.texture) }
 
     fn windows(screen: geo.Rect) -> Vec<windows.Window> { list_windows(screen) }
 
@@ -185,7 +194,7 @@ pub layer os.Screen.MacOs: os.Screen needs { Streaming, Session } {
 
     fn pace(s: os.Session, fps: i64) { s.macos.pace(fps) }
 
-    fn newest(s: os.Session, g: os.Device, area: geo.Rect) -> Option<u64> fails { os.Failed } { s.macos.newest(area)? }
+    fn newest(s: os.Session, g: os.Device, area: geo.Rect, last: u64) -> Option<u64> fails { os.Failed } { s.macos.newest(area)? }
 
     fn has_ended(s: os.Session) -> bool { has_stopped(s.macos.sink) }
 

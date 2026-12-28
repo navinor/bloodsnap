@@ -108,17 +108,17 @@ test "a microphone can be picked by id, by name, or as default, including duplic
         os.Microphone { id: "dev-b", name: "USB" },
         os.Microphone { id: "dev-c", name: "USB" },
     ]
-    assert pick_microphone("", mics.clone(), "saved")? == "saved"
-    assert pick_microphone("default", mics.clone(), "saved")? == "saved"
-    assert pick_microphone("0", mics.clone(), "saved")? == "saved"
-    assert pick_microphone("1", mics.clone(), "saved")? == "dev-a"
-    assert pick_microphone("2", mics.clone(), "saved")? == "dev-b"
-    assert pick_microphone("3", mics.clone(), "saved")? == "dev-c"
-    assert pick_microphone("Desk", mics.clone(), "saved")? == "dev-a"
-    assert mic_refusal("4", mics.clone(), "saved").contains("no microphone 4")
-    assert mic_refusal("99", mics.clone(), "saved").contains("no microphone 99")
-    assert mic_refusal("Nobody", mics.clone(), "saved").contains("no microphone")
-    assert mic_refusal("-1", mics.clone(), "saved").contains("no microphone")
+    assert pick_microphone("", mics, "saved")? == "saved"
+    assert pick_microphone("default", mics, "saved")? == "saved"
+    assert pick_microphone("0", mics, "saved")? == "saved"
+    assert pick_microphone("1", mics, "saved")? == "dev-a"
+    assert pick_microphone("2", mics, "saved")? == "dev-b"
+    assert pick_microphone("3", mics, "saved")? == "dev-c"
+    assert pick_microphone("Desk", mics, "saved")? == "dev-a"
+    assert mic_refusal("4", mics, "saved").contains("no microphone 4")
+    assert mic_refusal("99", mics, "saved").contains("no microphone 99")
+    assert mic_refusal("Nobody", mics, "saved").contains("no microphone")
+    assert mic_refusal("-1", mics, "saved").contains("no microphone")
     let dup = mic_refusal("USB", mics, "saved")
     assert dup.contains("2 microphones") && dup.contains("id")
 }

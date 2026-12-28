@@ -10,16 +10,14 @@ trap 'rm -r "$work"' EXIT
 mkdir -p dist
 
 exe="$work/bloodsnap"
-cli="$work/bsnap"
 # Packed relocations would need glibc 2.36, and Ubuntu 22.04 has 2.35. Blood's default processor is x86-64-v3, which has AVX.
 export BLOOD_CPU=x86-64 BLOOD_NO_RELR=1
-blood build bloodsnap.main -o "$exe"
-blood build bsnap.main -o "$cli"
-for program in "$exe" "$cli"; do [ "$(objdump -d "$program" | grep -c '%ymm')" = 0 ]; done
+blood build bloodsnap.main --release --opt z --lto full -o "$exe"
+[ "$(objdump -d "$exe" | grep -c '%ymm')" = 0 ]
 
 deb="$work/deb"
 install -Dm755 "$exe" "$deb/usr/bin/bloodsnap"
-install -Dm755 "$cli" "$deb/usr/bin/bsnap"
+ln -s bloodsnap "$deb/usr/bin/bsnap"
 install -Dm644 tools/linux/io.github.navinor.bloodsnap.desktop -t "$deb/usr/share/applications"
 install -Dm644 assets/bloodsnap.svg "$deb/usr/share/icons/hicolor/scalable/apps/bloodsnap.svg"
 install -Dm644 LICENSE "$deb/usr/share/doc/bloodsnap/copyright"
@@ -43,7 +41,8 @@ dpkg-deb --root-owner-group --build "$deb" "dist/bloodsnap_${version}_amd64.deb"
 
 name="bloodsnap-$version-linux-x86_64"
 mkdir "$work/$name"
-install -m755 "$exe" "$cli" "$work/$name/"
+install -m755 "$exe" "$work/$name/"
+ln -s bloodsnap "$work/$name/bsnap"
 install -m644 tools/linux/io.github.navinor.bloodsnap.desktop assets/bloodsnap.svg LICENSE "$work/$name/"
 tar -C "$work" --owner=0 --group=0 -czf "dist/$name.tar.gz" "$name"
 ls -l dist

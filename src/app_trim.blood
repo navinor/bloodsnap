@@ -8,12 +8,13 @@ pub fn open_recorded_clip(mut a: App, done: record.Finished) needs { Running } f
     let opened = try os.Overlay.open(a.g, a.screen, false)
     if opened is .Err(_) { c.close() }
     let s = opened?
-    a.overlay = .Some(s)
     a.scale = os.Overlay.scale(s)
+    a.overlay = .Some(s)
+    a.seen = []
     show_clip(mut a, move c)?
     a.opened = os.Clock.now() - FADE
     paint(mut a)?
-    os.Overlay.show(s)
+    if a.overlay is .Some(s) { os.Overlay.show(s) }
 }
 
 pub fn show_clip(mut a: App, move c: clip.Clip) needs { Running } fails { os.Failed } {
@@ -128,7 +129,7 @@ priv fn trim_tick(mut a: App) -> u32 needs { Running } fails { os.Failed } {
         }
         a.time = "${c.progress()}%"
         a.dirty = true
-        let bytes = std.mem.replace(mut c.gif_bytes, Vec.new<u8>())
+        let bytes = std.mem.replace(mut c.gif_bytes, [])
         let out = a.out.clone()
         a.clip = .Some(c)
         if failed is .Some(e) {

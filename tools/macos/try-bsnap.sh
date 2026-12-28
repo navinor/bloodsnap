@@ -92,6 +92,6 @@ same "the code after the window closed" $? 0
 cat "$out/ended.txt" "$out/ended-errors.txt"
 within "the length after the window closed" "$(sed 's/.*"seconds":\([0-9.]*\)}/\1/' "$out/ended.txt")" 1 6
 same "parts left" "$(ls "$made" | grep -c part)" 0
-same "processes left" "$(pgrep -x bsnap | wc -l | tr -d ' ')" 0
+same "processes left" "$(pgrep -f "^$bsnap" | wc -l | tr -d ' ')" 0
 kill $scene
 [ ! -e "$out/failed.txt" ]

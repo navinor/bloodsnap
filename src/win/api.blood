@@ -4,7 +4,6 @@ namespace win
 @repr(C)
 pub struct Msg { hwnd: u64, id: u32, wparam: u64, lparam: i64, time: u32, x: i32, y: i32 }
 
-@derive(Copy)
 @repr(C)
 pub struct WndClass {
     size: u32
@@ -25,7 +24,6 @@ pub struct WndClass {
 @repr(C)
 pub struct Bounds { l: i32, t: i32, r: i32, b: i32 }
 
-@derive(Copy)
 @repr(C)
 pub struct MonitorInfo { size: u32, monitor: Bounds, work: Bounds, flags: u32, name: [u16; 32] = [0; 32] }
 
@@ -33,7 +31,6 @@ pub struct MonitorInfo { size: u32, monitor: Bounds, work: Bounds, flags: u32, n
 @repr(C)
 pub struct SystemTime { year: u16, month: u16, weekday: u16, day: u16, hour: u16, minute: u16, second: u16, ms: u16 }
 
-@derive(Copy)
 @repr(C)
 pub struct TrayIcon {
     size: u32
@@ -53,7 +50,6 @@ pub struct TrayIcon {
     balloon_icon: u64
 }
 
-@derive(Copy)
 @repr(C)
 pub struct StartupInfo {
     cb: u32 = 104

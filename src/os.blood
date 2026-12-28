@@ -13,26 +13,19 @@ pub fn pass(r: Result<(), Failed>) fails { Failed } {
 @derive(Copy)
 pub struct Device { win: gpu.Device = gpu.Device {}, macos: macos.Device = macos.Device {}, accent: u32 }
 
-@derive(Copy)
 pub struct Surface { win: gpu.Surface = gpu.Surface {}, linux: linux.Pane = linux.Pane {}, macos: macos.Surface = macos.Surface {}, area: geo.Rect }
 
-@derive(Copy)
 pub struct Session { win: capture.Session = capture.Session {}, x11: bool = false, macos: macos.Capture = macos.Capture {}, w: i32, h: i32, hdr: bool = false }
 
-@derive(Copy)
 pub struct Writer { win: video.Writer = video.Writer {}, linux: u64 = 0, macos: macos.Writer = macos.Writer {}, fps: i64 }
 
-@derive(Copy)
-pub struct Reader { win: video.Reader = video.Reader {}, linux: u64 = 0, linux_crop: Option<geo.Rect> = .None, macos: macos.Reader = macos.Reader {}, w: i32, h: i32, length: i64, fps: i64 }
+pub struct Reader { win: video.Reader = video.Reader {}, linux: u64 = 0, linux_part: linux.Part = linux.Part {}, macos: macos.Reader = macos.Reader {}, w: i32, h: i32, length: i64, fps: i64 }
 
-@derive(Copy)
 pub struct Player { win: player.Player = player.Player {}, linux: u64 = 0, macos: macos.Player = macos.Player {}, texture: u64, w: i32, h: i32 }
 
-@derive(Copy)
 pub struct Input { win: audio.Input = audio.Input {}, linux: linux.Stream = linux.Stream {}, macos: macos.Input = macos.Input {} }
 
 /// Plays sound at once, unlike a `Player`.
-@derive(Copy)
 pub struct Output { win: audio.Output = audio.Output {}, linux: linux.Stream = linux.Stream {}, macos: macos.Output = macos.Output {} }
 
 @derive(Copy)
@@ -143,7 +136,10 @@ pub service Overlay {
     fn open(g: Device, area: geo.Rect, click_through: bool) -> Surface fails { Failed }
     fn close(s: Surface)
     fn begin(s: Surface, g: Device) fails { Failed }
-    fn end(s: Surface, g: Device, wait: bool) fails { Failed }
+    /// Shows the frame, which differs only in `parts` from the one that `begin` found in the surface.
+    fn end(s: Surface, g: Device, wait: bool, parts: Vec<geo.Rect>) fails { Failed }
+    /// How many frames ago `begin` finds the surface as it was drawn.
+    fn age() -> u64 { 2 }
     fn scale(s: Surface) -> f32
     fn show(s: Surface)
     fn show_quietly(s: Surface)
@@ -166,7 +162,8 @@ pub service Screen {
     fn is_open(handle: u64) -> bool
     fn start(g: Device, source: Source, hdr: bool) -> Session fails { Failed }
     fn pace(s: Session, fps: i64)
-    fn newest(s: Session, g: Device, area: geo.Rect) -> Option<u64> fails { Failed }
+    /// `last` is the picture from the call before, or 0. A system can draw into it again, and then hands it out once more.
+    fn newest(s: Session, g: Device, area: geo.Rect, last: u64) -> Option<u64> fails { Failed }
     /// Whether the system ended the capture, so no new picture will come.
     fn has_ended(s: Session) -> bool { false }
     fn stop(s: Session)
@@ -185,7 +182,13 @@ pub service Video {
     fn finish(w: Writer) fails { Failed }
     fn abandon(w: Writer)
     fn open(g: Device, path: str) -> Reader fails { Failed }
-    fn crop(r: Reader, area: geo.Rect) -> Reader { r }
+    /// A reader that may give only `area` in the size `w` x `h`, and only one of `every` frames, where that saves work.
+    fn narrow(r: Reader, area: geo.Rect, w: i32, h: i32, every: i64) -> Reader { r }
+    /// Starts to write a part of a video to a new file without drawing on it, where the system can do that by itself.
+    fn cut(r: Reader, to: str, area: geo.Rect, first: i64, count: i64, prefs: settings.Values) -> Option<u64> fails { Failed } { .None }
+    /// The frames written so far, or None once the file is finished.
+    fn cut_step(c: u64) -> Option<i64> fails { Failed } { .None }
+    fn abandon_cut(c: u64) { }
     fn seek(r: Reader, time: i64) fails { Failed }
     fn next_frame(r: Reader) -> Option<video.Frame> fails { Failed }
     fn next_sound(r: Reader) -> Option<video.Sound> fails { Failed }

@@ -14,30 +14,30 @@ pub struct SampleSpec { format: i32 = 3, rate: u32 = 48000, channels: u8 = 2 }
 pub struct BufferSizes { most: u32 = ANY_SIZE, target: u32 = ANY_SIZE, before: u32 = ANY_SIZE, request: u32 = ANY_SIZE, piece: u32 = ANY_SIZE }
 
 pub extern service Pulse {
-    fn new_loop() -> u64 = "pa_mainloop_new"
-    fn free_loop(l: u64) = "pa_mainloop_free"
-    fn api(l: u64) -> u64 = "pa_mainloop_get_api"
-    fn step(l: u64, block: i32, out: u64) -> i32 = "pa_mainloop_iterate"
-    fn context(api: u64, name: std.ffi.CStr) -> u64 = "pa_context_new"
-    fn connect(c: u64, server: u64, flags: i32, spawn: u64) -> i32 = "pa_context_connect"
-    fn context_state(c: u64) -> i32 = "pa_context_get_state"
-    fn disconnect(c: u64) = "pa_context_disconnect"
-    fn drop_context(c: u64) = "pa_context_unref"
-    fn sources(c: u64, each: std.ffi.CFn<fn(u64, u64, i32, u64) -> ()>, list: u64) -> u64 = "pa_context_get_source_info_list"
-    fn question_state(q: u64) -> i32 = "pa_operation_get_state"
-    fn cancel(q: u64) = "pa_operation_cancel"
-    fn drop_question(q: u64) = "pa_operation_unref"
-    fn stream(c: u64, name: std.ffi.CStr, spec: SampleSpec, map: u64) -> u64 = "pa_stream_new"
-    fn record(s: u64, device: u64, sizes: BufferSizes, flags: i32) -> i32 = "pa_stream_connect_record"
-    fn play(s: u64, device: u64, sizes: BufferSizes, flags: i32, volume: u64, with: u64) -> i32 = "pa_stream_connect_playback"
-    fn stream_state(s: u64) -> i32 = "pa_stream_get_state"
-    fn device(s: u64) -> u64 = "pa_stream_get_device_name"
-    fn peek(s: u64, mut data: u64, mut n: u64) -> i32 = "pa_stream_peek"
-    fn drop_piece(s: u64) -> i32 = "pa_stream_drop"
-    fn room(s: u64) -> u64 = "pa_stream_writable_size"
-    fn write(s: u64, @ptr data: [u8], n: u64, free: u64, offset: i64, how: i32) -> i32 = "pa_stream_write"
-    fn end_stream(s: u64) -> i32 = "pa_stream_disconnect"
-    fn drop_stream(s: u64) = "pa_stream_unref"
+    @indirect fn new_loop(f: u64) -> u64
+    @indirect fn free_loop(f: u64, l: u64)
+    @indirect fn api(f: u64, l: u64) -> u64
+    @indirect fn step(f: u64, l: u64, block: i32, out: u64) -> i32
+    @indirect fn context(f: u64, api: u64, name: std.ffi.CStr) -> u64
+    @indirect fn connect(f: u64, c: u64, server: u64, flags: i32, spawn: u64) -> i32
+    @indirect fn context_state(f: u64, c: u64) -> i32
+    @indirect fn disconnect(f: u64, c: u64)
+    @indirect fn drop_context(f: u64, c: u64)
+    @indirect fn sources(f: u64, c: u64, each: std.ffi.CFn<fn(u64, u64, i32, u64) -> ()>, list: u64) -> u64
+    @indirect fn question_state(f: u64, q: u64) -> i32
+    @indirect fn cancel(f: u64, q: u64)
+    @indirect fn drop_question(f: u64, q: u64)
+    @indirect fn stream(f: u64, c: u64, name: std.ffi.CStr, spec: SampleSpec, map: u64) -> u64
+    @indirect fn record(f: u64, s: u64, device: u64, sizes: BufferSizes, flags: i32) -> i32
+    @indirect fn play(f: u64, s: u64, device: u64, sizes: BufferSizes, flags: i32, volume: u64, with: u64) -> i32
+    @indirect fn stream_state(f: u64, s: u64) -> i32
+    @indirect fn device(f: u64, s: u64) -> u64
+    @indirect fn peek(f: u64, s: u64, mut data: u64, mut n: u64) -> i32
+    @indirect fn drop_piece(f: u64, s: u64) -> i32
+    @indirect fn room(f: u64, s: u64) -> u64
+    @indirect fn write(f: u64, s: u64, @ptr data: [u8], n: u64, free: u64, offset: i64, how: i32) -> i32
+    @indirect fn end_stream(f: u64, s: u64) -> i32
+    @indirect fn drop_stream(f: u64, s: u64)
 }
 
 pub extern service PulseCallbacks {
@@ -47,6 +47,10 @@ pub extern service PulseCallbacks {
 
 pub bundle Sounding = { Pulse, PulseCallbacks, C, std.Unsafe }
 
+/// Loaded with the first sound. PulseAudio brings ten more libraries, which cost 1.3 MB while Bloodsnap waits.
+pub fn sound(name: std.ffi.CStr) -> u64 needs { C } { C.symbol(C.load(LIBRARY, LOAD_NOW), name) }
+
+const LIBRARY: std.ffi.CStr = c"libpulse.so.0"
 const SOURCES: u64 = 64
 const ASKING: i32 = 0
 
@@ -70,15 +74,15 @@ pub fn microphone_list() -> Vec<os.Microphone> needs { Sounding } {
     let out: Vec<os.Microphone> = []
     let s = connect() ?? return out
     let list = C.allocate(1 + SOURCES * 2, 8)
-    let question = Pulse.sources(s.context, PulseCallbacks.source(), list)
+    let question = Pulse.sources(sound(c"pa_context_get_source_info_list"), s.context, PulseCallbacks.source(), list)
     if question != 0 {
         for _ in 0..READY_TRIES {
-            let _ = Pulse.step(s.loop_at, 0, 0)
-            if Pulse.question_state(question) != ASKING { break }
+            let _ = Pulse.step(sound(c"pa_mainloop_iterate"), s.loop_at, 0, 0)
+            if Pulse.question_state(sound(c"pa_operation_get_state"), question) != ASKING { break }
             let _ = C.sleep(1000)
         }
-        Pulse.cancel(question)
-        Pulse.drop_question(question)
+        Pulse.cancel(sound(c"pa_operation_cancel"), question)
+        Pulse.drop_question(sound(c"pa_operation_unref"), question)
     }
     close_sound(s)
     let at = std.ffi.Ptr.from_raw<u64>(list)
@@ -103,16 +107,17 @@ const LIVE_BEFORE: u32 = 7680
 const READY_TRIES: i32 = 1500
 
 priv fn connect() -> Stream needs { Sounding } fails { os.Failed } {
-    let l = Pulse.new_loop()
-    let s = Stream { loop_at: l, context: Pulse.context(Pulse.api(l), c"Bloodsnap") }
+    if C.load(LIBRARY, LOAD_NOW) == 0 { fail os.Failed { what: "libpulse", code: 0 } }
+    let l = Pulse.new_loop(sound(c"pa_mainloop_new"))
+    let s = Stream { loop_at: l, context: Pulse.context(sound(c"pa_context_new"), Pulse.api(sound(c"pa_mainloop_get_api"), l), c"Bloodsnap") }
     errdefer close_sound(s)
-    let code = Pulse.connect(s.context, 0, 0, 0)
+    let code = Pulse.connect(sound(c"pa_context_connect"), s.context, 0, 0, 0)
     if code < 0 { fail os.Failed { what: "sound server", code } }
     for _ in 0..READY_TRIES {
-        let _ = Pulse.step(l, 0, 0)
-        let state = Pulse.context_state(s.context)
+        let _ = Pulse.step(sound(c"pa_mainloop_iterate"), l, 0, 0)
+        let state = Pulse.context_state(sound(c"pa_context_get_state"), s.context)
         if state == CONTEXT_READY {
-            s.stream = Pulse.stream(s.context, c"Bloodsnap", SampleSpec {}, 0)
+            s.stream = Pulse.stream(sound(c"pa_stream_new"), s.context, c"Bloodsnap", SampleSpec {}, 0)
             if s.stream == 0 { fail os.Failed { what: "sound server", code: 0 } }
             return s
         }
@@ -124,8 +129,8 @@ priv fn connect() -> Stream needs { Sounding } fails { os.Failed } {
 
 priv fn settle_stream(s: Stream) needs { Sounding } fails { os.Failed } {
     for _ in 0..READY_TRIES {
-        let _ = Pulse.step(s.loop_at, 0, 0)
-        let state = Pulse.stream_state(s.stream)
+        let _ = Pulse.step(sound(c"pa_mainloop_iterate"), s.loop_at, 0, 0)
+        let state = Pulse.stream_state(sound(c"pa_stream_get_state"), s.stream)
         if state == STREAM_READY { return }
         if state > STREAM_READY { break }
         let _ = C.sleep(1000)
@@ -140,11 +145,11 @@ pub fn listen(from: os.Ear) -> Stream needs { Sounding } fails { os.Failed } {
         .Speakers => heap_text("@DEFAULT_MONITOR@")
         .Microphone { id } => if id.is_empty() { 0 } else { heap_text(id) }
     }
-    let code = Pulse.record(s.stream, device, BufferSizes { piece: TEN_MS }, ADJUST_LATENCY)
+    let code = Pulse.record(sound(c"pa_stream_connect_record"), s.stream, device, BufferSizes { piece: TEN_MS }, ADJUST_LATENCY)
     C.free(device)
     if code < 0 { fail os.Failed { what: "sound device", code } }
     settle_stream(s)?
-    if from is .Microphone { .. } && text_at(Pulse.device(s.stream)).ends_with(".monitor") { fail os.Failed { what: "No microphone is connected", code: 0 } }
+    if from is .Microphone { .. } && text_at(Pulse.device(sound(c"pa_stream_get_device_name"), s.stream)).ends_with(".monitor") { fail os.Failed { what: "No microphone is connected", code: 0 } }
     s
 }
 
@@ -152,16 +157,16 @@ pub fn listen(from: os.Ear) -> Stream needs { Sounding } fails { os.Failed } {
 pub fn speak(ahead: u32, before: u32) -> Stream needs { Sounding } fails { os.Failed } {
     let s = connect()?
     errdefer close_sound(s)
-    let code = Pulse.play(s.stream, 0, BufferSizes { target: ahead, before }, ADJUST_LATENCY, 0, 0)
+    let code = Pulse.play(sound(c"pa_stream_connect_playback"), s.stream, 0, BufferSizes { target: ahead, before }, ADJUST_LATENCY, 0, 0)
     if code < 0 { fail os.Failed { what: "sound device", code } }
     settle_stream(s)?
     s
 }
 
 pub fn play_now(s: Stream, samples: Vec<i16>) -> bool needs { Sounding } {
-    while Pulse.step(s.loop_at, 0, 0) > 0 {}
-    if Pulse.stream_state(s.stream) != STREAM_READY { return false }
-    let room = Pulse.room(s.stream)
+    while Pulse.step(sound(c"pa_mainloop_iterate"), s.loop_at, 0, 0) > 0 {}
+    if Pulse.stream_state(sound(c"pa_stream_get_state"), s.stream) != STREAM_READY { return false }
+    let room = Pulse.room(sound(c"pa_stream_writable_size"), s.stream)
     if room == std.u64.MAX { return false }
     let n = std.num.min(room / 4 * 2, samples.len())
     let bytes: Vec<u8> = []
@@ -170,34 +175,34 @@ pub fn play_now(s: Stream, samples: Vec<i16>) -> bool needs { Sounding } {
         bytes.push((v & 0xff).to_u8())
         bytes.push((v >> 8 & 0xff).to_u8())
     }
-    if n > 0 { if Pulse.write(s.stream, bytes, n * 2, 0, 0, 0) < 0 { return false } }
+    if n > 0 { if Pulse.write(sound(c"pa_stream_write"), s.stream, bytes, n * 2, 0, 0, 0) < 0 { return false } }
     true
 }
 
 pub fn close_sound(s: Stream) needs { Sounding } {
     if s.stream != 0 {
-        let _ = Pulse.end_stream(s.stream)
-        Pulse.drop_stream(s.stream)
+        let _ = Pulse.end_stream(sound(c"pa_stream_disconnect"), s.stream)
+        Pulse.drop_stream(sound(c"pa_stream_unref"), s.stream)
     }
     if s.context != 0 {
-        Pulse.disconnect(s.context)
-        Pulse.drop_context(s.context)
+        Pulse.disconnect(sound(c"pa_context_disconnect"), s.context)
+        Pulse.drop_context(sound(c"pa_context_unref"), s.context)
     }
-    if s.loop_at != 0 { Pulse.free_loop(s.loop_at) }
+    if s.loop_at != 0 { Pulse.free_loop(sound(c"pa_mainloop_free"), s.loop_at) }
 }
 
 pub fn drain_sound(mut s: Stream, mut m: mixer.Mixer, origin: i64, keep: bool) -> bool needs { Sounding } {
-    while Pulse.step(s.loop_at, 0, 0) > 0 {}
-    if Pulse.stream_state(s.stream) != STREAM_READY { return false }
+    while Pulse.step(sound(c"pa_mainloop_iterate"), s.loop_at, 0, 0) > 0 {}
+    if Pulse.stream_state(sound(c"pa_stream_get_state"), s.stream) != STREAM_READY { return false }
     let samples: Vec<i16> = []
     while true {
         let data: u64 = 0
         let n: u64 = 0
-        if Pulse.peek(s.stream, mut data, mut n) < 0 { return false }
+        if Pulse.peek(sound(c"pa_stream_peek"), s.stream, mut data, mut n) < 0 { return false }
         if n == 0 { break }
         let from = std.ffi.Ptr.from_raw<i16>(data)
         for i in 0..n / 2 { samples.push(if data == 0 { 0 } else { from.read_at(i) }) }
-        let _ = Pulse.drop_piece(s.stream)
+        let _ = Pulse.drop_piece(sound(c"pa_stream_drop"), s.stream)
     }
     if !keep || samples.is_empty() { return true }
     let frames = (samples.len() / 2).to_i64()

@@ -54,6 +54,117 @@ test "sound is cut on the exact sample of the first and last frame" {
     assert part30.samples[0] == 1600 && part30.samples[3199] == 3199
 }
 
+priv service FakeExportLog {
+    fn alloc() -> u64
+    fn copied()
+    fn painted()
+    fn wrote(tex: u64)
+    fn next_frame_index() -> i64
+    fn written() -> Vec<u64>
+    fn copy_count() -> u64
+    fn paint_count() -> u64
+}
+
+priv layer FakeExportLog.Live: FakeExportLog {
+    let next_id: std.sync.Mutex<u64> = std.sync.Mutex.new(10)
+    let copies: std.sync.Mutex<u64> = std.sync.Mutex.new(0)
+    let paints: std.sync.Mutex<u64> = std.sync.Mutex.new(0)
+    let frame_idx: std.sync.Mutex<i64> = std.sync.Mutex.new(0)
+    let handles: std.sync.Mutex<Vec<u64>> = std.sync.Mutex.new<Vec<u64>>([])
+    fn alloc() -> u64 { next_id.with { mut n => n += 1; n } }
+    fn copied() { copies.with { mut n => n += 1 } }
+    fn painted() { paints.with { mut n => n += 1 } }
+    fn wrote(tex: u64) { handles.with { mut xs => xs.push(tex) } }
+    fn next_frame_index() -> i64 { frame_idx.with { mut i => let v = i; i += 1; v } }
+    fn written() -> Vec<u64> { handles.with { xs => xs.clone() } }
+    fn copy_count() -> u64 { copies.with { n => n } }
+    fn paint_count() -> u64 { paints.with { n => n } }
+}
+
+priv layer os.Gpu.FakeExport: os.Gpu needs { FakeExportLog } {
+    fn open() -> os.Device fails { os.Failed } { os.Device { accent: 0 } }
+    fn close(g: os.Device) { }
+    fn is_lost(g: os.Device) -> bool { false }
+    fn texture(g: os.Device, w: i32, h: i32) -> u64 fails { os.Failed } { FakeExportLog.alloc() }
+    fn picture(g: os.Device, texture: u64) -> u64 fails { os.Failed } { texture }
+    fn release(handle: u64) { }
+    fn copy(g: os.Device, to: u64, x: i32, y: i32, from: u64, r: geo.Rect) { FakeExportLog.copied() }
+    fn read(g: os.Device, texture: u64, w: i32, h: i32) -> Vec<u8> fails { os.Failed } { [] }
+    fn begin(g: os.Device, texture: u64) fails { os.Failed } { }
+    fn end(g: os.Device) fails { os.Failed } { }
+}
+
+priv layer os.Draw.FakeExport: os.Draw needs { FakeExportLog } {
+    fn clear(g: os.Device, c: u32, a: f32) { }
+    fn fill(g: os.Device, r: geo.Rect, c: u32, a: f32) { }
+    fn outline(g: os.Device, r: geo.Rect, radius: f32, w: f32, c: u32, a: f32) { }
+    fn fill_round(g: os.Device, r: geo.Rect, radius: f32, c: u32, a: f32) { }
+    fn oval(g: os.Device, r: geo.Rect, w: f32, c: u32, a: f32) { }
+    fn dot(g: os.Device, p: draw.PointF, radius: f32, c: u32, a: f32) { }
+    fn ring(g: os.Device, p: draw.PointF, radius: f32, w: f32, c: u32, a: f32) { }
+    fn line(g: os.Device, a: draw.PointF, b: draw.PointF, w: f32, c: u32, alpha: f32) { }
+    fn curve(g: os.Device, points: Vec<geo.Point>, w: f32, c: u32, a: f32) fails { os.Failed } { }
+    fn begin_layer(g: os.Device, r: geo.Rect) { }
+    fn cut(g: os.Device, points: Vec<geo.Point>, w: f32) fails { os.Failed } { }
+    fn end_layer(g: os.Device) { }
+    fn image(g: os.Device, picture: u64, to: draw.RectF, from: draw.RectF, smooth: bool) { FakeExportLog.painted() }
+    fn blur(g: os.Device, picture: u64, r: geo.Rect, sigma: f32) fails { os.Failed } { }
+    fn place(g: os.Device, scale: f32, x: f32, y: f32) { }
+    fn push_rotate(g: os.Device, cx: f32, cy: f32, angle: f32) -> draw.Transform { draw.Transform {} }
+    fn pop_rotate(g: os.Device, saved: draw.Transform) { }
+    fn clip(g: os.Device, r: geo.Rect) { }
+    fn unclip(g: os.Device) { }
+    fn label(g: os.Device, s: str, r: geo.Rect, size: f32, weight: u32, c: u32) fails { os.Failed } { }
+    fn caption(g: os.Device, s: str, r: geo.Rect, size: f32, weight: u32, c: u32) fails { os.Failed } { }
+    fn icon(g: os.Device, code: u32, r: geo.Rect, size: f32, c: u32) fails { os.Failed } { }
+    fn note(g: os.Device, s: str, at: geo.Point, size: f32, c: u32) fails { os.Failed } { }
+    fn measure(g: os.Device, s: str, size: f32, weight: u32) -> draw.PointF fails { os.Failed } { draw.PointF { x: 0.0, y: 0.0 } }
+}
+
+priv layer os.Video.FakeExport: os.Video needs { FakeExportLog } {
+    fn create(g: os.Device, path: str, w: i32, h: i32, prefs: settings.Values) -> os.Writer fails { os.Failed } { os.Writer { fps: prefs.fps } }
+    fn write_frame(w: os.Writer, g: os.Device, texture: u64, n: i64) fails { os.Failed } { FakeExportLog.wrote(texture) }
+    fn write_sound(w: os.Writer, samples: Vec<i16>, at: i64) fails { os.Failed } { }
+    fn finish(w: os.Writer) fails { os.Failed } { }
+    fn abandon(w: os.Writer) { }
+    fn open(g: os.Device, path: str) -> os.Reader fails { os.Failed } { os.Reader { w: 160, h: 90, length: 500_000, fps: 60 } }
+    fn seek(r: os.Reader, time: i64) fails { os.Failed } { }
+    fn next_frame(r: os.Reader) -> Option<video.Frame> fails { os.Failed } {
+        let i = FakeExportLog.next_frame_index()
+        if i >= 3 { .None } else { .Some(video.Frame { sample: 0, time: video.frame_time_at(i, 60) }) }
+    }
+    fn next_sound(r: os.Reader) -> Option<video.Sound> fails { os.Failed } { .None }
+    fn show(r: os.Reader, f: video.Frame, g: os.Device, texture: u64) fails { os.Failed } { }
+    fn release_frame(f: video.Frame) { }
+    fn close(r: os.Reader) { }
+}
+
+priv layer os.Playback.FakeExport: os.Playback {
+    fn open(g: os.Device, path: str, w: i32, h: i32, fps: i64) -> os.Player fails { os.Failed } { os.Player { texture: 0, w, h } }
+    fn play(p: os.Player) { }
+    fn pause(p: os.Player) { }
+    fn seek(p: os.Player, frame: i64) { }
+    fn frame(p: os.Player) -> i64 { 0 }
+    fn is_ended(p: os.Player) -> bool { false }
+    fn update(p: os.Player) -> bool { false }
+    fn close(p: os.Player) { }
+}
+
+test "multi-frame export passes distinct textures per source frame and skips paint when mark-free" {
+    provide { FakeExportLog.Live } {
+        provide { os.Gpu.FakeExport, os.Draw.FakeExport, os.Video.FakeExport, os.Playback.FakeExport } {
+            let g = os.Gpu.open()?
+            let shot = geo.Rect { x: 0, y: 0, w: 160, h: 90 }
+            let j = begin_export_configured(g, "in.mp4", "out.mp4", Range { start: 0, end: 3, count: 3 }, shot, settings.Values {}, [])?
+            while !j.step(g, 1.0)? { }
+            let written = FakeExportLog.written()
+            assert written.len() == 3
+            assert written[0] != written[1] && written[1] != written[2] && written[0] != written[2]
+            assert FakeExportLog.copy_count() == 3 && FakeExportLog.paint_count() == 0
+        }
+    }
+}
+
 test "gif frame pacing keeps variable frame gaps as proportionally long delays" {
     let p = new_gif_pacing(0, 60, 10)
     let first = p.arrive(0)

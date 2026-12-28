@@ -85,7 +85,7 @@ priv layer os.Screen.PerfCount: os.Screen needs { PerfCount } {
     fn is_open(handle: u64) -> bool { true }
     fn start(g: os.Device, source: os.Source, hdr: bool) -> os.Session fails { os.Failed } { os.Session { x11: true, w: 100, h: 100 } }
     fn pace(s: os.Session, fps: i64) { }
-    fn newest(s: os.Session, g: os.Device, area: geo.Rect) -> Option<u64> fails { os.Failed } {
+    fn newest(s: os.Session, g: os.Device, area: geo.Rect, last: u64) -> Option<u64> fails { os.Failed } {
         PerfCount.add_snapshot()
         .None
     }
@@ -177,18 +177,22 @@ priv fn edit_burst(name: str, g: os.Device, still: u64, target: u64, area: geo.R
     defer os.Gpu.release(probe)
     let a = App { g, mode: .Edit, area, bounds: area, shot, still, picture, popover: .Some(.Color) }
     let times_us: Vec<i64> = []
+    let old = steps.frame([])
     for i in 0i32..33 {
         let t0 = os.Clock.now()
         a.marks = edit_marks(shot, i)
         layout(mut a)
+        let now = steps.frame(sketch(a, 1.0)?)
+        let parts = if i == 0 { steps.whole(area) } else { steps.changes(old, now, area) }
         os.Gpu.begin(g, target)?
-        let drawn = try scene(a, 1.0)
+        let drawn = try steps.play(g, now, parts)
         os.Gpu.end(g)?
         os.pass(drawn)?
         // Direct2D returns before it has drawn, and reading a pixel waits for it.
         os.Gpu.copy(g, probe, 0, 0, target, geo.Rect { x: 0, y: 0, w: 1, h: 1 })
         let _ = os.Gpu.read(g, probe, 1, 1)?
         if i >= 3 { times_us.push((os.Clock.now() - t0) / 10) }
+        old = now
     }
     emit_perf("$name-us", median_i64(mut times_us))
     emit_perf("$name-p95-us", p95_i64(mut times_us))
@@ -375,7 +379,7 @@ test "perf: linux paint counters and timings" {
 
             let crop_shot = geo.Rect { x: 11, y: 13, w: 640, h: 360 }
             let source_reader = os.Reader { linux: 1, w: 1920, h: 1080, fps: 60, length: 0 }
-            let cropped = if clip.can_crop(1920, 1080, crop_shot, []) { os.Video.crop(source_reader, crop_shot) } else { source_reader }
+            let cropped = if clip.can_crop(1920, 1080, crop_shot, []) { os.Video.narrow(source_reader, crop_shot, crop_shot.w, crop_shot.h, 1) } else { source_reader }
             let decode_bytes = cropped.w.to_i64() * cropped.h.to_i64() * 4
             emit_perf("mp4-crop-decode-bytes", decode_bytes)
             assert decode_bytes == 921_600

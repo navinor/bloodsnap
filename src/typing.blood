@@ -84,7 +84,7 @@ pub fn word_at(text: str, at: u64) -> (u64, u64) {
 pub fn clean(text: str) -> str {
     let out = ""
     for c in text.replace("\r\n", "\n").replace("\r", "\n").replace("\t", "    ").chars() {
-        if c == 10 || (c >= 32 && c != 127) { out.push(std.text.from_scalar(c)) }
+        if c == '\n' || (c >= 32 && c != 127) { out.push(std.text.from_scalar(c)) }
     }
     out
 }

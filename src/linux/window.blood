@@ -132,9 +132,11 @@ pub fn close_pane(p: Pane) needs { Running } {
     unshare(x, p.shared)
 }
 
-pub fn put_pane(p: Pane) needs { Running } {
+pub fn put_pane(p: Pane) needs { Running } { put_parts(p, [geo.Rect { x: 0, y: 0, w: p.shared.w, h: p.shared.h }]) }
+
+pub fn put_parts(p: Pane, parts: Vec<geo.Rect>) needs { Running } {
     let x = Memory.get().x
-    let _ = Shm.put(x.raw, p.window, p.pen, p.shared.image, 0, 0, 0, 0, p.shared.w.to_u32(), p.shared.h.to_u32(), 0)
+    for r in parts { let _ = Shm.put(x.raw, p.window, p.pen, p.shared.image, r.x, r.y, r.x, r.y, r.w.to_u32(), r.h.to_u32(), 0) }
     let _ = X.sync(x.raw, 0)
 }
 

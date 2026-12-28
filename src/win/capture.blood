@@ -1,16 +1,13 @@
 namespace capture
 
-@derive(Copy)
 pub struct Session { monitor: u64 = 0, display: [u16; 32] = [0; 32], item: u64 = 0, pool: u64 = 0, session: u64 = 0, w: i32 = 0, h: i32 = 0, hdr: bool = false }
 
 @derive(Copy)
 pub struct Still { texture: u64, area: geo.Rect, hdr: bool = false }
 
-@derive(Copy)
 @repr(C)
 struct OutputDesc { name: [u16; 32], area: win.Bounds, attached: i32, rotation: u32, monitor: u64 }
 
-@derive(Copy)
 @repr(C)
 struct OutputDesc1 { basic: OutputDesc, bits: u32 = 0, color_space: u32 = 0, primaries: [f32; 8], luminance: [f32; 3] }
 
@@ -112,7 +109,7 @@ priv fn newest_frame(s: Session) -> u64 needs { Capturing } fails { os.Failed } 
     frame
 }
 
-pub fn Session.newest(s: Session, g: gpu.Device, area: geo.Rect) -> Option<u64> needs { Capturing } fails { os.Failed } {
+pub fn Session.newest(s: Session, g: gpu.Device, area: geo.Rect, last: u64) -> Option<u64> needs { Capturing } fails { os.Failed } {
     let frame = newest_frame(s)?
     if frame == 0 { return .None }
     defer com.release(frame)
@@ -128,7 +125,7 @@ pub fn Session.newest(s: Session, g: gpu.Device, area: geo.Rect) -> Option<u64> 
     com.ok(com.Call.o0(com.method(frame, 8), frame, mut size), "capture size")?
     let content = geo.Rect { x: 0, y: 0, w: (size & 0xffff_ffff).to_i32(), h: (size >> 32).to_i32() }
     let seen = geo.intersect(area, content)
-    let out = if s.hdr { gpu.texture_hdr(g, area.w, area.h)? } else { gpu.texture(g, area.w, area.h)? }
+    let out = if last != 0 { com.retain(last) } else if s.hdr { gpu.texture_hdr(g, area.w, area.h)? } else { gpu.texture(g, area.w, area.h)? }
     errdefer com.release(out)
     if seen != area {
         if s.hdr { gpu.blacken_hdr(g, out)? } else { gpu.blacken(g, out)? }
@@ -141,7 +138,7 @@ pub fn best(g: gpu.Device, monitor: u64, hdr: bool) -> os.Still needs { Capturin
     let s = if hdr && is_hdr_screen(.Monitor(monitor)) {
         still_hdr(g, monitor, true)?
     } else {
-        instant(g, monitor) ?? still_hdr(g, monitor, false)?
+        instant(g, monitor, .None) ?? still_hdr(g, monitor, false)?
     }
     if !s.hdr { return os.Still { texture: s.texture, area: s.area } }
     errdefer com.release(s.texture)
@@ -154,7 +151,7 @@ pub fn still_hdr(g: gpu.Device, monitor: u64, hdr: bool) -> Still needs { Captur
     let area = geo.Rect { x: 0, y: 0, w: s.w, h: s.h }
     let started = win.now()
     while win.now() - started < 20_000_000 {
-        if s.newest(g, area)? is .Some(texture) { return Still { texture, area, hdr: s.hdr } }
+        if s.newest(g, area, 0)? is .Some(texture) { return Still { texture, area, hdr: s.hdr } }
         win.Api.sleep(1)
     }
     fail os.Failed { what: "screen capture timed out", code: 0 }
@@ -231,7 +228,8 @@ priv fn output_of(g: gpu.Device, monitor: u64) -> u64 needs { Capturing } fails 
     0
 }
 
-pub fn instant(g: gpu.Device, monitor: u64) -> Still needs { Capturing } fails { os.Failed } {
+/// Copies the monitor, or only a part of it, without waiting for a new frame.
+pub fn instant(g: gpu.Device, monitor: u64, part: Option<geo.Rect>) -> Still needs { Capturing } fails { os.Failed } {
     let out = output_of(g, monitor)?
     defer com.release(out)
     let screen = com.query(out, com.guid(0x00cddea8, 0x939b, 0x4b83, [0xa3, 0x40, 0xa6, 0x85, 0x22, 0x66, 0x66, 0xcc]), "monitor output")?
@@ -241,7 +239,9 @@ pub fn instant(g: gpu.Device, monitor: u64) -> Still needs { Capturing } fails {
     defer com.release(copy)
     let d = no_desc()
     com.ok(Rt.output_desc(com.method(out, 7), out, mut d), "monitor output")?
-    let area = geo.Rect { x: 0, y: 0, w: d.area.r - d.area.l, h: d.area.b - d.area.t }
+    let whole = geo.Rect { x: 0, y: 0, w: d.area.r - d.area.l, h: d.area.b - d.area.t }
+    let from_area = part ?? whole
+    if geo.intersect(from_area, whole) != from_area { fail os.Failed { what: "screen copy", code: 0 } }
     let started = win.now()
     while win.now() - started < 1_000_000 {
         let info = FrameInfo { more: [0; 8] }
@@ -252,9 +252,9 @@ pub fn instant(g: gpu.Device, monitor: u64) -> Still needs { Capturing } fails {
         if info.presented != 0 {
             let from = com.query(frame, gpu.TEXTURE, "screen copy")?
             defer com.release(from)
-            let texture = gpu.texture(g, area.w, area.h)?
-            gpu.copy(g, texture, from, area)
-            return Still { texture, area }
+            let texture = gpu.texture(g, from_area.w, from_area.h)?
+            gpu.copy(g, texture, from, from_area)
+            return Still { texture, area: from_area }
         }
         let _ = com.Call.r0(com.method(copy, 14), copy)
     }

@@ -5,11 +5,11 @@ namespace macos
 pub struct Transform { a: f64, b: f64, c: f64, d: f64, x: f64, y: f64 }
 
 @derive(Copy)
-pub struct Device { space: u64 = 0, filters: u64 = 0, target: u64 = 0 }
+pub struct Device { space: u64 = 0, target: u64 = 0 }
 
 @derive(Copy)
 @repr(C)
-struct Target { context: u64 = 0, pixels: u64 = 0 }
+struct Target { context: u64 = 0, pixels: u64 = 0, filters: u64 = 0, scale: f64 = 1.0, x: f64 = 0.0, y: f64 = 0.0 }
 
 pub extern service Graphics {
     fn make_pixels(allocator: u64, w: u64, h: u64, format: u32, options: u64, mut out: u64) -> i32 = "CVPixelBufferCreate"
@@ -81,7 +81,29 @@ const READ_ONLY: u64 = 1
 
 priv fn target(g: os.Device) -> Target needs { Base } { std.ffi.Ptr.from_raw<Target>(g.macos.target).read() }
 
-priv fn aim(g: os.Device, t: Target) needs { Base } { std.ffi.MutPtr.from_raw<Target>(g.macos.target).write(t) }
+priv fn aim(g: os.Device, t: Target) needs { Base } {
+    let keep = target(g).filters
+    std.ffi.MutPtr.from_raw<Target>(g.macos.target).write(Target { filters: keep, ..t })
+}
+
+pub fn filter_context(g: os.Device) -> u64 needs { Painting } {
+    let t = target(g)
+    if t.filters == 0 {
+        let f = Runtime.retain(Kit.filter_context(Kit.filter_context_class()).raw())
+        std.ffi.MutPtr.from_raw<Target>(g.macos.target).write(Target { filters: f, ..t })
+        return f
+    }
+    t.filters
+}
+
+pub fn drop_filter_context(g: os.Device) needs { Base } {
+    if g.macos.target == 0 { return }
+    let t = target(g)
+    if t.filters != 0 {
+        release(t.filters)
+        std.ffi.MutPtr.from_raw<Target>(g.macos.target).write(Target { filters: 0, ..t })
+    }
+}
 
 pub fn borrow_image(g: os.Device, pixels: u64) -> u64 needs { Painting } {
     let pitch = Graphics.pitch(pixels)
@@ -127,12 +149,11 @@ pub layer os.Gpu.MacOs: os.Gpu needs { Painting } {
         defer Runtime.pool_pop(pool)
         let space = Graphics.color_space(constant(c"kCGColorSpaceSRGB"))
         if space == 0 { fail os.Failed { what: "color space", code: 0 } }
-        let filters = Runtime.retain(Kit.filter_context(Kit.filter_context_class()).raw())
-        os.Device { macos: Device { space, filters, target: Runtime.calloc(1, 16) }, accent: accent() }
+        os.Device { macos: Device { space, target: Runtime.calloc(1, std.mem.size_of<Target>()) }, accent: accent() }
     }
 
     fn close(g: os.Device) {
-        release(g.macos.filters)
+        drop_filter_context(g)
         release(g.macos.space)
         Runtime.free(g.macos.target)
     }
@@ -169,13 +190,11 @@ pub layer os.Gpu.MacOs: os.Gpu needs { Painting } {
             fail os.Failed { what: "drawing", code: 0 }
         }
         Graphics.concat(c, Transform { a: 1.0, b: 0.0, c: 0.0, d: -1.0, x: 0.0, y: h.to_f64() })
-        Graphics.save(c)
         aim(g, Target { context: c, pixels: texture })
     }
 
     fn end(g: os.Device) fails { os.Failed } {
         let t = target(g)
-        Graphics.restore(t.context)
         release(t.context)
         let _ = Graphics.unlock(t.pixels, 0)
         aim(g, Target {})

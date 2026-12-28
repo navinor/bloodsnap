@@ -80,7 +80,7 @@ priv fn make_clip(path: str) needs { Processes } fails { os.Failed } {
         "-filter_complex", "[0:v][1:v]concat=n=2[v];[3:a]volume=6,aformat=channel_layouts=stereo[s];[2:a][s]concat=n=2:v=0:a=1[a]",
         "-map", "[v]", "-map", "[a]", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", path.clone(),
     ]
-    if !join_process(start_process(args, false, false, false)?) { fail os.Failed { what: "test clip", code: 0 } }
+    if !join_process(start_process(args, .Alone)?) { fail os.Failed { what: "test clip", code: 0 } }
 }
 
 @tag("linux")
@@ -150,62 +150,66 @@ test "after a seek the next frame and the next sound start at the same moment" {
 
 @tag("linux")
 test "resuming a preview keeps a partial next frame and respects a pending seek" {
-    provide { C, Spawn, Cairo, Pulse, PulseCallbacks, std.Unsafe } {
-        let fresh = Preview { path: 0, texture: 0, back: 0, size: 16, fps: 60 }
-        let shown = Preview { frames: Process { pid: 2147483647 }, at: 7, decoding: 8, filled: 4, want: NO_FRAME, ..fresh }
-        let at = put(fresh)
-        defer C.free(at)
-        seek_preview(at, 0)
-        play_preview(at)
-        assert preview(at).want == 0
-        keep_preview(at, shown)
-        seek_preview(at, 7)
-        assert preview(at).want == NO_FRAME
-        play_preview(at)
-        let resumed = preview(at)
-        assert resumed.playing && resumed.want == NO_FRAME && resumed.filled == 4 && resumed.started == 0
-        pause_preview(at)
-        seek_preview(at, 3)
-        play_preview(at)
-        assert preview(at).want == 3
-        keep_preview(at, Preview { busy: true, want: 8, ..shown })
-        seek_preview(at, 7)
-        assert preview(at).want == 7 && preview(at).busy
-        keep_preview(at, Preview { ended: true, ..shown })
-        play_preview(at)
-        assert preview(at).want == 7 && !preview(at).ended
+    provide { std.Unsafe } {
+        provide { C, Spawn, Cairo, Pulse, PulseCallbacks } {
+            let fresh = Preview { path: 0, texture: 0, back: 0, size: 16, fps: 60 }
+            let shown = Preview { frames: Process { pid: 2147483647 }, at: 7, decoding: 8, filled: 4, want: NO_FRAME, ..fresh }
+            let at = put(fresh)
+            defer C.free(at)
+            seek_preview(at, 0)
+            play_preview(at)
+            assert preview(at).want == 0
+            keep_preview(at, shown)
+            seek_preview(at, 7)
+            assert preview(at).want == NO_FRAME
+            play_preview(at)
+            let resumed = preview(at)
+            assert resumed.playing && resumed.want == NO_FRAME && resumed.filled == 4 && resumed.started == 0
+            pause_preview(at)
+            seek_preview(at, 3)
+            play_preview(at)
+            assert preview(at).want == 3
+            keep_preview(at, Preview { busy: true, want: 8, ..shown })
+            seek_preview(at, 7)
+            assert preview(at).want == 7 && preview(at).busy
+            keep_preview(at, Preview { ended: true, ..shown })
+            play_preview(at)
+            assert preview(at).want == 7 && !preview(at).ended
+        }
     }
 }
 
 @tag("linux")
 test "a frame split across a pause shows the pixels from both reads" {
-    provide { C, Spawn, Cairo, Pulse, PulseCallbacks, std.Unsafe } {
-        let line = pipe()?
-        defer shut(line.read)
-        defer shut(line.write)
-        let flags = Spawn.fcntl(line.read, SET_FLAGS, NON_BLOCKING)
-        assert flags == 0
-        let texture = new_image(2, 1, RGB)?
-        defer Cairo.drop_surface(texture)
-        let back = new_image(2, 1, RGB)?
-        defer Cairo.drop_surface(back)
-        let frames = Process { pid: 2147483647, from: line.read }
-        let p = Preview { path: 0, texture, back, size: 8, fps: 60, frames, playing: true, at: 7, decoding: 8, want: NO_FRAME }
-        assert C.write(line.write, [0u8, 0, 51, 0], 4) == 4
-        assert !read_part(mut p)
-        assert p.filled == 4
-        let at = put(p)
-        defer C.free(at)
-        pause_preview(at)
-        play_preview(at)
-        let resumed = preview(at)
-        assert resumed.want == NO_FRAME
-        assert C.write(line.write, [0u8, 0, 204, 0], 4) == 4
-        assert read_part(mut resumed)
-        show_back(mut resumed)
-        let pixels = read_image(texture)
-        assert resumed.at == 8 && resumed.filled == 0
-        assert pixels[2] == 51 && pixels[6] == 204
+    provide { std.Unsafe } {
+        provide { C, Spawn, Cairo, Pulse, PulseCallbacks } {
+            let line = pipe()?
+            defer shut(line.read)
+            defer shut(line.write)
+            let flags = Spawn.fcntl(line.read, SET_FLAGS, NON_BLOCKING)
+            assert flags == 0
+            let texture = new_image(2, 1, RGB)?
+            defer Cairo.drop_surface(texture)
+            let back = new_image(2, 1, RGB)?
+            defer Cairo.drop_surface(back)
+            let frames = Process { pid: 2147483647, from: line.read }
+            let p = Preview { path: 0, texture, back, size: 8, fps: 60, frames, playing: true, at: 7, decoding: 8, want: NO_FRAME }
+            assert C.write(line.write, [0u8, 0, 51, 0], 4) == 4
+            assert !read_part(mut p)
+            assert p.filled == 4
+            let at = put(p)
+            defer C.free(at)
+            pause_preview(at)
+            play_preview(at)
+            let resumed = preview(at)
+            assert resumed.want == NO_FRAME
+            assert C.write(line.write, [0u8, 0, 204, 0], 4) == 4
+            assert read_part(mut resumed)
+            show_back(mut resumed)
+            let pixels = read_image(texture)
+            assert resumed.at == 8 && resumed.filled == 0
+            assert pixels[2] == 51 && pixels[6] == 204
+        }
     }
 }
 
@@ -243,7 +247,7 @@ test "an MP4 export paints the frozen marks even after the caller clears them" {
             let from = "${dir.path()}/from.mp4"
             let to = "${dir.path()}/to.mp4"
             let args: Vec<str> = ["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "color=black:s=320x240:r=60:d=0.1", "-c:v", "libx264", "-pix_fmt", "yuv420p", from.clone()]
-            assert join_process(start_process(args, false, false, false)?)
+            assert join_process(start_process(args, .Alone)?)
             let g = os.Gpu.open()?
             defer os.Gpu.close(g)
             let shot = geo.Rect { x: 11, y: 13, w: 200, h: 100 }
@@ -272,12 +276,12 @@ test "odd crop origins preserve the full decoder's BGR pixels" {
             defer std.r#test.TempDir.close_quiet(move dir)
             let path = "${dir.path()}/pattern.mp4"
             let args: Vec<str> = ["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=s=96x64:r=60:d=0.1", "-c:v", "libx264", path.clone()]
-            assert join_process(start_process(args, false, false, false)?)
+            assert join_process(start_process(args, .Alone)?)
             let g = os.Gpu.open()?
             let full = os.Video.open(g, path)?
             defer os.Video.close(full)
             let shot = geo.Rect { x: 11, y: 13, w: 64, h: 32 }
-            let crop = os.Video.crop(os.Video.open(g, path)?, shot)
+            let crop = os.Video.narrow(os.Video.open(g, path)?, shot, shot.w, shot.h, 1)
             defer os.Video.close(crop)
             for _ in 0..3 {
                 let .Some(a) = os.Video.next_frame(full)? else { fail os.Failed { what: "full frame", code: 0 } }
@@ -308,10 +312,9 @@ test "Ctrl+S during a crop drag keeps the original area through MP4 rendering" {
             let path = "${dir.path()}/corners.mp4"
             let pattern = "color=black:s=320x240:r=60:d=0.1,drawbox=x=10:y=12:w=20:h=20:c=white:t=fill,drawbox=x=152:y=122:w=20:h=20:c=gray:t=fill"
             let args: Vec<str> = ["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", pattern, "-c:v", "libx264", path.clone()]
-            assert join_process(start_process(args, false, false, false)?)
+            assert join_process(start_process(args, .Alone)?)
             let g = os.Gpu.open()?
             let player = os.Playback.open(g, path, 320, 240, 60)?
-            defer os.Playback.close(player)
             let bounds = geo.Rect { x: 0, y: 0, w: 320, h: 240 }
             let before = geo.Rect { x: 11, y: 13, w: 280, h: 128 }
             let shot = geo.Rect { w: 160, ..before }
@@ -324,6 +327,7 @@ test "Ctrl+S during a crop drag keeps the original area through MP4 rendering" {
             app.pointer_up(mut a)?
             assert a.shot.w == 300 && a.marks.is_empty() && a.history.is_empty()
             let .Some(edit) = a.clip.take() else { assert false; return }
+            defer os.Playback.close(edit.player)
             assert edit.job.is_some()
             while !edit.export_step(g, 1.0)? {}
             let r = os.Video.open(g, a.out)?

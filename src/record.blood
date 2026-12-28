@@ -67,14 +67,16 @@ pub fn start(g: os.Device, source: os.Source, wanted: geo.Rect, path: str, prefs
     let thumb_buf = os.Gpu.texture(g, clip.THUMB_W * THUMB_SLOTS, clip.THUMB_H)?
     let system: Option<os.Input> = if prefs.system_sound { (try os.Audio.open(.Speakers)).ok() } else { .None }
     let mic: Option<os.Input> = if prefs.microphone { (try os.Audio.open(chosen(prefs.microphone_id))).ok() } else { .None }
+    let fps = writer.fps
+    let hdr = session.hdr
     Recorder {
         session, source, area, writer, path: path.clone(), thumb_buf, system,
-        sound_on: prefs.system_sound, microphone: mic, microphone_id: prefs.microphone_id.clone(), microphone_volume: prefs.microphone_volume, fps: writer.fps, hdr: session.hdr,
+        sound_on: prefs.system_sound, microphone: mic, microphone_id: prefs.microphone_id.clone(), microphone_volume: prefs.microphone_volume, fps, hdr,
     }
 }
 
 priv fn update_picture(mut r: Recorder, g: os.Device) needs { Recording } fails { os.Failed } {
-    if os.Screen.newest(r.session, g, r.area)? is .Some(tex) {
+    if os.Screen.newest(r.session, g, r.area, r.latest)? is .Some(tex) {
         os.Gpu.release(r.latest)
         r.latest = tex
     }

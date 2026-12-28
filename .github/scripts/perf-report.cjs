@@ -260,7 +260,7 @@ function assertSafeMetricInt(val, label) {
   }
 }
 
-function validateReport(raw, expectedPlatform, { isBaseline = false } = {}) {
+function validateReport(raw, expectedPlatform, { isBaseline = false, isPartial = false } = {}) {
   assertExactKeys(raw, ["schemaVersion", "platform", "metrics"], "report");
   if (raw.schemaVersion !== 1) {
     throw new Error(`Unsupported schemaVersion: ${raw.schemaVersion}`);
@@ -301,7 +301,7 @@ function validateReport(raw, expectedPlatform, { isBaseline = false } = {}) {
   }
 
   for (const requiredId of SUITES[expectedPlatform].requiredIds) {
-    if (!isBaseline && !byId.has(requiredId)) {
+    if (!isBaseline && !isPartial && !byId.has(requiredId)) {
       throw new Error(`Missing required ${expectedPlatform} metric: ${requiredId}`);
     }
   }
@@ -310,7 +310,7 @@ function validateReport(raw, expectedPlatform, { isBaseline = false } = {}) {
 
 function readReportFile(dir, platform, options = {}) {
   if (!dir) return null;
-  const fullPath = path.join(dir, SUITES[platform].fileName);
+  const fullPath = path.join(dir, options.isPartial ? `again-${SUITES[platform].fileName}` : SUITES[platform].fileName);
   if (!fs.existsSync(fullPath)) return null;
   const parsed = JSON.parse(fs.readFileSync(fullPath, "utf8"));
   return validateReport(parsed, platform, options);
@@ -395,10 +395,24 @@ function evaluateMetric(prMetric, baseMetric) {
 
   const base = baseMetric.observed;
   const minNoise = unit === "ms" ? 5 : unit === "us" ? 500 : 10;
-  if (Math.abs(diff) >= minNoise && (observed >= 2 * base || observed * 2 <= base)) {
+  if (diff >= minNoise && observed >= 2 * base) {
     return { level: "timing", icon: ICON.timing, reason: "" };
   }
+  if (diff <= -minNoise && observed * 2 <= base) {
+    return { level: "improved", icon: ICON.improved, reason: "" };
+  }
   return { level: "same", icon: ICON.same, reason: "" };
+}
+
+function doubled(pr, baseline) {
+  const baseById = new Map(baseline.metrics.map((m) => [m.id, m]));
+  return pr.metrics.filter((m) => evaluateMetric(m, baseById.get(m.id) || null).level === "timing").map((m) => m.id);
+}
+
+function judgeAgain(status) {
+  return status.level === "timing" || status.level === "regression"
+    ? { level: "regression", icon: ICON.regression, reason: "twice" }
+    : { level: "cleared", icon: ICON.improved, reason: "on rerun" };
 }
 
 function shortSha(sha) {
@@ -411,10 +425,16 @@ function collectUnifiedRows(suites) {
     const entry = suites[platform];
     if (!entry || !entry.pr) continue;
     const baseById = new Map((entry.baseline ? entry.baseline.metrics : []).map((m) => [m.id, m]));
-    for (const m of entry.pr.metrics) {
-      const base = baseById.get(m.id) || null;
+    const againById = new Map((entry.again ? entry.again.metrics : []).map((m) => [m.id, m]));
+    for (const first of entry.pr.metrics) {
+      const base = baseById.get(first.id) || null;
       const baseObserved = base ? base.observed : null;
-      const status = evaluateMetric(m, base);
+      let m = first;
+      let status = evaluateMetric(m, base);
+      if (status.level === "timing" && againById.has(m.id)) {
+        m = againById.get(m.id);
+        status = judgeAgain(evaluateMetric(m, base));
+      }
       const prev = byId.get(m.id);
       if (!prev || (prev.status.level !== "regression" && status.level === "regression")) {
         byId.set(m.id, { metric: m, baseObserved, status, platform });
@@ -495,7 +515,7 @@ function renderReport({ prSha, suites }) {
   if (regCount > 0) counts.push(`${ICON.regression} ${regCount} regression${regCount === 1 ? "" : "s"}`);
   const summaryParts = [counts.length > 0 ? counts.join(" · ") : `${ICON.same} no regressions`];
   if (timingCount > 0) {
-    summaryParts.push(`${ICON.timing} ${timingCount} timing${timingCount === 1 ? "" : "s"} moved 2x, rerun to confirm`);
+    summaryParts.push(`${ICON.timing} ${timingCount} timing${timingCount === 1 ? "" : "s"} doubled, rerun to confirm`);
   }
   const summaryBits = summaryParts.join(" · ");
 
@@ -584,7 +604,7 @@ function renderReport({ prSha, suites }) {
   }
 
   lines.push("");
-  lines.push(`_${ICON.improved} improved · ${ICON.same} around the same · ${ICON.timing} timing/CPU moved 2x (advisory, does not affect headline) · ${ICON.regression} regression or over budget_`);
+  lines.push(`_${ICON.improved} improved · ${ICON.same} around the same · ${ICON.timing} timing/CPU doubled, advisory until it is measured again on another machine · ${ICON.regression} regression or over budget_`);
   lines.push("");
   lines.push("_CPU is a share of one core. Windows CI can't encode video, so recording is measured on Linux and macOS only._");
   lines.push("");
@@ -735,10 +755,11 @@ async function resolve({ github, context, core }) {
   core.setOutput("macos_base_matches", macosBase && macosBase.matchesBase ? "true" : "false");
 }
 
-function buildSuiteEntry(pr, baseArtifact, seed, baseSha, matchesBase) {
+function buildSuiteEntry(pr, again, baseArtifact, seed, baseSha, matchesBase) {
   if (!pr) return null;
   return {
     pr,
+    again,
     baseline: baseArtifact || seed,
     baselineSha: baseArtifact ? baseSha : "",
     baselineLabel: baseArtifact ? "" : SEED_BASELINE_LABEL,
@@ -753,10 +774,13 @@ async function publish({ github, context, core }) {
   const prConclusion = process.env.PR_CONCLUSION || "";
 
   const winPr = readReportFile(process.env.WIN_PR_DIR, "windows");
+  const winAgain = readReportFile(process.env.WIN_PR_DIR, "windows", { isPartial: true });
   const winBase = readReportFile(process.env.WIN_BASE_DIR, "windows", { isBaseline: true });
   const linuxPr = readReportFile(process.env.LINUX_PR_DIR, "linux");
+  const linuxAgain = readReportFile(process.env.LINUX_PR_DIR, "linux", { isPartial: true });
   const linuxBase = readReportFile(process.env.LINUX_BASE_DIR, "linux", { isBaseline: true });
   const macosPr = readReportFile(process.env.MACOS_PR_DIR, "macos");
+  const macosAgain = readReportFile(process.env.MACOS_PR_DIR, "macos", { isPartial: true });
   const macosBase = readReportFile(process.env.MACOS_BASE_DIR, "macos", { isBaseline: true });
 
   if (!winPr && !linuxPr && !macosPr) {
@@ -783,9 +807,9 @@ async function publish({ github, context, core }) {
   const body = renderReport({
     prSha,
     suites: {
-      windows: buildSuiteEntry(winPr, winBase, winBase ? null : readSeedBaseline("windows"), process.env.WIN_BASE_SHA || "", process.env.WIN_BASE_MATCHES === "true"),
-      linux: buildSuiteEntry(linuxPr, linuxBase, linuxBase ? null : readSeedBaseline("linux"), process.env.LINUX_BASE_SHA || "", process.env.LINUX_BASE_MATCHES === "true"),
-      macos: buildSuiteEntry(macosPr, macosBase, macosBase ? null : readSeedBaseline("macos"), process.env.MACOS_BASE_SHA || "", process.env.MACOS_BASE_MATCHES === "true"),
+      windows: buildSuiteEntry(winPr, winAgain, winBase, winBase ? null : readSeedBaseline("windows"), process.env.WIN_BASE_SHA || "", process.env.WIN_BASE_MATCHES === "true"),
+      linux: buildSuiteEntry(linuxPr, linuxAgain, linuxBase, linuxBase ? null : readSeedBaseline("linux"), process.env.LINUX_BASE_SHA || "", process.env.LINUX_BASE_MATCHES === "true"),
+      macos: buildSuiteEntry(macosPr, macosAgain, macosBase, macosBase ? null : readSeedBaseline("macos"), process.env.MACOS_BASE_SHA || "", process.env.MACOS_BASE_MATCHES === "true"),
     },
   });
 
@@ -798,14 +822,23 @@ async function publish({ github, context, core }) {
   }
 }
 
+/** Lists the timings that doubled, for a second measurement on another machine. */
+async function findDoubled({ github, context, core, platform, prDir, baseDir }) {
+  const pr = readReportFile(prDir, platform);
+  const baseline = readReportFile(baseDir, platform, { isBaseline: true }) || readSeedBaseline(platform);
+  core.setOutput("ids", doubled(pr, baseline).join(" "));
+}
+
 module.exports = {
   COMMENT_MARKER,
   ICON,
   PLATFORMS,
   SUITES,
   coverageMarker,
+  doubled,
   evaluateMetric,
   findBaselineRun,
+  findDoubled,
   formatDelta,
   formatValue,
   parseCoverage,

@@ -113,7 +113,7 @@ test("evaluateMetric returns ✅ / 〜 / ⚠️ / ❌ icons", () => {
   assert.equal(reporter.evaluateMetric({ ...timedBase, observed: 44 }, timedBase).icon, "〜");
   assert.equal(reporter.evaluateMetric({ ...timedBase, observed: 60 }, timedBase).icon, "〜");
   assert.equal(reporter.evaluateMetric({ ...timedBase, observed: 80 }, timedBase).icon, "⚠️");
-  assert.equal(reporter.evaluateMetric({ ...timedBase, observed: 20 }, timedBase).icon, "⚠️");
+  assert.equal(reporter.evaluateMetric({ ...timedBase, observed: 20 }, timedBase).icon, "✅");
   assert.equal(reporter.evaluateMetric({ ...timedBase, observed: 28 }, timedBase).icon, "〜");
   assert.equal(reporter.evaluateMetric({ ...timedBase, observed: 501 }, timedBase).reason, "over budget");
 
@@ -137,7 +137,7 @@ test("CPU metrics show percent, points and a one point noise floor", () => {
   assert.equal(reporter.evaluateMetric({ ...idle, observed: 21 }, idle).reason, "over budget");
 });
 
-test("timing-only 2x moves stay advisory, promote out of details, and keep a 〜 headline", () => {
+test("timings that double stay advisory, promote out of details, and keep a 〜 headline", () => {
   const body = reporter.renderReport({
     prSha: "abcdef1234567890",
     suites: {
@@ -151,7 +151,7 @@ test("timing-only 2x moves stay advisory, promote out of details, and keep a 〜
   });
   const top = body.slice(0, body.indexOf("<details>"));
   assert.match(top, /### 〜 Performance Report/);
-  assert.match(top, /no regressions · ⚠️ 2 timings moved 2x, rerun to confirm · no data yet: Windows, Linux/);
+  assert.match(top, /no regressions · ⚠️ 2 timings doubled, rerun to confirm · no data yet: Windows, Linux/);
   assert.match(top, /\| macOS warm capture \| 14\.20 ms \| 30\.00 ms \| \+15\.80 ms \(\+111\.3%\) \| ⚠️ \|/);
   assert.match(top, /\| \*\*Other timings \(advisory\)\*\* \|/);
   assert.match(top, /\| macOS bsnap region \| 120 ms \| 250 ms \| \+130 ms \(\+108\.3%\) \| ⚠️ \|/);
@@ -319,4 +319,20 @@ test("Other metrics & budgets groups metrics by type across OSes and keeps unkno
   assert.ok(regionOrder[0] > sections[1] && regionOrder.every((at, i) => i === 0 || at > regionOrder[i - 1]), regionOrder.join());
 
   assert.ok(collapsed.indexOf("| macOS custom probe |") > sections[3]);
+});
+
+
+test("a second measurement turns a doubled timing into a check or a cross", () => {
+  const pr = sampleMacosReport({ "macos-warm-capture-us": 30000, "macos-bsnap-shot-region-ms": 250 });
+  const again = sampleMacosReport({ "macos-warm-capture-us": 15000, "macos-bsnap-shot-region-ms": 260 });
+  again.metrics = again.metrics.filter((m) => ["macos-warm-capture-us", "macos-bsnap-shot-region-ms"].includes(m.id));
+  assert.deepEqual(reporter.doubled(pr, sampleMacosReport()), ["macos-warm-capture-us", "macos-bsnap-shot-region-ms"]);
+  const body = reporter.renderReport({
+    prSha: "abcdef1234567890",
+    suites: { macos: { pr, again, baseline: sampleMacosReport(), baselineSha: "aaaaaaa1111111", matchesBase: true } },
+  });
+  assert.match(body, /### ❌ Performance Report/);
+  assert.match(body, /· ❌ 1 regression · no data yet/);
+  assert.match(body, /\| macOS warm capture \| 14\.20 ms \| 15\.00 ms \| .* \| ✅ on rerun \|/);
+  assert.match(body, /\| macOS bsnap region \| 120 ms \| 260 ms \| .* \| ❌ twice \|/);
 });

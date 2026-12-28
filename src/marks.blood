@@ -419,13 +419,21 @@ pub fn draw_all(g: os.Device, list: Vec<Mark>, draft: Option<Mark>, editing: Opt
     let i: u64 = 0
     while i < list.len() {
         let end = end_of(list, i)
+        let cut_by_draft = if draft is .Some(d) { (d is .Erase { .. }) && editing != .Some(i) && overlaps(list[i], d, unit) } else { false }
+        if end == i + 1 && editing != .Some(i) && !cut_by_draft {
+            draw_one(g, list[i], picture, unit)?
+            i = end
+            continue
+        }
         let holes = [list[k].clone() for k in i + 1..end]
         let m = list[i].clone()
         if draft is .Some(d) {
             if editing == .Some(i) {
                 holes = [carry(h, m, d) for h in holes]
                 m = d.clone()
-            } else if d is .Erase { .. } && overlaps(m, d, unit) { holes.push(d.clone()) }
+            } else if cut_by_draft {
+                holes.push(d.clone())
+            }
         }
         draw_cut(g, m, holes, picture, unit)?
         i = end
@@ -530,7 +538,30 @@ priv fn along(points: Vec<geo.Point>) -> Vec<draw.PointF> {
 
 /// Whether a hole takes away all that the mark at `index` paints within `reach` of `p`.
 pub fn is_cut_away(list: Vec<Mark>, index: u64, p: draw.PointF, reach: f32, unit: f32) -> bool {
-    is_inside(cuts_in(list, index, unit), p, reach)
+    for k in index + 1..end_of(list, index) {
+        if list[k] is .Erase { points, width } {
+            let half = width * unit / 2.0
+            let limit = half - reach
+            if limit < 0.0 || !within_points_box(points, p, limit) { continue }
+            if is_near(along(points), p, limit) { return true }
+        }
+    }
+    false
+}
+
+priv fn within_points_box(points: Vec<geo.Point>, p: draw.PointF, pad: f32) -> bool {
+    if points.is_empty() { return false }
+    let min_x = points[0].x
+    let max_x = min_x
+    let min_y = points[0].y
+    let max_y = min_y
+    for q in points {
+        if q.x < min_x { min_x = q.x }
+        if q.x > max_x { max_x = q.x }
+        if q.y < min_y { min_y = q.y }
+        if q.y > max_y { max_y = q.y }
+    }
+    p.x >= min_x.to_f32() - pad && p.x <= max_x.to_f32() + 1.0 + pad && p.y >= min_y.to_f32() - pad && p.y <= max_y.to_f32() + 1.0 + pad
 }
 
 /// The path of each hole in the mark at `index`, with half its width.
@@ -611,12 +642,15 @@ pub fn is_touched(m: Mark, p: draw.PointF, reach: f32, unit: f32) -> bool {
         .Oval { rect, width, angle, .. } => {
             let e = middle_of_line(rect, width * unit)
             let c = geo.rect_center(rect)
+            let q = geo.rotate_point(p, c, -angle)
+            let pad = reach + width * unit / 2.0
+            if q.x < e.l - pad || q.x > e.r + pad || q.y < e.t - pad || q.y > e.b + pad { return false }
             let around: Vec<draw.PointF> = []
-            for i in 0i32..=64 {
+            for i in 0..=64 {
                 let turn = i.to_f64() * std.f64.TAU / 64.0
                 around.push(draw.PointF { x: c.x + std.f64.cos(turn).to_f32() * (e.r - e.l) / 2.0, y: c.y + std.f64.sin(turn).to_f32() * (e.b - e.t) / 2.0 })
             }
-            is_near(around, geo.rotate_point(p, c, -angle), reach + width * unit / 2.0)
+            is_near(around, q, pad)
         }
         .Text { at, w, h, size, angle, look, .. } => {
             let r = geo.Rect { x: at.x, y: at.y, w, h }

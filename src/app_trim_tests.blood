@@ -135,7 +135,7 @@ test "copying edited MP4 and GIF writes to temp, pins clipboard, deletes raw cli
                 let sample_bytes = std.sys.Fs.read(template)?
 
                 let raw_unedited = std.text.replace("${dir.path()}/raw_unedited.mp4", "/", "\\")
-                std.sys.Fs.write(raw_unedited, sample_bytes.clone())?
+                std.sys.Fs.write(raw_unedited, sample_bytes)?
                 let a = App { g, area: geo.Rect { x: 0, y: 0, w: 1280, h: 720 }, scale: 1.0, temp_clip: raw_unedited.clone() }
                 show_clip(mut a, open_clip(g, raw_unedited)?)?
                 act(mut a, .CopyVideo)?
@@ -146,7 +146,7 @@ test "copying edited MP4 and GIF writes to temp, pins clipboard, deletes raw cli
                 assert !std.sys.Fs.exists(raw_unedited)?
 
                 let raw_mp4 = std.text.replace("${dir.path()}/raw_mp4.mp4", "/", "\\")
-                std.sys.Fs.write(raw_mp4, sample_bytes.clone())?
+                std.sys.Fs.write(raw_mp4, sample_bytes)?
                 a = App { g, area: geo.Rect { x: 0, y: 0, w: 1280, h: 720 }, scale: 1.0, temp_clip: raw_mp4.clone() }
                 show_clip(mut a, open_clip(g, raw_mp4)?)?
                 if a.clip.take() is .Some(held) {

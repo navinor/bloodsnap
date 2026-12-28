@@ -12,7 +12,7 @@ pub struct Request { action: Action, target: Target = .MainScreen, seconds: i64 
 @derive(Show)
 pub struct Wrong { why: str }
 
-@derive(std.Json)
+@derive(Copy, std.Json)
 pub struct ScreenLine { screen: u64, x: i32, y: i32, width: i32, height: i32 }
 
 @derive(std.Json)
@@ -350,7 +350,7 @@ priv fn window_picture(g: os.Device, source: os.Source) -> output.Image needs { 
     let whole = geo.Rect { x: 0, y: 0, w: session.w, h: session.h }
     let started = os.Clock.now()
     while os.Clock.now() - started < PATIENCE {
-        if os.Screen.newest(session, g, whole)? is .Some(texture) {
+        if os.Screen.newest(session, g, whole, 0)? is .Some(texture) {
             defer os.Gpu.release(texture)
             return output.Image { pixels: os.Gpu.read(g, texture, whole.w, whole.h)?, w: whole.w, h: whole.h }
         }
@@ -366,9 +366,10 @@ priv fn screen_picture(g: os.Device, monitor: u64, area: geo.Rect) -> output.Ima
     }
     let still = os.Screen.still(g, monitor, false)?
     defer os.Gpu.release(still.texture)
-    let picture = os.Gpu.picture(g, still.texture)?
-    defer os.Gpu.release(picture)
-    output.render(g, picture, area, [], 1.0)?
+    let part = os.Gpu.texture(g, area.w, area.h)?
+    defer os.Gpu.release(part)
+    os.Gpu.copy(g, part, 0, 0, still.texture, area)
+    output.Image { pixels: os.Gpu.read(g, part, area.w, area.h)?, w: area.w, h: area.h }
 }
 
 priv fn shoot(r: Request) needs { app.Running, std.sys.Stdio } fails { os.Failed, std.sys.IoError } {

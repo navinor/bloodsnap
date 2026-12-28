@@ -33,7 +33,7 @@ pub fn spawn_recorder(spec_path: str, stop: str) -> Recorder needs { Memory, Pro
     let me = std.sys.Process.self_path() ?? fail os.Failed { what: "executable path", code: 0 }
     let around = environment()
     around.push("$STOP_KEY=${stop_key()}")
-    let process = start_process_in(around, [me, worker.SESSION_FLAG, spec_path.clone()], false, false, true)?
+    let process = start_process_in(around, [me, worker.SESSION_FLAG, spec_path.clone()], .Watch)?
     Recorder { process, line, path }
 }
 

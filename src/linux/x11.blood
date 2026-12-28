@@ -7,7 +7,6 @@ pub struct XDisplay { raw: u64 = 0, root: u64 = 0, visual: u64 = 0, depth: i32 =
 @repr(C)
 pub struct XEvent { words: [i64; 24] }
 
-@derive(Copy)
 @repr(C)
 pub struct Attributes {
     x: i32 = 0
@@ -35,7 +34,6 @@ pub struct Attributes {
     screen: u64 = 0
 }
 
-@derive(Copy)
 @repr(C)
 pub struct WindowSetup {
     pixmap: u64 = 0

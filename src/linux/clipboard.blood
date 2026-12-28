@@ -232,7 +232,7 @@ pub fn leave_clipboard() needs { Memory, Xlib, Processes, std.sys.Process } {
     let s = Memory.get()
     if s.offer.data == 0 || X.owner(s.x.raw, clipboard(s.x)) != s.app || save_to_manager(s) { return }
     let me = std.sys.Process.self_path() ?? return
-    let p = start_process([me, KEEP_FLAG, "${s.app}", word_of(s.offer.kind)], true, false, false) ?? return
+    let p = start_process([me, KEEP_FLAG, "${s.app}", word_of(s.offer.kind)], .Feed) ?? return
     let sent = send_all(p.to, s.offer.data, s.offer.n)
     shut(p.to)
     if sent { let _ = serve_until(SELECTION_CLEAR, SAVE_MS) }

@@ -79,15 +79,15 @@ pub fn page_tick(mut a: App) -> u32 needs { Running } {
     let p = held
     p.sound.base = std.num.max(p.sound.base, (os.Clock.now() - p.opened) * 48 / 10_000 - LONGEST_WAIT)
     let is_lost = false
-    if p.input is .Some(i) {
-        let input = i
+    if p.input.take() is .Some(input) {
         p.sound.gain = a.settings.microphone_volume.to_f32() / 100.0
         is_lost = !os.Audio.drain(mut input, mut p.sound, p.opened, true)
-        p.input = .Some(input)
         if is_lost {
             os.Audio.close(input)
             p.input = (try os.Audio.open(record.chosen(a.settings.microphone_id))).ok()
             p.list = os.Audio.microphones()
+        } else {
+            p.input = .Some(input)
         }
     }
     // Our overlay would cover the system's question.
