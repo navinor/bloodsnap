@@ -2,7 +2,7 @@ namespace linux
 
 @derive(Copy)
 @repr(C)
-pub struct Encoder { frames: Process, sound: Process, heard: i64 = 0, fps: i64, size: u64, last: u64 = 0, left: u64 = 0, sent: i64 = -1, wanted: i64 = -1, path: u64, frames_path: u64, sound_path: u64 }
+pub struct Encoder { frames: Process, sound: Process = Process {}, heard: i64 = 0, fps: i64, size: u64, last: u64 = 0, left: u64 = 0, sent: i64 = -1, wanted: i64 = -1, compact: bool = false, path: u64, frames_path: u64, sound_path: u64 }
 
 @derive(Copy)
 @repr(C)
@@ -104,9 +104,7 @@ pub fn start_encoder(path: str, w: i32, h: i32, fps: i64, prefs: settings.Values
     errdefer stop_process(frames)
     if !send_bytes(frames.to, stream_head(w, h, fps)) { fail os.Failed { what: "The video encoder stopped", code: 0 } }
     let _ = Spawn.fcntl(frames.to, SET_FLAGS, NON_BLOCKING)
-    let bits = if prefs.quality == .Compact { "96k" } else { "128k" }
-    let sound = start_process(["ffmpeg", "-loglevel", "error", "-y", "-f", "s16le", "-ar", "48000", "-ac", "2", "-i", "pipe:0", "-c:a", "aac", "-b:a", bits, sound_path.clone()], true, false, false)?
-    put(Encoder { frames, sound, fps, size: w.to_u64() * h.to_u64() * 4, path: heap_text(path), frames_path: heap_text(frames_path), sound_path: heap_text(sound_path) })
+    put(Encoder { frames, fps, size: w.to_u64() * h.to_u64() * 4, compact: prefs.quality == .Compact, path: heap_text(path), frames_path: heap_text(frames_path), sound_path: heap_text(sound_path) })
 }
 
 priv fn encoder(at: u64) -> Encoder needs { std.Unsafe } { std.ffi.Ptr.from_raw<Encoder>(at).read() }
@@ -188,7 +186,13 @@ priv fn send_bytes(fd: i32, bytes: std.bytes.Bytes) -> bool needs { C, std.Unsaf
 }
 
 pub fn encode_sound(at: u64, samples: Vec<i16>, position: i64) needs { Processes } fails { os.Failed } {
+    if samples.is_empty() { return }
     let e = encoder(at)
+    if e.sound.pid == 0 {
+        let bits = if e.compact { "96k" } else { "128k" }
+        e.sound = start_process(["ffmpeg", "-loglevel", "error", "-y", "-f", "s16le", "-ar", "48000", "-ac", "2", "-i", "pipe:0", "-c:a", "aac", "-b:a", bits, text_at(e.sound_path)], true, false, false)?
+        keep_encoder(at, e)
+    }
     let bytes = std.bytes.Bytes.new()
     for _ in 0..std.num.max(position - e.heard, 0) { bytes.push_u32_le(0) }
     for s in samples { bytes.push_u16_le((s.to_i32() & 0xffff).to_u16()) }
@@ -202,9 +206,13 @@ pub fn finish_encoder(at: u64) needs { Memory, Processes, Cairo, std.sys.Fs } fa
     if e.wanted >= 0 && e.last != 0 && e.wanted > e.sent { send_frame(mut e, e.last, e.wanted)? }
     if !send_rest(mut e, ANY_LENGTH) || e.left > 0 { fail encoder_failed("The video encoder stopped") }
     shut(e.frames.to)
-    shut(e.sound.to)
     let whole = join_process(e.frames)
-    let heard = join_process(e.sound) && e.heard > 0
+    let heard = if e.sound.pid > 0 {
+        shut(e.sound.to)
+        join_process(e.sound) && e.heard > 0
+    } else {
+        false
+    }
     keep_encoder(at, Encoder { frames: Process {}, sound: Process {}, ..e })
     if !whole { fail encoder_failed("finishing the video") }
     let args: Vec<str> = ["ffmpeg", "-loglevel", "error", "-y", "-i", text_at(e.frames_path)]

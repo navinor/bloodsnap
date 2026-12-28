@@ -397,6 +397,10 @@ pub fn pointer_move(mut a: App, p: geo.Point) needs { Running } {
     os.Desktop.set_cursor(cursor(a))
 }
 
+priv fn over_mark(a: App) -> bool {
+    if a.down.is_none() && is_editing(a) { a.hover_mark.is_some() } else { mark_under_pointer(a).is_some() }
+}
+
 priv fn has_movable_bar(a: App) -> bool { a.mode is .Pick | .Countdown | .Record }
 
 priv fn move_bar(mut a: App, from: geo.Point) needs { Running } {
@@ -464,7 +468,7 @@ priv fn cursor(a: App) -> os.Cursor {
             .None => {
                 if marks.hit_body(a.marks[idx], a.pointer, a.fit, a.scale, unit(a)) {
                     if a.tool == .Some(.Text) && (a.marks[idx] is .Text { .. }) { .Text } else { .Move }
-                } else if a.tool.is_none() && a.shot.contains(spot(a)) && marks.hit_list(a.marks, a.pointer, a.fit, a.scale, unit(a)).is_some() {
+                } else if a.tool.is_none() && over_mark(a) {
                     .Move
                 } else if a.tool == .Some(.Text) {
                     .Text
@@ -477,7 +481,7 @@ priv fn cursor(a: App) -> os.Cursor {
         }
         return c
     }
-    if a.tool.is_none() && a.shot.contains(spot(a)) && marks.hit_list(a.marks, a.pointer, a.fit, a.scale, unit(a)).is_some() { return .Move }
+    if a.tool.is_none() && over_mark(a) { return .Move }
     let grip = if a.grip.is_some() {
         a.grip
     } else if a.tool is .None | .Some(.Crop) {

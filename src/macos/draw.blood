@@ -292,7 +292,7 @@ pub layer os.Draw.MacOs: os.Draw needs { Painting } {
         let part = Graphics.crop(whole, frame(seen))
         let pool = Runtime.pool_push()
         let soft = Kit.blurred(Kit.clamped(Kit.filter_image(Kit.filter_image_class(), part)), sigma.to_f64())
-        let done = Kit.finish_filter(id(g.macos.filters), soft, frame(geo.Rect { x: 0, y: 0, ..seen }))
+        let done = Kit.finish_filter(id(filter_context(g)), soft, frame(geo.Rect { x: 0, y: 0, ..seen }))
         Runtime.pool_pop(pool)
         if done != 0 { upright(target(g).context, done, frame(seen)) }
         release(part)

@@ -151,9 +151,14 @@ pub fn Job.step(mut j: Job, g: os.Device, unit: f32) -> bool needs { Clipping } 
         defer os.Video.release_frame(f)
         if n >= j.range.start {
             os.Video.show(j.reader, f, g, j.frame)?
+            // Each frame needs a fresh texture because Linux/macOS encoders read textures asynchronously.
             let out = os.Gpu.texture(g, j.area.w, j.area.h)?
             defer os.Gpu.release(out)
-            output.paint(g, out, j.picture, j.area, j.list, unit)?
+            if j.list.is_empty() {
+                os.Gpu.copy(g, out, 0, 0, j.frame, j.area)
+            } else {
+                output.paint(g, out, j.picture, j.area, j.list, unit)?
+            }
             while j.done <= n - j.range.start {
                 os.Video.write_frame(j.writer, g, out, j.done)?
                 j.done += 1

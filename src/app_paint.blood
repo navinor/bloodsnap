@@ -16,8 +16,7 @@ pub fn paint(mut a: App) needs { Running } fails { os.Failed } {
     a.dirty = age < FADE
 }
 
-// Linux playback is opaque RGB. Cairo rounds transformed edges to 1/256 px,
-// while to_view truncates an f32 product that may already have rounded up.
+// Playback frames are opaque RGB; tolerate sub-pixel rounding at the scaled view edge.
 priv fn covers_view(fit: geo.Fit, bounds: geo.Rect, view: geo.Rect) -> bool {
     let s = fit.scale.to_f64()
     let half = 1.0f64 / 512.0
@@ -31,7 +30,7 @@ pub fn scene(a: App, fade: f32) needs { Running } fails { os.Failed } {
         .Trim => {
             os.Draw.clear(a.g, DIM, 0.72 * fade)
             let view = a.fit.to_view(a.bounds)
-            if a.shot != a.bounds || !(std.os.target() is .Linux) || !covers_view(a.fit, a.bounds, view) {
+            if a.shot != a.bounds || !covers_view(a.fit, a.bounds, view) {
                 os.Draw.image(a.g, a.picture, draw.rectf(view), draw.rectf(a.bounds), a.fit.scale != 1.0)
             }
             if a.shot != a.bounds { os.Draw.fill(a.g, view, DIM, 0.6) }
@@ -201,9 +200,9 @@ priv fn magnifier(a: App, color: u32) needs { Running } {
     os.Draw.outline(a.g, mid, 0.0, 1.0 * u, color, 1.0)
 }
 
-/// Both X11 and portal stills are opaque RGB. Linux Gpu.picture retains that same surface.
+/// Stills are opaque RGB across all backends, so `.Edit` can dim around `shot` without redrawing it.
 priv fn can_keep_shot(a: App) -> bool {
-    std.os.target() is .Linux && a.mode == .Edit && a.still != 0 && a.picture == a.still &&
+    a.mode == .Edit && a.still != 0 && a.picture != 0 &&
         a.fit.scale == 1.0 && a.fit.x == 0.0 && a.fit.y == 0.0 &&
         !a.shot.is_empty() && geo.intersect(a.area, a.shot) == a.shot
 }

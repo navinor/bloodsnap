@@ -367,3 +367,10 @@ test "the corner that a bent hole leaves standing can be erased, and the bend it
     assert once.len() == 2 && with_hole(once, bent, 1.0).is_none()
     assert with_hole(once, .Erase { points: [pt(220, 100)], width: 12.0 }, 1.0).is_some()
 }
+
+test "flat oval eraser hit stays accurate near the diagonal edge and rejects outside its box" {
+    let oval = Mark.Oval { rect: geo.Rect { x: 100, y: 100, w: 400, h: 60 }, color: 0, width: 4.0, angle: 0.0 }
+    assert is_touched(oval, draw.PointF { x: 480.0, y: 134.0 }, 10.0, 1.0)
+    assert !is_touched(oval, draw.PointF { x: 300.0, y: 130.0 }, 10.0, 1.0)
+    assert !is_touched(oval, draw.PointF { x: 600.0, y: 134.0 }, 10.0, 1.0)
+}

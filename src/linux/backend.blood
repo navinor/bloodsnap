@@ -2,20 +2,17 @@ namespace linux
 
 const ACCENT: u32 = 0xff6b5e
 
-priv fn pen() -> u64 needs { Memory } { Memory.get().pen }
+priv fn pen() -> u64 needs { Memory } { Memory.pen() }
 
 priv fn aim(surface: u64) needs { Memory, Cairo } {
-    let s = Memory.get()
-    s.pen = Cairo.create(surface)
-    Memory.set(s)
+    Memory.set_pen(Cairo.create(surface))
 }
 
 priv fn lift() needs { Memory, Cairo } fails { os.Failed } {
-    let s = Memory.get()
-    let code = Cairo.status(s.pen)
-    Cairo.destroy(s.pen)
-    s.pen = 0
-    Memory.set(s)
+    let p = Memory.pen()
+    let code = Cairo.status(p)
+    Cairo.destroy(p)
+    Memory.set_pen(0)
     if code != 0 { fail os.Failed { what: "drawing", code } }
 }
 
@@ -190,10 +187,10 @@ const SETTLE_US: u32 = 40_000
 pub layer os.Clipboard.Linux: os.Clipboard needs { Memory, Xlib, Cairo, PngCallbacks } {
     fn encode_png(pixels: Vec<u8>, w: i32, h: i32, deep: bool) -> Vec<u8> fails { os.Failed } {
         if deep { fail os.Failed { what: "HDR is not supported on this system", code: 0 } }
-        png_from(pixels, w, h, 3)?
+        png_from(pixels, w, h)?
     }
     fn copy_image(owner: Option<os.Surface>, image: output.Image) fails { os.Failed } {
-        if !copy_bytes(png_from(image.pixels, image.w, image.h, 4)?, .Image) { fail os.Failed { what: "the clipboard is busy", code: 0 } }
+        if !copy_bytes(png_from(image.pixels, image.w, image.h)?, .Image) { fail os.Failed { what: "the clipboard is busy", code: 0 } }
     }
     fn copy_file(owner: Option<os.Surface>, path: str) -> bool {
         if Memory.get().is_session && hand_over(path) { return true }

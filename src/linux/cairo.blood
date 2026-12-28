@@ -10,6 +10,7 @@ pub struct Matrix { xx: f64 = 1.0, yx: f64 = 0.0, xy: f64 = 0.0, yy: f64 = 1.0, 
 pub extern service Cairo {
     fn image(format: i32, w: i32, h: i32) -> u64 = "cairo_image_surface_create"
     fn image_over(data: u64, format: i32, w: i32, h: i32, stride: i32) -> u64 = "cairo_image_surface_create_for_data"
+    fn image_over_bytes(@ptr data: [u8], format: i32, w: i32, h: i32, stride: i32) -> u64 = "cairo_image_surface_create_for_data"
     fn read_png(path: u64) -> u64 = "cairo_image_surface_create_from_png"
     fn data(s: u64) -> u64 = "cairo_image_surface_get_data"
     fn stride(s: u64) -> i32 = "cairo_image_surface_get_stride"
@@ -160,15 +161,18 @@ pub fn read_opaque(s: u64, w: i32, h: i32) -> Vec<u8> needs { Painting } {
     out
 }
 
-/// `parts` is 3 for tight blue, green, red rows and 4 when a fourth byte pads each pixel.
-pub fn png_from(pixels: Vec<u8>, w: i32, h: i32, parts: u64) -> Vec<u8> needs { Painting, PngCallbacks } fails { os.Failed } {
-    let s = new_image(w, h, RGB)?
-    defer Cairo.drop_surface(s)
-    if parts == 4 { write_image(s, pixels) } else {
-        let padded = Vec.filled<u8>(pixels.len() / 3 * 4, 255)
-        for i in 0..pixels.len() / 3 { for part in 0u64..3 { padded[i * 4 + part] = pixels[i * 3 + part] } }
-        write_image(s, padded)
+/// Encodes tightly packed 4-byte BGRA pixels to PNG without an intermediate copy.
+pub fn png_from(pixels: Vec<u8>, w: i32, h: i32) -> Vec<u8> needs { Painting, PngCallbacks } fails { os.Failed } {
+    if w <= 0 || h <= 0 || pixels.len() < w.to_u64() * h.to_u64() * 4 {
+        fail os.Failed { what: "image surface", code: 0 }
     }
+    let s = Cairo.image_over_bytes(pixels, RGB, w, h, w * 4)
+    let code = Cairo.surface_status(s)
+    if code != 0 {
+        Cairo.drop_surface(s)
+        fail os.Failed { what: "image surface", code }
+    }
+    defer Cairo.drop_surface(s)
     png(s)?
 }
 

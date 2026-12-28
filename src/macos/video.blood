@@ -16,7 +16,7 @@ pub struct Reader { asset: u64 = 0, tracks: u64 = 0, fps: i64 = 60 }
 
 @derive(Copy)
 @repr(C)
-struct Tracks { pictures: u64 = 0, picture_out: u64 = 0, sounds: u64 = 0, sound_out: u64 = 0, shown: u64 = 0, ahead: u64 = 0, n: i64 = 0 }
+struct Tracks { pictures: u64 = 0, picture_out: u64 = 0, sounds: u64 = 0, sound_out: u64 = 0, shown: u64 = 0, ahead: u64 = 0, n: i64 = 0, sound_from: i64 = 0, sound_opened: bool = false }
 
 pub extern service Movies {
     fn make_sound_format(allocator: u64, f: SoundFormat, layout_size: u64, layout: u64, cookie_size: u64, cookie: u64, more: u64, mut out: u64) -> i32 = "CMAudioFormatDescriptionCreate"
@@ -235,10 +235,7 @@ priv fn Reader.start_at(r: Reader, time: i64) needs { Filming } fails { os.Faile
     let found = Movies.cursor(Sharing.at(list, 0), MediaTime { value: n, scale: r.fps.to_i32() })
     let from = if found == 0 { 0 } else { Movies.cursor_time(id(found)).ticks() }
     let pictures = open_reader(r.asset, constant(c"AVMediaTypeVideo"), bgra_choices(), std.num.max(from - early, 0))?
-    let t = Tracks { pictures: pictures.0, picture_out: pictures.1, n }
-    r.keep(t)
-    let sounds = open_reader(r.asset, constant(c"AVMediaTypeAudio"), sound_choices(false, .Balanced), std.num.max(time - early, 0))?
-    r.keep(Tracks { sounds: sounds.0, sound_out: sounds.1, ..t })
+    r.keep(Tracks { pictures: pictures.0, picture_out: pictures.1, n, sound_from: std.num.max(time - early, 0), sound_opened: false })
 }
 
 priv fn next_sample(reader: u64, out: u64) -> u64 needs { Filming } fails { os.Failed } {
@@ -327,7 +324,7 @@ pub layer os.Video.MacOs: os.Video needs { Filming } {
         }
         let size = Movies.natural_size(Sharing.at(list, 0))
         let fps = std.num.max(Movies.time_scale(Sharing.at(list, 0)).to_i64(), 1)
-        let r = Reader { asset, tracks: Runtime.calloc(1, 56), fps }
+        let r = Reader { asset, tracks: Runtime.calloc(1, std.mem.size_of<Tracks>()), fps }
         let started = try r.start_at(0)
         if started is .Err(e) {
             close_tracks(r.now())
@@ -359,6 +356,13 @@ pub layer os.Video.MacOs: os.Video needs { Filming } {
 
     fn next_sound(r: os.Reader) -> Option<video.Sound> fails { os.Failed } {
         let t = r.macos.now()
+        if !t.sound_opened {
+            let pool = Runtime.pool_push()
+            defer Runtime.pool_pop(pool)
+            let sounds = open_reader(r.macos.asset, constant(c"AVMediaTypeAudio"), sound_choices(false, .Balanced), t.sound_from)?
+            t = Tracks { sounds: sounds.0, sound_out: sounds.1, sound_opened: true, ..t }
+            r.macos.keep(t)
+        }
         let sample = next_sample(t.sounds, t.sound_out)?
         if sample == 0 { return .None }
         defer release(sample)

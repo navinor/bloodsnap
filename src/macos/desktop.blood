@@ -401,7 +401,13 @@ pub layer os.Desktop.MacOs: os.Desktop needs { Desk } {
     fn wait(ms: u32) { let _ = has_event_within(ms) }
 
     // A timed look misses a waiting shortcut, which only next_event brings out, so this returns after each look.
-    fn rest(g: os.Device, child: Option<os.Child>) { let _ = has_event_within(if child.is_some() { 100 } else { os.FOREVER }) }
+    fn rest(g: os.Device, child: Option<os.Child>) {
+        if child.is_none() {
+            drop_filter_context(g)
+            let _ = Runtime.relieve_memory(0, 0)
+        }
+        let _ = has_event_within(if child.is_some() { 100 } else { os.FOREVER })
+    }
 
     fn settle() { Windows.flush(Windows.transaction_class()) }
 

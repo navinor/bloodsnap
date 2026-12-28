@@ -1,5 +1,30 @@
 namespace output
 
+priv fn scrgb_to_pq16(r: f32, g: f32, b: f32) -> (u16, u16, u16) {
+    let rf = if r.is_finite() { r.to_f64() } else { 0.0 }
+    let gf = if g.is_finite() { g.to_f64() } else { 0.0 }
+    let bf = if b.is_finite() { b.to_f64() } else { 0.0 }
+    let r2020 = (0.6274039 * rf + 0.3292830 * gf + 0.0433131 * bf) * 0.008
+    let g2020 = (0.0690973 * rf + 0.9195404 * gf + 0.0113623 * bf) * 0.008
+    let b2020 = (0.0163914 * rf + 0.0880133 * gf + 0.8955953 * bf) * 0.008
+    (pq_u16(r2020), pq_u16(g2020), pq_u16(b2020))
+}
+
+priv fn half_to_f32(h: u16) -> f32 {
+    let sign = ((h >> 15) & 1).to_u32()
+    let exp = ((h >> 10) & 0x1f).to_u32()
+    let frac = (h & 0x3ff).to_u32()
+    if exp == 0 {
+        if frac == 0 { return std.f32.from_bits(sign << 31) }
+        let v = frac.to_f32() * 5.960464477539063e-8
+        return if sign != 0 { -v } else { v }
+    }
+    if exp == 31 {
+        return std.f32.from_bits((sign << 31) | 0x7f80_0000 | (frac << 13))
+    }
+    std.f32.from_bits((sign << 31) | ((exp + 112) << 23) | (frac << 13))
+}
+
 test "half_to_f32 decodes zero, normal, negative, subnormal, infinity and NaN values" {
     assert half_to_f32(0x0000) == 0.0
     assert half_to_f32(0x3800) == 0.5
@@ -31,4 +56,42 @@ test "scrgb_to_pq16 maps black, SDR white, 1000-nit highlight, and Rec.709 prima
 
     let non_finite = scrgb_to_pq16(std.f32.NAN, std.f32.INFINITY, -2.0)
     assert non_finite.0 == 0 && non_finite.1 == 0 && non_finite.2 == 0
+}
+
+test "hdr_to_rgb48 matches exact scrgb_to_pq16 within 1 LSB on sampled SDR, HDR, near-black, and non-finite pixels" {
+    let samples: Vec<(u16, u16, u16)> = [
+        (0x0000, 0x0000, 0x0000),
+        (0x0001, 0x0010, 0x0400),
+        (0x1800, 0x2400, 0x3000),
+        (0x3800, 0x3c00, 0x4000),
+        (0x4a40, 0x4a40, 0x4a40),
+        (0x4a40, 0x0000, 0x0000),
+        (0x0000, 0x4a40, 0x3c00),
+        (0x7c00, 0x7e00, 0xbc00),
+        (0x5640, 0x5c00, 0x7bff),
+    ]
+    let fp16 = Vec.filled<u8>(samples.len() * 8, 0)
+    for i in 0..samples.len() {
+        let s = samples[i]
+        let off = i * 8
+        fp16[off] = (s.0 & 0xff).to_u8()
+        fp16[off + 1] = (s.0 >> 8).to_u8()
+        fp16[off + 2] = (s.1 & 0xff).to_u8()
+        fp16[off + 3] = (s.1 >> 8).to_u8()
+        fp16[off + 4] = (s.2 & 0xff).to_u8()
+        fp16[off + 5] = (s.2 >> 8).to_u8()
+    }
+    let got = hdr_to_rgb48(fp16)
+    assert got.len() == samples.len() * 6
+    for i in 0..samples.len() {
+        let s = samples[i]
+        let want = scrgb_to_pq16(half_to_f32(s.0), half_to_f32(s.1), half_to_f32(s.2))
+        let dst = i * 6
+        let r = got[dst].to_u16() | (got[dst + 1].to_u16() << 8)
+        let g = got[dst + 2].to_u16() | (got[dst + 3].to_u16() << 8)
+        let b = got[dst + 4].to_u16() | (got[dst + 5].to_u16() << 8)
+        assert (r.to_i32() - want.0.to_i32()).abs() <= 1
+        assert (g.to_i32() - want.1.to_i32()).abs() <= 1
+        assert (b.to_i32() - want.2.to_i32()).abs() <= 1
+    }
 }

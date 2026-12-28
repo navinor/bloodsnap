@@ -24,6 +24,7 @@ pub extern service Runtime {
     fn pool_pop(token: u64) = "objc_autoreleasePoolPop"
     fn calloc(n: u64, size: u64) -> u64 = "calloc"
     fn free(p: u64) = "free"
+    fn relieve_memory(zone: u64, goal: u64) -> u64 = "malloc_zone_pressure_relief"
     fn copy(to: u64, from: u64, n: u64) -> u64 = "memmove"
     fn copy_in(to: u64, @ptr from: [u8], n: u64) -> u64 = "memcpy"
     fn copy_out(@ptr mut to: [u8], from: u64, n: u64) -> u64 = "memcpy"

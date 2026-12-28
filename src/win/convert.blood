@@ -142,7 +142,6 @@ pub fn Converter.encode(c: Converter, g: gpu.Device, from: u64) -> u64 needs { C
 }
 
 pub fn Converter.convert(c: Converter, g: gpu.Device, out: u64, from: u64, slice: u32) needs { Converting } fails { os.Failed } {
-    gpu.finish(g)?
     let input: u64 = 0
     com.ok(Vp.input(com.method(c.device, 8), c.device, from, c.kinds, InputView { slice }, mut input), "video frame input")?
     defer com.release(input)
@@ -150,5 +149,5 @@ pub fn Converter.convert(c: Converter, g: gpu.Device, out: u64, from: u64, slice
     com.ok(Vp.output(com.method(c.device, 9), c.device, out, c.kinds, OutputView {}, mut output), "video frame output")?
     defer com.release(output)
     com.ok(Vp.convert(com.method(c.context, 53), c.context, c.processor, output, 0, 1, Stream { view: input }), "color conversion")?
-    gpu.finish(g)?
+    com.Call.v0(com.method(g.context, 111), g.context)
 }
