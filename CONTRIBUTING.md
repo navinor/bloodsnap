@@ -62,7 +62,7 @@ Pull requests skip workflows for platforms they cannot affect, run a single macO
 
 ## Publish a release
 
-Set the version in `src/version.blood` and push the matching tag, such as `v1.1.0`. CI refuses a tag that doesn't match. Otherwise it builds and tests the Windows and Linux files, builds and signs the Mac app, and publishes everything with `SHA256SUMS.txt`. The long Mac tests in `macos.yml` don't run on a tag, so check that they passed on `master` first.
+Set the version in `src/version.blood` and push the matching tag, such as `v1.2.0`. CI refuses a tag that doesn't match. Otherwise it builds and tests the Windows and Linux files, builds and signs the Mac app, and publishes everything with `SHA256SUMS.txt`. The long Mac tests in `macos.yml` don't run on a tag, so check that they passed on `master` first.
 
 ## Port to another system
 
