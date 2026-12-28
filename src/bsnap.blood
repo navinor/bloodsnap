@@ -366,9 +366,10 @@ priv fn screen_picture(g: os.Device, monitor: u64, area: geo.Rect) -> output.Ima
     }
     let still = os.Screen.still(g, monitor, false)?
     defer os.Gpu.release(still.texture)
-    let picture = os.Gpu.picture(g, still.texture)?
-    defer os.Gpu.release(picture)
-    output.render(g, picture, area, [], 1.0)?
+    let part = os.Gpu.texture(g, area.w, area.h)?
+    defer os.Gpu.release(part)
+    os.Gpu.copy(g, part, 0, 0, still.texture, area)
+    output.Image { pixels: os.Gpu.read(g, part, area.w, area.h)?, w: area.w, h: area.h }
 }
 
 priv fn shoot(r: Request) needs { app.Running, std.sys.Stdio } fails { os.Failed, std.sys.IoError } {

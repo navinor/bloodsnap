@@ -141,7 +141,7 @@ pub fn best(g: gpu.Device, monitor: u64, hdr: bool) -> os.Still needs { Capturin
     let s = if hdr && is_hdr_screen(.Monitor(monitor)) {
         still_hdr(g, monitor, true)?
     } else {
-        instant(g, monitor) ?? still_hdr(g, monitor, false)?
+        instant(g, monitor, .None) ?? still_hdr(g, monitor, false)?
     }
     if !s.hdr { return os.Still { texture: s.texture, area: s.area } }
     errdefer com.release(s.texture)
@@ -231,7 +231,8 @@ priv fn output_of(g: gpu.Device, monitor: u64) -> u64 needs { Capturing } fails 
     0
 }
 
-pub fn instant(g: gpu.Device, monitor: u64) -> Still needs { Capturing } fails { os.Failed } {
+/// Copies the monitor, or only a part of it, without waiting for a new frame.
+pub fn instant(g: gpu.Device, monitor: u64, part: Option<geo.Rect>) -> Still needs { Capturing } fails { os.Failed } {
     let out = output_of(g, monitor)?
     defer com.release(out)
     let screen = com.query(out, com.guid(0x00cddea8, 0x939b, 0x4b83, [0xa3, 0x40, 0xa6, 0x85, 0x22, 0x66, 0x66, 0xcc]), "monitor output")?
@@ -241,7 +242,9 @@ pub fn instant(g: gpu.Device, monitor: u64) -> Still needs { Capturing } fails {
     defer com.release(copy)
     let d = no_desc()
     com.ok(Rt.output_desc(com.method(out, 7), out, mut d), "monitor output")?
-    let area = geo.Rect { x: 0, y: 0, w: d.area.r - d.area.l, h: d.area.b - d.area.t }
+    let whole = geo.Rect { x: 0, y: 0, w: d.area.r - d.area.l, h: d.area.b - d.area.t }
+    let from_area = part ?? whole
+    if geo.intersect(from_area, whole) != from_area { fail os.Failed { what: "screen copy", code: 0 } }
     let started = win.now()
     while win.now() - started < 1_000_000 {
         let info = FrameInfo { more: [0; 8] }
@@ -252,9 +255,9 @@ pub fn instant(g: gpu.Device, monitor: u64) -> Still needs { Capturing } fails {
         if info.presented != 0 {
             let from = com.query(frame, gpu.TEXTURE, "screen copy")?
             defer com.release(from)
-            let texture = gpu.texture(g, area.w, area.h)?
-            gpu.copy(g, texture, from, area)
-            return Still { texture, area }
+            let texture = gpu.texture(g, from_area.w, from_area.h)?
+            gpu.copy(g, texture, from, from_area)
+            return Still { texture, area: from_area }
         }
         let _ = com.Call.r0(com.method(copy, 14), copy)
     }

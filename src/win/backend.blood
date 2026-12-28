@@ -96,6 +96,9 @@ pub layer os.Screen.Windows: os.Screen needs { capture.Capturing } {
     }
     fn monitors() -> Vec<os.Monitor> { capture.monitors() }
     fn still(g: os.Device, monitor: u64, hdr: bool) -> os.Still fails { os.Failed } { capture.best(g.win, monitor, hdr)? }
+    fn still_region(g: os.Device, monitor: u64, area: geo.Rect) -> Option<u64> fails { os.Failed } {
+        if (try capture.instant(g.win, monitor, .Some(area))) is .Ok(s) { .Some(s.texture) } else { .None }
+    }
     fn windows(screen: geo.Rect) -> Vec<windows.Window> { windows.list(screen) }
     fn window_frame(handle: u64) -> geo.Rect { windows.frame(handle) }
     fn title(handle: u64) -> str { windows.title(handle) }
