@@ -56,9 +56,7 @@ begin() {
 end() { drive "$@"; ended=$(drive now); }
 # When the moving bar of the test window was at a place, nearest to a time.
 moment() { awk -v at="$1" -v near="$2" 'BEGIN { d = (at / 100 - near) % 4; if (d < -2) d += 4; if (d >= 2) d -= 4; printf "%.3f", near + d }'; }
-# A slow start of the capture makes the countdown longer. Everything from the first picture on has to be in the video.
-# Name, file, size, frames a second, and the longest time in which the moving test window may stand still.
-# Poll until a command succeeds or the timeout (in tenths of a second) expires.
+# Poll until a command succeeds or the timeout (in quarter-seconds) expires.
 wait_for() {
   local limit=$1
   shift
@@ -69,6 +67,8 @@ wait_for() {
   return 1
 }
 
+# A slow start of the capture makes the countdown longer. Everything from the first picture on has to be in the video.
+# Name, file, size, frames a second, and the longest time in which the moving test window may stand still.
 recorded() {
   local start
   film "$1" "$2" "$3" 1 60 "${4:-60}"

@@ -182,6 +182,31 @@ test "a frame split across a pause shows the pixels from both reads" {
 }
 
 @tag("linux")
+test "the preview seeks to the exact frame without restarting for the same frame" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { Backend } {
+            let dir = std.r#test.TempDir.with_prefix("bloodsnap")?
+            defer std.r#test.TempDir.close_quiet(move dir)
+            let path = "${dir.path()}/clip.mp4"
+            make_clip(path)?
+            let p = os.Playback.open(os.Gpu.open()?, path, 320, 240, 60)?
+            for want in [59i64, 60] {
+                os.Playback.seek(p, want)
+                let until = os.Clock.now() + 100_000_000
+                while os.Clock.now() < until { if os.Playback.update(p) && preview(p.linux).at == want { break } }
+                assert os.Playback.frame(p) == want
+                assert (read_image(p.texture)[0] > 128) == (want == 60)
+                let pid = preview(p.linux).frames.pid
+                os.Playback.seek(p, want)
+                assert !os.Playback.update(p)
+                assert preview(p.linux).frames.pid == pid
+            }
+            os.Playback.close(p)
+        }
+    }
+}
+
+@tag("linux")
 test "an MP4 export paints the frozen marks even after the caller clears them" {
     provide { std.sys.Host, std.Unsafe } {
         provide { Backend } {

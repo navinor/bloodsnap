@@ -814,44 +814,67 @@ def screenshots(place=SCREEN):
     check("the portal's files are gone and other ones are not", left_over == ["Screenshot-9.png", "Screenshot.png"], left_over)
 
 
-def scaled():
+def scaled(wanted, works):
     allow("yes")
     start_quietly()
     move(5, 795)
     before = shot("before")
     again("--screenshot")
-    check("the overlay covers the screen", wait_until(lambda: overlay((2560, 1600, 0, 0))), windows())
-    time.sleep(0.5)
-    drag(200, 200, 499, 399)
-    keys("ctrl+c", 1)
-    copy = pasted("copy")
-    check("something was copied", size(copy))
-    same = size(copy) and [scale for scale in (1, 2) if difference(crop(before, 200 * scale, 200 * scale, *map(int, size(copy).split("x"))), copy) == 0]
-    check("the copy has the exact pixels", same, size(copy))
-    check("GNOME asks for the screen", record_region(400, 200, 999, 599))
-    time.sleep(1.5)
-    shot("asked")
-    click(1850, 378)
-    time.sleep(5)
-    shot("recording")
-    again("--copy")
-    check("a recording stops", wait_until(lambda: overlay((2560, 1600, 0, 0))) and videos(), windows())
-    stream, length = about(videos()[0])
-    far = likeness(videos()[0], ["-ss", "0"], crop(before, 400, 200, 600, 400, "part"), "first")
-    check("and shows the region", (stream["width"], stream["height"]) == (600, 400) and far < 0.02, f"{stream} {far:.4f}")
-    while windows():
-        keys("Escape")
-    move(5, 795)
-    allow_commands()
-
-    def answer(p):
-        check("GNOME asks for bsnap too", wait_until(asks_for_screen))
+    if works:
+        check("the overlay covers the screen", wait_until(lambda: overlay((2560, 1600, 0, 0))), windows())
+        time.sleep(0.5)
+        drag(200, 200, 499, 399)
+        keys("ctrl+c", 1)
+        copy = pasted("copy")
+        check("something was copied", size(copy))
+        same = size(copy) and [scale for scale in (1, 2) if difference(crop(before, 200 * scale, 200 * scale, *map(int, size(copy).split("x"))), copy) == 0]
+        check("the copy has the exact pixels", same, size(copy))
+        check("GNOME asks for the screen", record_region(400, 200, 999, 599))
         time.sleep(1.5)
+        shot("asked")
         click(1850, 378)
+        time.sleep(5)
+        shot("recording")
+        again("--copy")
+        check("a recording stops", wait_until(lambda: overlay((2560, 1600, 0, 0))) and videos(), windows())
+        stream, length = about(videos()[0])
+        far = likeness(videos()[0], ["-ss", "0"], crop(before, 400, 200, 600, 400, "part"), "first")
+        check("and shows the region", (stream["width"], stream["height"]) == (600, 400) and far < 0.02, f"{stream} {far:.4f}")
+        while windows():
+            keys("Escape")
+        move(5, 795)
+        allow_commands()
 
-    made = film("--seconds", 1, "--region", "400,200,600,400", "-o", FILM, during=answer)
-    far = likeness(FILM, ["-ss", "0"], crop(before, 400, 200, 600, 400, "part"), "bsnap") if FILM.exists() else 1
-    check("bsnap record shows the region too", made[0] == 0 and far < 0.02, f"{made} {far:.4f}")
+        def answer(p):
+            check("GNOME asks for bsnap too", wait_until(asks_for_screen))
+            time.sleep(1.5)
+            click(1850, 378)
+
+        made = film("--seconds", 1, "--region", "400,200,600,400", "-o", FILM, during=answer)
+        far = likeness(FILM, ["-ss", "0"], crop(before, 400, 200, 600, 400, "part"), "bsnap") if FILM.exists() else 1
+        check("bsnap record shows the region too", made[0] == 0 and far < 0.02, f"{made} {far:.4f}")
+    else:
+        wait_until(message)
+        time.sleep(0.5)
+        shot("message")
+        reason = message()
+        check("it says why it doesn't take a wrong picture", reason, windows())
+        keys("Return")
+        check("Return closes it", not windows(), windows())
+        again("--record")
+        check("nor a wrong recording", wait_until(message) and message() == reason and not asks_for_screen(), windows())
+        keys("Return")
+        allow_commands()
+
+        def answer(p):
+            check("GNOME asks for bsnap", wait_until(asks_for_screen))
+            time.sleep(1.5)
+            shot("asked")
+            x, y, w = shell("(r => [r.x, r.y, r.width])(global.get_window_actors().find(a => a.meta_window.get_title() === 'Share Screen').meta_window.get_frame_rect())")
+            click((x + w - 44) * wanted, (y + 23) * wanted)
+
+        nothing_left(film("--seconds", 1, "-o", FILM, during=answer), "scales a screen in fractions")
+        nothing_left(film("--seconds", 1, "-o", FILM, during=asks_nothing), "scales a screen in fractions")
 
 
 def takes_pictures(quick, full, first=""):
@@ -1187,15 +1210,15 @@ ALL = {
     "film_made": film_made, "film_ended": film_ended, "film_beside": film_beside,
     "region": region, "cancelled": cancelled, "full": full, "again_quietly": again_quietly, "paused": paused, "edge": edge, "other_screen": other_screen, "pace": pace, "missing": missing, "cut": cut, "blank": blank, "hint": hint, "sound": sound,
     "command_line": command_line,
-    "question": question, "denied": denied, "gone_left": lambda: gone(0), "follows": follows, "cold": cold, "refused": refused, "screenshots": screenshots, "two": lambda: screenshots((1600, 900, 1280, 0)),
-    "double": scaled, "custom": custom, "portal": portal, "portal_refused": portal_refused,
+    "question": question, "question_alone": question, "denied": denied, "gone_left": lambda: gone(0), "follows": follows, "cold": cold, "refused": refused, "screenshots": screenshots, "two": lambda: screenshots((1600, 900, 1280, 0)),
+    "double": lambda: scaled(2.0, True), "fraction": lambda: scaled(1.25, False), "custom": custom, "portal": portal, "portal_refused": portal_refused,
 }
 
 
 def main():
-    arrange(2.0 if PART == "double" else 1.0)
+    arrange({"double": 2.0, "fraction": 1.25}.get(PART, 1.0))
     connect_input()
-    if PART != "double":
+    if PART not in ("double", "fraction") and not PART.endswith("alone"):
         native_window()
     try:
         ALL[PART]()

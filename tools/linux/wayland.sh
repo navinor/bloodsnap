@@ -11,7 +11,7 @@ if [ "$(id -u)" = 0 ]; then
 fi
 case $part in
     two | gone_left | follows | other_screen | command_line | film_*) monitors=(1280x800 1600x900) ;;
-    double) monitors=(2560x1600) ;;
+    double | fraction) monitors=(2560x1600) ;;
     *) monitors=(1280x800) ;;
 esac
 export XDG_RUNTIME_DIR=/tmp/run-me XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=ubuntu:GNOME LANG=C.UTF-8 NO_AT_BRIDGE=1 LIBGL_ALWAYS_SOFTWARE=1

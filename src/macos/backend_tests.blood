@@ -230,13 +230,13 @@ test "a video with frames left out keeps its frame rate, its length, every frame
             let path = "${dir.path()}/clip.mp4"
             let cut = "${dir.path()}/cut.mp4"
             let shot = geo.Rect { x: 0, y: 0, w: 320, h: 240 }
-            let cases: Vec<(i64, Vec<i64>, bool)> = [
-                (30, [0, 2, 4, 6, 8, 10], false),
-                (120, [0, 1, 2, 120, 121, 239], true),
+            let cases: Vec<(settings.Codec, i64, Vec<i64>, bool)> = [
+                (.H264, 30, [0, 2, 4, 6, 8, 10], false),
+                (.Hevc, 120, [0, 1, 2, 120, 121, 239], true),
             ]
-            for (fps, written, with_cut) in cases {
+            for (codec, fps, written, with_cut) in cases {
                 for file in [path.clone(), cut.clone()] { let _ = try std.sys.Fs.remove(file) }
-                let w = os.Video.create(g, path, 320, 240, settings.Values { fps, codec: .H264 })?
+                let w = os.Video.create(g, path, 320, 240, settings.Values { fps, codec })?
                 for i in 0..written.len() {
                     let picture = painted(g, 320, 240, SHADES[i % 3])?
                     os.Video.write_frame(w, g, picture, written[i])?
@@ -247,7 +247,7 @@ test "a video with frames left out keeps its frame rate, its length, every frame
                 let start = written[written.len() - 1] - 1
                 let checks: Vec<(str, i64)> = [(path.clone(), 0i64)]
                 if with_cut {
-                    let j = clip.begin_export_configured(g, path, cut, clip.Range { start, end: count, count }, shot, settings.Values { codec: .H264 }, [])?
+                    let j = clip.begin_export_configured(g, path, cut, clip.Range { start, end: count, count }, shot, settings.Values { codec }, [])?
                     while !j.step(g, 1.0)? {}
                     checks.push((cut.clone(), start))
                 }

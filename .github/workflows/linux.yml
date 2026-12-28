@@ -101,7 +101,7 @@ jobs:
 
       - name: Test
         env:
-          BLOOD_TEST_VM: "1"
+          BLOOD_TEST_VM: ${{ github.event_name == 'pull_request' && '1' || '' }}
         run: blood test --skip-tag gpu --skip-tag windows --skip-tag macos --skip-tag perf
 
       - name: Package
@@ -132,7 +132,7 @@ jobs:
           retention-days: 7
 
   # Installs the package on a clean system; runs full X11 desktop checks on ubuntu-24.04,
-  # visual capture checks under picom, and ABI/startup verification on older/other distros.
+  # visual capture checks under picom, recording/trim on older/Fedora ffmpeg, and ABI checks on debian-12.
   use:
     needs: build
     strategy:
@@ -140,9 +140,9 @@ jobs:
       matrix:
         include:
           - { name: ubuntu-24.04, image: 'ubuntu:24.04', pkg_dir: '/var/cache/apt/archives' }
-          - { name: ubuntu-22.04, image: 'ubuntu:22.04', abi_only: '1', pkg_dir: '/var/cache/apt/archives' }
+          - { name: ubuntu-22.04, image: 'ubuntu:22.04', parts: 'record trim', pkg_dir: '/var/cache/apt/archives' }
           - { name: debian-12, image: 'debian:12', abi_only: '1', pkg_dir: '/var/cache/apt/archives' }
-          - { name: fedora-42, image: 'fedora:42', abi_only: '1', pkg_dir: '/var/cache/libdnf5' }
+          - { name: fedora-42, image: 'fedora:42', parts: 'record trim', pkg_dir: '/var/cache/libdnf5' }
           - { name: composited, image: 'ubuntu:24.04', composited: '1', parts: 'quick editor window trim gif', pkg_dir: '/var/cache/apt/archives' }
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -205,8 +205,8 @@ jobs:
           - { distro: gnome-46, shard: 1, image: 'ubuntu:24.04', parts: 'screenshots film_made region paused edge question' }
           - { distro: gnome-46, shard: 2, image: 'ubuntu:24.04', parts: 'command_line film_ended other_screen full pace denied' }
           - { distro: gnome-46, shard: 3, image: 'ubuntu:24.04', parts: 'double gone_left follows cancelled again_quietly refused custom' }
-          - { distro: gnome-48, shard: 1, image: 'debian:13', parts: 'screenshots film_beside other_screen gone_left cut portal' }
-          - { distro: gnome-48, shard: 2, image: 'debian:13', parts: 'command_line film_ended two sound hint portal_refused' }
+          - { distro: gnome-48, shard: 1, image: 'debian:13', parts: 'screenshots film_beside other_screen gone_left cut portal fraction' }
+          - { distro: gnome-48, shard: 2, image: 'debian:13', parts: 'command_line film_ended two sound hint portal_refused question_alone' }
           - { distro: gnome-48, shard: 3, image: 'debian:13', parts: 'film_made double follows cancelled blank cold missing' }
     runs-on: ubuntu-24.04
     timeout-minutes: 15
