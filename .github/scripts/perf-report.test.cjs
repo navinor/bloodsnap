@@ -99,7 +99,7 @@ test("validateReport rejects missing required metrics and unsafe labels", () => 
   assert.throws(() => reporter.validateReport(injected, "windows"), /label is invalid/);
 });
 
-test("evaluateMetric returns ✅ / 〜 / ❌ icons", () => {
+test("evaluateMetric returns ✅ / 〜 / ⚠️ / ❌ icons", () => {
   const sizeBase = { group: "sizes", observed: 650000, ceiling: 800000, kind: "deterministic", unit: "bytes" };
   assert.equal(reporter.evaluateMetric({ ...sizeBase, observed: 655000 }, sizeBase).icon, "〜");
   assert.equal(reporter.evaluateMetric({ ...sizeBase, observed: 740000 }, sizeBase).icon, "〜");
@@ -111,8 +111,20 @@ test("evaluateMetric returns ✅ / 〜 / ❌ icons", () => {
 
   const timedBase = { group: "runtime", observed: 40, ceiling: 500, kind: "timed", unit: "ms" };
   assert.equal(reporter.evaluateMetric({ ...timedBase, observed: 44 }, timedBase).icon, "〜");
-  assert.equal(reporter.evaluateMetric({ ...timedBase, observed: 60 }, timedBase).icon, "❌");
-  assert.equal(reporter.evaluateMetric({ ...timedBase, observed: 28 }, timedBase).icon, "✅");
+  assert.equal(reporter.evaluateMetric({ ...timedBase, observed: 60 }, timedBase).icon, "〜");
+  assert.equal(reporter.evaluateMetric({ ...timedBase, observed: 80 }, timedBase).icon, "⚠️");
+  assert.equal(reporter.evaluateMetric({ ...timedBase, observed: 20 }, timedBase).icon, "⚠️");
+  assert.equal(reporter.evaluateMetric({ ...timedBase, observed: 28 }, timedBase).icon, "〜");
+  assert.equal(reporter.evaluateMetric({ ...timedBase, observed: 501 }, timedBase).reason, "over budget");
+
+  const idleRamBase = { group: "runtime", observed: 152, ceiling: 2048, kind: "timed", unit: "kb" };
+  assert.equal(reporter.evaluateMetric({ ...idleRamBase, observed: 332 }, idleRamBase).icon, "〜");
+  assert.equal(reporter.evaluateMetric({ ...idleRamBase, observed: 2049 }, idleRamBase).reason, "over budget");
+
+  const peakRamBase = { group: "runtime", observed: 50000, ceiling: 262144, kind: "timed", unit: "kb" };
+  assert.equal(reporter.evaluateMetric({ ...peakRamBase, observed: 54000 }, peakRamBase).icon, "〜");
+  assert.equal(reporter.evaluateMetric({ ...peakRamBase, observed: 55500 }, peakRamBase).icon, "❌");
+  assert.equal(reporter.evaluateMetric({ ...peakRamBase, observed: 44500 }, peakRamBase).icon, "✅");
 });
 
 test("CPU metrics show percent, points and a one point noise floor", () => {
@@ -121,8 +133,57 @@ test("CPU metrics show percent, points and a one point noise floor", () => {
   assert.equal(reporter.formatDelta(12, 8, "pct10"), "+0.4 pts (+50.0%)");
   assert.equal(reporter.formatDelta(12, 0, "pct10"), "+1.2 pts");
   assert.equal(reporter.evaluateMetric({ ...idle, observed: 9 }, idle).icon, "〜");
-  assert.equal(reporter.evaluateMetric({ ...idle, observed: 10 }, idle).icon, "❌");
+  assert.equal(reporter.evaluateMetric({ ...idle, observed: 10 }, idle).icon, "⚠️");
   assert.equal(reporter.evaluateMetric({ ...idle, observed: 21 }, idle).reason, "over budget");
+});
+
+test("timing-only 2x moves stay advisory, promote out of details, and keep a 〜 headline", () => {
+  const body = reporter.renderReport({
+    prSha: "abcdef1234567890",
+    suites: {
+      macos: {
+        pr: sampleMacosReport({ "macos-warm-capture-us": 30000, "macos-bsnap-shot-region-ms": 250 }),
+        baseline: sampleMacosReport(),
+        baselineSha: "aaaaaaa1111111",
+        matchesBase: true,
+      },
+    },
+  });
+  const top = body.slice(0, body.indexOf("<details>"));
+  assert.match(top, /### 〜 Performance Report/);
+  assert.match(top, /no regressions · ⚠️ 2 timings moved 2x, rerun to confirm · no data yet: Windows, Linux/);
+  assert.match(top, /\| macOS warm capture \| 14\.20 ms \| 30\.00 ms \| \+15\.80 ms \(\+111\.3%\) \| ⚠️ \|/);
+  assert.match(top, /\| \*\*Other timings \(advisory\)\*\* \|/);
+  assert.match(top, /\| macOS bsnap region \| 120 ms \| 250 ms \| \+130 ms \(\+108\.3%\) \| ⚠️ \|/);
+});
+
+test("findBaselineRun prefers a failed exact-SHA run with an artifact and falls back when missing", async () => {
+  const makeGithub = (withArtifact) => ({
+    rest: {
+      actions: {
+        listRepoWorkflows: async () => ({ data: { workflows: [{ id: 9, name: "macOS" }] } }),
+        listWorkflowRuns: async () => ({
+          data: {
+            workflow_runs: [
+              { id: 200, head_sha: "newer000", conclusion: "success" },
+              { id: 100, head_sha: "exact111", conclusion: "failure" },
+            ],
+          },
+        }),
+        listWorkflowRunArtifacts: async ({ run_id }) => ({
+          data: { artifacts: withArtifact.includes(run_id) ? [{ name: "perf-macos", expired: false }] : [] },
+        }),
+      },
+    },
+  });
+  assert.deepEqual(
+    await reporter.findBaselineRun(makeGithub([100, 200]), "o", "r", "macOS", "master", "exact111", "perf-macos"),
+    { runId: 100, sha: "exact111", matchesBase: true }
+  );
+  assert.deepEqual(
+    await reporter.findBaselineRun(makeGithub([200]), "o", "r", "macOS", "master", "exact111", "perf-macos"),
+    { runId: 200, sha: "newer000", matchesBase: false }
+  );
 });
 
 test("a baseline from before a metric existed is accepted and shows a dash", () => {
@@ -170,7 +231,7 @@ test("renderReport groups metrics across Windows, Linux, and macOS and promotes 
   const linIdx = top.indexOf("Linux warm capture");
   const macIdx = top.indexOf("macOS warm capture");
   assert.ok(winIdx > 0 && linIdx > winIdx && macIdx > linIdx);
-  assert.match(top, /\| Windows warm capture \| 5\.99 ms \| 4\.00 ms \| -1\.99 ms \(-33\.2%\) \| ✅ \|/);
+  assert.match(top, /\| Windows warm capture \| 5\.99 ms \| 4\.00 ms \| -1\.99 ms \(-33\.2%\) \| 〜 \|/);
   assert.match(top, /\| Trim backdrop draws \| 1 \| 2 \| \+1 \(\+100\.0%\) \| ❌ over budget \|/);
   assert.match(top, /Linux 4K edit frame \(p95 spike\)/);
   assert.match(top, /Edit pointer repaints/);

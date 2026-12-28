@@ -47,6 +47,9 @@ jobs:
             echo "$?" > "$RUNNER_TEMP/apt-status"
           ) > "$RUNNER_TEMP/apt.log" 2>&1 < /dev/null &
 
+      - name: Test perf report script
+        run: node --test .github/scripts/perf-report.test.cjs
+
       - name: Read versions
         id: versions
         run: |

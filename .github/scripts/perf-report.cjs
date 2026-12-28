@@ -11,6 +11,7 @@ const PLATFORMS = ["windows", "linux", "macos"];
 const ICON = {
   improved: "✅",
   same: "〜",
+  timing: "⚠️",
   regression: "❌",
 };
 
@@ -354,12 +355,20 @@ function evaluateMetric(prMetric, baseMetric) {
     return { level: "same", icon: ICON.same, reason: "" };
   }
 
-  const minNoise = unit === "ms" ? 5 : unit === "us" ? 500 : unit === "kb" ? 128 : unit === "pct10" ? 10 : 0;
-  if (diff >= minNoise && ratio > 0.2) {
-    return { level: "regression", icon: ICON.regression, reason: "" };
+  if (unit === "kb") {
+    if (diff >= 1024 && ratio > 0.1) {
+      return { level: "regression", icon: ICON.regression, reason: "" };
+    }
+    if (diff <= -1024 && ratio < -0.1) {
+      return { level: "improved", icon: ICON.improved, reason: "" };
+    }
+    return { level: "same", icon: ICON.same, reason: "" };
   }
-  if (diff <= -minNoise && ratio < -0.15) {
-    return { level: "improved", icon: ICON.improved, reason: "" };
+
+  const base = baseMetric.observed;
+  const minNoise = unit === "ms" ? 5 : unit === "us" ? 500 : 10;
+  if (Math.abs(diff) >= minNoise && (observed >= 2 * base || observed * 2 <= base)) {
+    return { level: "timing", icon: ICON.timing, reason: "" };
   }
   return { level: "same", icon: ICON.same, reason: "" };
 }
@@ -430,11 +439,14 @@ function renderReport({ prSha, suites }) {
 
   const keyIds = new Set(KEY_SECTIONS.flatMap((s) => s.ids));
   const promotedRegressions = [];
+  const promotedTimings = [];
   const otherRows = [];
   for (const [id, row] of byId.entries()) {
     if (keyIds.has(id)) continue;
     if (row.status.level === "regression") {
       promotedRegressions.push(row);
+    } else if (row.status.level === "timing") {
+      promotedTimings.push(row);
     } else {
       otherRows.push(row);
     }
@@ -442,19 +454,25 @@ function renderReport({ prSha, suites }) {
 
   let regCount = 0;
   let impCount = 0;
+  let timingCount = 0;
   for (const row of byId.values()) {
     if (row.status.level === "regression") regCount++;
     else if (row.status.level === "improved") impCount++;
+    else if (row.status.level === "timing") timingCount++;
   }
 
   const headIcon = regCount > 0 ? ICON.regression : impCount > 0 ? ICON.improved : ICON.same;
   const counts = [];
   if (impCount > 0) counts.push(`${ICON.improved} ${impCount} improved`);
   if (regCount > 0) counts.push(`${ICON.regression} ${regCount} regression${regCount === 1 ? "" : "s"}`);
-  const summaryBits = counts.length > 0 ? counts.join(" · ") : `${ICON.same} no regressions`;
+  const summaryParts = [counts.length > 0 ? counts.join(" · ") : `${ICON.same} no regressions`];
+  if (timingCount > 0) {
+    summaryParts.push(`${ICON.timing} ${timingCount} timing${timingCount === 1 ? "" : "s"} moved 2x, rerun to confirm`);
+  }
+  const summaryBits = summaryParts.join(" · ");
 
   const missing = PLATFORMS.filter((p) => !coverage[p]).map((p) => SUITES[p].title);
-  const missingNote = missing.length > 0 ? ` · pending: ${missing.join(", ")}` : "";
+  const missingNote = missing.length > 0 ? ` · no data yet: ${missing.join(", ")}` : "";
 
   const lines = [
     COMMENT_MARKER,
@@ -489,6 +507,16 @@ function renderReport({ prSha, suites }) {
     }
   }
 
+  if (promotedTimings.length > 0) {
+    lines.push("| **Other timings (advisory)** | | | | |");
+    for (const { metric: m, baseObserved, status } of promotedTimings) {
+      const name = SHORT_LABELS[m.id] || m.label;
+      lines.push(
+        `| ${name} | ${formatValue(baseObserved, m.unit)} | ${formatValue(m.observed, m.unit)} | ${formatDelta(m.observed, baseObserved, m.unit)} | ${formatStatusCell(status)} |`
+      );
+    }
+  }
+
   if (otherRows.length > 0) {
     lines.push("");
     lines.push("<details>");
@@ -508,7 +536,7 @@ function renderReport({ prSha, suites }) {
   }
 
   lines.push("");
-  lines.push(`_${ICON.improved} improved · ${ICON.same} around the same · ${ICON.regression} regression or over budget_`);
+  lines.push(`_${ICON.improved} improved · ${ICON.same} around the same · ${ICON.timing} timing/CPU moved 2x (advisory, does not affect headline) · ${ICON.regression} regression or over budget_`);
   lines.push("");
   lines.push("_CPU is a share of one core. Windows CI can't encode video, so recording is measured on Linux and macOS only._");
   lines.push("");
@@ -573,7 +601,7 @@ async function findBaselineRun(github, owner, repo, workflowName, defaultBranch,
     status: "completed",
     per_page: 25,
   });
-  const candidates = data.workflow_runs.filter((r) => r.conclusion === "success");
+  const candidates = data.workflow_runs;
   const exact = candidates.find((r) => r.head_sha === baseSha);
   if (exact && (await runHasArtifact(github, owner, repo, exact.id, artifactName))) {
     return { runId: exact.id, sha: exact.head_sha, matchesBase: true };
@@ -729,6 +757,7 @@ module.exports = {
   SUITES,
   coverageMarker,
   evaluateMetric,
+  findBaselineRun,
   formatDelta,
   formatValue,
   parseCoverage,
