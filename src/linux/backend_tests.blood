@@ -277,7 +277,7 @@ test "odd crop origins preserve the full decoder's BGR pixels" {
             let full = os.Video.open(g, path)?
             defer os.Video.close(full)
             let shot = geo.Rect { x: 11, y: 13, w: 64, h: 32 }
-            let crop = os.Video.crop(os.Video.open(g, path)?, shot)
+            let crop = os.Video.narrow(os.Video.open(g, path)?, shot, shot.w, shot.h, 1)
             defer os.Video.close(crop)
             for _ in 0..3 {
                 let .Some(a) = os.Video.next_frame(full)? else { fail os.Failed { what: "full frame", code: 0 } }

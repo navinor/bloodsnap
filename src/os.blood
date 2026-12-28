@@ -23,7 +23,7 @@ pub struct Session { win: capture.Session = capture.Session {}, x11: bool = fals
 pub struct Writer { win: video.Writer = video.Writer {}, linux: u64 = 0, macos: macos.Writer = macos.Writer {}, fps: i64 }
 
 @derive(Copy)
-pub struct Reader { win: video.Reader = video.Reader {}, linux: u64 = 0, linux_crop: Option<geo.Rect> = .None, macos: macos.Reader = macos.Reader {}, w: i32, h: i32, length: i64, fps: i64 }
+pub struct Reader { win: video.Reader = video.Reader {}, linux: u64 = 0, linux_part: linux.Part = linux.Part {}, macos: macos.Reader = macos.Reader {}, w: i32, h: i32, length: i64, fps: i64 }
 
 @derive(Copy)
 pub struct Player { win: player.Player = player.Player {}, linux: u64 = 0, macos: macos.Player = macos.Player {}, texture: u64, w: i32, h: i32 }
@@ -188,7 +188,13 @@ pub service Video {
     fn finish(w: Writer) fails { Failed }
     fn abandon(w: Writer)
     fn open(g: Device, path: str) -> Reader fails { Failed }
-    fn crop(r: Reader, area: geo.Rect) -> Reader { r }
+    /// A reader that may give only `area` in the size `w` x `h`, and only one of `every` frames, where that saves work.
+    fn narrow(r: Reader, area: geo.Rect, w: i32, h: i32, every: i64) -> Reader { r }
+    /// Starts to write a part of a video to a new file without drawing on it, where the system can do that by itself.
+    fn cut(r: Reader, to: str, area: geo.Rect, first: i64, count: i64, prefs: settings.Values) -> Option<u64> fails { Failed } { .None }
+    /// The frames written so far, or None once the file is finished.
+    fn cut_step(c: u64) -> Option<i64> fails { Failed } { .None }
+    fn abandon_cut(c: u64) { }
     fn seek(r: Reader, time: i64) fails { Failed }
     fn next_frame(r: Reader) -> Option<video.Frame> fails { Failed }
     fn next_sound(r: Reader) -> Option<video.Sound> fails { Failed }

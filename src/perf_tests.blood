@@ -379,7 +379,7 @@ test "perf: linux paint counters and timings" {
 
             let crop_shot = geo.Rect { x: 11, y: 13, w: 640, h: 360 }
             let source_reader = os.Reader { linux: 1, w: 1920, h: 1080, fps: 60, length: 0 }
-            let cropped = if clip.can_crop(1920, 1080, crop_shot, []) { os.Video.crop(source_reader, crop_shot) } else { source_reader }
+            let cropped = if clip.can_crop(1920, 1080, crop_shot, []) { os.Video.narrow(source_reader, crop_shot, crop_shot.w, crop_shot.h, 1) } else { source_reader }
             let decode_bytes = cropped.w.to_i64() * cropped.h.to_i64() * 4
             emit_perf("mp4-crop-decode-bytes", decode_bytes)
             assert decode_bytes == 921_600

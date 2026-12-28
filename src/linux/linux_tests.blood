@@ -170,3 +170,10 @@ test "a frame is read at its rows, also when a graphics card pads them, and neve
         for stride in [0i32, -5632, 5460, 5630] { assert rows_in(made_buffer(0, full, stride, 0, full, 1), 1366, 768).is_none() }
     }
 }
+
+test "a cut keeps the colors at an odd corner, and reads its progress" {
+    assert cut_filters(geo.Rect { x: 100, y: 40, w: 200, h: 150 }, 60) == "crop=200:150:100:40,setpts=N/60/TB,"
+    assert cut_filters(geo.Rect { x: 100, y: 41, w: 200, h: 150 }, 30) == "format=yuv444p,crop=200:150:100:41,setpts=N/30/TB,"
+    assert frames_done("frame=12\nfps=0.0\nprogress=continue\nframe=  34\nfps=60\n") == 34
+    assert frames_done("out_time=N/A\nfra") == 0
+}

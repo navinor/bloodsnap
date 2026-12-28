@@ -19,7 +19,7 @@ pub struct Clip {
     gif_bytes: Vec<u8> = []
 }
 
-pub struct Job { reader: os.Reader, writer: os.Writer, area: geo.Rect, list: Vec<marks.Mark>, range: Range, fps: i64 = video.FPS, frame: u64, picture: u64, done: i64 = 0, sound: i64 = 0, sound_over: bool = false }
+pub struct Job { cut: u64 = 0, reader: os.Reader, writer: os.Writer, area: geo.Rect, list: Vec<marks.Mark>, range: Range, fps: i64 = video.FPS, frame: u64, picture: u64, done: i64 = 0, sound: i64 = 0, sound_over: bool = false }
 
 pub bundle Clipping = { os.Gpu, os.Draw, os.Video, os.Playback }
 
@@ -80,8 +80,10 @@ pub fn open_recorded(g: os.Device, path: str, w: i32, h: i32, count: i64, fps: i
 
 pub fn Clip.close(mut c: Clip) needs { Clipping } {
     if c.job is .Some(j) {
-        os.Video.abandon(j.writer)
-        j.close()
+        if j.cut != 0 { os.Video.abandon_cut(j.cut) } else {
+            os.Video.abandon(j.writer)
+            j.close()
+        }
     }
     if c.gif_job.take() is .Some(j) { j.close() }
     os.Playback.close(c.player)
@@ -117,11 +119,16 @@ pub fn can_crop(w: i32, h: i32, shot: geo.Rect, list: Vec<marks.Mark>) -> bool {
 
 pub fn begin_export_configured(g: os.Device, from: str, to: str, range: Range, shot: geo.Rect, prefs: settings.Values, list: Vec<marks.Mark>) -> Job needs { Clipping } fails { os.Failed } {
     let source = os.Video.open(g, from)?
-    let reader = if can_crop(source.w, source.h, shot, list) { os.Video.crop(source, shot) } else { source }
+    let reader = if can_crop(source.w, source.h, shot, list) { os.Video.narrow(source, shot, shot.w, shot.h, 1) } else { source }
     errdefer os.Video.close(reader)
     let fps = std.num.max(reader.fps, 1)
-    os.Video.seek(reader, video.frame_time_at(range.start, fps))?
     let export_prefs = settings.Values { fps, hdr: false, ..prefs.clone() }
+    let full = geo.Rect { x: 0, y: 0, w: source.w, h: source.h }
+    if list.is_empty() && geo.intersect(full, shot) == shot && (try os.Video.cut(source, to, shot, range.start, range.end - range.start, export_prefs)) is .Ok(.Some(cut)) {
+        os.Video.close(reader)
+        return Job { cut, reader, writer: os.Writer { fps }, area: shot, list: [], range, fps, frame: 0, picture: 0 }
+    }
+    os.Video.seek(reader, video.frame_time_at(range.start, fps))?
     let writer = os.Video.create(g, to, shot.w, shot.h, export_prefs)?
     errdefer os.Video.abandon(writer)
     let frame = os.Gpu.texture(g, reader.w, reader.h)?
@@ -138,6 +145,11 @@ priv fn Job.close(j: Job) needs { Clipping } {
 }
 
 pub fn Job.step(mut j: Job, g: os.Device, unit: f32) -> bool needs { Clipping } fails { os.Failed } {
+    if j.cut != 0 {
+        let .Some(n) = os.Video.cut_step(j.cut)? else { return true }
+        j.done = n
+        return false
+    }
     let next = os.Video.next_frame(j.reader)?
     let n = if next is .Some(f) { (f.time * j.fps + 5_000_000) / 10_000_000 } else { j.range.end }
     if n >= j.range.end {
@@ -254,21 +266,24 @@ pub struct GifJob {
 pub fn begin_gif(g: os.Device, path: str, range: Range, fps: i64, crop: geo.Rect, list: Vec<marks.Mark>, unit: f32, prefs: settings.Values) -> GifJob needs { Clipping } fails { os.Failed } {
     let rate = std.num.max(fps, 1)
     let size = gif.size_for(crop.w, crop.h, prefs.gif_max_dim)
-    let reader = os.Video.open(g, path)?
+    let target_fps = std.num.clamp(prefs.gif_fps, 1, rate)
+    let source = os.Video.open(g, path)?
+    let every = if rate % target_fps == 0 { rate / target_fps } else { 1 }
+    let reader = if list.is_empty() { os.Video.narrow(source, crop, size.w, size.h, every) } else { source }
     errdefer os.Video.close(reader)
+    let area = if reader.w != source.w || reader.h != source.h { geo.Rect { x: 0, y: 0, w: size.w, h: size.h } } else { crop }
     let texture = os.Gpu.texture(g, reader.w, reader.h)?
     errdefer os.Gpu.release(texture)
     let picture = os.Gpu.picture(g, texture)?
     errdefer os.Gpu.release(picture)
     let rendered = os.Gpu.texture(g, size.w, size.h)?
     errdefer os.Gpu.release(rendered)
-    let target_fps = std.num.clamp(prefs.gif_fps, 1, rate)
     let start_time = video.frame_time_at(range.start, rate)
     let end_time = video.frame_time_at(range.end, rate)
     let span = std.num.max(range.end - range.start, 1)
     let samples = std.num.min(span, 8)
     GifJob {
-        reader, texture, picture, rendered, crop, size, list: list.clone(), unit, range, fps: rate, target_fps,
+        reader, texture, picture, rendered, crop: area, size, list: list.clone(), unit, range, fps: rate, target_fps,
         hist: gif.new_histogram(), span, samples, start_time, end_time,
         pacing: new_gif_pacing(start_time, rate, target_fps),
     }
