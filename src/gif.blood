@@ -80,6 +80,7 @@ pub fn build_palette(hist: Vec<u32>) -> Vec<u8> {
         return out
     }
     let boxes: Vec<ColorBox> = [measure_box(buckets, 0, buckets.len())]
+    let scratch = buckets.clone()
     while boxes.len() < MAX_COLORS {
         let best_idx: Option<u64> = .None
         let best_score: u64 = 0
@@ -91,10 +92,7 @@ pub fn build_palette(hist: Vec<u32>) -> Vec<u8> {
         }
         let .Some(idx) = best_idx else { break }
         let b = boxes[idx]
-        let part = buckets.slice(b.start, b.end)
-        let axis = b.axis
-        part.sort_by { x, y => compare_axis(x, y, axis) }
-        for i in 0..part.len() { buckets[b.start + i] = part[i] }
+        sort_box(mut buckets, mut scratch, b.start, b.end, b.axis)
         let total: u64 = 0
         for i in b.start..b.end { total += buckets[i].count }
         let half = total / 2
@@ -131,10 +129,30 @@ pub fn build_palette(hist: Vec<u32>) -> Vec<u8> {
     out
 }
 
-priv fn compare_axis(a: Bucket, b: Bucket, axis: u8) -> Ordering {
-    let va = if axis == 0 { a.r } else if axis == 1 { a.g } else { a.b }
-    let vb = if axis == 0 { b.r } else if axis == 1 { b.g } else { b.b }
-    if va < vb { .Less } else if va > vb { .Greater } else { .Equal }
+@overflow(wrap)
+priv fn sort_box(mut buckets: Vec<Bucket>, mut scratch: Vec<Bucket>, start: u64, end: u64, axis: u8) {
+    let counts: [u64; 32] = [0; 32]
+    for i in start..end {
+        let c = buckets[i]
+        let raw = if axis == 0 { c.r } else if axis == 1 { c.g } else { c.b }
+        let v = (raw & 31).to_u64()
+        counts[v] += 1
+    }
+    let offsets: [u64; 32] = [0; 32]
+    let pos: u64 = start
+    for k in 0u64..32u64 {
+        offsets[k] = pos
+        pos += counts[k]
+    }
+    for i in start..end {
+        let c = buckets[i]
+        let raw = if axis == 0 { c.r } else if axis == 1 { c.g } else { c.b }
+        let v = (raw & 31).to_u64()
+        let dst = offsets[v]
+        scratch[dst] = c
+        offsets[v] = dst + 1
+    }
+    for i in start..end { buckets[i] = scratch[i] }
 }
 
 priv fn measure_box(buckets: Vec<Bucket>, start: u64, end: u64) -> ColorBox {
@@ -193,6 +211,7 @@ pub fn Writer.frame_exact(mut e: Writer, source: Vec<u8>, delay: u16) {
     emit_indexed(mut e, move image, delay)
 }
 
+@inline(always)
 priv fn map_pixel(mut e: Writer, r: u8, g: u8, b: u8) -> u8 {
     let r5 = r.to_u64() >> 3
     let g5 = g.to_u64() >> 3
@@ -200,6 +219,11 @@ priv fn map_pixel(mut e: Writer, r: u8, g: u8, b: u8) -> u8 {
     let key = (r5 << 10) | (g5 << 5) | b5
     let cached = e.lut[key]
     if cached != TRANSPARENT { return cached }
+    find_nearest(mut e, key, r5, g5, b5)
+}
+
+@cold
+priv fn find_nearest(mut e: Writer, key: u64, r5: u64, g5: u64, b5: u64) -> u8 {
     let tr = (r5 * 255 / 31).to_i32()
     let tg = (g5 * 255 / 31).to_i32()
     let tb = (b5 * 255 / 31).to_i32()
@@ -346,6 +370,7 @@ priv fn blocks(mut out: Vec<u8>, compressed: Vec<u8>) {
     out.push(0)
 }
 
+@overflow(wrap)
 priv fn compress(image: Vec<u8>) -> Vec<u8> {
     let l = Lzw { keys: Vec.filled<u32>(8192, EMPTY), values: Vec.filled<u32>(8192, 0) }
     l.put(CLEAR)
@@ -356,7 +381,7 @@ priv fn compress(image: Vec<u8>) -> Vec<u8> {
         for i in 1..image.len() {
             let next = image[i].to_u32()
             let key = (prefix << 8) | next
-            let start = (key % 8191).to_u64()
+            let start = ((key * 2654435761) >> 19).to_u64()
             let found = false
             let empty_at: u64 = 8192
             for n in 0..8192 {
@@ -394,12 +419,15 @@ priv fn compress(image: Vec<u8>) -> Vec<u8> {
     l.finish()
 }
 
+@cold
 priv fn Lzw.reset(mut l: Lzw) {
     for key in mut l.keys { key = EMPTY }
     l.next = 258
     l.width = 9
 }
 
+@inline(always)
+@overflow(wrap)
 priv fn Lzw.put(mut l: Lzw, code: u32) {
     l.pending |= code << l.bits
     l.bits += l.width
@@ -457,6 +485,38 @@ test "adaptive palette preserves exact screen colors" {
     assert out[0] == 71 && out[1] == 73 && out[2] == 70 && out[3] == 56 && out[4] == 57 && out[5] == 97
     assert out[13] == pal[0] && out[14] == pal[1] && out[15] == pal[2]
     assert out[16] == pal[3] && out[17] == pal[4] && out[18] == pal[5]
+}
+
+test "median-cut palette and LZW handle many colors and dictionary resets" {
+    let hist = new_histogram()
+    let w: i32 = 96
+    let h: i32 = 96
+    let pixels = Vec.filled<u8>((w * h * 4).to_u64(), 255)
+    for y in 0..h.to_u64() {
+        for x in 0..w.to_u64() {
+            let at = (y * w.to_u64() + x) * 4
+            pixels[at] = ((x * 5 + y * 3) & 255).to_u8()
+            pixels[at + 1] = ((x * 7 + y * 11) & 255).to_u8()
+            pixels[at + 2] = (((x ^ y) * 13) & 255).to_u8()
+        }
+    }
+    sample(mut hist, pixels)
+    let pal = build_palette(hist)
+    assert pal.len() == 768
+    let nonzero: u64 = 0
+    for i in 0..MAX_COLORS {
+        if pal[i * 3] != 0 || pal[i * 3 + 1] != 0 || pal[i * 3 + 2] != 0 { nonzero += 1 }
+    }
+    assert nonzero >= 250
+    let e = start_with_palette(w, h, pal)
+    e.frame_exact(pixels, 7)
+    let out = e.finish()
+    assert out[0] == 71 && out[1] == 73 && out[2] == 70 && out[3] == 56 && out[4] == 57 && out[5] == 97
+    assert out[out.len() - 1] == 59
+    assert out.len() > 2000
+    let digest: u64 = 0
+    for byte in out { digest = (digest * 31 + byte.to_u64()) % 1000000007 }
+    assert digest == 202632254
 }
 
 test "size_for scales down to the configured max dimension or preserves original" {
