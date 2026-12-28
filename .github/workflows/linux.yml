@@ -21,6 +21,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: linux-${{ github.ref }}
@@ -30,6 +31,8 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    outputs:
+      doubled: ${{ steps.doubled.outputs.ids }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -114,6 +117,14 @@ jobs:
         if: github.ref_type != 'tag'
         run: xvfb-run -a -s "-screen 0 1920x1080x24" python3 tools/linux/perf.py
 
+      - name: Look for timings that doubled
+        id: doubled
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        uses: ./.github/actions/doubled-timings
+        with:
+          platform: linux
+
       - name: Save compiled code
         if: github.ref == 'refs/heads/master'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -133,6 +144,14 @@ jobs:
           name: bloodsnap-linux
           path: dist
           retention-days: 7
+
+  again:
+    needs: build
+    if: needs.build.outputs.doubled != ''
+    uses: ./.github/workflows/perf-again.yml
+    with:
+      platform: linux
+      ids: ${{ needs.build.outputs.doubled }}
 
   # Installs the package on a clean system; runs full X11 desktop checks on ubuntu-24.04,
   # visual capture checks under picom, recording/trim on older/Fedora ffmpeg, and ABI checks on debian-12.

@@ -45,7 +45,8 @@ jobs:
         if: steps.resolve.outputs.publish == 'true' && steps.resolve.outputs.win_pr_run_id != ''
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: perf-windows
+          pattern: '*perf-windows'
+          merge-multiple: true
           path: ${{ runner.temp }}/perf/win-pr
           github-token: ${{ secrets.GITHUB_TOKEN }}
           run-id: ${{ steps.resolve.outputs.win_pr_run_id }}
@@ -63,7 +64,8 @@ jobs:
         if: steps.resolve.outputs.publish == 'true' && steps.resolve.outputs.linux_pr_run_id != ''
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: perf-linux
+          pattern: '*perf-linux'
+          merge-multiple: true
           path: ${{ runner.temp }}/perf/linux-pr
           github-token: ${{ secrets.GITHUB_TOKEN }}
           run-id: ${{ steps.resolve.outputs.linux_pr_run_id }}
@@ -81,7 +83,8 @@ jobs:
         if: steps.resolve.outputs.publish == 'true' && steps.resolve.outputs.macos_pr_run_id != ''
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: perf-macos
+          pattern: '*perf-macos'
+          merge-multiple: true
           path: ${{ runner.temp }}/perf/macos-pr
           github-token: ${{ secrets.GITHUB_TOKEN }}
           run-id: ${{ steps.resolve.outputs.macos_pr_run_id }}

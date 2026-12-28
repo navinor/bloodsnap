@@ -15,6 +15,11 @@ DIST = ROOT / "dist"
 APP_BIN = DIST / "Bloodsnap.app" / "Contents" / "MacOS" / "bloodsnap"
 CLI_BIN = DIST / "Bloodsnap.app" / "Contents" / "MacOS" / "bsnap"
 OUT = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "perf-out" / "perf-macos.json"
+ONLY = set(os.environ.get("PERF_ONLY", "").split())
+
+
+def wants(*ids: str) -> bool:
+    return not ONLY or any(i in ONLY for i in ids)
 
 
 def find_zip() -> Path:
@@ -114,10 +119,9 @@ def main() -> None:
     if not APP_BIN.exists() or not CLI_BIN.exists():
         raise RuntimeError(f"Missing packaged app binaries under {DIST / 'Bloodsnap.app'}")
     zip_path = find_zip()
-    measured = run_blood_perf()
-
     required = ["edit-pointer-move-paints", "x11-paused-snapshots", "macos-warm-capture-us", "macos-edit-paint-us", "macos-edit-paint-p95-us", "macos-edit-ram-peak-kb"]
-    missing = [key for key in required if key not in measured]
+    measured = run_blood_perf() if wants(*required) else {}
+    missing = [key for key in required if wants(key) and key not in measured]
     if missing:
         raise RuntimeError(f"Missing PERF_METRIC values: {', '.join(missing)}")
 
@@ -129,12 +133,18 @@ def main() -> None:
 
     try:
         settings_file.write_text("agent_capture=on\n", encoding="utf-8")
-        idle_cpu_pct10, idle_ram_kb = measure_idle(APP_BIN)
+        idle_cpu_pct10 = idle_ram_kb = shot_full_ms = shot_peak_kb = shot_region_ms = None
+        recording = []
+        if wants("macos-idle-cpu-pct10", "macos-idle-ram-kb"):
+            idle_cpu_pct10, idle_ram_kb = measure_idle(APP_BIN)
         with tempfile.TemporaryDirectory(prefix="bloodsnap-macos-perf-") as tmp:
             tmp_path = Path(tmp)
-            shot_full_ms, shot_peak_kb = measure_shot(CLI_BIN, ["-o", str(tmp_path / "full.png")])
-            shot_region_ms, _ = measure_shot(CLI_BIN, ["--region", "100,100,400,300", "-o", str(tmp_path / "region.png")])
-            recording = measure_recording(CLI_BIN, tmp_path / "film.mp4")
+            if wants("macos-bsnap-shot-full-ms", "macos-capture-peak-ram-kb"):
+                shot_full_ms, shot_peak_kb = measure_shot(CLI_BIN, ["-o", str(tmp_path / "full.png")])
+            if wants("macos-bsnap-shot-region-ms"):
+                shot_region_ms, _ = measure_shot(CLI_BIN, ["--region", "100,100,400,300", "-o", str(tmp_path / "region.png")])
+            if wants("macos-record-cpu-pct10", "macos-record-peak-ram-kb"):
+                recording = measure_recording(CLI_BIN, tmp_path / "film.mp4")
     finally:
         if had_settings and old_settings is not None:
             settings_file.write_text(old_settings, encoding="utf-8")
@@ -148,21 +158,22 @@ def main() -> None:
             {"id": "macos-bloodsnap-bytes", "group": "sizes", "label": "macOS bloodsnap binary size", "unit": "bytes", "observed": APP_BIN.stat().st_size, "ceiling": 950_000, "kind": "deterministic"},
             {"id": "macos-bsnap-bytes", "group": "sizes", "label": "macOS bsnap link size", "unit": "bytes", "observed": CLI_BIN.lstat().st_size, "ceiling": 100, "kind": "deterministic"},
             {"id": "macos-zip-bytes", "group": "sizes", "label": "macOS zip size", "unit": "bytes", "observed": zip_path.stat().st_size, "ceiling": 950_000, "kind": "deterministic"},
-            {"id": "edit-pointer-move-paints", "group": "counters", "label": "Edit pointer-move repaints (24 moves)", "unit": "count", "observed": measured["edit-pointer-move-paints"], "ceiling": 0, "kind": "deterministic"},
-            {"id": "x11-paused-snapshots", "group": "counters", "label": "Paused X11 snapshots (20 ticks)", "unit": "count", "observed": measured["x11-paused-snapshots"], "ceiling": 0, "kind": "deterministic"},
+            {"id": "edit-pointer-move-paints", "group": "counters", "label": "Edit pointer-move repaints (24 moves)", "unit": "count", "observed": measured.get("edit-pointer-move-paints"), "ceiling": 0, "kind": "deterministic"},
+            {"id": "x11-paused-snapshots", "group": "counters", "label": "Paused X11 snapshots (20 ticks)", "unit": "count", "observed": measured.get("x11-paused-snapshots"), "ceiling": 0, "kind": "deterministic"},
             {"id": "macos-idle-ram-kb", "group": "runtime", "label": "macOS idle RAM (5s footprint)", "unit": "kb", "observed": idle_ram_kb, "ceiling": 65_536, "kind": "timed"},
             {"id": "macos-idle-cpu-pct10", "group": "runtime", "label": "macOS idle CPU (3s average)", "unit": "pct10", "observed": idle_cpu_pct10, "ceiling": 20, "kind": "timed"},
-            {"id": "macos-warm-capture-us", "group": "runtime", "label": "macOS warm capture (ScreenCaptureKit)", "unit": "us", "observed": measured["macos-warm-capture-us"], "ceiling": 100_000, "kind": "timed"},
+            {"id": "macos-warm-capture-us", "group": "runtime", "label": "macOS warm capture (ScreenCaptureKit)", "unit": "us", "observed": measured.get("macos-warm-capture-us"), "ceiling": 100_000, "kind": "timed"},
             {"id": "macos-bsnap-shot-full-ms", "group": "runtime", "label": "bsnap shot full screen (macOS)", "unit": "ms", "observed": shot_full_ms, "ceiling": 1_000, "kind": "timed"},
             {"id": "macos-bsnap-shot-region-ms", "group": "runtime", "label": "bsnap shot 400x300 region (macOS)", "unit": "ms", "observed": shot_region_ms, "ceiling": 1_000, "kind": "timed"},
             {"id": "macos-capture-peak-ram-kb", "group": "runtime", "label": "bsnap shot peak RAM (macOS)", "unit": "kb", "observed": shot_peak_kb, "ceiling": 262_144, "kind": "timed"},
             *recording,
-            {"id": "macos-edit-paint-us", "group": "runtime", "label": "macOS 1080p edit frame (median)", "unit": "us", "observed": measured["macos-edit-paint-us"], "ceiling": 100_000, "kind": "timed"},
-            {"id": "macos-edit-paint-p95-us", "group": "runtime", "label": "macOS 1080p edit frame (p95)", "unit": "us", "observed": measured["macos-edit-paint-p95-us"], "ceiling": 200_000, "kind": "timed"},
-            {"id": "macos-edit-ram-peak-kb", "group": "runtime", "label": "macOS edit peak RAM", "unit": "kb", "observed": measured["macos-edit-ram-peak-kb"], "ceiling": 262_144, "kind": "timed"},
+            {"id": "macos-edit-paint-us", "group": "runtime", "label": "macOS 1080p edit frame (median)", "unit": "us", "observed": measured.get("macos-edit-paint-us"), "ceiling": 100_000, "kind": "timed"},
+            {"id": "macos-edit-paint-p95-us", "group": "runtime", "label": "macOS 1080p edit frame (p95)", "unit": "us", "observed": measured.get("macos-edit-paint-p95-us"), "ceiling": 200_000, "kind": "timed"},
+            {"id": "macos-edit-ram-peak-kb", "group": "runtime", "label": "macOS edit peak RAM", "unit": "kb", "observed": measured.get("macos-edit-ram-peak-kb"), "ceiling": 262_144, "kind": "timed"},
         ],
     }
 
+    payload["metrics"] = [m for m in payload["metrics"] if wants(m["id"])]
     OUT.parent.mkdir(parents=True, exist_ok=True)
     text = json.dumps(payload, indent=2) + "\n"
     OUT.write_text(text, encoding="utf-8")

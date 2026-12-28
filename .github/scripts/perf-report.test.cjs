@@ -320,3 +320,19 @@ test("Other metrics & budgets groups metrics by type across OSes and keeps unkno
 
   assert.ok(collapsed.indexOf("| macOS custom probe |") > sections[3]);
 });
+
+
+test("a second measurement turns a doubled timing into a check or a cross", () => {
+  const pr = sampleMacosReport({ "macos-warm-capture-us": 30000, "macos-bsnap-shot-region-ms": 250 });
+  const again = sampleMacosReport({ "macos-warm-capture-us": 15000, "macos-bsnap-shot-region-ms": 260 });
+  again.metrics = again.metrics.filter((m) => ["macos-warm-capture-us", "macos-bsnap-shot-region-ms"].includes(m.id));
+  assert.deepEqual(reporter.doubled(pr, sampleMacosReport()), ["macos-warm-capture-us", "macos-bsnap-shot-region-ms"]);
+  const body = reporter.renderReport({
+    prSha: "abcdef1234567890",
+    suites: { macos: { pr, again, baseline: sampleMacosReport(), baselineSha: "aaaaaaa1111111", matchesBase: true } },
+  });
+  assert.match(body, /### ❌ Performance Report/);
+  assert.match(body, /· ❌ 1 regression · no data yet/);
+  assert.match(body, /\| macOS warm capture \| 14\.20 ms \| 15\.00 ms \| .* \| ✅ on rerun \|/);
+  assert.match(body, /\| macOS bsnap region \| 120 ms \| 260 ms \| .* \| ❌ twice \|/);
+});

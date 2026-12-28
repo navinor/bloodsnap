@@ -1,0 +1,88 @@
+name: Measure again
+
+# GitHub's machines differ in speed, so a timing that doubled counts only if it doubles on a second machine too.
+on:
+  workflow_call:
+    inputs:
+      platform:
+        required: true
+        type: string
+      ids:
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    runs-on: ${{ inputs.platform == 'windows' && 'windows-2025' || inputs.platform == 'macos' && 'macos-26' || 'ubuntu-24.04' }}
+    timeout-minutes: 15
+    continue-on-error: true
+    env:
+      PERF_ONLY: ${{ inputs.ids }}
+      BLOOD_CC: ${{ inputs.platform == 'windows' && 'C:\Program Files\LLVM\bin\clang.exe' || 'clang' }}
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Read the Blood version
+        id: versions
+        run: |
+          $blood = [regex]::Match((Get-Content -Raw package.blood), 'toolchain: "([\d.]+)"').Groups[1].Value
+          "blood=$blood" >> $env:GITHUB_OUTPUT
+
+      - name: Restore Blood
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ inputs.platform == 'windows' && '~\blood' || inputs.platform == 'macos' && '~/.blood' || '~/blood' }}
+          key: blood-${{ inputs.platform }}-${{ inputs.platform == 'macos' && 'arm64' || 'x86_64' }}-${{ steps.versions.outputs.blood }}
+          fail-on-cache-miss: true
+
+      - name: Set up Blood
+        run: |
+          Add-Content $env:GITHUB_PATH "$HOME/${{ inputs.platform == 'windows' && 'blood/bin' || inputs.platform == 'macos' && '.blood/bin' || 'blood' }}"
+          Add-Content $env:GITHUB_ENV "BLOOD_DB=$(Join-Path $HOME blood-store)"
+
+      - name: Restore compiled code
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ inputs.platform == 'windows' && '~\blood-store' || '~/blood-store' }}
+          key: store-${{ inputs.platform == 'macos' && 'macos-26-' || inputs.platform == 'linux' && 'linux-' || '' }}${{ steps.versions.outputs.blood }}-${{ github.sha }}
+          restore-keys: store-${{ inputs.platform == 'macos' && 'macos-26-' || inputs.platform == 'linux' && 'linux-' || '' }}${{ steps.versions.outputs.blood }}-
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: bloodsnap-${{ inputs.platform == 'macos' && 'macos-26' || inputs.platform }}
+          path: dist
+
+      - name: Measure on Windows
+        if: inputs.platform == 'windows'
+        run: |
+          Expand-Archive (Get-Item dist\Bloodsnap-v*-win64.zip) .
+          powershell -NoProfile -ExecutionPolicy Bypass -File tools\perf-windows.ps1 -OutPath "$PWD\perf-out\again-perf-windows.json"
+
+      - name: Measure on Linux
+        if: inputs.platform == 'linux'
+        shell: bash
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends clang lld libx11-dev libx11-xcb-dev libxext-dev libxrandr-dev libxfixes-dev libxcomposite-dev libxi-dev libcairo2-dev libpango1.0-dev libdbus-1-dev libpulse-dev ffmpeg xvfb
+          xvfb-run -a -s "-screen 0 1920x1080x24" python3 tools/linux/perf.py perf-out/again-perf-linux.json
+
+      - name: Measure on macOS
+        if: inputs.platform == 'macos'
+        shell: bash
+        run: |
+          ditto -x -k dist/Bloodsnap-*.zip dist
+          python3 tools/macos/perf.py perf-out/again-perf-macos.json
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: again-perf-${{ inputs.platform }}
+          path: perf-out/again-perf-${{ inputs.platform }}.json
+          retention-days: 30

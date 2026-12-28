@@ -16,6 +16,12 @@ $zipFile = Get-ChildItem -LiteralPath $distDir -Filter 'Bloodsnap-v*-win64.zip' 
 if (-not $setupFile) { throw "Missing Bloodsnap-Setup-v*.exe in $distDir" }
 if (-not $zipFile) { throw "Missing Bloodsnap-v*-win64.zip in $distDir" }
 
+$only = @("$env:PERF_ONLY" -split ' ' | Where-Object { $_ })
+
+function Test-Wanted([string[]]$Ids) {
+    return -not $only -or [bool]($Ids | Where-Object { $only -contains $_ })
+}
+
 function Get-Median([long[]]$Values) {
     $sorted = @($Values | Sort-Object)
     return [long]$sorted[[int][Math]::Floor($sorted.Count / 2)]
@@ -79,20 +85,23 @@ function Measure-Bsnap([string]$Arguments, [string]$WorkDir, [int]$Runs) {
 Push-Location -LiteralPath $root
 try {
     $env:BLOOD_NO_VERDICT_CACHE = '1'
-    $perfOut = & blood test --release --tag perf --skip-tag linux --skip-tag macos --show-output 2>&1
-    if ($LASTEXITCODE -ne 0) {
-        $perfOut | Write-Host
-        throw "blood test --tag perf failed ($LASTEXITCODE)"
-    }
     $counters = @{}
-    foreach ($line in $perfOut) {
-        if ("$line" -match '^PERF_METRIC\s+([a-z0-9-]+)\s+(\d+)\s*$') {
-            $counters[$Matches[1]] = [long]$Matches[2]
+    $required = @('edit-pointer-move-paints', 'x11-paused-snapshots', 'win-warm-capture-us', 'win-edit-paint-us', 'win-edit-paint-p95-us', 'win-edit-ram-peak-kb')
+    if (Test-Wanted $required) {
+        $perfOut = & blood test --release --tag perf --skip-tag linux --skip-tag macos --show-output 2>&1
+        if ($LASTEXITCODE -ne 0) {
+            $perfOut | Write-Host
+            throw "blood test --tag perf failed ($LASTEXITCODE)"
         }
-    }
-    foreach ($req in @('edit-pointer-move-paints', 'x11-paused-snapshots', 'win-warm-capture-us', 'win-edit-paint-us', 'win-edit-paint-p95-us', 'win-edit-ram-peak-kb')) {
-        if (-not $counters.ContainsKey($req)) {
-            throw "Missing PERF_METRIC $req from blood test output"
+        foreach ($line in $perfOut) {
+            if ("$line" -match '^PERF_METRIC\s+([a-z0-9-]+)\s+(\d+)\s*$') {
+                $counters[$Matches[1]] = [long]$Matches[2]
+            }
+        }
+        foreach ($req in $required) {
+            if (-not $counters.ContainsKey($req)) {
+                throw "Missing PERF_METRIC $req from blood test output"
+            }
         }
     }
 
@@ -129,8 +138,8 @@ try {
             }
         }
 
-        $shotFull = Measure-Bsnap "shot -o `"$workDir\full.png`"" $workDir 5
-        $shotRegion = Measure-Bsnap "shot --region 100,100,400,300 -o `"$workDir\region.png`"" $workDir 5
+        $shotFull = if (Test-Wanted 'win-bsnap-shot-full-ms', 'win-capture-peak-ram-kb') { Measure-Bsnap "shot -o `"$workDir\full.png`"" $workDir 5 }
+        $shotRegion = if (Test-Wanted 'win-bsnap-shot-region-ms') { Measure-Bsnap "shot --region 100,100,400,300 -o `"$workDir\region.png`"" $workDir 5 }
     } finally {
         if ($hadSettings) {
             Set-Content -LiteralPath $settingsFile -Value $oldSettings -NoNewline
@@ -161,7 +170,7 @@ try {
     $payload = [ordered]@{
         schemaVersion = 1
         platform = 'windows'
-        metrics = $metrics
+        metrics = @($metrics | Where-Object { Test-Wanted $_.id })
     }
 
     $outDir = Split-Path -Parent $OutPath

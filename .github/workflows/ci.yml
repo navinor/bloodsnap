@@ -19,6 +19,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -28,6 +29,8 @@ jobs:
   windows:
     runs-on: windows-2025
     timeout-minutes: 30
+    outputs:
+      doubled: ${{ steps.doubled.outputs.ids }}
     env:
       BLOOD_CC: C:\Program Files\LLVM\bin\clang.exe
     steps:
@@ -86,6 +89,14 @@ jobs:
       - name: Measure Windows performance
         if: github.ref_type != 'tag'
         run: .\tools\perf-windows.ps1
+
+      - name: Look for timings that doubled
+        id: doubled
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        uses: ./.github/actions/doubled-timings
+        with:
+          platform: windows
 
       - name: Install and uninstall
         env:
@@ -161,6 +172,14 @@ jobs:
         with:
           path: ~\blood-store
           key: ${{ steps.store.outputs.cache-primary-key }}
+
+  again:
+    needs: windows
+    if: needs.windows.outputs.doubled != ''
+    uses: ./.github/workflows/perf-again.yml
+    with:
+      platform: windows
+      ids: ${{ needs.windows.outputs.doubled }}
 
   linux:
     if: github.ref_type == 'tag'

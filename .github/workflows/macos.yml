@@ -25,6 +25,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
   pull-requests: read
 
 concurrency:
@@ -89,6 +90,8 @@ jobs:
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
+    outputs:
+      doubled: ${{ steps.doubled.outputs.ids }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -173,6 +176,14 @@ jobs:
       - name: Measure macOS performance
         if: ${{ !cancelled() && matrix.os == 'macos-26' && (matrix.shard == 'core' || matrix.shard == 'smoke') }}
         run: python3 tools/macos/perf.py
+
+      - name: Look for timings that doubled
+        id: doubled
+        if: ${{ !cancelled() && matrix.os == 'macos-26' && (matrix.shard == 'core' || matrix.shard == 'smoke') && github.event_name == 'pull_request' }}
+        continue-on-error: true
+        uses: ./.github/actions/doubled-timings
+        with:
+          platform: macos
 
       # Loopback sound devices, so that a played sound comes in as the microphone.
       - name: Add two microphones
@@ -268,3 +279,11 @@ jobs:
           name: out-${{ matrix.os }}-${{ matrix.shard }}
           path: out
           retention-days: 7
+
+  again:
+    needs: app
+    if: ${{ !cancelled() && needs.app.outputs.doubled != '' }}
+    uses: ./.github/workflows/perf-again.yml
+    with:
+      platform: macos
+      ids: ${{ needs.app.outputs.doubled }}

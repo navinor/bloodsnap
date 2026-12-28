@@ -1,0 +1,42 @@
+name: Find doubled timings
+description: Lists the timings of this pull request that took twice as long as on master.
+inputs:
+  platform:
+    required: true
+    description: windows, linux or macos
+outputs:
+  ids:
+    description: Their ids, separated by spaces
+    value: ${{ steps.compare.outputs.ids }}
+runs:
+  using: composite
+  steps:
+    - id: base
+      uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
+      env:
+        PLATFORM: ${{ inputs.platform }}
+      with:
+        script: |
+          const reporter = require("./.github/scripts/perf-report.cjs");
+          const { workflowName, artifactName } = reporter.SUITES[process.env.PLATFORM];
+          const { base } = context.payload.pull_request;
+          const run = await reporter.findBaselineRun(github, context.repo.owner, context.repo.repo, workflowName, base.ref, base.sha, artifactName);
+          core.setOutput("run", run ? run.runId : "");
+
+    - if: steps.base.outputs.run != ''
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: perf-${{ inputs.platform }}
+        path: ${{ runner.temp }}/perf-base
+        github-token: ${{ github.token }}
+        run-id: ${{ steps.base.outputs.run }}
+
+    - id: compare
+      uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
+      env:
+        PLATFORM: ${{ inputs.platform }}
+        BASE_DIR: ${{ runner.temp }}/perf-base
+      with:
+        script: |
+          const reporter = require("./.github/scripts/perf-report.cjs");
+          await reporter.findDoubled({ core, platform: process.env.PLATFORM, prDir: "perf-out", baseDir: process.env.BASE_DIR });
