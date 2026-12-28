@@ -303,10 +303,11 @@ pub layer os.Draw.MacOs: os.Draw needs { Painting } {
     }
 
     fn place(g: os.Device, scale: f32, x: f32, y: f32) {
-        let c = target(g).context
-        Graphics.restore(c)
-        Graphics.save(c)
-        Graphics.concat(c, Transform { a: scale.to_f64(), b: 0.0, c: 0.0, d: scale.to_f64(), x: x.to_f64(), y: y.to_f64() })
+        let t = target(g)
+        let to = Transform { a: scale.to_f64(), b: 0.0, c: 0.0, d: scale.to_f64(), x: x.to_f64(), y: y.to_f64() }
+        Graphics.concat(t.context, Transform { a: 1.0 / t.scale, b: 0.0, c: 0.0, d: 1.0 / t.scale, x: -t.x / t.scale, y: -t.y / t.scale })
+        Graphics.concat(t.context, to)
+        aim(g, Target { scale: to.a, x: to.x, y: to.y, ..t })
     }
 
     fn clip(g: os.Device, r: geo.Rect) {

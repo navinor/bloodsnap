@@ -69,7 +69,7 @@ pub layer os.Overlay.Windows: os.Overlay needs { com.Windows, gpu.D3 } {
     }
     fn close(s: os.Surface) { s.win.close() }
     fn begin(s: os.Surface, g: os.Device) fails { os.Failed } { s.win.begin(g.win)? }
-    fn end(s: os.Surface, g: os.Device, wait: bool) fails { os.Failed } { s.win.end(g.win, wait)? }
+    fn end(s: os.Surface, g: os.Device, wait: bool, parts: Vec<geo.Rect>) fails { os.Failed } { s.win.end(g.win, wait)? }
     fn scale(s: os.Surface) -> f32 { Api.window_dpi(s.win.hwnd).to_f32() / 96.0 }
     fn show(s: os.Surface) {
         let _ = Api.set_window_pos(s.win.hwnd, -1, s.area.x, s.area.y, s.area.w, s.area.h, 0x40)

@@ -177,18 +177,22 @@ priv fn edit_burst(name: str, g: os.Device, still: u64, target: u64, area: geo.R
     defer os.Gpu.release(probe)
     let a = App { g, mode: .Edit, area, bounds: area, shot, still, picture, popover: .Some(.Color) }
     let times_us: Vec<i64> = []
+    let old = steps.frame([])
     for i in 0i32..33 {
         let t0 = os.Clock.now()
         a.marks = edit_marks(shot, i)
         layout(mut a)
+        let now = steps.frame(sketch(a, 1.0)?)
+        let parts = if i == 0 { steps.whole(area) } else { steps.changes(old, now, area) }
         os.Gpu.begin(g, target)?
-        let drawn = try scene(a, 1.0)
+        let drawn = try steps.play(g, now, parts)
         os.Gpu.end(g)?
         os.pass(drawn)?
         // Direct2D returns before it has drawn, and reading a pixel waits for it.
         os.Gpu.copy(g, probe, 0, 0, target, geo.Rect { x: 0, y: 0, w: 1, h: 1 })
         let _ = os.Gpu.read(g, probe, 1, 1)?
         if i >= 3 { times_us.push((os.Clock.now() - t0) / 10) }
+        old = now
     }
     emit_perf("$name-us", median_i64(mut times_us))
     emit_perf("$name-p95-us", p95_i64(mut times_us))

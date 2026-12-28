@@ -67,6 +67,8 @@ pub struct App {
     focus: Option<ui.Action> = .None
     opened: i64 = 0
     dirty: bool = false
+    /// The last frames, one for each picture that the overlay switches between, oldest first.
+    seen: Vec<steps.Frame> = []
     copy_soon: bool = false
     quick_shot: bool = false
     bounds: geo.Rect = geo.Rect { x: 0, y: 0, w: 0, h: 0 }
@@ -122,6 +124,7 @@ pub fn open(mut a: App) needs { Running } fails { os.Failed } {
     a.picture = os.Gpu.picture(a.g, a.still)?
     let s = os.Overlay.open(a.g, a.screen, false)?
     a.overlay = .Some(s)
+    a.seen = []
     a.scale = os.Overlay.scale(s)
     a.pointer = geo.Point { x: p.x - a.screen.x, y: p.y - a.screen.y }
     a.mode = .Pick

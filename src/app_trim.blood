@@ -9,6 +9,7 @@ pub fn open_recorded_clip(mut a: App, done: record.Finished) needs { Running } f
     if opened is .Err(_) { c.close() }
     let s = opened?
     a.overlay = .Some(s)
+    a.seen = []
     a.scale = os.Overlay.scale(s)
     show_clip(mut a, move c)?
     a.opened = os.Clock.now() - FADE

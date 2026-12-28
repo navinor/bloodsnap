@@ -9,11 +9,30 @@ pub fn paint(mut a: App) needs { Running } fails { os.Failed } {
         return
     }
     let age = os.Clock.now() - a.opened
-    os.Overlay.begin(s, a.g)?
-    let drawn = try scene(a, if age >= FADE { 1.0 } else { std.num.max(age.to_f32() / FADE.to_f32(), 0.0) })
-    os.Overlay.end(s, a.g, !(a.mode is .Countdown | .Record))?
-    os.pass(drawn)?
+    let now = steps.frame(sketch(a, if age >= FADE { 1.0 } else { std.num.max(age.to_f32() / FADE.to_f32(), 0.0) })?)
     a.dirty = age < FADE
+    let canvas = geo.Rect { x: 0, y: 0, ..s.area }
+    // A video changes its picture without a new step.
+    if a.mode == .Trim { a.seen = [] }
+    let last = a.seen.len()
+    if last > 0 && steps.changes(a.seen[last - 1], now, canvas).is_empty() { return }
+    let parts = if last < os.Overlay.age() { steps.whole(canvas) } else { steps.changes(a.seen[0], now, canvas) }
+    let seen = std.mem.replace(mut a.seen, [])
+    os.Overlay.begin(s, a.g)?
+    let drawn = try steps.play(a.g, now, parts)
+    os.Overlay.end(s, a.g, !(a.mode is .Countdown | .Record), parts)?
+    os.pass(drawn)?
+    if last >= os.Overlay.age() { let _ = try seen.remove(0) }
+    seen.push(now)
+    a.seen = seen
+}
+
+/// What `scene` draws, without drawing it.
+priv fn sketch(a: App, fade: f32) -> Vec<steps.Step> needs { Running } fails { os.Failed } {
+    provide { steps.Sheet.Live } {
+        provide { os.Draw.Noted } { scene(a, fade)? }
+        steps.Sheet.take()
+    }
 }
 
 // Playback frames are opaque RGB; tolerate sub-pixel rounding at the scaled view edge.

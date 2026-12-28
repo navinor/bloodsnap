@@ -1,0 +1,294 @@
+namespace steps
+
+/// One call of `os.Draw`, kept so that two frames can be compared before anything is drawn.
+@derive(Eq)
+pub enum Step {
+    Clear { c: u32, a: f32 }
+    Fill { r: geo.Rect, c: u32, a: f32 }
+    Outline { r: geo.Rect, radius: f32, w: f32, c: u32, a: f32 }
+    Oval { r: geo.Rect, w: f32, c: u32, a: f32 }
+    FillRound { r: geo.Rect, radius: f32, c: u32, a: f32 }
+    Dot { p: draw.PointF, radius: f32, c: u32, a: f32 }
+    Ring { p: draw.PointF, radius: f32, w: f32, c: u32, a: f32 }
+    Line { from: draw.PointF, to: draw.PointF, w: f32, c: u32, a: f32 }
+    Curve { points: Vec<geo.Point>, w: f32, c: u32, a: f32 }
+    BeginLayer { r: geo.Rect }
+    Cut { points: Vec<geo.Point>, w: f32 }
+    EndLayer
+    Image { picture: u64, to: draw.RectF, from: draw.RectF, smooth: bool }
+    Blur { picture: u64, r: geo.Rect, sigma: f32 }
+    Place { scale: f32, x: f32, y: f32 }
+    Turn { x: f32, y: f32, angle: f32 }
+    TurnBack
+    Clip { r: geo.Rect }
+    Unclip
+    Label { text: str, r: geo.Rect, size: f32, weight: u32, c: u32 }
+    Caption { text: str, r: geo.Rect, size: f32, weight: u32, c: u32 }
+    Icon { code: u32, r: geo.Rect, size: f32, c: u32 }
+    Note { text: str, at: geo.Point, size: f32, c: u32 }
+}
+
+pub service Sheet {
+    fn add(move s: Step)
+    fn take() -> Vec<Step>
+}
+
+pub layer Sheet.Live: Sheet {
+    // Only one thread draws. `with` would add Blood's thread pool to the program, about 90 KB.
+    let cell: std.sync.Mutex<Vec<Step>> = std.sync.Mutex.new([])
+    fn add(move s: Step) { let _ = cell.try_with { mut list => list.push(s.clone()) } }
+    fn take() -> Vec<Step> { cell.try_with { mut list => std.mem.replace(mut list, []) } ?? [] }
+}
+
+pub layer os.Draw.Noted: os.Draw needs { Sheet, os.Draw } {
+    fn clear(g: os.Device, c: u32, a: f32) { Sheet.add(.Clear { c, a }) }
+    fn fill(g: os.Device, r: geo.Rect, c: u32, a: f32) { Sheet.add(.Fill { r, c, a }) }
+    fn outline(g: os.Device, r: geo.Rect, radius: f32, w: f32, c: u32, a: f32) { Sheet.add(.Outline { r, radius, w, c, a }) }
+    fn oval(g: os.Device, r: geo.Rect, w: f32, c: u32, a: f32) { Sheet.add(.Oval { r, w, c, a }) }
+    fn fill_round(g: os.Device, r: geo.Rect, radius: f32, c: u32, a: f32) { Sheet.add(.FillRound { r, radius, c, a }) }
+    fn dot(g: os.Device, p: draw.PointF, radius: f32, c: u32, a: f32) { Sheet.add(.Dot { p, radius, c, a }) }
+    fn ring(g: os.Device, p: draw.PointF, radius: f32, w: f32, c: u32, a: f32) { Sheet.add(.Ring { p, radius, w, c, a }) }
+    fn line(g: os.Device, a: draw.PointF, b: draw.PointF, w: f32, c: u32, alpha: f32) { Sheet.add(.Line { from: a, to: b, w, c, a: alpha }) }
+    fn curve(g: os.Device, points: Vec<geo.Point>, w: f32, c: u32, a: f32) fails { os.Failed } { Sheet.add(.Curve { points: points.clone(), w, c, a }) }
+    fn begin_layer(g: os.Device, r: geo.Rect) { Sheet.add(.BeginLayer { r }) }
+    fn cut(g: os.Device, points: Vec<geo.Point>, w: f32) fails { os.Failed } { Sheet.add(.Cut { points: points.clone(), w }) }
+    fn end_layer(g: os.Device) { Sheet.add(.EndLayer) }
+    fn image(g: os.Device, picture: u64, to: draw.RectF, from: draw.RectF, smooth: bool) { Sheet.add(.Image { picture, to, from, smooth }) }
+    fn blur(g: os.Device, picture: u64, r: geo.Rect, sigma: f32) fails { os.Failed } { Sheet.add(.Blur { picture, r, sigma }) }
+    fn place(g: os.Device, scale: f32, x: f32, y: f32) { Sheet.add(.Place { scale, x, y }) }
+    fn push_rotate(g: os.Device, cx: f32, cy: f32, angle: f32) -> draw.Transform {
+        Sheet.add(.Turn { x: cx, y: cy, angle })
+        draw.Transform {}
+    }
+    fn pop_rotate(g: os.Device, saved: draw.Transform) { Sheet.add(.TurnBack) }
+    fn clip(g: os.Device, r: geo.Rect) { Sheet.add(.Clip { r }) }
+    fn unclip(g: os.Device) { Sheet.add(.Unclip) }
+    fn label(g: os.Device, s: str, r: geo.Rect, size: f32, weight: u32, c: u32) fails { os.Failed } { Sheet.add(.Label { text: s.clone(), r, size, weight, c }) }
+    fn caption(g: os.Device, s: str, r: geo.Rect, size: f32, weight: u32, c: u32) fails { os.Failed } { Sheet.add(.Caption { text: s.clone(), r, size, weight, c }) }
+    fn icon(g: os.Device, code: u32, r: geo.Rect, size: f32, c: u32) fails { os.Failed } { Sheet.add(.Icon { code, r, size, c }) }
+    fn note(g: os.Device, s: str, at: geo.Point, size: f32, c: u32) fails { os.Failed } { Sheet.add(.Note { text: s.clone(), at, size, c }) }
+    fn measure(g: os.Device, s: str, size: f32, weight: u32) -> draw.PointF fails { os.Failed } { os.Draw.measure(g, s, size, weight)? }
+}
+
+/// What one painting step covers, and what it was painted under.
+struct Spot { at: u64, m: draw.Transform, clip: draw.RectF, area: geo.Rect }
+
+/// A frame as steps, with the spots of those that paint, in order.
+pub struct Frame { list: Vec<Step>, spots: Vec<Spot> }
+
+const FAR: f32 = 1_000_000.0
+const EVERYWHERE: draw.RectF = draw.RectF { l: -FAR, t: -FAR, r: FAR, b: FAR }
+const SOFT_EDGE: f32 = 2.0
+const MOST_PARTS: u64 = 4
+
+pub fn frame(move list: Vec<Step>) -> Frame {
+    let m = draw.Transform {}
+    let turns: Vec<draw.Transform> = []
+    let clips: Vec<draw.RectF> = []
+    let clip = EVERYWHERE
+    let spots: Vec<Spot> = []
+    for i in 0..list.len() {
+        match list[i] {
+            .Place { scale, x, y } => m = draw.Transform { a: scale, d: scale, x, y }
+            .Turn { x, y, angle } => {
+                turns.push(m)
+                m = turned(m, x, y, angle)
+            }
+            .TurnBack => m = turns.pop() ?? draw.Transform {}
+            .Clip { r } | .BeginLayer { r } => {
+                clips.push(clip)
+                clip = overlap(clip, moved(m, draw.rectf(r)))
+            }
+            .Unclip | .EndLayer => clip = clips.pop() ?? EVERYWHERE
+            s => {
+                let e = moved(m, extent(s))
+                let area = rounded(overlap(clip, draw.RectF { l: e.l - SOFT_EDGE, t: e.t - SOFT_EDGE, r: e.r + SOFT_EDGE, b: e.b + SOFT_EDGE }))
+                spots.push(Spot { at: i, m, clip, area })
+            }
+        }
+    }
+    Frame { list, spots }
+}
+
+priv fn turned(m: draw.Transform, cx: f32, cy: f32, angle: f32) -> draw.Transform {
+    let co = std.f64.cos(angle.to_f64()).to_f32()
+    let si = std.f64.sin(angle.to_f64()).to_f32()
+    let x = cx - cx * co + cy * si
+    let y = cy - cx * si - cy * co
+    draw.Transform {
+        a: co * m.a + si * m.c, b: co * m.b + si * m.d, c: co * m.c - si * m.a, d: co * m.d - si * m.b,
+        x: x * m.a + y * m.c + m.x, y: x * m.b + y * m.d + m.y,
+    }
+}
+
+/// The upright rectangle around `r` after `m`.
+priv fn moved(m: draw.Transform, r: draw.RectF) -> draw.RectF {
+    let w = r.r - r.l
+    let h = r.b - r.t
+    let x = m.a * r.l + m.c * r.t + m.x
+    let y = m.b * r.l + m.d * r.t + m.y
+    draw.RectF {
+        l: x + std.num.min(m.a * w, 0.0) + std.num.min(m.c * h, 0.0), t: y + std.num.min(m.b * w, 0.0) + std.num.min(m.d * h, 0.0),
+        r: x + std.num.max(m.a * w, 0.0) + std.num.max(m.c * h, 0.0), b: y + std.num.max(m.b * w, 0.0) + std.num.max(m.d * h, 0.0),
+    }
+}
+
+priv fn overlap(a: draw.RectF, b: draw.RectF) -> draw.RectF {
+    draw.RectF { l: std.num.max(a.l, b.l), t: std.num.max(a.t, b.t), r: std.num.min(a.r, b.r), b: std.num.min(a.b, b.b) }
+}
+
+priv fn rounded(r: draw.RectF) -> geo.Rect {
+    if r.r <= r.l || r.b <= r.t { return geo.Rect { x: 0, y: 0, w: 0, h: 0 } }
+    let x = r.l.floor().to_i32()
+    let y = r.t.floor().to_i32()
+    geo.Rect { x, y, w: r.r.ceil().to_i32() - x, h: r.b.ceil().to_i32() - y }
+}
+
+priv fn around(p: draw.PointF, reach: f32) -> draw.RectF { draw.RectF { l: p.x - reach, t: p.y - reach, r: p.x + reach, b: p.y + reach } }
+
+priv fn along(points: Vec<geo.Point>, w: f32) -> draw.RectF {
+    let out = around(draw.center(points[0]), w)
+    for p in points {
+        let r = around(draw.center(p), w)
+        out = draw.RectF { l: std.num.min(out.l, r.l), t: std.num.min(out.t, r.t), r: std.num.max(out.r, r.r), b: std.num.max(out.b, r.b) }
+    }
+    out
+}
+
+/// More than any font takes. Only a text that changes needs its place, so a bit too much costs little.
+priv fn text_extent(text: str, r: draw.RectF, size: f32) -> draw.RectF {
+    let w = text.len().to_f32() * size * 1.5 + size
+    draw.RectF { l: std.num.min(r.l, (r.l + r.r) / 2.0 - w), t: r.t - size, r: std.num.max(r.r, (r.l + r.r) / 2.0 + w), b: r.b + size }
+}
+
+/// What a step paints at most, before its placement.
+priv fn extent(s: Step) -> draw.RectF {
+    match s {
+        .Fill { r, .. } | .FillRound { r, .. } | .Blur { r, .. } => draw.rectf(r)
+        .Outline { r, w, .. } | .Oval { r, w, .. } => {
+            let e = draw.rectf(r)
+            draw.RectF { l: e.l - w, t: e.t - w, r: e.r + w, b: e.b + w }
+        }
+        .Dot { p, radius, .. } => around(p, radius)
+        .Ring { p, radius, w, .. } => around(p, radius + w)
+        .Line { from, to, w, .. } => draw.RectF { l: std.num.min(from.x, to.x) - w, t: std.num.min(from.y, to.y) - w, r: std.num.max(from.x, to.x) + w, b: std.num.max(from.y, to.y) + w }
+        .Curve { points, w, .. } | .Cut { points, w } => along(points, w)
+        .Image { to, .. } => to
+        .Label { text, r, size, .. } | .Caption { text, r, size, .. } => text_extent(text, draw.rectf(r), size)
+        .Icon { r, size, .. } => text_extent("", draw.rectf(r), size)
+        .Note { text, at, size, .. } => {
+            let x = at.x.to_f32()
+            let y = at.y.to_f32()
+            text_extent(text, draw.RectF { l: x, t: y, r: x, b: y + size }, size)
+        }
+        _ => EVERYWHERE
+    }
+}
+
+pub fn whole(canvas: geo.Rect) -> Vec<geo.Rect> { [canvas] }
+
+/// The parts of `canvas` where `now` looks different from `old`.
+pub fn changes(old: Frame, now: Frame, canvas: geo.Rect) -> Vec<geo.Rect> {
+    let parts: Vec<geo.Rect> = []
+    let j: u64 = 0
+    for spot in now.spots {
+        let k = j
+        while k < old.spots.len() && !is_same(old, old.spots[k], now, spot) { k += 1 }
+        if k == old.spots.len() {
+            gather(mut parts, geo.intersect(spot.area, canvas))
+            continue
+        }
+        for i in j..k { gather(mut parts, geo.intersect(old.spots[i].area, canvas)) }
+        j = k + 1
+    }
+    for i in j..old.spots.len() { gather(mut parts, geo.intersect(old.spots[i].area, canvas)) }
+    let sum: i64 = 0
+    for p in parts { sum += size_of(p) }
+    if sum * 4 > size_of(canvas) * 3 { [canvas] } else { parts }
+}
+
+priv fn is_same(a: Frame, p: Spot, b: Frame, q: Spot) -> bool { p.area == q.area && p.m == q.m && p.clip == q.clip && a.list[p.at] == b.list[q.at] }
+
+priv fn size_of(r: geo.Rect) -> i64 { r.w.to_i64() * r.h.to_i64() }
+
+priv fn joined(a: geo.Rect, b: geo.Rect) -> geo.Rect {
+    let x = std.num.min(a.x, b.x)
+    let y = std.num.min(a.y, b.y)
+    geo.Rect { x, y, w: std.num.max(a.right(), b.right()) - x, h: std.num.max(a.bottom(), b.bottom()) - y }
+}
+
+/// Adds `r` to the parts. Parts that overlap become one, and so do the two that waste the least once there are too many.
+priv fn gather(mut parts: Vec<geo.Rect>, r: geo.Rect) {
+    if r.is_empty() { return }
+    let whole = r
+    let i: u64 = 0
+    while i < parts.len() {
+        if geo.intersect(parts[i], whole).is_empty() {
+            i += 1
+        } else {
+            whole = joined(whole, parts.remove(i) ?? whole)
+            i = 0
+        }
+    }
+    parts.push(whole)
+    if parts.len() <= MOST_PARTS { return }
+    let best = (0u64, 1u64)
+    let least = std.i64.MAX
+    for a in 0..parts.len() {
+        for b in a + 1..parts.len() {
+            let waste = size_of(joined(parts[a], parts[b])) - size_of(parts[a]) - size_of(parts[b])
+            if waste < least {
+                least = waste
+                best = (a, b)
+            }
+        }
+    }
+    let second = parts.remove(best.1) ?? r
+    let first = parts.remove(best.0) ?? r
+    gather(mut parts, joined(first, second))
+}
+
+/// Draws the frame inside `parts`, and leaves the rest as it was.
+pub fn play(g: os.Device, f: Frame, parts: Vec<geo.Rect>) needs { os.Draw } fails { os.Failed } {
+    for part in parts {
+        os.Draw.clip(g, part)
+        defer os.Draw.unclip(g)
+        let turns: Vec<draw.Transform> = []
+        let next: u64 = 0
+        for i in 0..f.list.len() {
+            if next < f.spots.len() && f.spots[next].at == i {
+                next += 1
+                if geo.intersect(f.spots[next - 1].area, part).is_empty() { continue }
+            }
+            draw_step(g, f.list[i], mut turns)?
+        }
+    }
+}
+
+priv fn draw_step(g: os.Device, s: Step, mut turns: Vec<draw.Transform>) needs { os.Draw } fails { os.Failed } {
+    match s {
+        .Clear { c, a } => os.Draw.clear(g, c, a)
+        .Fill { r, c, a } => os.Draw.fill(g, r, c, a)
+        .Outline { r, radius, w, c, a } => os.Draw.outline(g, r, radius, w, c, a)
+        .Oval { r, w, c, a } => os.Draw.oval(g, r, w, c, a)
+        .FillRound { r, radius, c, a } => os.Draw.fill_round(g, r, radius, c, a)
+        .Dot { p, radius, c, a } => os.Draw.dot(g, p, radius, c, a)
+        .Ring { p, radius, w, c, a } => os.Draw.ring(g, p, radius, w, c, a)
+        .Line { from, to, w, c, a } => os.Draw.line(g, from, to, w, c, a)
+        .Curve { points, w, c, a } => os.Draw.curve(g, points, w, c, a)?
+        .BeginLayer { r } => os.Draw.begin_layer(g, r)
+        .Cut { points, w } => os.Draw.cut(g, points, w)?
+        .EndLayer => os.Draw.end_layer(g)
+        .Image { picture, to, from, smooth } => os.Draw.image(g, picture, to, from, smooth)
+        .Blur { picture, r, sigma } => os.Draw.blur(g, picture, r, sigma)?
+        .Place { scale, x, y } => os.Draw.place(g, scale, x, y)
+        .Turn { x, y, angle } => turns.push(os.Draw.push_rotate(g, x, y, angle))
+        .TurnBack => os.Draw.pop_rotate(g, turns.pop() ?? draw.Transform {})
+        .Clip { r } => os.Draw.clip(g, r)
+        .Unclip => os.Draw.unclip(g)
+        .Label { text, r, size, weight, c } => os.Draw.label(g, text, r, size, weight, c)?
+        .Caption { text, r, size, weight, c } => os.Draw.caption(g, text, r, size, weight, c)?
+        .Icon { code, r, size, c } => os.Draw.icon(g, code, r, size, c)?
+        .Note { text, at, size, c } => os.Draw.note(g, text, at, size, c)?
+    }
+}

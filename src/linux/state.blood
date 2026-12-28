@@ -40,15 +40,16 @@ pub service Memory {
 }
 
 pub layer Memory.Live: Memory {
-    let cell: std.sync.Mutex<State> = std.sync.Mutex.new(State {})
-    let cur_pen: std.sync.Atomic<u64> = std.sync.Atomic.new(0)
+    let cell: std.cell.Cell<State> = std.cell.Cell.new(State {})
+    let cur_pen: std.cell.Cell<u64> = std.cell.Cell.new(0)
+    // Only one thread uses this. `with` would add Blood's thread pool to the program, about 90 KB.
     let events: std.sync.Mutex<std.VecDeque<os.Event>> = std.sync.Mutex.new(std.VecDeque.new<os.Event>())
-    fn get() -> State { cell.with { mut s => s } }
-    fn set(s: State) { cell.with { mut now => now = s } }
-    fn pen() -> u64 { cur_pen.load(std.sync.Ordering.Acquire) }
-    fn set_pen(p: u64) { cur_pen.store(p, std.sync.Ordering.Release) }
-    fn push(e: os.Event) { events.with { mut list => list.push_back(e) } }
-    fn pop() -> Option<os.Event> { events.with { mut list => list.pop_front() } }
+    fn get() -> State { cell.get() }
+    fn set(s: State) { cell.set(s) }
+    fn pen() -> u64 { cur_pen.get() }
+    fn set_pen(p: u64) { cur_pen.set(p) }
+    fn push(e: os.Event) { let _ = events.try_with { mut list => list.push_back(e) } }
+    fn pop() -> Option<os.Event> { events.try_with { mut list => list.pop_front() } ?? .None }
 }
 
 pub bundle Running = { Memory, Xlib, Cairo, Shm, Shape }

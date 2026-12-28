@@ -77,12 +77,13 @@ pub layer os.Overlay.Linux: os.Overlay needs { Capturing } {
     }
     fn close(s: os.Surface) { close_quiet_pane(s.linux) }
     fn begin(s: os.Surface, g: os.Device) { aim(s.linux.picture) }
-    fn end(s: os.Surface, g: os.Device, wait: bool) fails { os.Failed } {
+    fn end(s: os.Surface, g: os.Device, wait: bool, parts: Vec<geo.Rect>) fails { os.Failed } {
         lift()?
         cut_pane(s.linux)
-        put_pane(s.linux)
+        put_parts(s.linux, parts)
         if s.linux.click_through { renew_capture() }
     }
+    fn age() -> u64 { 1 }
     fn scale(s: os.Surface) -> f32 { display_scale(Memory.get().x) }
     fn show(s: os.Surface) { show_pane(s.linux) }
     fn show_quietly(s: os.Surface) { show_quietly(s.linux) }

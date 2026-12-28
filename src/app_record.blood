@@ -25,6 +25,7 @@ pub fn start_recording(mut a: App, source: os.Source, wanted: geo.Rect) needs { 
     let at = geo.place_bottom(bar.rect.w, bar.rect.h, r, a.area, ui.px(8, a.scale))
     let s = os.Overlay.open(a.g, at.offset(a.screen.x, a.screen.y).inset(-ui.px(8, a.scale)), false)?
     a.overlay = .Some(s)
+    a.seen = []
     if os.Screen.films_overlays() && !geo.intersect(s.area, r.offset(a.screen.x, a.screen.y)).is_empty() {
         os.Overlay.close(s)
         a.overlay = .None
@@ -72,7 +73,7 @@ priv fn paint_border(a: App, count: i64) needs { Running } fails { os.Failed } {
     let around = geo.intersect(a.shot.inset(-edge), a.area)
     os.Overlay.begin(border, a.g)?
     let drawn = try draw_border(a, around, edge, count)
-    os.Overlay.end(border, a.g, false)?
+    os.Overlay.end(border, a.g, false, [geo.Rect { x: 0, y: 0, ..border.area }])?
     os.pass(drawn)?
 }
 

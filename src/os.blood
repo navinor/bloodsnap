@@ -143,7 +143,10 @@ pub service Overlay {
     fn open(g: Device, area: geo.Rect, click_through: bool) -> Surface fails { Failed }
     fn close(s: Surface)
     fn begin(s: Surface, g: Device) fails { Failed }
-    fn end(s: Surface, g: Device, wait: bool) fails { Failed }
+    /// Shows the frame, which differs only in `parts` from the one that `begin` found in the surface.
+    fn end(s: Surface, g: Device, wait: bool, parts: Vec<geo.Rect>) fails { Failed }
+    /// How many frames ago `begin` finds the surface as it was drawn.
+    fn age() -> u64 { 2 }
     fn scale(s: Surface) -> f32
     fn show(s: Surface)
     fn show_quietly(s: Surface)

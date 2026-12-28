@@ -9,7 +9,7 @@ pub struct Device { space: u64 = 0, target: u64 = 0 }
 
 @derive(Copy)
 @repr(C)
-struct Target { context: u64 = 0, pixels: u64 = 0, filters: u64 = 0 }
+struct Target { context: u64 = 0, pixels: u64 = 0, filters: u64 = 0, scale: f64 = 1.0, x: f64 = 0.0, y: f64 = 0.0 }
 
 pub extern service Graphics {
     fn make_pixels(allocator: u64, w: u64, h: u64, format: u32, options: u64, mut out: u64) -> i32 = "CVPixelBufferCreate"
@@ -190,13 +190,11 @@ pub layer os.Gpu.MacOs: os.Gpu needs { Painting } {
             fail os.Failed { what: "drawing", code: 0 }
         }
         Graphics.concat(c, Transform { a: 1.0, b: 0.0, c: 0.0, d: -1.0, x: 0.0, y: h.to_f64() })
-        Graphics.save(c)
         aim(g, Target { context: c, pixels: texture })
     }
 
     fn end(g: os.Device) fails { os.Failed } {
         let t = target(g)
-        Graphics.restore(t.context)
         release(t.context)
         let _ = Graphics.unlock(t.pixels, 0)
         aim(g, Target {})

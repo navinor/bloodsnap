@@ -142,7 +142,7 @@ pub layer os.Overlay.MacOs: os.Overlay needs { Showing, os.Gpu } {
 
     fn begin(s: os.Surface, g: os.Device) fails { os.Failed } { os.Gpu.begin(g, buffers(s).back)? }
 
-    fn end(s: os.Surface, g: os.Device, wait: bool) fails { os.Failed } {
+    fn end(s: os.Surface, g: os.Device, wait: bool, parts: Vec<geo.Rect>) fails { os.Failed } {
         os.Gpu.end(g)?
         let pool = Runtime.pool_push()
         defer Runtime.pool_pop(pool)
