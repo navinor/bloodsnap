@@ -219,7 +219,10 @@ const ANYWHERE: Rect = Rect { x: -1_000_000, y: -1_000_000, w: 2_000_000, h: 2_0
 
 priv fn resize_as(r: Rect, g: Grip, p: Point, min_w: i32, min_h: i32, square: bool, bounds: Rect) -> Rect {
     let free = resize_unclamped(r, g, p, min_w, min_h)
-    if square { resize_square(r, g, grip_point(free, g), bounds) } else { free }
+    if !square { return free }
+    let out = resize_square(r, g, grip_point(free, g), bounds)
+    // A shape that is mostly past the edge has no room for a square.
+    if out.w < min_w || out.h < min_h { r } else { out }
 }
 
 /// With `square`, `bounds` limits an upright shape only: the sides of a turned one don't follow the screen's.

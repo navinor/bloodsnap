@@ -785,6 +785,7 @@ priv fn apply_thickness(mut a: App, val: i32) needs { Running } {
     a.dirty = true
     if a.draft is .Some(m) {
         restyle(mut a, marks.set_text_size(m.clone(), a.thickness))
+        layout(mut a)
         return
     }
     let .Some(m) = selected_mark(a) else { return }
@@ -793,6 +794,7 @@ priv fn apply_thickness(mut a: App, val: i32) needs { Running } {
         .Ok(x) => x
         .Err(_) => to
     })
+    layout(mut a)
 }
 
 pub fn take(mut a: App, r: geo.Rect) {
