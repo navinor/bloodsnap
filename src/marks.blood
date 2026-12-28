@@ -610,7 +610,8 @@ pub fn is_touched(m: Mark, p: draw.PointF, reach: f32, unit: f32) -> bool {
         }
         .Text { at, w, h, size, angle, look, .. } => {
             let r = geo.Rect { x: at.x, y: at.y, w, h }
-            is_near_area(if look == .Label { label_box(r, size * unit) } else { r }, geo.rotate_point(p, geo.rect_center(r), -angle), reach)
+            let edge = if look == .Outline { std.num.max((size * unit * 0.06).round(), 1.0) } else { 0.0 }
+            is_near_area(if look == .Label { label_box(r, size * unit) } else { r }, geo.rotate_point(p, geo.rect_center(r), -angle), reach + edge)
         }
         .Blur(rect) => is_near_area(rect, p, reach)
         .Erase { .. } => false

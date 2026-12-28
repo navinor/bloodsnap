@@ -1032,6 +1032,7 @@ pub fn complain(a: App, text: str) needs { os.Desktop } { os.Desktop.alert(a.ove
 pub fn key(mut a: App, code: u32, mods: u32) needs { Running } fails { os.Failed } {
     let typing = is_typing(a)
     a.dirty = true
+    if a.size_sliding { cancel_drag(mut a) }
     if typing && text_key(mut a, code, mods) {
         layout(mut a)
         return

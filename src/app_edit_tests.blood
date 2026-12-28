@@ -295,3 +295,22 @@ priv fn is_red(pixels: Vec<u8>, w: i32, x: i32, y: i32) -> bool {
     let at = ((y * w + x) * 4).to_u64()
     pixels[at] == 0 && pixels[at + 1] == 0 && pixels[at + 2] == 255
 }
+
+@tag("windows")
+test "a key ends the drag of the size slider before it does its own thing" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { win.Backend, Upload } {
+            let _ = com.Call.ro_init(0)
+            let a = editor()?
+            a.marks.push(.Box { rect: geo.Rect { x: 300, y: 150, w: 80, h: 60 }, color: 0xff5140, width: 3.0, angle: 0.0 })
+            a.selected = .Some(0)
+            a.size_sliding = true
+            a.held = .Some(snapshot(a))
+            apply_thickness(mut a, 9)
+            tap(mut a, 0x44, settings.CTRL)?
+            assert !a.size_sliding && a.held.is_none() && a.marks.len() == 2 && a.selected == .Some(1) && a.history.len() == 2
+            apply_thickness(mut a, 12)
+            assert a.marks.len() == 2 && a.history.len() == 3
+        }
+    }
+}
