@@ -32,13 +32,13 @@ A recording runs in a second process, so a crash there can't take the app down, 
 ## Tests
 
 > [!WARNING]
-> Tests with the tag of your own system can open windows and take the focus. Tests tagged `gpu` make real videos and replace what is on your clipboard.
+> Tests with the tag of your own system can open windows and take the focus. Tests tagged `gpu` make real videos and replace what is on your clipboard. Tests tagged `perf` measure speed, and some capture the screen.
 
 These commands leave your screen and your clipboard alone, on every system:
 
 ```sh
 blood check
-blood test --skip-tag gpu --skip-tag windows --skip-tag linux --skip-tag macos --skip-tag displays
+blood test --skip-tag gpu --skip-tag windows --skip-tag linux --skip-tag macos --skip-tag perf
 ```
 
 To run the tests of your system too, leave out its `--skip-tag`. `displays` needs a Mac with a second, virtual display, which only CI sets up.

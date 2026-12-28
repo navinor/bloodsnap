@@ -206,14 +206,14 @@ Requires [Blood](https://github.com/anomalyco/blood) `0.0.25`.
 
 ```powershell
 blood check
-blood test --skip-tag gpu --skip-tag linux --skip-tag macos
+blood test --skip-tag gpu --skip-tag linux --skip-tag macos --skip-tag perf
 powershell -ExecutionPolicy Bypass -File tools\build.ps1
 ```
 
 **macOS** (Xcode command line tools):
 
 ```sh
-blood test --skip-tag gpu --skip-tag windows --skip-tag linux --skip-tag displays
+blood test --skip-tag gpu --skip-tag windows --skip-tag linux --skip-tag perf
 bash tools/macos/package.sh
 ```
 
@@ -221,12 +221,12 @@ bash tools/macos/package.sh
 
 ```sh
 sudo apt install clang lld libx11-dev libx11-xcb-dev libxext-dev libxrandr-dev libxfixes-dev libxcomposite-dev libxi-dev libcairo2-dev libpango1.0-dev libdbus-1-dev libpulse-dev ffmpeg
-blood test --skip-tag gpu --skip-tag windows --skip-tag macos
+blood test --skip-tag gpu --skip-tag windows --skip-tag macos --skip-tag perf
 bash tools/linux/package.sh
 ```
 
 > [!NOTE]
-> Tests tagged `gpu` record real videos and overwrite your clipboard; plain `blood test` runs them too.
+> Tests tagged `gpu` record real videos and overwrite your clipboard, and tests tagged `perf` measure speed and capture your screen. Plain `blood test` runs them too.
 
 ## Contribute
 
