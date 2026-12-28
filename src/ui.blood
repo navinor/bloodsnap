@@ -6,8 +6,13 @@ pub enum Action {
     Record
     Full
     Close
+    Select
     Pen
     Highlighter
+    Eraser
+    EraseMarks
+    ErasePixels
+    Look { look: marks.TextLook }
     Arrow
     Box
     Shapes
@@ -21,6 +26,7 @@ pub enum Action {
     Thickness
     Ink { index: u64 }
     Undo
+    Redo
     Save
     Copy
     Time
@@ -60,7 +66,7 @@ pub struct Button { action: Action, rect: geo.Rect }
 
 pub struct Panel { rect: geo.Rect, buttons: Vec<Button>, column: bool }
 
-pub struct Look { active: Vec<Action>, off: Vec<Action>, hover: Option<Action>, focus: Option<Action>, ink: u32, time: str, scale: f32, thickness: i32 = 3 }
+pub struct Look { active: Vec<Action>, off: Vec<Action>, hover: Option<Action>, focus: Option<Action>, ink: u32, time: str, scale: f32, thickness: i32 = 3, idle: Vec<Action> = [] }
 
 pub const INKS: [u32; 6] = [0xff5140, 0xffb900, 0x3fd07f, 0x4cc2ff, 0xffffff, 0x111111]
 pub const SURFACE: u32 = 0x1c1115
@@ -94,6 +100,8 @@ pub fn icon(a: Action) -> u32 {
         .Gif => 0xe7c4
         .CopyShot => 0xe722
         .Undo => 0xe7a7
+        .Redo => 0xe7a6
+        .Eraser => 0xe75c
         .Save => 0xe74e
         .Sound => 0xe767
         .Mic => 0xe720
@@ -132,6 +140,36 @@ pub fn label(a: Action) -> str {
         .AgentCapture => "Let agents capture screen and sound"
         .MicrophonePage => "Microphone"
         .Shortcut { keys, .. } => if keys.key == 0 { "Set in your desktop's settings" } else { settings.shortcut_name(keys) }
+        _ => ""
+    }
+}
+
+/// What a tool is called, and its key.
+pub fn tip(a: Action) -> str {
+    match a {
+        .Select => "Select (V)"
+        .Pen => "Pen (P)"
+        .Highlighter => "Highlighter (H)"
+        .Eraser => "Eraser (E)"
+        .EraseMarks => "Erase whole marks"
+        .ErasePixels => "Erase pixels"
+        .Shapes => "Shapes"
+        .Box => "Box (R)"
+        .Oval => "Oval (O)"
+        .Segment => "Line (L)"
+        .Arrow => "Arrow (A)"
+        .Text => "Text (T)"
+        .Blur => "Blur (B)"
+        .Crop => "Crop (C)"
+        .Color => "Color"
+        .Size => "Size"
+        .Undo => "Undo (${settings.shortcut_name(settings.Shortcut { mods: settings.CTRL, key: 0x5a })})"
+        .Redo => "Redo (${settings.shortcut_name(settings.Shortcut { mods: settings.CTRL, key: 0x59 })})"
+        .Look(look) => match look {
+            .Plain => "Plain text"
+            .Label => "Text on a label"
+            .Outline => "Outlined text"
+        }
         _ => ""
     }
 }
@@ -358,7 +396,7 @@ priv fn button(g: os.Device, b: Button, column: bool, look: Look) needs { os.Dra
             os.Draw.fill_round(g, r, radius, 0xffffff, if hover { 0.14 } else { 0.08 })
             os.Draw.label(g, label(b.action), r, 13.0 * s, 600, if hover { 0xffffff } else { 0xe8e8e8 })?
         }
-        .Shapes | .Box | .Oval | .Segment | .Size => {
+        .Shapes | .Box | .Oval | .Segment | .Size | .Select | .EraseMarks | .ErasePixels | .Look(_) => {
             if active { os.Draw.fill_round(g, r, radius, 0xffffff, 0.08) } else if hover { os.Draw.fill_round(g, r, radius, 0xffffff, 0.06) }
             let color: u32 = if look.off.contains(b.action) { 0x8a8a8a } else if active || hover { 0xffffff } else { 0xd6d6d6 }
             let side = px(14, s)
@@ -370,6 +408,24 @@ priv fn button(g: os.Device, b: Button, column: bool, look: Look) needs { os.Dra
                     let square = geo.Rect { x: (mid.x - 1.5 * s).round().to_i32(), y: (mid.y - 1.5 * s).round().to_i32(), w: d, h: d }
                     os.Draw.oval(g, oval, 1.5 * s, color, 1.0)
                     os.Draw.outline(g, square, 1.5 * s, 1.5 * s, color, 1.0)
+                }
+                .Select => {
+                    let tip = draw.PointF { x: mid.x - 4.5 * s, y: mid.y - 7.0 * s }
+                    let steps: [(f32, f32); 8] = [(0.0, 0.0), (0.0, 12.0), (3.0, 9.4), (5.2, 14.0), (7.2, 13.0), (5.1, 8.6), (8.9, 8.6), (0.0, 0.0)]
+                    for i in 1..8 { os.Draw.line(g, draw.PointF { x: tip.x + steps[i - 1].0 * s, y: tip.y + steps[i - 1].1 * s }, draw.PointF { x: tip.x + steps[i].0 * s, y: tip.y + steps[i].1 * s }, 1.4 * s, color, 1.0) }
+                }
+                .EraseMarks | .ErasePixels => {
+                    let gone = b.action == .ErasePixels
+                    let wave: [(f32, f32); 5] = [(-8.0, 3.0), (-4.0, -3.0), (0.0, 3.0), (4.0, -3.0), (8.0, 3.0)]
+                    for i in 1..5 {
+                        os.Draw.line(g, draw.PointF { x: mid.x + wave[i - 1].0 * s, y: mid.y + wave[i - 1].1 * s }, draw.PointF { x: mid.x + wave[i].0 * s, y: mid.y + wave[i].1 * s }, 1.6 * s, color, if gone && (i == 2 || i == 3) { 0.0 } else { 1.0 })
+                    }
+                    if gone { os.Draw.ring(g, mid, 4.5 * s, 1.3 * s, color, 1.0) } else { os.Draw.line(g, draw.PointF { x: mid.x - 7.0 * s, y: mid.y + 7.0 * s }, draw.PointF { x: mid.x + 7.0 * s, y: mid.y - 7.0 * s }, 1.5 * s, RED, 1.0) }
+                }
+                .Look(kind) => {
+                    if kind == .Label { os.Draw.fill_round(g, box.inset(-px(2, s)), 4.0 * s, color, 1.0) }
+                    if kind == .Outline { os.Draw.outline(g, box.inset(-px(1, s)), 3.0 * s, 1.3 * s, color, 0.8) }
+                    os.Draw.label(g, "A", box.inset(-px(2, s)), if kind == .Plain { 16.0 * s } else { 13.0 * s }, 650, if kind == .Label { SURFACE } else { color })?
                 }
                 .Box => os.Draw.outline(g, box, 1.5 * s, 1.5 * s, color, 1.0)
                 .Oval => os.Draw.oval(g, box, 1.5 * s, color, 1.0)
@@ -396,8 +452,9 @@ priv fn button(g: os.Device, b: Button, column: bool, look: Look) needs { os.Dra
             os.Draw.dot(g, draw.PointF { x: mid.x, y: ky }, 4.0 * s, g.accent, 1.0)
         }
         _ => {
-            if active { os.Draw.fill_round(g, r, radius, 0xffffff, 0.08) } else if hover { os.Draw.fill_round(g, r, radius, 0xffffff, 0.06) }
-            let color: u32 = if look.off.contains(b.action) { 0x8a8a8a } else if active || hover { 0xffffff } else { 0xd6d6d6 }
+            let is_idle = look.idle.contains(b.action)
+            if active { os.Draw.fill_round(g, r, radius, 0xffffff, 0.08) } else if hover && !is_idle { os.Draw.fill_round(g, r, radius, 0xffffff, 0.06) }
+            let color: u32 = if is_idle { 0x6b5f63 } else if look.off.contains(b.action) { 0x8a8a8a } else if active || hover { 0xffffff } else { 0xd6d6d6 }
             let text = label(b.action)
             let glyph = if text.is_empty() { r } else { geo.Rect { w: px(38, s), ..r } }
             os.Draw.icon(g, icon(b.action), glyph, 16.0 * s, color)?

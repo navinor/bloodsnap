@@ -46,6 +46,7 @@ pub layer os.Draw.Windows: os.Draw needs { draw.Drawing } {
     fn ring(g: os.Device, p: draw.PointF, radius: f32, w: f32, c: u32, a: f32) { draw.ring(g.win, p, radius, w, c, a) }
     fn line(g: os.Device, a: draw.PointF, b: draw.PointF, w: f32, c: u32, alpha: f32) { draw.line(g.win, a, b, w, c, alpha) }
     fn curve(g: os.Device, points: Vec<geo.Point>, w: f32, c: u32, a: f32) fails { os.Failed } { draw.curve(g.win, points, w, c, a)? }
+    fn reveal(g: os.Device, picture: u64, points: Vec<geo.Point>, w: f32) fails { os.Failed } { draw.reveal(g.win, picture, points, w)? }
     fn image(g: os.Device, picture: u64, to: draw.RectF, from: draw.RectF, smooth: bool) { draw.image(g.win, picture, to, from, smooth) }
     fn blur(g: os.Device, picture: u64, r: geo.Rect, sigma: f32) fails { os.Failed } { draw.blur(g.win, picture, r, sigma)? }
     fn place(g: os.Device, scale: f32, x: f32, y: f32) { draw.place(g.win, scale, x, y) }
@@ -198,6 +199,8 @@ pub layer os.Clipboard.Windows: os.Clipboard needs { output.Saving } {
     fn copy_image(owner: Option<os.Surface>, image: output.Image) fails { os.Failed } { output.to_clipboard(hwnd_of(owner), image)? }
     fn copy_file(owner: Option<os.Surface>, path: str) -> bool { output.file_to_clipboard(hwnd_of(owner), path) }
     fn copied_file() -> str { output.copied_file() }
+    fn copy_text(owner: Option<os.Surface>, text: str) -> bool { output.text_to_clipboard(hwnd_of(owner), text) }
+    fn pasted_text(owner: Option<os.Surface>) -> str { output.pasted_text(hwnd_of(owner)) }
 }
 
 pub layer os.Worker.Windows: os.Worker needs { Api } {

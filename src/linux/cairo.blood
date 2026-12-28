@@ -292,6 +292,18 @@ pub fn line(c: u64, x: f64, y: f64, x2: f64, y2: f64, w: f64, color: u32, a: f32
 
 pub fn curve(c: u64, points: Vec<geo.Point>, w: f64, color: u32, a: f32) needs { Cairo } {
     ink(c, color, a)
+    trace(c, points, w)
+}
+
+pub fn paint_back(c: u64, picture: u64, points: Vec<geo.Point>, w: f64) needs { Cairo } {
+    Cairo.save(c)
+    Cairo.source(c, picture, 0.0, 0.0)
+    Cairo.extend(Cairo.pattern(c), PAD)
+    trace(c, points, w)
+    Cairo.restore(c)
+}
+
+priv fn trace(c: u64, points: Vec<geo.Point>, w: f64) needs { Cairo } {
     round_pen(c, w)
     let x = points[0].x.to_f64() + 0.5
     let y = points[0].y.to_f64() + 0.5

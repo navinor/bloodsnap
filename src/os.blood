@@ -118,6 +118,8 @@ pub service Draw {
     fn ring(g: Device, p: draw.PointF, radius: f32, w: f32, c: u32, a: f32)
     fn line(g: Device, a: draw.PointF, b: draw.PointF, w: f32, c: u32, alpha: f32)
     fn curve(g: Device, points: Vec<geo.Point>, w: f32, c: u32, a: f32) fails { Failed }
+    /// The same stroke as `curve`, painted with the picture's own pixels.
+    fn reveal(g: Device, picture: u64, points: Vec<geo.Point>, w: f32) fails { Failed }
     fn image(g: Device, picture: u64, to: draw.RectF, from: draw.RectF, smooth: bool)
     fn blur(g: Device, picture: u64, r: geo.Rect, sigma: f32) fails { Failed }
     fn place(g: Device, scale: f32, x: f32, y: f32)
@@ -238,6 +240,9 @@ pub service Clipboard {
     fn encode_png(pixels: Vec<u8>, w: i32, h: i32, deep: bool) -> Vec<u8> fails { Failed }
     fn copy_image(owner: Option<Surface>, image: output.Image) fails { Failed }
     fn copy_file(owner: Option<Surface>, path: str) -> bool
+    fn copy_text(owner: Option<Surface>, text: str) -> bool
+    /// The text on the clipboard, or an empty text.
+    fn pasted_text(owner: Option<Surface>) -> str
     /// The file on the clipboard, on systems where a copied file has to outlive the app that copied it.
     fn copied_file() -> str { "" }
 }

@@ -13,6 +13,8 @@ pub extern service Pasting {
     @objc("generalPasteboard") fn board(c: Id) -> Id
     @objc("clearContents") fn clear(o: Id) -> i64
     @objc("setData:forType:") fn put(o: Id, data: u64, kind: u64) -> u8
+    @objc("setString:forType:") fn put_text(o: Id, s: u64, kind: u64) -> u8
+    @objc("stringForType:") fn text_on(o: Id, kind: u64) -> u64
     @objc("writeObjects:") fn write(o: Id, list: u64) -> u8
     @objc("URLFromPasteboard:") fn url(c: Id, board: u64) -> u64
     @objc("path") fn path(o: Id) -> u64
@@ -80,6 +82,20 @@ pub layer os.Clipboard.MacOs: os.Clipboard needs { Saving } {
         let _ = Pasting.clear(board)
         let file = Session.file(Session.url_class(), text(path))
         Pasting.write(board, Collections.array_of(Collections.array_class(), file)) != 0
+    }
+
+    fn copy_text(owner: Option<os.Surface>, s: str) -> bool {
+        let pool = Runtime.pool_push()
+        defer Runtime.pool_pop(pool)
+        let board = Pasting.board(Pasting.board_class())
+        let _ = Pasting.clear(board)
+        Pasting.put_text(board, text(s), text("public.utf8-plain-text")) != 0
+    }
+
+    fn pasted_text(owner: Option<os.Surface>) -> str {
+        let pool = Runtime.pool_push()
+        defer Runtime.pool_pop(pool)
+        text_of(Pasting.text_on(Pasting.board(Pasting.board_class()), text("public.utf8-plain-text")))
     }
 
     fn copied_file() -> str {

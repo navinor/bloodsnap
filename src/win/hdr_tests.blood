@@ -116,6 +116,12 @@ test "png_hdr produces valid 16-bit HDR10 PNG with cICP chunk, no sRGB/gAMA conf
             assert marked != data
             assert u32_be(marked, 33) == 4
             assert u32_be(marked, 45) == want_crc
+
+            let erased = output.png_hdr(os.Device { win: g, accent: 0 }, tex, shot, [
+                .Box { rect: geo.Rect { x: 1, y: 1, w: 6, h: 2 }, color: 0xff0000, width: 3.0, angle: 0.0 },
+                .Erase { points: [geo.Point { x: 0, y: 2 }, geo.Point { x: 7, y: 2 }], width: 40.0 },
+            ], 1.0)?
+            assert erased == data
         }
     }
 }

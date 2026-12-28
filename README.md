@@ -107,16 +107,21 @@ Bloodsnap runs in the notification area (tray). Double-click the icon to capture
 |---|---|
 | `PrtSc` | Copy a region directly to clipboard (no toolbar) |
 | `Ctrl+PrtSc` | Open the full capture bar, or stop a recording |
-| `Esc` | Deselect a shape, close, cancel countdown, or cancel GIF export |
+| `Esc` | Finish a text, stop drawing, deselect a shape, close, cancel countdown, or cancel GIF export |
 | `Ctrl+C` | Copy screenshot or video |
 | `Ctrl+S` | Save screenshot (PNG) or video (MP4) |
-| `Ctrl+Z` | Undo the last change |
+| `Ctrl+Z`, `Ctrl+Y` | Undo or redo the last change |
 | `Delete`, `Backspace` | Delete the selected shape |
-| `Left`, `Right` | Move the caret in the text tool |
+| Arrow keys | Move the selected shape by 1 px, or by 10 px with `Shift` |
+| `Ctrl+D` | Duplicate the selected shape |
+| `Shift` while dragging | Make a square or a circle, keep a line at 45°, turn in steps of 15°, or move along one axis |
+| `V` `P` `H` `E` `R` `O` `L` `A` `T` `B` `C` | Select, pen, highlighter, eraser, rectangle, oval, line, arrow, text, blur, crop |
 | `Space` | Play or pause while trimming |
 | `Tab`, `Enter` | Move between buttons, press one |
 
-- **Screenshots:** Drag a region, click a window, or choose full screen. Mark up with pen, highlighter, shapes (rectangle, oval, line, arrow), text, blur, and crop. Adjust thickness with the size slider, select a shape to move, resize, or rotate it, and press `Delete` or `Backspace` to delete it or `Esc` to deselect. Saves to `Pictures\Screenshots`.
+- **Screenshots:** Drag a region, click a window, or choose full screen. Mark up with pen, highlighter, shapes (rectangle, oval, line, arrow), text, blur, and crop. With the pointer at the top of the tools, select a shape or a text to move, resize, or rotate it, or drag the border of the capture to move that. Saves to `Pictures\Screenshots`.
+- **Text:** `Enter` starts a new line, and `Esc` or a click elsewhere finishes. Select by dragging, with a double-click, or with `Shift` and the arrow keys, then type, copy, cut, or paste. Double-click a finished text to change it. The bar below it switches between plain, on a label, and outlined.
+- **Eraser:** It removes whole marks, or only the pixels under it. The screenshot itself stays as it is.
 - **Recordings:** Click **Record**, toggle speakers and microphone right below it, then pick a region, window, or screen. After a 3-second countdown, record and stop; then trim, crop, or draw on the clip and copy or save as MP4 or GIF. Saves to `Videos\Screen Recordings`.
 - **Admin windows on Windows:** Windows blocks unmodified `PrtSc` while an elevated window (like Task Manager) is focused. Use `Ctrl+PrtSc`, or pick **Restart as administrator** from the tray menu.
 

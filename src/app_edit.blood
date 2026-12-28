@@ -1,0 +1,194 @@
+namespace app
+
+/// A line that a moving shape snapped to.
+@derive(Copy, Eq)
+pub struct Guide { upright: bool, at: i32 }
+
+priv fn is_shift(a: App) -> bool { a.mods & settings.SHIFT != 0 }
+
+priv fn push_snapshot(mut a: App, move was: marks.Snapshot) {
+    a.history.push(was)
+    a.future = []
+}
+
+priv fn without(list: Vec<marks.Mark>, index: u64) -> Vec<marks.Mark> { [list[i].clone() for i in 0..list.len() if i != index] }
+
+priv fn snapshot(a: App) -> marks.Snapshot { marks.Snapshot { marks: a.marks.clone(), shot: a.shot } }
+
+priv fn step_history(mut a: App, back: bool) {
+    let popped = if back { try a.history.pop() } else { try a.future.pop() }
+    let .Ok(to) = popped else { return }
+    let now = snapshot(a)
+    if back { a.future.push(now) } else { a.history.push(now) }
+    a.marks = to.marks
+    a.shot = to.shot
+    a.selected = .None
+    a.hover_mark = .None
+}
+
+priv fn same_marks(a: Vec<marks.Mark>, b: Vec<marks.Mark>) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() { if !marks.same_mark(a[i], b[i]) { return false } }
+    true
+}
+
+/// Ends a drag that changed marks as it went, as one step to undo.
+priv fn keep_held(mut a: App) {
+    if a.held.take() is .Some(was) { if !same_marks(was.marks, a.marks) { push_snapshot(mut a, was) } }
+}
+
+/// Forgets what is selected, open or being dragged.
+priv fn let_go(mut a: App) {
+    a.selected = .None
+    a.hover_mark = .None
+    a.handle = .None
+    a.drag_mark = .None
+    a.held = .None
+    a.popover = .None
+    a.size_sliding = false
+    a.moving_frame = false
+    a.guides = []
+}
+
+priv fn count_click(mut a: App) needs { Running } {
+    let now = os.Clock.now()
+    let reach = ui.px(4, a.scale)
+    let near = (a.pointer.x - a.clicked.x).abs() <= reach && (a.pointer.y - a.clicked.y).abs() <= reach
+    a.clicks = if near && now - a.clicked_at < 5_000_000 { a.clicks % 3 + 1 } else { 1 }
+    a.clicked = a.pointer
+    a.clicked_at = now
+}
+
+/// The border of the capture moves it. Its grips and what is inside do something else.
+priv fn is_over_border(a: App) -> bool {
+    let r = a.fit.to_view(a.shot)
+    let reach = ui.px(6, a.scale)
+    a.shot != a.bounds && r.inset(-reach).contains(a.pointer) && !r.inset(reach).contains(a.pointer)
+}
+
+priv fn mark_under_pointer(a: App) -> Option<u64> {
+    if !a.shot.contains(spot(a)) { return .None }
+    marks.hit_list(a.marks, a.pointer, a.fit, a.scale, unit(a))
+}
+
+/// Takes away every mark between two places of the pointer.
+priv fn wipe(mut a: App, from: geo.Point, to: geo.Point) {
+    let far = std.num.max((to.x - from.x).abs(), (to.y - from.y).abs())
+    let steps = far / std.num.max(ui.px(4, a.scale), 1) + 1
+    for i in 0..=steps {
+        let p = geo.Point { x: from.x + (to.x - from.x) * i / steps, y: from.y + (to.y - from.y) * i / steps }
+        if !a.shot.contains(a.fit.to_source(p)) { continue }
+        let kept = [m.clone() for m in a.marks if !marks.is_touched(m, p, a.fit, a.scale, unit(a))]
+        if kept.len() != a.marks.len() { a.marks = kept }
+    }
+}
+
+priv fn drag_selected(mut a: App, index: u64, was: marks.Mark, h: marks.Handle, from: geo.Point) {
+    let start = a.fit.to_source(from)
+    let now = spot(a)
+    let moved = marks.drag_handle(was, h, start, now, a.bounds, is_shift(a))
+    a.guides = []
+    if h != .Body || now == start {
+        a.marks[index] = moved
+        return
+    }
+    let wide = (now.x - start.x).abs() >= (now.y - start.y).abs()
+    let dx = if is_shift(a) && !wide { 0 } else { snap_by(mut a, index, moved, true) }
+    let dy = if is_shift(a) && wide { 0 } else { snap_by(mut a, index, moved, false) }
+    a.marks[index] = marks.move_by(moved, dx, dy)
+}
+
+/// How far to move along one axis, so that an edge or the middle meets the frame or another upright shape.
+priv fn snap_by(mut a: App, index: u64, m: marks.Mark, upright: bool) -> i32 {
+    let .Some(r) = marks.bounds(m) else { return 0 }
+    let best: Option<(i32, i32)> = .None
+    let reach = std.num.max((5.0 * unit(a)).round().to_i32(), 1)
+    let own: Vec<i32> = if marks.angle_of(m) == 0.0 { lines_of(r, upright) } else { [middle(r, upright)] }
+    let others = lines_of(a.shot, upright)
+    for i in 0..a.marks.len() {
+        if i == index || marks.angle_of(a.marks[i]) != 0.0 { continue }
+        if marks.bounds(a.marks[i]) is .Some(o) { others.append_move(lines_of(o, upright)) }
+    }
+    for x in own {
+        for to in others {
+            let d = to - x
+            if d.abs() <= reach && (best.is_none() || (best is .Some(b) && d.abs() < b.0.abs())) { best = .Some((d, to)) }
+        }
+    }
+    let .Some(found) = best else { return 0 }
+    a.guides.push(Guide { upright, at: found.1 })
+    found.0
+}
+
+priv fn middle(r: geo.Rect, upright: bool) -> i32 { if upright { r.x + r.w / 2 } else { r.y + r.h / 2 } }
+
+priv fn lines_of(r: geo.Rect, upright: bool) -> Vec<i32> {
+    if upright { [r.x, middle(r, true), r.right()] } else { [r.y, middle(r, false), r.bottom()] }
+}
+
+priv fn change_selected(mut a: App, to: marks.Mark) {
+    let .Some(i) = a.selected else { return }
+    if i >= a.marks.len() || marks.same_mark(a.marks[i], to) { return }
+    if a.held.is_none() { push_snapshot(mut a, snapshot(a)) }
+    a.marks[i] = to.clone()
+}
+
+priv fn selected_mark(a: App) -> Option<marks.Mark> {
+    if a.selected is .Some(i) { if i < a.marks.len() { return .Some(a.marks[i].clone()) } }
+    .None
+}
+
+/// Steps of one held arrow key are undone together.
+priv fn nudge(mut a: App, code: u32, shift: bool) {
+    let .Some(m) = selected_mark(a) else { return }
+    if !a.nudging { push_snapshot(mut a, snapshot(a)) }
+    a.nudging = true
+    let n = if shift { 10 } else { 1 }
+    let to = match code {
+        37 => marks.move_by(m, -n, 0)
+        38 => marks.move_by(m, 0, -n)
+        39 => marks.move_by(m, n, 0)
+        _ => marks.move_by(m, 0, n)
+    }
+    if a.selected is .Some(i) { a.marks[i] = to }
+}
+
+priv fn duplicate(mut a: App) {
+    let .Some(m) = selected_mark(a) else { return }
+    push_snapshot(mut a, snapshot(a))
+    let n = ui.px(14, unit(a))
+    a.marks.push(marks.move_by(m, n, n))
+    a.selected = .Some(a.marks.len() - 1)
+}
+
+priv fn tool_of(code: u32) -> Option<ui.Action> {
+    match code {
+        0x56 => .Some(.Select)
+        0x50 => .Some(.Pen)
+        0x48 => .Some(.Highlighter)
+        0x45 => .Some(.Eraser)
+        0x52 => .Some(.Box)
+        0x4f => .Some(.Oval)
+        0x4c => .Some(.Segment)
+        0x41 => .Some(.Arrow)
+        0x54 => .Some(.Text)
+        0x42 => .Some(.Blur)
+        0x43 => .Some(.Crop)
+        _ => .None
+    }
+}
+
+/// The looks of a text, below it. The handle that turns it is above.
+priv fn add_looks(mut a: App) {
+    if a.handle.is_some() { return }
+    let m = if a.draft is .Some(d) { d.clone() } else { selected_mark(a) ?? return }
+    if !(m is .Text { .. }) { return }
+    let p = ui.row([.Look(.Plain), .Look(.Label), .Look(.Outline)], a.scale)
+    let box = marks.view_box(m, a.fit)
+    let gap = ui.px(8, a.scale)
+    let x = std.num.clamp(box.x + (box.w - p.rect.w) / 2, a.area.x + gap, a.area.right() - gap - p.rect.w)
+    let below = geo.Rect { x, y: box.bottom() + gap, ..p.rect }
+    let is_free = below.bottom() + gap <= a.area.bottom() && !(a.panels.any { o => !geo.intersect(o.rect, below).is_empty() })
+    let y = if is_free { below.y } else { std.num.max(box.y - ui.px(44, a.scale) - p.rect.h, a.area.y + gap) }
+    a.panels.push(p.at(x, y))
+}

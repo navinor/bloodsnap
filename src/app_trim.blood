@@ -25,12 +25,8 @@ pub fn show_clip(mut a: App, move c: clip.Clip) needs { Running } fails { os.Fai
     a.marks = []
     a.tool = .None
     a.history = []
-    a.selected = .None
-    a.handle = .None
-    a.drag_mark = .None
-    a.popover = .None
-    a.size_sliding = false
-    a.size_saved = false
+    a.future = []
+    let_go(mut a)
     a.mode = .Trim
     let u = a.scale
     let room = geo.Rect { x: ui.px(70, u), y: ui.px(28, u), w: a.area.w - ui.px(140, u), h: a.area.h - ui.px(108, u) }
@@ -113,12 +109,7 @@ pub fn export_gif(mut a: App, temp_only: bool) needs { Running } {
     c.gif_bytes = []
     a.out = out
     a.export_temp = temp_only
-    a.selected = .None
-    a.handle = .None
-    a.drag_mark = .None
-    a.popover = .None
-    a.size_sliding = false
-    a.size_saved = false
+    let_go(mut a)
     a.clip = .Some(c)
     layout(mut a)
 }
@@ -307,12 +298,7 @@ priv fn export(mut a: App, temp_only: bool) needs { Running } {
             return
         }
     }
-    a.selected = .None
-    a.handle = .None
-    a.drag_mark = .None
-    a.popover = .None
-    a.size_sliding = false
-    a.size_saved = false
+    let_go(mut a)
     a.clip = .Some(c)
     layout(mut a)
 }

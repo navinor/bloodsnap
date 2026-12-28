@@ -36,6 +36,7 @@ priv layer os.Draw.PerfCount: os.Draw needs { PerfCount } {
     fn ring(g: os.Device, p: draw.PointF, radius: f32, w: f32, c: u32, a: f32) { }
     fn line(g: os.Device, a: draw.PointF, b: draw.PointF, w: f32, c: u32, alpha: f32) { }
     fn curve(g: os.Device, points: Vec<geo.Point>, w: f32, c: u32, a: f32) fails { os.Failed } { }
+    fn reveal(g: os.Device, picture: u64, points: Vec<geo.Point>, w: f32) fails { os.Failed } { }
     fn image(g: os.Device, picture: u64, to: draw.RectF, from: draw.RectF, smooth: bool) { PerfCount.add_image() }
     fn blur(g: os.Device, picture: u64, r: geo.Rect, sigma: f32) fails { os.Failed } { }
     fn place(g: os.Device, scale: f32, x: f32, y: f32) { }
@@ -160,7 +161,7 @@ priv fn edit_marks(shot: geo.Rect, step: i32) -> Vec<marks.Mark> {
     [
         .Box { rect: geo.Rect { x: x + 40, y: y + 40, w: 320, h: 180 }, color: 0xff5140, width: 3.0, angle: 0.0 },
         .Arrow { from: geo.Point { x: x + 60, y: y + 300 }, to: geo.Point { x: x + 420, y: y + 120 }, color: 0xff5140, width: 4.0 },
-        .Text { at: geo.Point { x: x + 80, y: y + 260 }, text: "Step $step", color: 0xff5140, size: 20.0, angle: 0.0, w: 80, h: 24 },
+        .Text { at: geo.Point { x: x + 80, y: y + 260 }, text: "Step $step", color: 0xff5140, size: 20.0, angle: 0.0, w: 80, h: 24, look: .Plain },
         .Blur { rect: geo.Rect { x: x + 300, y: y + 200, w: 240, h: 160 } },
         .Stroke { points: line.clone(), color: 0xff5140, highlight: false, width: 3.0 },
         .Stroke { points: line, color: 0xffd60a, highlight: true, width: 18.0 },

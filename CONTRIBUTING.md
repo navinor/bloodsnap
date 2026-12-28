@@ -153,6 +153,7 @@ Works on the target of `Gpu.begin` or `Overlay.begin`. Sizes are in pixels befor
 | `ring(g, p, radius, w, c, a)` | A circle's outline, centered on the radius. |
 | `line(g, a, b, w, c, alpha)` | Round ends. |
 | `curve(g, points, w, c, a)` | One stroke with round ends and joins. Start at `points[0]`. For each next point, draw a quadratic curve to the midpoint, with the previous point as control. Finish with a line to the last point. Use `draw.center` for the pixel centers. Alpha must stay even where the stroke crosses itself. There can be a single point. |
+| `reveal(g, picture, points, w)` | The same stroke as `curve`, painted with the picture's own pixels, for the eraser. At scale 1, every pixel inside must be exact. |
 | `image(g, picture, to, from, smooth)` | Draws `from` in the picture over `to`. `smooth` is linear filtering, otherwise nearest pixel. At the same size, every pixel must stay exact. `from` can reach past the picture, as with the magnifier at a screen edge. Draw nothing there, and don't stretch the rest. |
 | `blur(g, picture, r, sigma)` | A Gaussian blur of `r` in the picture, drawn on `r`. Repeat the edge pixels, so nothing from outside `r` leaks in and the edge stays hard. `r` is in picture pixels and can reach past the picture. Like all drawing, the result follows `place` and `clip`. |
 | `place(g, scale, x, y)` | Replaces the transform: scale first, then move by `x, y`. Shared code sets it back to `1, 0, 0` before `end`. |
@@ -276,7 +277,7 @@ If `open` fails, the recording goes on without that sound.
 #### Events
 
 - `Move`, `Down`, `Up`: the left button and the pointer, relative to the overlay under it, in physical pixels. Keep sending them while the button is held outside the overlay.
-- `Key { code, mods, down }`: `code` is a Windows virtual-key number, on every system. The app uses Esc 27, Tab 9, Enter 13, Space 32, Left 37, Right 39, `C` 67, `S` 83 and `Z` 90, and `settings.key_name` has all keys a shortcut can use. `mods` combines `settings.CTRL`, `ALT` and `SHIFT`. On macOS, Command is `CTRL`, Option is `ALT`, and the Control key is `CONTROL`. Shared code shows them as `Cmd+`, `Option+` and `Control+`. Send repeats while a key is held.
+- `Key { code, mods, down }`: `code` is a Windows virtual-key number, on every system. The app uses Shift 16, Esc 27, Tab 9, Enter 13, Space 32, Delete 46, End 35, Home 36, the arrows 37 to 40, and letters, and `settings.key_name` has all keys a shortcut can use. Pressing and letting go of Shift must each send an event, so that a drag can follow it. `mods` combines `settings.CTRL`, `ALT` and `SHIFT`. On macOS, Command is `CTRL`, Option is `ALT`, and the Control key is `CONTROL`. Shared code shows them as `Cmd+`, `Option+` and `Control+`. Send repeats while a key is held.
 - `Typed { unit }`: text from the keyboard layout, as a Unicode scalar value. Backspace is 8. It comes after its `Key`.
 - `Shortcut { quick, keys }`: a global shortcut. `quick` is true for `quick_key`. Holding the keys sends it once.
 - `Tray { command }`: a click in the menu. Double-clicking the icon sends `Capture`, except on macOS, where one click opens the menu and no double-click is expected.
@@ -291,6 +292,8 @@ If `open` fails, the recording goes on without that sound.
 | `encode_png(pixels, w, h, deep) -> Vec<u8>` | No padding between rows. Normally BGR with 8 bits each. With `deep`, RGB with 16 bits each, little-endian. Only HDR uses `deep`, so fail if you leave HDR out. |
 | `copy_image(owner, image)` | An `output.Image`, with BGRA pixels. Ignore the alpha. Offer at least PNG. |
 | `copy_file(owner, path) -> bool` | Copies the file itself, so it can be pasted in a chat or a file manager. |
+| `copy_text(owner, text) -> bool` | Copies plain text. Lines end with `\n`. |
+| `pasted_text(owner) -> str` | The text on the clipboard, or an empty text. |
 | `copied_file() -> str` | The path of the file on the clipboard, or an empty text. Bloodsnap asks when it starts, so that it doesn't delete a recording someone still wants to paste. The default body returns an empty text. |
 
 ### Worker

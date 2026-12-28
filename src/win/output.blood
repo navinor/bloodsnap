@@ -145,8 +145,37 @@ pub fn copied_file() -> str needs { win.Api } {
     path
 }
 
-pub fn file_to_clipboard(hwnd: u64, path: str) -> bool needs { win.Api, std.Unsafe } {
-    let mem = file_list(path)
+pub fn file_to_clipboard(hwnd: u64, path: str) -> bool needs { win.Api, std.Unsafe } { hand_over(hwnd, 15, file_list(path)) }
+
+const TEXT: u32 = 13
+
+pub fn text_to_clipboard(hwnd: u64, text: str) -> bool needs { win.Api, std.Unsafe } {
+    let wide = win.wide(text.replace("\n", "\r\n"))
+    let mem = win.Api.global_alloc(2, wide.len() * 2)
+    let at = win.Api.global_lock(mem)
+    for i in 0..wide.len() { std.ffi.MutPtr.from_raw<u16>(at).write_at(i, wide[i]) }
+    let _ = win.Api.global_unlock(mem)
+    hand_over(hwnd, TEXT, mem)
+}
+
+pub fn pasted_text(hwnd: u64) -> str needs { win.Api, std.Unsafe } {
+    let tries: u64 = 0
+    while win.Api.open_clipboard(hwnd) == 0 {
+        tries += 1
+        if tries > 40 { return "" }
+        win.Api.sleep(5)
+    }
+    let mem = win.Api.get_clipboard(TEXT)
+    let out = ""
+    if mem != 0 {
+        out = win.read_wide(win.Api.global_lock(mem))
+        let _ = win.Api.global_unlock(mem)
+    }
+    let _ = win.Api.close_clipboard()
+    out
+}
+
+priv fn hand_over(hwnd: u64, format: u32, mem: u64) -> bool needs { win.Api } {
     let tries: u64 = 0
     while win.Api.open_clipboard(hwnd) == 0 {
         tries += 1
@@ -157,7 +186,7 @@ pub fn file_to_clipboard(hwnd: u64, path: str) -> bool needs { win.Api, std.Unsa
         win.Api.sleep(5)
     }
     let _ = win.Api.empty_clipboard()
-    if win.Api.set_clipboard(15, mem) == 0 {
+    if win.Api.set_clipboard(format, mem) == 0 {
         let _ = win.Api.close_clipboard()
         let _ = win.Api.global_free(mem)
         return false

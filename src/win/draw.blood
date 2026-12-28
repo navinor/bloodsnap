@@ -29,6 +29,7 @@ pub extern service D2 {
     @indirect fn ellipse(f: u64, me: u64, e: EllipseF, brush: u64, w: f32, style: u64)
     @indirect fn fill_ellipse(f: u64, me: u64, e: EllipseF, brush: u64)
     @indirect fn geometry(f: u64, me: u64, g: u64, brush: u64, w: f32, style: u64)
+    @indirect fn picture_brush(f: u64, me: u64, b: u64, edges: u64, look: u64, mut out: u64) -> i32
     @indirect fn image(f: u64, me: u64, b: u64, to: RectF, opacity: f32, mode: u32, from: RectF)
     @indirect fn effect_image(f: u64, me: u64, image: u64, at: PointF, from: RectF, mode: u32, composite: u32)
     @indirect fn text(f: u64, me: u64, @ptr s: [u16], n: u32, format: u64, r: RectF, brush: u64, options: u32, measure: u32)
@@ -143,10 +144,10 @@ pub fn clip(g: gpu.Device, r: geo.Rect) needs { Drawing } { D2.clip(com.method(g
 
 pub fn unclip(g: gpu.Device) needs { Drawing } { com.Call.v0(com.method(g.dc, 46), g.dc) }
 
-pub fn curve(g: gpu.Device, points: Vec<geo.Point>, w: f32, c: u32, a: f32) needs { Drawing } fails { os.Failed } {
+priv fn trace(g: gpu.Device, points: Vec<geo.Point>) -> u64 needs { Drawing } fails { os.Failed } {
     let path: u64 = 0
     com.ok(com.Call.o0(com.method(g.d2d, 10), g.d2d, mut path), "path")?
-    defer com.release(path)
+    errdefer com.release(path)
     let sink: u64 = 0
     com.ok(com.Call.o0(com.method(path, 17), path, mut sink), "path sink")?
     defer com.release(sink)
@@ -159,7 +160,22 @@ pub fn curve(g: gpu.Device, points: Vec<geo.Point>, w: f32, c: u32, a: f32) need
     D2.line_to(com.method(sink, 10), sink, center(points[points.len() - 1]))
     com.Call.v1(com.method(sink, 8), sink, 0)
     com.ok(com.Call.r0(com.method(sink, 9), sink), "path end")?
+    path
+}
+
+pub fn curve(g: gpu.Device, points: Vec<geo.Point>, w: f32, c: u32, a: f32) needs { Drawing } fails { os.Failed } {
+    let path = trace(g, points)?
+    defer com.release(path)
     D2.geometry(com.method(g.dc, 22), g.dc, path, ink(g, c, a), w, g.round)
+}
+
+pub fn reveal(g: gpu.Device, bitmap: u64, points: Vec<geo.Point>, w: f32) needs { Drawing } fails { os.Failed } {
+    let path = trace(g, points)?
+    defer com.release(path)
+    let brush: u64 = 0
+    com.ok(D2.picture_brush(com.method(g.dc, 7), g.dc, bitmap, 0, 0, mut brush), "picture brush")?
+    defer com.release(brush)
+    D2.geometry(com.method(g.dc, 22), g.dc, path, brush, w, g.round)
 }
 
 priv fn effect(g: gpu.Device, id: com.Guid) -> u64 needs { Drawing } fails { os.Failed } {

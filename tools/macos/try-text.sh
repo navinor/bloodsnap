@@ -11,7 +11,7 @@ write() {
   drive await
   drive click 300 270
   sleep 0.4
-  drive click 69 238
+  drive click 69 304
   drive click 320 300
   sleep 0.3
   "${@:2}"
@@ -54,17 +54,22 @@ moved() { drive type "bd"; keys 123 123; drive type "a"; keys 124; drive type "c
 write moved-keys moved
 alike moved-keys moved-typed
 
-# Return still ends the text, and Cmd+C copies it.
+# Shift with the arrow keys selects, and what is typed replaces it.
+replaced() { drive type "abxx"; drive key 123 shift; drive key 123 shift; drive type "cd"; }
+write replaced replaced
+alike replaced moved-typed
+
+# Esc ends the text, and Cmd+C copies the picture.
 pbcopy < /dev/null
 drive key 19 cmd shift
 drive await
 drive click 300 270
 sleep 0.4
-drive click 69 238
+drive click 69 304
 drive click 320 300
 sleep 0.3
 drive type "é"
-drive key 36
+drive key 53
 drive key 8 cmd
 sleep 1
 drive board "$out/copied.png"

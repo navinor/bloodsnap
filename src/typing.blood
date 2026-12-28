@@ -1,0 +1,90 @@
+namespace typing
+
+pub fn left_of(text: str, at: u64) -> u64 { if at == 0 { 0 } else { text.floor_char_boundary(at - 1) } }
+
+pub fn right_of(text: str, at: u64) -> u64 {
+    if at >= text.len() { return text.len() }
+    let to = at + 1
+    while !text.is_char_boundary(to) { to += 1 }
+    to
+}
+
+pub fn line_start(text: str, at: u64) -> u64 {
+    let bytes = std.bytes.of_str(text)
+    let i = at
+    while i > 0 && bytes[i - 1] != '\n' { i -= 1 }
+    i
+}
+
+pub fn line_end(text: str, at: u64) -> u64 {
+    let bytes = std.bytes.of_str(text)
+    let i = at
+    while i < bytes.len() && bytes[i] != '\n' { i += 1 }
+    i
+}
+
+/// How many lines end before `at`.
+pub fn row_of(text: str, at: u64) -> u64 {
+    let bytes = std.bytes.of_str(text)
+    let n: u64 = 0
+    for i in 0..at { if bytes[i] == '\n' { n += 1 } }
+    n
+}
+
+pub fn row_start(text: str, row: u64) -> u64 {
+    let at: u64 = 0
+    for _ in 0..row { at = line_end(text, at) + 1 }
+    at
+}
+
+// Every byte of a letter outside ASCII counts as part of a word, so a word never ends inside a letter.
+priv fn kind(b: u8) -> u8 {
+    if b == ' ' || b == '\n' { return 0 }
+    if b >= 128 || b == '_' || (b >= '0' && b <= '9') || (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') { return 1 }
+    2
+}
+
+pub fn word_left(text: str, at: u64) -> u64 {
+    let bytes = std.bytes.of_str(text)
+    let i = at
+    while i > 0 && kind(bytes[i - 1]) == 0 { i -= 1 }
+    if i == 0 { return 0 }
+    let k = kind(bytes[i - 1])
+    while i > 0 && kind(bytes[i - 1]) == k { i -= 1 }
+    i
+}
+
+pub fn word_right(text: str, at: u64) -> u64 {
+    let bytes = std.bytes.of_str(text)
+    let n = bytes.len()
+    let i = at
+    if i < n {
+        let k = kind(bytes[i])
+        while i < n && kind(bytes[i]) == k { i += 1 }
+    }
+    while i < n && kind(bytes[i]) == 0 { i += 1 }
+    i
+}
+
+/// The word, the gap or the signs around `at`, on one line.
+pub fn word_at(text: str, at: u64) -> (u64, u64) {
+    let bytes = std.bytes.of_str(text)
+    let first = line_start(text, at)
+    let last = line_end(text, at)
+    if first == last { return (at, at) }
+    let k = kind(bytes[if at < last { at } else { at - 1 }])
+    let from = at
+    let to = at
+    while from > first && kind(bytes[from - 1]) == k { from -= 1 }
+    while to < last && kind(bytes[to]) == k { to += 1 }
+    (from, to)
+}
+
+/// Text from the clipboard, as the editor can show it.
+pub fn clean(text: str) -> str {
+    let out = ""
+    for c in text.replace("\r\n", "\n").replace("\r", "\n").replace("\t", "    ").chars() {
+        if c == 10 || (c >= 32 && c != 127) { out.push(std.text.from_scalar(c)) }
+    }
+    out
+}
