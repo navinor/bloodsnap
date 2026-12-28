@@ -78,7 +78,10 @@ jobs:
           restore-keys: store-${{ steps.versions.outputs.blood }}-
 
       - name: Check
-        run: blood check
+        run: |
+          blood check
+          if ($LASTEXITCODE -eq 0) { blood lint }
+          exit $LASTEXITCODE
 
       - name: Package
         run: .\tools\release.ps1
