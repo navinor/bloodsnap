@@ -113,7 +113,7 @@ test("evaluateMetric returns ✅ / 〜 / ⚠️ / ❌ icons", () => {
   assert.equal(reporter.evaluateMetric({ ...timedBase, observed: 44 }, timedBase).icon, "〜");
   assert.equal(reporter.evaluateMetric({ ...timedBase, observed: 60 }, timedBase).icon, "〜");
   assert.equal(reporter.evaluateMetric({ ...timedBase, observed: 80 }, timedBase).icon, "⚠️");
-  assert.equal(reporter.evaluateMetric({ ...timedBase, observed: 20 }, timedBase).icon, "⚠️");
+  assert.equal(reporter.evaluateMetric({ ...timedBase, observed: 20 }, timedBase).icon, "✅");
   assert.equal(reporter.evaluateMetric({ ...timedBase, observed: 28 }, timedBase).icon, "〜");
   assert.equal(reporter.evaluateMetric({ ...timedBase, observed: 501 }, timedBase).reason, "over budget");
 
@@ -137,7 +137,7 @@ test("CPU metrics show percent, points and a one point noise floor", () => {
   assert.equal(reporter.evaluateMetric({ ...idle, observed: 21 }, idle).reason, "over budget");
 });
 
-test("timing-only 2x moves stay advisory, promote out of details, and keep a 〜 headline", () => {
+test("timings that double stay advisory, promote out of details, and keep a 〜 headline", () => {
   const body = reporter.renderReport({
     prSha: "abcdef1234567890",
     suites: {
@@ -151,7 +151,7 @@ test("timing-only 2x moves stay advisory, promote out of details, and keep a 〜
   });
   const top = body.slice(0, body.indexOf("<details>"));
   assert.match(top, /### 〜 Performance Report/);
-  assert.match(top, /no regressions · ⚠️ 2 timings moved 2x, rerun to confirm · no data yet: Windows, Linux/);
+  assert.match(top, /no regressions · ⚠️ 2 timings doubled, rerun to confirm · no data yet: Windows, Linux/);
   assert.match(top, /\| macOS warm capture \| 14\.20 ms \| 30\.00 ms \| \+15\.80 ms \(\+111\.3%\) \| ⚠️ \|/);
   assert.match(top, /\| \*\*Other timings \(advisory\)\*\* \|/);
   assert.match(top, /\| macOS bsnap region \| 120 ms \| 250 ms \| \+130 ms \(\+108\.3%\) \| ⚠️ \|/);

@@ -395,8 +395,11 @@ function evaluateMetric(prMetric, baseMetric) {
 
   const base = baseMetric.observed;
   const minNoise = unit === "ms" ? 5 : unit === "us" ? 500 : 10;
-  if (Math.abs(diff) >= minNoise && (observed >= 2 * base || observed * 2 <= base)) {
+  if (diff >= minNoise && observed >= 2 * base) {
     return { level: "timing", icon: ICON.timing, reason: "" };
+  }
+  if (diff <= -minNoise && observed * 2 <= base) {
+    return { level: "improved", icon: ICON.improved, reason: "" };
   }
   return { level: "same", icon: ICON.same, reason: "" };
 }
@@ -495,7 +498,7 @@ function renderReport({ prSha, suites }) {
   if (regCount > 0) counts.push(`${ICON.regression} ${regCount} regression${regCount === 1 ? "" : "s"}`);
   const summaryParts = [counts.length > 0 ? counts.join(" · ") : `${ICON.same} no regressions`];
   if (timingCount > 0) {
-    summaryParts.push(`${ICON.timing} ${timingCount} timing${timingCount === 1 ? "" : "s"} moved 2x, rerun to confirm`);
+    summaryParts.push(`${ICON.timing} ${timingCount} timing${timingCount === 1 ? "" : "s"} doubled, rerun to confirm`);
   }
   const summaryBits = summaryParts.join(" · ");
 
@@ -584,7 +587,7 @@ function renderReport({ prSha, suites }) {
   }
 
   lines.push("");
-  lines.push(`_${ICON.improved} improved · ${ICON.same} around the same · ${ICON.timing} timing/CPU moved 2x (advisory, does not affect headline) · ${ICON.regression} regression or over budget_`);
+  lines.push(`_${ICON.improved} improved · ${ICON.same} around the same · ${ICON.timing} timing/CPU doubled (advisory, does not affect headline) · ${ICON.regression} regression or over budget_`);
   lines.push("");
   lines.push("_CPU is a share of one core. Windows CI can't encode video, so recording is measured on Linux and macOS only._");
   lines.push("");
