@@ -37,7 +37,8 @@ drive click 281 345
 drive drag 362 258 562 408
 step 2-cropped
 drive click 843 538
-wait_for 24 bash -c 'ls "$1"/*.mp4 >/dev/null 2>&1' _ "$HOME/Movies/Screen Recordings"
+# The index, moov, comes last. Without it the app is still writing the file.
+wait_for 48 bash -c 'LC_ALL=C grep -qa moov "$1"/*.mp4 2>/dev/null' _ "$HOME/Movies/Screen Recordings"
 sleep 0.5
 cp "$HOME/Movies/Screen Recordings"/*.mp4 "$out/cropped.mp4" || fail "no cropped clip was saved"
 recorded "the cropped clip" "$out/cropped.mp4" 200x150 60 3
