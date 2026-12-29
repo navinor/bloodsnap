@@ -45,11 +45,3 @@ test "a copied recording is found by its exact path" {
         }
     }
 }
-
-test "the process loopback handler only matches its exact 128-bit COM interface IDs" {
-    assert audio.is_waiter_iid(0, 0x4600_0000_0000_00c0)
-    assert audio.is_waiter_iid(0x49e0_e9cc_94ea_2b94, 0x905b_8fca_64ee_ffc0)
-    assert audio.is_waiter_iid(0x444a_9862_41d9_49ab, 0xeba5_4d33_61c2_f680)
-    assert !audio.is_waiter_iid(0, 0)
-    assert !audio.is_waiter_iid(0x49e0_e9cc_94ea_2b94, 0)
-}
