@@ -20,14 +20,18 @@ priv fn rows(a: App) -> Vec<Row> {
             out.push(Row { actions: [.AgentCapture] })
             out
         }
-        .Recording => [
-            Row { name: "Quality", actions: [.Preset { quality: .Compact }, .Preset { quality: .Balanced }, .Preset { quality: .High }] },
-            Row { name: "Frame rate", actions: [.Fps { value: 30 }, .Fps { value: 60 }, .Fps { value: 120 }] },
-            Row { name: "Codec", actions: [.Codec { codec: .H264 }, .Codec { codec: .Hevc }] },
-            Row { actions: [.SystemSound] },
-            Row { actions: [.MicrophonePage] },
-            Row { actions: [.AutoCopy] },
-        ]
+        .Recording => {
+            let out: Vec<Row> = [
+                Row { name: "Quality", actions: [.Preset { quality: .Compact }, .Preset { quality: .Balanced }, .Preset { quality: .High }] },
+                Row { name: "Frame rate", actions: [.Fps { value: 30 }, .Fps { value: 60 }, .Fps { value: 120 }] },
+                Row { name: "Codec", actions: [.Codec { codec: .H264 }, .Codec { codec: .Hevc }] },
+                Row { actions: [.SystemSound] },
+            ]
+            if std.os.target() is .Windows { out.push(Row { actions: [.SkipEffects] }) }
+            out.push(Row { actions: [.MicrophonePage] })
+            out.push(Row { actions: [.AutoCopy] })
+            out
+        }
         .Gif => [
             Row { name: "Frame rate", actions: [.GifFps { value: 10 }, .GifFps { value: 15 }, .GifFps { value: 24 }, .GifFps { value: 30 }] },
             Row { name: "Max size", actions: [.GifSize { max_dim: 1280 }, .GifSize { max_dim: 1920 }, .GifSize { max_dim: 0 }] },
@@ -100,6 +104,7 @@ pub fn change_setting(mut a: App, action: ui.Action) needs { Running } {
         .GifSize { max_dim } => v.gif_max_dim = max_dim
         .Hdr => v.hdr = !v.hdr
         .SystemSound | .Sound => v.system_sound = !v.system_sound
+        .SkipEffects => v.skip_effects = !v.skip_effects
         .Microphone | .Mic => v.microphone = !v.microphone
         .Device { index } => v.microphone_id = if index == 0 { "" } else { (a.page ?? return).list[index - 1].id.clone() }
         .AutoCopy => v.copy_video = !v.copy_video

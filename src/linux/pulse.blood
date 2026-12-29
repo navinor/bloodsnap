@@ -142,7 +142,7 @@ pub fn listen(from: os.Ear) -> Stream needs { Sounding } fails { os.Failed } {
     let s = connect()?
     errdefer close_sound(s)
     let device = match from {
-        .Speakers => heap_text("@DEFAULT_MONITOR@")
+        .Speakers { .. } => heap_text("@DEFAULT_MONITOR@")
         .Microphone { id } => if id.is_empty() { 0 } else { heap_text(id) }
     }
     let code = Pulse.record(sound(c"pa_stream_connect_record"), s.stream, device, BufferSizes { piece: TEN_MS }, ADJUST_LATENCY)

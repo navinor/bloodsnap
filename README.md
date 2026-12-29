@@ -153,7 +153,7 @@ Run `bsnap --help` for the complete reference (targets, sound flags, GIFs, outpu
 <details>
 <summary>Sound options, platform notes, and headless server setup</summary>
 
-- **Sound:** Recordings are silent by default. Add `--sound` for system audio, `--microphone ID` for a microphone by ID or name from `bsnap microphones` (`0` or `default` uses the settings choice), and `--volume 0..200` for microphone gain.
+- **Sound:** Recordings are silent by default. Add `--sound` for system audio, `--microphone ID` for a microphone by ID or name from `bsnap microphones` (`0` or `default` uses the settings choice), and `--volume 0..200` for microphone gain. On Windows, `--sound` follows the setting **Record audio without equalizer or effects**.
 - **Visibility:** `bsnap` shows no on-screen indicator while capturing (except GNOME Wayland's orange top-bar indicator during recording). Only enable it for agents you trust.
 - **Headless servers:** Set `agent_capture=on` in `settings.ini`.
 - **Windows:** The installer adds `bsnap` to your PATH when ticked (open a new terminal afterward).
@@ -173,6 +173,7 @@ Open Settings from the gear button or the tray menu. Highlights follow your OS a
   - **HDR (Windows):** Off by default; HDR monitors are tone-mapped to SDR unless enabled.
   - **Let agents capture screen and sound:** Off by default; unlocks [`bsnap`](#command-line).
 - **Recording:** Quality (Compact, Balanced, High), frame rate (30, 60, 120 fps), codec (H.264 or HEVC), system audio, and automatic copying of the finished MP4.
+  - **Record audio without equalizer or effects (Windows):** On by default. System audio is recorded before the equalizers and effects of your speakers or headphones, such as Equalizer APO or Dolby, so they apply only once, when you play the clip. Turn it off to record what the speakers play. It doesn't change the microphone.
 - **Recording > Microphone:** Dedicated channel view with device picker, 0 to 200% vertical fader, live blue-to-red dB meter with 2-second peak hold, and headphone monitoring button. Falls back to **System default** if your chosen mic is unplugged.
 - **GIF:** Frame rate (10 to 30 fps) and max size (`720p` / 1280 px default, `1080p`, or `Original`).
 

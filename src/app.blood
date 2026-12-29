@@ -834,7 +834,7 @@ pub fn act(mut a: App, action: ui.Action) needs { Running } fails { os.Failed } 
             a.settings.agent_capture = settings.load(a.settings_path).agent_capture
             layout(mut a)
         }
-        .Preset { .. } | .Fps { .. } | .Codec { .. } | .GifFps { .. } | .GifSize { .. } | .Hdr | .SystemSound | .Microphone | .AutoCopy | .CopyShot | .AgentCapture => change_setting(mut a, action)
+        .Preset { .. } | .Fps { .. } | .Codec { .. } | .GifFps { .. } | .GifSize { .. } | .Hdr | .SystemSound | .SkipEffects | .Microphone | .AutoCopy | .CopyShot | .AgentCapture => change_setting(mut a, action)
         .Tab { tab } => {
             a.tab = tab
             layout(mut a)

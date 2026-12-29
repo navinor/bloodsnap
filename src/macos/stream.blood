@@ -371,14 +371,14 @@ pub fn open_input(from: os.Ear) -> os.Input needs { Streaming } fails { os.Faile
             Samples.hear_microphone(look, 1)
             if !id.is_empty() { Samples.use_microphone(look, text(id)) }
         }
-        .Speakers => {
+        .Speakers { .. } => {
             Samples.hear_system(look, 1)
             Samples.skip_own_sound(look, 1)
             Samples.set_rate(look, video.RATE)
             Samples.set_channels(look, 2)
         }
     }
-    let started = start_stream(filter, look, if from is .Speakers { SYSTEM_SOUND } else { MICROPHONE })?
+    let started = start_stream(filter, look, if from is .Speakers { .. } { SYSTEM_SOUND } else { MICROPHONE })?
     os.Input { macos: Input { stream: started.0, sink: started.1, look: look.raw() } }
 }
 

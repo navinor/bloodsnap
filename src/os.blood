@@ -35,7 +35,7 @@ pub struct Tray { win: win.Tray = win.Tray {}, macos: macos.Tray = macos.Tray {}
 pub struct Child { win: win.Child = win.Child {}, linux: linux.Recorder = linux.Recorder {}, macos: macos.Child = macos.Child {} }
 
 /// A microphone without an id is the one the system would choose.
-pub enum Ear { Speakers, Microphone { id: str } }
+pub enum Ear { Speakers { skip_effects: bool }, Microphone { id: str } }
 
 pub struct Microphone { id: str, name: str }
 

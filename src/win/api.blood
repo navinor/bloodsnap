@@ -88,7 +88,7 @@ pub extern service Api {
     fn free_console() -> i32 = "FreeConsole"
     fn dpi_aware(ctx: i64) -> i32 = "SetProcessDpiAwarenessContext"
     fn create_mutex(attrs: u64, own: i32, @ptr name: [u16]) -> u64 = "CreateMutexW"
-    fn create_event(attrs: u64, manual: i32, init: i32, @ptr name: [u16]) -> u64 = "CreateEventW"
+    fn create_event(attrs: u64, manual: i32, init: i32, @ptr name: Option<[u16]>) -> u64 = "CreateEventW"
     fn open_event(access: u32, inherit: i32, @ptr name: [u16]) -> u64 = "OpenEventW"
     fn set_event(h: u64) -> i32 = "SetEvent"
     fn wait_object(h: u64, ms: u32) -> u32 = "WaitForSingleObject"
