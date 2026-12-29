@@ -14,7 +14,7 @@ pub struct PropertyKey { group: com.Guid, id: u32 }
 pub struct Property { kind: u64 = 0, text: u64 = 0, more: u64 = 0 }
 
 @derive(Copy)
-pub struct Input { client: u64 = 0, capture: u64 = 0, next: i64 = 0, waiter: u64 = 0 }
+pub struct Input { client: u64 = 0, capture: u64 = 0, next: i64 = 0 }
 
 @derive(Copy)
 pub struct Output { client: u64 = 0, render: u64 = 0, pace: mixer.Pace = mixer.Pace {} }
@@ -25,7 +25,7 @@ pub extern service Wasapi {
     @indirect fn property(f: u64, me: u64, key: PropertyKey, mut out: Property) -> i32
     @indirect fn initialize(f: u64, me: u64, share: u32, flags: u32, length: i64, period: i64, format: WaveFormat, session: u64) -> i32
     fn activate_later(@ptr path: [u16], id: com.Guid, params: Property, waiter: u64, mut job: u64) -> i32 = "ActivateAudioInterfaceAsync"
-    @indirect fn activated(f: u64, me: u64, mut code: i32, mut client: u64) -> i32
+    @indirect fn activated(f: u64, me: u64, mut code: i32, mut made: u64) -> i32
     @indirect fn packet(f: u64, me: u64, mut data: u64, mut frames: u32, mut flags: u32, mut position: u64, mut clock: u64) -> i32
 }
 
@@ -67,6 +67,7 @@ const CONNECTED: u64 = 1
 const PROCESS_LOOPBACK: u64 = 1
 const ALL_BUT_THAT_PROCESS: u64 = 1
 const BLOB: u64 = 65
+const ACTIVATION_MS: u32 = 3000
 const WIDE_TEXT: u64 = 31
 const FRIENDLY_NAME: PropertyKey = PropertyKey { group: com.Guid { a: 0xa45c254e, b: 0xdf1c, c: 0x4efd, d: [0x80, 0x20, 0x67, 0xd1, 0x46, 0xa8, 0x50, 0xe0] }, id: 14 }
 const TIMESTAMP_ERROR: u32 = 4
@@ -110,11 +111,10 @@ priv fn name_of(device: u64) -> str needs { Listening } {
     win.read_wide(name.text)
 }
 
-/// Windows still uses the waiter for a moment after it is done, so it lives as long as the client: https://learn.microsoft.com/windows/win32/api/mmdeviceapi/nf-mmdeviceapi-activateaudiointerfaceasync
-priv fn apps_client() -> (u64, u64) needs { Listening } fails { os.Failed } {
+/// Windows may still use the waiter after it is done, and after a timeout, so it stays: https://learn.microsoft.com/windows/win32/api/mmdeviceapi/nf-mmdeviceapi-activateaudiointerfaceasync
+priv fn apps_client() -> u64 needs { Listening } fails { os.Failed } {
     let done = win.Api.create_event(0, 0, 0, .None)
     if done == 0 { fail os.Failed { what: "sound client", code: 0 } }
-    defer { let _ = win.Api.close_handle(done) }
     let waiter = win.Api.global_alloc(0, 64)
     let words = std.ffi.MutPtr.from_raw<u64>(waiter)
     words.write_at(0, waiter + 8)
@@ -128,12 +128,15 @@ priv fn apps_client() -> (u64, u64) needs { Listening } fails { os.Failed } {
     let job: u64 = 0
     com.ok(Wasapi.activate_later(win.wide("VAD\\Process_Loopback"), CLIENT, Property { kind: BLOB, text: 12, more: waiter + 48 }, waiter, mut job), "sound client")?
     defer com.release(job)
-    let _ = win.Api.wait_object(done, 0xffff_ffff)
+    let waited = win.Api.wait_object(done, ACTIVATION_MS)
+    if waited != 0 { fail os.Failed { what: "sound client", code: waited.to_i32() } }
+    let _ = win.Api.close_handle(done)
     let code: i32 = 0
-    let client: u64 = 0
-    com.ok(Wasapi.activated(com.method(job, 3), job, mut code, mut client), "sound client")?
+    let made: u64 = 0
+    com.ok(Wasapi.activated(com.method(job, 3), job, mut code, mut made), "sound client")?
+    defer com.release(made)
     com.ok(code, "sound client")?
-    (client, waiter)
+    com.query(made, CLIENT, "sound client")?
 }
 
 pub fn open(from: os.Ear) -> Input needs { Listening } fails { os.Failed } {
@@ -149,10 +152,10 @@ pub fn open(from: os.Ear) -> Input needs { Listening } fails { os.Failed } {
         }
     }, "sound device")?
     defer com.release(device)
-    let (client, waiter) = if from is .Speakers { skip_effects: true } { apps_client()? } else {
+    let client = if from is .Speakers { skip_effects: true } { apps_client()? } else {
         let client: u64 = 0
         com.ok(Wasapi.activate(com.method(device, 3), device, CLIENT, 1, 0, mut client), "sound client")?
-        (client, 0u64)
+        client
     }
     errdefer com.release(client)
     let flags = if from is .Speakers { .. } { SHARED_CONVERT | LOOPBACK } else { SHARED_CONVERT }
@@ -161,7 +164,7 @@ pub fn open(from: os.Ear) -> Input needs { Listening } fails { os.Failed } {
     com.ok(com.Call.g0(com.method(client, 14), client, com.guid(0xc8adbd64, 0xe71e, 0x48a0, [0xa4, 0xde, 0x18, 0x5c, 0x39, 0x5c, 0xd3, 0x17]), mut capture), "sound capture")?
     errdefer com.release(capture)
     com.ok(com.Call.r0(com.method(client, 10), client), "sound start")?
-    Input { client, capture, next: 0, waiter }
+    Input { client, capture, next: 0 }
 }
 
 pub fn open_output() -> Output needs { Listening } fails { os.Failed } {
@@ -206,7 +209,6 @@ pub fn Input.close(i: Input) needs { Listening } {
     let _ = com.Call.r0(com.method(i.client, 11), i.client)
     com.release(i.capture)
     com.release(i.client)
-    if i.waiter != 0 { let _ = win.Api.global_free(i.waiter) }
 }
 
 pub fn Input.drain(mut i: Input, mut m: mixer.Mixer, origin: i64, keep: bool) -> bool needs { Listening } {
