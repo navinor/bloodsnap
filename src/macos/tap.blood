@@ -43,7 +43,7 @@ const PROP_TAP_FORMAT: u32 = 0x7466_6d74
 const TRANSPORT_VIRTUAL: u32 = 0x7669_7274
 const BAD_OBJECT: i32 = 0x216f_626a
 
-// Tap state layout (20 u64 words) + fixed stereo f32 ring buffer (2 seconds at 48 kHz = 192,000 floats).
+// Tap state layout + fixed stereo f32 ring buffer (2 seconds at 48 kHz = 192,000 floats).
 const T_LOCK: u64 = 0
 const T_TAP: u64 = 1
 const T_AGG: u64 = 2
@@ -65,7 +65,8 @@ const T_PREV_R: u64 = 17
 const T_HAS_PREV: u64 = 18
 const T_UID: u64 = 19
 const T_STAMP: u64 = 20
-const T_WORDS: u64 = 21
+const T_CH: u64 = 21
+const T_WORDS: u64 = 22
 const RING_FLOATS: u64 = 192_000
 const DEVICE_CHECK_EVERY: u64 = 16
 
@@ -131,16 +132,20 @@ pub fn tap_io_proc(dev: u32, now: u64, in_data: u64, in_time: u64, out_data: u64
             return 0
         }
         let ring = r.read_at(T_RING)
-        if ring == 0 || r.read_at(T_BITS) != 32 || r.read_at(T_FLAGS).to_u32() & FORMAT_FLOAT == 0 {
+        let flags = r.read_at(T_FLAGS).to_u32()
+        if ring == 0 || r.read_at(T_BITS) != 32 || flags & FORMAT_FLOAT == 0 {
             Samples.unlock(state)
             return 0
         }
         let n_bufs = std.ffi.Ptr.from_raw<u32>(in_data).read().to_u64()
-        if n_bufs == 0 {
+        let is_planar = flags & PLANAR != 0
+        let tap_bufs: u64 = if is_planar { std.num.max(r.read_at(T_CH), 1) } else { 1 }
+        if n_bufs < tap_bufs {
             Samples.unlock(state)
             return 0
         }
-        let buf0 = in_data + 8
+        let first = n_bufs - tap_bufs
+        let buf0 = in_data + 8 + first * 16
         let ch0 = std.ffi.Ptr.from_raw<u32>(buf0).read().to_u64()
         let bytes0 = std.ffi.Ptr.from_raw<u32>(buf0 + 4).read().to_u64()
         let data0 = std.ffi.Ptr.from_raw<u64>(buf0 + 8).read()
@@ -152,8 +157,8 @@ pub fn tap_io_proc(dev: u32, now: u64, in_data: u64, in_time: u64, out_data: u64
         let dst = std.ffi.MutPtr.from_raw<f32>(ring)
         let rpos = r.read_at(T_READ)
         let wpos = r.read_at(T_WRITE)
-        if n_bufs >= 2 {
-            let buf1 = in_data + 24
+        if is_planar {
+            let buf1 = if tap_bufs >= 2 { in_data + 8 + (first + 1) * 16 } else { buf0 }
             let bytes1 = std.ffi.Ptr.from_raw<u32>(buf1 + 4).read().to_u64()
             let data1 = std.ffi.Ptr.from_raw<u64>(buf1 + 8).read()
             let frames = (if data1 != 0 { std.num.min(bytes0, bytes1) } else { bytes0 }) / 4
@@ -217,15 +222,22 @@ priv fn build_and_start_tap(state: u64) -> bool needs { std.Unsafe, Runtime, Col
     w.write_at(T_RATE, fmt.rate.round().to_u64())
     w.write_at(T_FLAGS, fmt.flags.to_u64())
     w.write_at(T_BITS, fmt.bits.to_u64())
+    w.write_at(T_CH, fmt.channels.to_u64())
     Samples.unlock(state)
     let uuid_str = CoreAudio.uuid_string(CoreAudio.uuid(id(desc)))
+    let sub_dev = Collections.dictionary(Collections.dictionary_class())
+    Collections.put(sub_dev, uid_cf, text("uid"))
     let sub = Collections.dictionary(Collections.dictionary_class())
     Collections.put(sub, uuid_str, text("uid"))
     Collections.put(sub, Collections.number(Collections.number_class(), 1), text("drift"))
     let agg_dict = Collections.dictionary(Collections.dictionary_class())
     Collections.put(agg_dict, text("Bloodsnap"), text("name"))
     Collections.put(agg_dict, text("io.github.navinor.bloodsnap.tap.${Sharing.own_process()}.${ticks()}"), text("uid"))
+    Collections.put(agg_dict, uid_cf, text("master"))
     Collections.put(agg_dict, Collections.number(Collections.number_class(), 1), text("private"))
+    Collections.put(agg_dict, Collections.number(Collections.number_class(), 0), text("stacked"))
+    Collections.put(agg_dict, Collections.number(Collections.number_class(), 0), text("tapautostart"))
+    Collections.put(agg_dict, Collections.array_of(Collections.array_class(), sub_dev.raw()), text("subdevices"))
     Collections.put(agg_dict, Collections.array_of(Collections.array_class(), sub.raw()), text("taps"))
     let agg_id: u32 = 0
     if CoreAudio.create_agg(agg_dict.raw(), mut agg_id) != 0 || agg_id == 0 { return false }
@@ -421,8 +433,7 @@ pub fn drain_tap(mut i: Input, mut m: mixer.Mixer, origin: i64, keep: bool) -> b
         for k in 0..take { floats[k] = src.read_at((rpos + k) % RING_FLOATS) }
         w.write_at(T_READ, rpos + take)
         copied = take
-        let stamp = r.read_at(T_STAMP).to_i64()
-        let raw_end = if stamp > 0 { stamp } else { ticks() }
+        let raw_end = r.read_at(T_STAMP).to_i64()
         let unread_frames = ((wpos - (rpos + take)) / 2).to_i64()
         end_ticks = if unread_frames > 0 && rate > 0 { raw_end - unread_frames * 10_000_000 / rate } else { raw_end }
     }

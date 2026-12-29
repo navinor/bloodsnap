@@ -33,6 +33,7 @@ sleep 2
 cp "$(copied)" "$out/recording.mp4" || fail "no video was copied"
 recorded recording "$out/recording.mp4" 400x300
 within "the sound that played" "$peak" 3000 16000
+within "missing-sound gaps in the recording" "$(drive gaps "$out/recording.mp4")" 0 2
 first=$out/recording-0.png
 pixels "red in the first frame" "$first" 0 0 196 146 255 0 0 40 25000 28616
 for corner in "0 0" "204 0" "0 154"; do

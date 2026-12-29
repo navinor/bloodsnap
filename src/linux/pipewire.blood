@@ -634,8 +634,7 @@ pub fn drain_pipewire(mut s: Stream, mut m: mixer.Mixer, origin: i64, keep: bool
     let _ = PwAudio.r1(pw_sym(state, c"pw_thread_loop_unlock"), loop_at)
     if !keep || samples.is_empty() { return true }
     let frames = (samples.len() / 2).to_i64()
-    let end_ticks = if stamp > 0 { stamp } else { ticks() }
-    let at = mixer.position(end_ticks - frames * 10_000 / 48 - origin, s.next)
+    let at = mixer.position(stamp - frames * 10_000 / 48 - origin, s.next)
     m.add(at, samples)
     s.next = at + frames
     true
