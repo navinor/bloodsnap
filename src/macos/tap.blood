@@ -236,7 +236,6 @@ priv fn build_and_start_tap(state: u64) -> bool needs { std.Unsafe, Runtime, Col
     Collections.put(agg_dict, uid_cf, text("master"))
     Collections.put(agg_dict, Collections.number(Collections.number_class(), 1), text("private"))
     Collections.put(agg_dict, Collections.number(Collections.number_class(), 0), text("stacked"))
-    Collections.put(agg_dict, Collections.number(Collections.number_class(), 0), text("tapautostart"))
     Collections.put(agg_dict, Collections.array_of(Collections.array_class(), sub_dev.raw()), text("subdevices"))
     Collections.put(agg_dict, Collections.array_of(Collections.array_class(), sub.raw()), text("taps"))
     let agg_id: u32 = 0
