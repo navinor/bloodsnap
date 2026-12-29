@@ -1,0 +1,53 @@
+name: Sound probe
+
+on:
+  pull_request:
+    paths: ['tools/probe/**', '.github/workflows/probe.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    name: ${{ matrix.kind }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - kind: chain
+            get: 'apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends pulseaudio-utils dbus xvfb xauth python3 pipewire wireplumber pipewire-pulse pipewire-bin'
+          - kind: jamesdsp-pipewire
+            get: 'apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends pulseaudio-utils dbus xvfb xauth python3 pipewire wireplumber pipewire-pulse pipewire-bin ./dsp.deb'
+          - kind: jamesdsp-pulse-on-pipewire
+            get: 'apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends pulseaudio-utils dbus xvfb xauth python3 pipewire wireplumber pipewire-pulse pipewire-bin ./dsp.deb'
+          - kind: jamesdsp-pulse-on-pulseaudio
+            get: 'apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends pulseaudio-utils dbus xvfb xauth python3 pulseaudio ./dsp.deb'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - if: startsWith(matrix.kind, 'jamesdsp')
+        env:
+          FLAVOR: ${{ startsWith(matrix.kind, 'jamesdsp-pulse') && 'pulse' || 'pipewire' }}
+        run: curl -fsSL -o dsp.deb "https://github.com/Audio4Linux/JDSP4Linux/releases/download/2.7.0/jamesdsp-${FLAVOR}_2.7.0-30a30a_ubuntu22-04_amd64.deb"
+      - env:
+          KIND: ${{ matrix.kind }}
+          GET: ${{ matrix.get }}
+        run: docker run --rm --init --shm-size=1g -e KIND -v "$PWD:/work" -w /work ubuntu:24.04 bash -c "($GET) > /tmp/get.log 2>&1 || tail -20 /tmp/get.log; bash /work/tools/probe/linux.sh"
+
+  macos:
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: bash tools/probe/mac.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: probe-screens
+          path: out
+          retention-days: 3
