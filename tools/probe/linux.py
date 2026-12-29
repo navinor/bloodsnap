@@ -1,5 +1,5 @@
 """Records with the built package next to a real effects app. KIND is easyeffects, jamesdsp, chain or plain."""
-import array, cmath, json, math, os, resource, subprocess as S, sys, time, wave
+import array, cmath, json, math, os, subprocess as S, sys, time, wave
 from pathlib import Path
 
 R = 48000
@@ -103,6 +103,7 @@ sh("pactl", "set-default-sink", "speakers")
 sh("pactl", "set-default-source", "room.monitor")
 
 fx, first = None, ["paplay", "a.wav"]
+SINK = {"easyeffects": "easyeffects_sink", "jamesdsp": "jamesdsp_sink"}[KIND]
 if KIND == "easyeffects":
     preset = {"output": {"blocklist": ["blocked", "pw-play"], "plugins_order": ["filter#0"], "filter#0": {"bypass": False, "input-gain": 0.0, "output-gain": 0.0, "frequency": 200.0, "type": "Low-pass", "mode": "RLC (BT)", "slope": "x1", "balance": 0.0, "resonance": 0.0, "equal-mode": "IIR"}}}
     for d in ("~/.config/easyeffects/output", "~/.local/share/easyeffects/output"):
@@ -125,60 +126,40 @@ if KIND == "jamesdsp":
 if KIND == "chain":
     first = ["paplay", "--device=chain", "a.wav"]
 
-print(f"== {KIND}: one app")
-app(*first)
-time.sleep(3)
-print("   apps:", inputs())
-tell("off", film(False), 440)
-tell("on", film(True), 440)
+BEEPS = [900 + 150 * k for k in range(8)]
+for hz in BEEPS:
+    wav(f"{hz}.wav", hz, 0.1)
 
-print("== short sounds of a second app, 4 of 100 ms")
-tell("on", film(True, lambda: [(sh(*first[:-1], "beep.wav"), time.sleep(0.2)) for _ in range(4)]), 440, 1000)
 
-print("== an app that goes around the effects joins")
-tell("on", film(True, lambda: (direct("b.wav", "speakers"), time.sleep(0.5), print("   apps:", inputs()))), 440, 1000)
-stop()
+def beeps():
+    for hz in BEEPS:
+        code = S.run([*first[:-1], f"{hz}.wav"], capture_output=True, text=True)
+        if code.returncode or code.stderr:
+            print("      paplay", hz, code.returncode, code.stderr.strip())
 
-print("== nothing plays, then an app starts")
-tell("on", film(True, lambda: app(*first)), 440)
-stop()
 
-if KIND == "chain":
-    print("== an app moves from the speakers into the effects, and back")
-    app("paplay", "a.wav")
-    time.sleep(1)
-    print("   apps:", inputs())
-    mine = inputs()[-1][0]
-    tell("on", film(True, lambda: (sh("pactl", "move-sink-input", mine, "chain"), time.sleep(1), sh("pactl", "move-sink-input", mine, "speakers"))), 440)
-    stop()
+def hear(title, x):
+    out = []
+    for hz in BEEPS:
+        levels = [db(x[k : k + 960], hz) for k in range(0, len(x) - 960, 480)]
+        top = max(levels)
+        out.append(f"{hz}: {top:.0f} dB at {levels.index(top) * 10} ms, {sum(v > top - 10 for v in levels) * 10} ms")
+    print(f"   {title}: " + " | ".join(out))
 
-if fx:
-    print("== the effects app ends, while the microphone hears 2500 Hz")
-    app(*first)
-    direct("c.wav", "room")
-    time.sleep(2)
-    print("   apps:", inputs(), "microphone", sh("pactl", "get-default-source"))
-    tell("on", film(True, fx.kill), 440, 2500)
-    stop()
 
-print("== cost of 5 s with sound" + (", after the effects app ended" if fx else ""))
-app(*first)
-time.sleep(1)
-for on in (False, True, False, True):
-    choose(on)
-    before = resource.getrusage(resource.RUSAGE_CHILDREN)
-    p = record()
-    time.sleep(4)
-    stat = Path(f"/proc/{p.pid}/stat").read_text().rsplit(")", 1)[1].split()
-    memory = [l.split()[1] for l in Path(f"/proc/{p.pid}/status").read_text().splitlines() if l.startswith("VmRSS")][0]
-    streams = len(sh("pactl", "list", "short", "source-outputs").splitlines())
-    p.wait(30)
-    after = resource.getrusage(resource.RUSAGE_CHILDREN)
-    print(f"   {'on ' if on else 'off'}: bsnap {(int(stat[11]) + int(stat[12])) * 10} ms of processor time in 4 s, {memory} kB, {streams} listening streams, with its encoder {after.ru_utime + after.ru_stime - before.ru_utime - before.ru_stime:.2f} s")
-stop()
-
-print("== idle")
-idle = bg(str(Path(BSNAP).with_name("bloodsnap")))
-time.sleep(4)
-print("   running:", idle.poll() is None, "| libpulse loaded:", "libpulse" in Path(f"/proc/{idle.pid}/maps").read_text(), "| sound clients:", sum("loodsnap" in l for l in sh("pactl", "list", "clients").splitlines()))
-idle.kill()
+for round in range(3):
+    for playing in (False, True):
+        if playing:
+            app(*first)
+            time.sleep(2)
+        for on in (False, True):
+            truth = S.Popen(f"timeout 12 parec --raw --format=s16le --rate=48000 --channels=1 -d {SINK}.monitor > truth.raw", shell=True)
+            x = film(on, beeps)
+            sh("pkill", "parec")
+            truth.wait()
+            hear(f"{'with' if playing else 'without'} another app, {'on ' if on else 'off'}", x)
+            a = array.array("h")
+            raw = Path("truth.raw").read_bytes()
+            a.frombytes(raw[: len(raw) // 2 * 2])
+            hear("      what reached the output of the effects app", a)
+        stop()

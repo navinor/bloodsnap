@@ -284,12 +284,6 @@ jobs:
           - kind: jamesdsp
             image: 'ubuntu:24.04'
             get: 'apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends pipewire wireplumber pipewire-pulse pulseaudio-utils pipewire-bin dbus xvfb xauth python3 ffmpeg libxcomposite1 libxi6 libxrandr2 libx11-xcb1 libpangocairo-1.0-0 libpulse0 ./dsp.deb'
-          - kind: chain
-            image: 'ubuntu:24.04'
-            get: 'apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends pipewire wireplumber pipewire-pulse pulseaudio-utils pipewire-bin dbus xvfb xauth python3 ffmpeg libxcomposite1 libxi6 libxrandr2 libx11-xcb1 libpangocairo-1.0-0 libpulse0'
-          - kind: plain
-            image: 'ubuntu:24.04'
-            get: 'apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends pipewire wireplumber pipewire-pulse pulseaudio-utils pipewire-bin dbus xvfb xauth python3 ffmpeg libxcomposite1 libxi6 libxrandr2 libx11-xcb1 libpangocairo-1.0-0 libpulse0'
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
