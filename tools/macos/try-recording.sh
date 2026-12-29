@@ -16,6 +16,7 @@ step 2-countdown 1
 pixels "the countdown on the screen" "$out/2-countdown.png" 250 220 46 46 255 255 255 60 60 1000
 step 3-recording 3.5
 pixels "the border on the screen" "$out/3-recording.png" 97 130 3 280 255 107 94 20 700 840
+pixels "no orange microphone dot during system-sound recording" "$out/3-recording.png" 848 8 14 14 247 164 47 40 0 0
 drive click 419 450
 pause=$(drive now)
 step 4-paused 4
@@ -33,7 +34,7 @@ sleep 2
 cp "$(copied)" "$out/recording.mp4" || fail "no video was copied"
 recorded recording "$out/recording.mp4" 400x300
 within "the sound that played" "$peak" 3000 16000
-within "missing-sound gaps in the recording" "$(drive gaps "$out/recording.mp4")" 0 2
+within "missing sound in the recording (ms)" "$(drive gaps "$out/recording.mp4")" 0 25
 first=$out/recording-0.png
 pixels "red in the first frame" "$first" 0 0 196 146 255 0 0 40 25000 28616
 for corner in "0 0" "204 0" "0 154"; do

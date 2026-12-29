@@ -252,17 +252,17 @@ case "gaps":
     }
     if reader.status != .completed { exit(1) }
     let trim = 9600
-    var gaps = 0, run = 0
+    var missing = 0, run = 0
     if samples.count > trim * 2 {
         for v in samples[trim..<(samples.count - trim)] {
             if abs(Int(v)) < 700 { run += 1 } else {
-                if run >= 8 { gaps += 1 }
+                if run >= 8 { missing += run }
                 run = 0
             }
         }
-        if run >= 8 { gaps += 1 }
+        if run >= 8 { missing += run }
     }
-    print(gaps)
+    print(missing * 1000 / 48000)
 case "await":
     let start = Date()
     while Date().timeIntervalSince(start) < 15 {

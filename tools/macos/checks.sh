@@ -83,7 +83,7 @@ play_tone() {
   python3 -c 'import math, struct, sys, wave
 f = wave.open(sys.argv[1], "wb")
 f.setparams((1, 2, 44100, 0, "NONE", None))
-f.writeframes(b"".join(struct.pack("<h", round(12000 * math.sin(math.tau * i / 100))) for i in range(100)) * 4410)' "$out/tone.wav"
+f.writeframes(b"".join(struct.pack("<h", round(12000 * math.sin(math.tau * i / 100))) for i in range(100)) * 26460)' "$out/tone.wav"
   while true; do afplay "$out/tone.wav"; done
 }
 copied() { drive board "$out/none.png" | sed -n 's/^files: \["\(.*\)"\]$/\1/p'; }

@@ -60,7 +60,7 @@ play_tone & playing=$!
 hear() { run record --seconds 2 --region 520,120,400,300 -o "$made/$1.mp4" "${@:4}"; film "$1" "$made/$1.mp4" 400x300 1.95 2.05; within "the loudest sound of $1" "$peak" "$2" "$3"; }
 hear silent 0 0
 hear speakers 3000 16000 --sound
-within "missing-sound gaps in speakers" "$(drive gaps "$made/speakers.mp4")" 0 1
+within "missing sound in speakers (ms)" "$(drive gaps "$made/speakers.mp4")" 0 10
 hear microphone 3000 32768 --microphone "BlackHole 2ch" --volume 100
 loud=$peak
 hear quieter 1 32768 --microphone "$bh2_id" --volume 10
