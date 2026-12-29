@@ -78,7 +78,7 @@ recorded() {
   within "$1: seconds that are not in the video" "$(echo "$ended - $paused - $start - $length" | bc)" -0.3 1.5
   within "$1: seconds without a new picture" "$still" 0 "${5:-3}"
 }
-# Plays a steady tone until it is killed. In a sound that fades, a recording of two seconds can miss the loud part.
+# Plays a steady 60-second tone. In a sound that fades, a recording of two seconds can miss the loud part.
 play_tone() {
   python3 -c 'import math, struct, sys, wave
 f = wave.open(sys.argv[1], "wb")

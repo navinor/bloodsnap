@@ -68,7 +68,6 @@ within "the part that 10 % leaves" "$(echo "scale=3; $peak / $loud" | bc)" 0.07 
 hear the-other-one 0 10 --microphone "BlackHole 16ch"
 hear default 3000 32768 --microphone 0
 kill $playing
-killall afplay
 for how in INT TERM; do
   "$bsnap" record --seconds 20 -o "$made/stopped.mp4" > "$out/stopped.txt" 2>&1 & recording=$!
   wait_for 16 bash -c 'ls "$1" | grep -q "stopped.mp4.*part"' _ "$made"
