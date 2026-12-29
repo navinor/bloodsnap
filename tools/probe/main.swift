@@ -80,16 +80,30 @@ var heard: [Float] = []
 let lock = NSLock()
 var buffers = 0
 
+var engines: [AVAudioEngine] = []
+
 func play(_ hz: Double, _ to: AudioObjectID) {
-    var io: AudioDeviceIOProcID?
-    must(AudioDeviceCreateIOProcIDWithBlock(&io, to, nil) { _, _, _, out, _ in tone(hz, out, &counters[0]) }, "playing")
-    must(AudioDeviceStart(to, io), "starting to play")
+    let engine = AVAudioEngine()
+    var on = to
+    must(AudioUnitSetProperty(engine.outputNode.audioUnit!, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &on, 4), "choosing the output")
+    let form = AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 2)!
+    let source = AVAudioSourceNode(format: form) { _, _, _, out in
+        tone(hz, out, &counters[0])
+        return noErr
+    }
+    engine.attach(source)
+    engine.connect(source, to: engine.mainMixerNode, format: form)
+    do { try engine.start() } catch { print("   playing failed: \(error)") }
+    engines.append(engine)
 }
 
 func hearDevice(_ from: AudioObjectID) {
-    var io: AudioDeviceIOProcID?
-    must(AudioDeviceCreateIOProcIDWithBlock(&io, from, nil) { _, input, _, _, _ in buffers += Int(input.pointee.mNumberBuffers) }, "listening")
-    must(AudioDeviceStart(from, io), "starting to listen")
+    let engine = AVAudioEngine()
+    var on = from
+    must(AudioUnitSetProperty(engine.inputNode.audioUnit!, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &on, 4), "choosing the input")
+    engine.inputNode.installTap(onBus: 0, bufferSize: 4096, format: nil) { _, _ in buffers += 1 }
+    do { try engine.start() } catch { print("   listening failed: \(error)") }
+    engines.append(engine)
 }
 
 func process(_ bundle: String) -> [AudioObjectID] { ids(system, kAudioHardwarePropertyProcessObjectList).filter { words($0, kAudioProcessPropertyBundleID) == bundle } }

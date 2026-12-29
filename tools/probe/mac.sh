@@ -26,14 +26,19 @@ sleep 3
 run() { local name=$1; shift; "./$name.app/Contents/MacOS/$name" "$@"; }
 limited() {
   "$@" & local p=$!
-  for _ in $(seq 30); do kill -0 $p 2> /dev/null || return; sleep 0.5; done
+  for _ in $(seq 24); do kill -0 $p 2> /dev/null || return; sleep 0.5; done
   echo "   no answer from: ${*:2}"
   kill -9 $p
 }
 look() { echo "== $1"; run recorder list; limited run recorder screen "all"; limited run recorder tap "all"; shift; [ $# = 0 ] || limited run recorder tap "without the equalizer" "$@"; }
 stop() { pkill -x virtual; pkill -x tapping; pkill -x call; sleep 1; }
 
-run player play 440 "BlackHole 2ch" &
+python3 -c 'import math, struct, wave
+f = wave.open("tone.wav", "wb")
+f.setparams((2, 2, 48000, 0, "NONE", None))
+f.writeframes(b"".join(struct.pack("<hh", v, v) for v in (round(6553 * math.sin(math.tau * 440 * i / 48000)) for i in range(1200))) * 40 * 280)'
+music() { while true; do afplay tone.wav; done; }
+music &
 sleep 1
 echo "== a tap before anyone allowed it"
 limited run recorder tap "no permission"
@@ -48,14 +53,16 @@ for db in "/Library/Application Support/com.apple.TCC/TCC.db" "$HOME/Library/App
     done
   done
 done
-sudo killall tccd
-sleep 2
+sudo killall tccd coreaudiod
+sleep 4
+pkill -x afplay
+sleep 1
 
 look "only a player"
-run virtual virtual "BlackHole 2ch" "BlackHole 16ch" &
+run virtual virtual "BlackHole 2ch" "Null Audio Device" &
 sleep 1
 look "an equalizer with a virtual device" test.virtual
-run call call "Null Audio Device" "BlackHole 2ch" &
+run call call "BlackHole 16ch" "BlackHole 2ch" &
 sleep 1
 look "and a call" test.virtual
 stop
@@ -72,10 +79,19 @@ sleep 3
 open -a "Background Music"
 sleep 8
 screencapture -x background.png
-pkill -x player
-run player play 440 "Background Music" &
+pkill -x afplay
 sleep 2
 look "the real Background Music" com.bearisdriving.BGM.App
+echo "== permission refused"
+for db in "/Library/Application Support/com.apple.TCC/TCC.db" "$HOME/Library/Application Support/com.apple.TCC/TCC.db"; do
+  sudo sqlite3 "$db" "UPDATE access SET auth_value=0 WHERE service='kTCCServiceAudioCapture'"
+done
+sudo killall tccd coreaudiod
+sleep 4
+pkill -x afplay
+sleep 1
+limited run recorder tap "refused"
 mkdir -p out && mv prompt.png background.png out/
-pkill -x player
+kill %1
+pkill -x afplay
 exit 0
