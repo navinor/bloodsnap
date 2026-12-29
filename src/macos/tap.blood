@@ -23,6 +23,7 @@ pub extern service CoreAudio {
     fn destroy_io(dev: u32, io_id: u64) -> i32 = "AudioDeviceDestroyIOProcID"
     fn start_io(dev: u32, io_id: u64) -> i32 = "AudioDeviceStart"
     fn stop_io(dev: u32, io_id: u64) -> i32 = "AudioDeviceStop"
+    fn host_time_to_nanos(host: u64) -> u64 = "AudioConvertHostTimeToNanos"
     fn async_f(queue: u64, ctx: u64, work: std.ffi.CFn<fn(u64) -> ()>) = "dispatch_async_f"
     @objc_class("CATapDescription") fn tap_desc_class() -> Id
     @objc("initStereoGlobalTapButExcludeProcesses:") fn init_stereo_excluding(o: Id, procs: u64) -> u64
@@ -44,6 +45,7 @@ const PROP_TRANSPORT: u32 = 0x7472_616e
 const PROP_TAP_FORMAT: u32 = 0x7466_6d74
 const TRANSPORT_VIRTUAL: u32 = 0x7669_7274
 const BAD_OBJECT: i32 = 0x216f_626a
+const TIMESTAMP_HOST_VALID: u32 = 2
 
 // Tap state layout + fixed stereo f32 ring buffer (2 seconds at 48 kHz = 192,000 floats).
 const T_LOCK: u64 = 0
@@ -121,10 +123,22 @@ pub fn resample_stereo(from: Vec<f32>, frames: u64, rate: i64, mut st: ResampleS
     out
 }
 
+priv fn tap_end_ticks(in_time: u64, frames: u64, rate: i64) -> i64 needs { std.Unsafe, Time, CoreAudio } {
+    if in_time != 0 {
+        let flags = std.ffi.Ptr.from_raw<u32>(in_time + 56).read()
+        let host = std.ffi.Ptr.from_raw<u64>(in_time + 8).read()
+        if (flags & TIMESTAMP_HOST_VALID) != 0 && host != 0 {
+            let start = (CoreAudio.host_time_to_nanos(host) / 100).to_i64()
+            return if rate > 0 { start + frames.to_i64() * 10_000_000 / rate } else { start }
+        }
+    }
+    ticks()
+}
+
 @target(os = "macos")
 @c_fn("bloodsnap_tap_io")
 pub fn tap_io_proc(dev: u32, now: u64, in_data: u64, in_time: u64, out_data: u64, out_time: u64, state: u64) -> i32 {
-    provide { std.Unsafe, Time, Samples } {
+    provide { std.Unsafe, Time, Samples, CoreAudio } {
         if state == 0 || in_data == 0 { return 0 }
         Samples.lock(state)
         let r = std.ffi.Ptr.from_raw<u64>(state)
@@ -155,6 +169,7 @@ pub fn tap_io_proc(dev: u32, now: u64, in_data: u64, in_time: u64, out_data: u64
         let dst = std.ffi.MutPtr.from_raw<f32>(ring)
         let rpos = r.read_at(T_READ)
         let wpos = r.read_at(T_WRITE)
+        let rate = r.read_at(T_RATE).to_i64()
         if n_bufs >= 2 {
             let buf1 = in_data + 24
             let bytes1 = std.ffi.Ptr.from_raw<u32>(buf1 + 4).read().to_u64()
@@ -170,7 +185,7 @@ pub fn tap_io_proc(dev: u32, now: u64, in_data: u64, in_time: u64, out_data: u64
             let (nr, nw) = ring_advance(rpos, wpos, frames * 2, RING_FLOATS)
             w.write_at(T_READ, nr)
             w.write_at(T_WRITE, nw)
-            if frames > 0 { w.write_at(T_STAMP, ticks().to_u64()) }
+            if frames > 0 { w.write_at(T_STAMP, tap_end_ticks(in_time, frames, rate).to_u64()) }
         } else if ch0 > 0 {
             let frames = bytes0 / (4 * ch0)
             let src = std.ffi.Ptr.from_raw<f32>(data0)
@@ -184,7 +199,7 @@ pub fn tap_io_proc(dev: u32, now: u64, in_data: u64, in_time: u64, out_data: u64
             let (nr, nw) = ring_advance(rpos, wpos, frames * 2, RING_FLOATS)
             w.write_at(T_READ, nr)
             w.write_at(T_WRITE, nw)
-            if frames > 0 { w.write_at(T_STAMP, ticks().to_u64()) }
+            if frames > 0 { w.write_at(T_STAMP, tap_end_ticks(in_time, frames, rate).to_u64()) }
         }
         Samples.unlock(state)
         0
