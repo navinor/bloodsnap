@@ -15,7 +15,6 @@ pub extern service CoreAudio {
     @c_symbol("bloodsnap_tap_destroy")
     fn destroy_cb() -> std.ffi.CFn<fn(u64) -> ()>
     fn get_prop(obj: u32, mut addr: PropAddr, qsize: u32, qdata: u64, mut size: u32, out: u64) -> i32 = "AudioObjectGetPropertyData"
-    fn set_prop(obj: u32, mut addr: PropAddr, qsize: u32, qdata: u64, size: u32, data: u64) -> i32 = "AudioObjectSetPropertyData"
     fn create_tap(desc: u64, mut tap_id: u32) -> i32 = "AudioHardwareCreateProcessTap"
     fn destroy_tap(tap_id: u32) -> i32 = "AudioHardwareDestroyProcessTap"
     fn create_agg(dict: u64, mut agg_id: u32) -> i32 = "AudioHardwareCreateAggregateDevice"
@@ -26,7 +25,9 @@ pub extern service CoreAudio {
     fn stop_io(dev: u32, io_id: u64) -> i32 = "AudioDeviceStop"
     fn async_f(queue: u64, ctx: u64, work: std.ffi.CFn<fn(u64) -> ()>) = "dispatch_async_f"
     @objc_class("CATapDescription") fn tap_desc_class() -> Id
-    @objc("initExcludingProcesses:andDeviceUID:withStream:") fn init_excluding_device(o: Id, procs: u64, uid: u64, stream: i64) -> u64
+    @objc("initStereoGlobalTapButExcludeProcesses:") fn init_stereo_excluding(o: Id, procs: u64) -> u64
+    @objc("setDeviceUID:") fn set_device_uid(o: Id, uid: u64)
+    @objc("setStream:") fn set_stream(o: Id, stream: u64)
     @objc("setPrivate:") fn set_private(o: Id, on: u8)
     @objc("setMuteBehavior:") fn set_mute(o: Id, mode: i64)
     @objc("UUID") fn uuid(o: Id) -> Id
@@ -41,8 +42,6 @@ const PROP_PID_TO_OBJ: u32 = 0x6964_3270
 const PROP_DEVICE_UID: u32 = 0x7569_6420
 const PROP_TRANSPORT: u32 = 0x7472_616e
 const PROP_TAP_FORMAT: u32 = 0x7466_6d74
-const PROP_SAMPLE_RATE: u32 = 0x6e73_7274
-const PROP_BUFFER_FRAMES: u32 = 0x6673_697a
 const TRANSPORT_VIRTUAL: u32 = 0x7669_7274
 const BAD_OBJECT: i32 = 0x216f_626a
 
@@ -68,8 +67,7 @@ const T_PREV_R: u64 = 17
 const T_HAS_PREV: u64 = 18
 const T_UID: u64 = 19
 const T_STAMP: u64 = 20
-const T_CH: u64 = 21
-const T_WORDS: u64 = 22
+const T_WORDS: u64 = 21
 const RING_FLOATS: u64 = 192_000
 const DEVICE_CHECK_EVERY: u64 = 16
 
@@ -141,14 +139,11 @@ pub fn tap_io_proc(dev: u32, now: u64, in_data: u64, in_time: u64, out_data: u64
             return 0
         }
         let n_bufs = std.ffi.Ptr.from_raw<u32>(in_data).read().to_u64()
-        let is_planar = flags & PLANAR != 0
-        let tap_bufs: u64 = if is_planar { std.num.max(r.read_at(T_CH), 1) } else { 1 }
-        if n_bufs < tap_bufs {
+        if n_bufs == 0 {
             Samples.unlock(state)
             return 0
         }
-        let first = n_bufs - tap_bufs
-        let buf0 = in_data + 8 + first * 16
+        let buf0 = in_data + 8
         let ch0 = std.ffi.Ptr.from_raw<u32>(buf0).read().to_u64()
         let bytes0 = std.ffi.Ptr.from_raw<u32>(buf0 + 4).read().to_u64()
         let data0 = std.ffi.Ptr.from_raw<u64>(buf0 + 8).read()
@@ -160,8 +155,8 @@ pub fn tap_io_proc(dev: u32, now: u64, in_data: u64, in_time: u64, out_data: u64
         let dst = std.ffi.MutPtr.from_raw<f32>(ring)
         let rpos = r.read_at(T_READ)
         let wpos = r.read_at(T_WRITE)
-        if is_planar {
-            let buf1 = if tap_bufs >= 2 { in_data + 8 + (first + 1) * 16 } else { buf0 }
+        if n_bufs >= 2 {
+            let buf1 = in_data + 24
             let bytes1 = std.ffi.Ptr.from_raw<u32>(buf1 + 4).read().to_u64()
             let data1 = std.ffi.Ptr.from_raw<u64>(buf1 + 8).read()
             let frames = (if data1 != 0 { std.num.min(bytes0, bytes1) } else { bytes0 }) / 4
@@ -196,28 +191,6 @@ pub fn tap_io_proc(dev: u32, now: u64, in_data: u64, in_time: u64, out_data: u64
     }
 }
 
-priv fn configure_aggregate(agg_id: u32, dev: u32, rate: f64) needs { Base, CoreAudio } {
-    if rate > 0.0 {
-        let rate_box = Runtime.calloc(1, 8)
-        defer Runtime.free(rate_box)
-        std.ffi.MutPtr.from_raw<f64>(rate_box).write(rate)
-        let rate_addr = global_addr(PROP_SAMPLE_RATE)
-        let _ = CoreAudio.set_prop(agg_id, mut rate_addr, 0, 0, 8, rate_box)
-    }
-    let frames_box = Runtime.calloc(1, 4)
-    defer Runtime.free(frames_box)
-    let read_addr = global_addr(PROP_BUFFER_FRAMES)
-    let size: u32 = 4
-    let frames: u32 = if dev != 0 && CoreAudio.get_prop(dev, mut read_addr, 0, 0, mut size, frames_box) == 0 {
-        std.ffi.Ptr.from_raw<u32>(frames_box).read()
-    } else {
-        0
-    }
-    std.ffi.MutPtr.from_raw<u32>(frames_box).write(if frames > 0 { frames } else { 512 })
-    let write_addr = global_addr(PROP_BUFFER_FRAMES)
-    let _ = CoreAudio.set_prop(agg_id, mut write_addr, 0, 0, 4, frames_box)
-}
-
 priv fn build_and_start_tap(state: u64) -> bool needs { std.Unsafe, Runtime, Collections, Kit, Time, Sharing, Samples, CoreAudio } {
     let pool = Runtime.pool_push()
     defer Runtime.pool_pop(pool)
@@ -230,9 +203,11 @@ priv fn build_and_start_tap(state: u64) -> bool needs { std.Unsafe, Runtime, Col
     } else {
         Collections.empty_array(Collections.array_class()).raw()
     }
-    let desc = CoreAudio.init_excluding_device(Kit.alloc(CoreAudio.tap_desc_class()), exclude, uid_cf, 0)
+    let desc = CoreAudio.init_stereo_excluding(Kit.alloc(CoreAudio.tap_desc_class()), exclude)
     if desc == 0 { return false }
     defer release(desc)
+    CoreAudio.set_device_uid(id(desc), uid_cf)
+    CoreAudio.set_stream(id(desc), Collections.number(Collections.number_class(), 0))
     CoreAudio.set_private(id(desc), 1)
     CoreAudio.set_mute(id(desc), 0)
     let tap_id: u32 = 0
@@ -247,7 +222,6 @@ priv fn build_and_start_tap(state: u64) -> bool needs { std.Unsafe, Runtime, Col
     w.write_at(T_RATE, fmt.rate.round().to_u64())
     w.write_at(T_FLAGS, fmt.flags.to_u64())
     w.write_at(T_BITS, fmt.bits.to_u64())
-    w.write_at(T_CH, fmt.channels.to_u64())
     Samples.unlock(state)
     let uuid_str = CoreAudio.uuid_string(CoreAudio.uuid(id(desc)))
     let sub = Collections.dictionary(Collections.dictionary_class())
@@ -265,7 +239,6 @@ priv fn build_and_start_tap(state: u64) -> bool needs { std.Unsafe, Runtime, Col
     let closed_mid = r.read_at(T_CLOSED) != 0
     Samples.unlock(state)
     if closed_mid { return false }
-    configure_aggregate(agg_id, r.read_at(T_DEV).to_u32(), fmt.rate)
     let io_id: u64 = 0
     if CoreAudio.create_io(agg_id, CoreAudio.io_cb(), state, mut io_id) != 0 || io_id == 0 { return false }
     Samples.lock(state)
