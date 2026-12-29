@@ -252,12 +252,11 @@ priv fn build_and_start_tap(state: u64) -> bool needs { std.Unsafe, Runtime, Col
     let uuid_str = CoreAudio.uuid_string(CoreAudio.uuid(id(desc)))
     let sub = Collections.dictionary(Collections.dictionary_class())
     Collections.put(sub, uuid_str, text("uid"))
-    Collections.put(sub, Collections.switch(Collections.number_class(), 1), text("drift"))
+    Collections.put(sub, Collections.number(Collections.number_class(), 1), text("drift"))
     let agg_dict = Collections.dictionary(Collections.dictionary_class())
     Collections.put(agg_dict, text("Bloodsnap"), text("name"))
     Collections.put(agg_dict, text("io.github.navinor.bloodsnap.tap.${Sharing.own_process()}.${ticks()}"), text("uid"))
-    Collections.put(agg_dict, Collections.switch(Collections.number_class(), 1), text("private"))
-    Collections.put(agg_dict, Collections.switch(Collections.number_class(), 0), text("tapautostart"))
+    Collections.put(agg_dict, Collections.number(Collections.number_class(), 1), text("private"))
     Collections.put(agg_dict, Collections.array_of(Collections.array_class(), sub.raw()), text("taps"))
     let agg_id: u32 = 0
     if CoreAudio.create_agg(agg_dict.raw(), mut agg_id) != 0 || agg_id == 0 { return false }
