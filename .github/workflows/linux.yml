@@ -267,3 +267,43 @@ jobs:
           name: screens-${{ matrix.distro }}-${{ matrix.shard }}
           path: screens
           retention-days: 7
+
+  probe:
+    name: probe (${{ matrix.kind }}, ${{ matrix.image }})
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - kind: easyeffects
+            image: 'ubuntu:24.04'
+            get: 'apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends pipewire wireplumber pipewire-pulse pulseaudio-utils pipewire-bin dbus xvfb xauth python3 ffmpeg libxcomposite1 libxi6 libxrandr2 libx11-xcb1 libpangocairo-1.0-0 libpulse0 easyeffects lsp-plugins-lv2 calf-plugins'
+          - kind: easyeffects
+            image: 'archlinux:latest'
+            get: 'pacman -Syu --noconfirm --needed easyeffects lsp-plugins-lv2 pipewire pipewire-audio wireplumber pipewire-pulse libpulse dbus xorg-server-xvfb xorg-xauth python util-linux ffmpeg libxcomposite libxi libxrandr pango cairo'
+          - kind: jamesdsp
+            image: 'ubuntu:24.04'
+            get: 'apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends pipewire wireplumber pipewire-pulse pulseaudio-utils pipewire-bin dbus xvfb xauth python3 ffmpeg libxcomposite1 libxi6 libxrandr2 libx11-xcb1 libpangocairo-1.0-0 libpulse0 ./dsp.deb'
+          - kind: chain
+            image: 'ubuntu:24.04'
+            get: 'apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends pipewire wireplumber pipewire-pulse pulseaudio-utils pipewire-bin dbus xvfb xauth python3 ffmpeg libxcomposite1 libxi6 libxrandr2 libx11-xcb1 libpangocairo-1.0-0 libpulse0'
+          - kind: plain
+            image: 'ubuntu:24.04'
+            get: 'apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends pipewire wireplumber pipewire-pulse pulseaudio-utils pipewire-bin dbus xvfb xauth python3 ffmpeg libxcomposite1 libxi6 libxrandr2 libx11-xcb1 libpangocairo-1.0-0 libpulse0'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: bloodsnap-linux
+          path: dist
+      - if: matrix.kind == 'jamesdsp'
+        run: curl -fsSL -o dsp.deb https://github.com/Audio4Linux/JDSP4Linux/releases/download/2.7.0/jamesdsp-pipewire_2.7.0-30a30a_ubuntu22-04_amd64.deb
+      - env:
+          KIND: ${{ matrix.kind }}
+          IMAGE: ${{ matrix.image }}
+          GET: ${{ matrix.get }}
+        run: docker run --rm --init --shm-size=1g -e KIND -v "$PWD:/work" -w /work "$IMAGE" bash -c "($GET) > /tmp/get.log 2>&1 || tail -20 /tmp/get.log; bash /work/tools/probe/linux.sh"
