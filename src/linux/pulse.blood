@@ -1,9 +1,9 @@
 namespace linux
 
-/// One PulseAudio stream, which PipeWire desktops answer too. `route` has more of them, one for each virtual output, and which one to use.
+/// One PulseAudio or native PipeWire audio stream (`pw != 0` uses `pipewire.blood`).
 @derive(Copy)
 @repr(C)
-pub struct Stream { loop_at: u64 = 0, context: u64 = 0, stream: u64 = 0, route: u64 = 0, next: i64 = 0 }
+pub struct Stream { loop_at: u64 = 0, context: u64 = 0, stream: u64 = 0, route: u64 = 0, pw: u64 = 0, next: i64 = 0 }
 
 @derive(Copy)
 @repr(C)
@@ -79,11 +79,11 @@ pub fn source_found(c: u64, source: u64, end: i32, list: u64) {
     }
 }
 
-/// `route` holds the name of the speakers' monitor and the number of the speakers, then for the list of apps that is coming in whether one plays to
-/// the speakers and a bit for each outlet that one plays to, then the outlet in use plus one, and the count of outlets. An outlet is a virtual output:
-/// its number, its module, its link group and the stream that listens to it.
+/// `route` holds: [0] copied speakers monitor name, [1] speakers sink index (`NO_MODULE` until matched),
+/// [2] `on_speakers`, [3] `played` bitmask, [4] active outlet + 1, [5] outlet count, [6] `feeding` bitmask
+/// (outlets with a live forwarding sink-input on speakers). Then 4 words per outlet: index, module, link-group, stream.
 const OUTLETS: u64 = 4
-const FIRST: u64 = 6
+const FIRST: u64 = 7
 const HARDWARE: u32 = 4
 const NO_MODULE: u64 = 0xffff_ffff
 
@@ -92,12 +92,13 @@ const NO_MODULE: u64 = 0xffff_ffff
 pub fn sink_found(c: u64, sink: u64, end: i32, route: u64) {
     provide { C, std.Unsafe } {
         provide { Pulse } {
-            if end != 0 { return }
+            if end != 0 || sink == 0 { return }
             let from = std.ffi.Ptr.from_raw<u64>(route)
             let to = std.ffi.MutPtr.from_raw<u64>(route)
             let words = std.ffi.Ptr.from_raw<u64>(sink)
             let halves = std.ffi.Ptr.from_raw<u32>(sink)
             let monitor = words.read_at(39)
+            if monitor == 0 { return }
             if text_at(monitor) == text_at(from.read()) {
                 to.write_at(1, halves.read_at(2).to_u64())
                 return
@@ -106,7 +107,10 @@ pub fn sink_found(c: u64, sink: u64, end: i32, route: u64) {
             if halves.read_at(84) & HARDWARE != 0 || n == OUTLETS { return }
             let stream = Pulse.stream(sound(c"pa_stream_new"), c, c"Bloodsnap", SampleSpec {}, 0)
             if stream == 0 { return }
-            let _ = Pulse.record(sound(c"pa_stream_connect_record"), stream, monitor, BufferSizes { piece: TEN_MS }, ADJUST_LATENCY | STAY)
+            if Pulse.record(sound(c"pa_stream_connect_record"), stream, monitor, BufferSizes { piece: TEN_MS }, ADJUST_LATENCY | STAY) < 0 {
+                Pulse.drop_stream(sound(c"pa_stream_unref"), stream)
+                return
+            }
             let group = link_group(words.read_at(43))
             let at = FIRST + n * 4
             to.write_at(at, halves.read_at(2).to_u64())
@@ -128,12 +132,18 @@ pub fn app_found(c: u64, app: u64, end: i32, route: u64) {
             let from = std.ffi.Ptr.from_raw<u64>(route)
             let to = std.ffi.MutPtr.from_raw<u64>(route)
             if end != 0 {
-                to.write_at(4, outlet_for(from.read_at(2) != 0, from.read_at(3), from.read_at(4), from.read_at(5)))
+                if end > 0 {
+                    to.write_at(4, outlet_for(from.read_at(2) != 0, from.read_at(3), from.read_at(6), from.read_at(4), from.read_at(5)))
+                }
                 to.write_at(2, 0)
                 to.write_at(3, 0)
+                to.write_at(6, 0)
                 return
             }
+            if app == 0 { return }
             let halves = std.ffi.Ptr.from_raw<u32>(app)
+            // Ignore muted or corked (paused) streams so idle apps don't disable bypass.
+            if halves.read_at(84) != 0 || halves.read_at(88) != 0 { return }
             let sink = halves.read_at(6).to_u64()
             let module = halves.read_at(4).to_u64()
             let group = link_group(std.ffi.Ptr.from_raw<u64>(app).read_at(43))
@@ -141,8 +151,11 @@ pub fn app_found(c: u64, app: u64, end: i32, route: u64) {
             for k in 0..from.read_at(5) {
                 let at = FIRST + k * 4
                 let same_group = group != 0 && from.read_at(at + 2) != 0 && text_at(group) == text_at(from.read_at(at + 2))
-                // What an outlet passes on is not an app.
-                if same_group || module != NO_MODULE && module == from.read_at(at + 1) { return }
+                // What an outlet passes on is not an app; record if it feeds the speakers.
+                if same_group || module != NO_MODULE && module == from.read_at(at + 1) {
+                    if sink == from.read_at(1) { to.write_at(6, from.read_at(6) | (1 << k)) }
+                    return
+                }
                 if sink == from.read_at(at) { into = 1 << k }
             }
             if sink == from.read_at(1) { to.write_at(2, 1) }
@@ -151,12 +164,24 @@ pub fn app_found(c: u64, app: u64, end: i32, route: u64) {
     }
 }
 
-/// The outlet that has the sound of every app, plus one, or 0 for the speakers. Apps on other outputs were never in a recording.
-pub fn outlet_for(on_speakers: bool, played: u64, now: u64, outlets: u64) -> u64 {
+/// The feeding virtual outlet that has every active app, plus one, or 0 for the speakers.
+pub fn outlet_for(on_speakers: bool, played: u64, feeding: u64, now: u64, outlets: u64) -> u64 {
     if on_speakers { return 0 }
-    if played == 0 { return if outlets == 1 { 1 } else { now } }
-    for k in 0..outlets { if played == 1 << k { return k + 1 } }
-    0
+    let active = played & feeding
+    if played != 0 {
+        if active != played { return 0 }
+        for k in 0..outlets { if active == 1 << k { return k + 1 } }
+        return 0
+    }
+    if now > 0 && now <= outlets && (feeding & (1 << (now - 1))) != 0 { return now }
+    let single: u64 = 0
+    for k in 0..outlets {
+        if (feeding & (1 << k)) != 0 {
+            if single != 0 { return 0 }
+            single = k + 1
+        }
+    }
+    single
 }
 
 @target(os = "linux")
@@ -246,7 +271,8 @@ priv fn settle_stream(s: Stream) needs { Sounding } fails { os.Failed } {
     fail os.Failed { what: "sound device", code: 0 }
 }
 
-pub fn listen(from: os.Ear) -> Stream needs { Sounding } fails { os.Failed } {
+pub fn listen(from: os.Ear) -> Stream needs { Sounding, PipeAudible } fails { os.Failed } {
+    if from is .Speakers { skip_effects: true } && open_pipewire() is .Some(pw) { return Stream { pw } }
     let s = connect()?
     errdefer close_sound(s)
     let device = match from {
@@ -262,10 +288,14 @@ pub fn listen(from: os.Ear) -> Stream needs { Sounding } fails { os.Failed } {
     s
 }
 
-/// An effects app takes the sound of other apps into a virtual output, and plays its own copy to the speakers.
+/// PulseAudio fallback when PipeWire isn't handling audio: follows virtual sinks that feed the default speakers.
 priv fn follow_apps(mut s: Stream) needs { Sounding } {
+    let dev = Pulse.device(sound(c"pa_stream_get_device_name"), s.stream)
+    if dev == 0 { return }
     s.route = C.allocate(FIRST + OUTLETS * 4, 8)
-    std.ffi.MutPtr.from_raw<u64>(s.route).write(Pulse.device(sound(c"pa_stream_get_device_name"), s.stream))
+    let w = std.ffi.MutPtr.from_raw<u64>(s.route)
+    w.write(C.copy_text(dev))
+    w.write_at(1, NO_MODULE)
     wait_answer(s, Pulse.list(sound(c"pa_context_get_sink_info_list"), s.context, PulseCallbacks.sink(), s.route))
     if std.ffi.Ptr.from_raw<u64>(s.route).read_at(5) == 0 { return }
     Pulse.on_change(sound(c"pa_context_set_subscribe_callback"), s.context, PulseCallbacks.change(), s.route)
@@ -304,6 +334,7 @@ pub fn close_sound(s: Stream) needs { Sounding } {
     if s.stream != 0 { drop_listener(s.stream) }
     if s.route != 0 {
         let from = std.ffi.Ptr.from_raw<u64>(s.route)
+        C.free(from.read())
         for k in 0..from.read_at(5) {
             drop_listener(from.read_at(FIRST + k * 4 + 3))
             C.free(from.read_at(FIRST + k * 4 + 2))
@@ -337,7 +368,16 @@ priv fn pieces(stream: u64) -> Option<Vec<i16>> needs { Sounding } {
     .Some(samples)
 }
 
-pub fn drain_sound(mut s: Stream, mut m: mixer.Mixer, origin: i64, keep: bool) -> bool needs { Sounding } {
+pub fn close_input(s: Stream) needs { Sounding, PipeAudible } {
+    if s.pw != 0 {
+        close_pipewire(s.pw)
+        return
+    }
+    close_sound(s)
+}
+
+pub fn drain_sound(mut s: Stream, mut m: mixer.Mixer, origin: i64, keep: bool) -> bool needs { Sounding, PipeAudible } {
+    if s.pw != 0 { return drain_pipewire(mut s, mut m, origin, keep) }
     while Pulse.step(sound(c"pa_mainloop_iterate"), s.loop_at, 0, 0) > 0 {}
     let samples = pieces(s.stream) ?? return false
     if s.route != 0 {

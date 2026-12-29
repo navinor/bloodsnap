@@ -239,14 +239,14 @@ pub layer os.Playback.Linux: os.Playback needs { Previewing } {
     fn close(p: os.Player) { close_preview(p.linux) }
 }
 
-pub layer os.Audio.Linux: os.Audio needs { Sounding } {
+pub layer os.Audio.Linux: os.Audio needs { Sounding, PipeAudible } {
     fn open(from: os.Ear) -> os.Input fails { os.Failed } { os.Input { linux: listen(from)? } }
     fn microphones() -> Vec<os.Microphone> { microphone_list() }
     fn open_output() -> os.Output fails { os.Failed } { os.Output { linux: speak(LIVE_AHEAD, LIVE_BEFORE)? } }
     fn play(mut o: os.Output, samples: Vec<i16>) -> bool { play_now(o.linux, samples) }
     fn close_output(o: os.Output) { close_sound(o.linux) }
     fn drain(mut i: os.Input, mut m: mixer.Mixer, origin: i64, keep: bool) -> bool { drain_sound(mut i.linux, mut m, origin, keep) }
-    fn close(i: os.Input) { close_sound(i.linux) }
+    fn close(i: os.Input) { close_input(i.linux) }
 }
 
 pub layer os.Worker.Linux: os.Worker needs { Eventful, std.sys.Env, std.sys.Fs, std.sys.Process } {
@@ -266,7 +266,7 @@ pub layer os.Worker.Linux: os.Worker needs { Eventful, std.sys.Env, std.sys.Fs, 
 }
 
 pub bundle Backend = {
-    C, Spawn, X, XCallbacks, Shm, Shape, Composite, Cairo, PngCallbacks, Dbus, Pipe, Pulse, PulseCallbacks, Memory.Live,
+    C, Spawn, X, XCallbacks, Shm, Shape, Composite, Cairo, PngCallbacks, Dbus, Pipe, Pulse, PulseCallbacks, PwAudio, PwCallbacks, Memory.Live,
     os.Clock.Linux, os.Gpu.Linux, os.Draw.Linux, os.Overlay.Linux, os.Screen.Linux, os.Video.Linux,
     os.Playback.Linux, os.Audio.Linux, os.Desktop.Linux, os.Clipboard.Linux, os.Worker.Linux,
 }

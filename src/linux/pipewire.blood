@@ -1,0 +1,487 @@
+namespace linux
+
+pub extern service PwAudio {
+    @indirect fn r0(f: u64) -> u64
+    @indirect fn r1(f: u64, a: u64) -> u64
+    @indirect fn r2(f: u64, a: u64, b: u64) -> u64
+    @indirect fn r3(f: u64, a: u64, b: u64, c: u64) -> u64
+    @indirect fn named(f: u64, name: std.ffi.CStr, props: u64) -> u64
+    @indirect fn str_props(f: u64, text: u64) -> u64
+    @indirect fn stream_new(f: u64, core: u64, name: std.ffi.CStr, props: u64) -> u64
+    @indirect fn stream_node(f: u64, stream: u64) -> u32
+    @indirect fn stream_state(f: u64, stream: u64, error: u64) -> i32
+    @indirect fn stream_connect(f: u64, stream: u64, dir: i32, node: u32, flags: u32, params: u64, n: u32) -> i32
+    @indirect fn add_listener(f: u64, obj: u64, hook: u64, events: u64, data: u64) -> i32
+    @indirect fn sync(f: u64, obj: u64, id: u32, seq: i32) -> i32
+    @indirect fn get_registry(f: u64, obj: u64, version: u32, size: u64) -> u64
+    @indirect fn create_object(f: u64, obj: u64, factory: std.ffi.CStr, kind: std.ffi.CStr, version: u32, props: u64, size: u64) -> u64
+}
+
+pub extern service PwCallbacks {
+    @c_symbol("bloodsnap_pw_core_done")
+    fn core_done() -> std.ffi.CFn<fn(u64, u32, i32) -> ()>
+    @c_symbol("bloodsnap_pw_reg_global")
+    fn reg_global() -> std.ffi.CFn<fn(u64, u32, u32, u64, u32, u64) -> ()>
+    @c_symbol("bloodsnap_pw_reg_remove")
+    fn reg_remove() -> std.ffi.CFn<fn(u64, u32) -> ()>
+}
+
+pub bundle PipeAudible = { PwAudio, PwCallbacks, C, std.Unsafe }
+
+const PW_LIB: std.ffi.CStr = c"libpipewire-0.3.so.0"
+const PW_ID_ANY: u32 = 0xffff_ffff
+const PW_DIR_INPUT: i32 = 0
+const PW_FLAGS_CAPTURE: u32 = 0x84 // PW_STREAM_FLAG_MAP_BUFFERS | PW_STREAM_FLAG_DONT_RECONNECT
+const PW_VERSION_REG: u32 = 3
+const PW_VERSION_LINK: u32 = 3
+const PW_CORRUPTED_OR_EMPTY: i32 = 3
+
+// `SPA_TYPE_OBJECT_Format` (`SPA_PARAM_EnumFormat`): 48 kHz, 2ch (FL, FR), S16_LE.
+const AUDIO_FORMAT: [u32; 42] = [
+    160, 15, 0x4_0003, 3,
+    1, 0, 4, 3, 1, 0,
+    2, 0, 4, 3, 1, 0,
+    0x1_0001, 0, 4, 3, 0x103, 0,
+    0x1_0003, 0, 4, 4, 48000, 0,
+    0x1_0004, 0, 4, 4, 2, 0,
+    0x1_0005, 0, 16, 13, 4, 3, 3, 4,
+]
+
+// Flat u64 layout of `pw_state` passed as callback user data.
+const S_LIB: u64 = 0
+const S_LOOP: u64 = 1
+const S_CTX: u64 = 2
+const S_CORE: u64 = 3
+const S_REG: u64 = 4
+const S_STREAM: u64 = 5
+const S_SINKS: u64 = 6
+const S_DONE: u64 = 7
+const S_OWN_NODE: u64 = 8
+const S_OWN_FL: u64 = 9
+const S_OWN_FR: u64 = 10
+const S_OWN_PID: u64 = 11
+const S_CORE_MEM: u64 = 12
+const S_REG_MEM: u64 = 13
+const S_NODE_N: u64 = 14
+const S_PORT_N: u64 = 15
+const S_NODES: u64 = 16
+const MAX_NODES: u64 = 128
+const S_PORTS: u64 = 144
+const MAX_PORTS: u64 = 512
+const PORT_STRIDE: u64 = 5
+const STATE_WORDS: u64 = 144 + 512 * 5
+
+priv fn pw_sym(state: u64, name: std.ffi.CStr) -> u64 needs { C, std.Unsafe } {
+    C.symbol(std.ffi.Ptr.from_raw<u64>(state).read_at(S_LIB), name)
+}
+
+priv fn spa_dict_get(dict: u64, key: str) -> str needs { std.Unsafe } {
+    if dict == 0 { return "" }
+    let n = std.ffi.Ptr.from_raw<u32>(dict + 4).read().to_u64()
+    let items = std.ffi.Ptr.from_raw<u64>(dict + 8).read()
+    if items == 0 { return "" }
+    let ptr = std.ffi.Ptr.from_raw<u64>(items)
+    for i in 0..n {
+        let k = ptr.read_at(i * 2)
+        if k != 0 && text_at(k) == key {
+            let v = ptr.read_at(i * 2 + 1)
+            return if v != 0 { text_at(v) } else { "" }
+        }
+    }
+    ""
+}
+
+priv fn spa_hook_remove(hook: u64) needs { std.Unsafe } {
+    if hook == 0 { return }
+    let w = std.ffi.Ptr.from_raw<u64>(hook)
+    let next = w.read_at(0)
+    let prev = w.read_at(1)
+    if prev != 0 && next != 0 {
+        std.ffi.MutPtr.from_raw<u64>(prev).write_at(0, next)
+        std.ffi.MutPtr.from_raw<u64>(next).write_at(1, prev)
+    }
+    let m = std.ffi.MutPtr.from_raw<u64>(hook)
+    m.write_at(0, 0)
+    m.write_at(1, 0)
+}
+
+pub struct NodeProps { media_class: str, is_virtual: str, link_group: str, media_role: str, pid: str }
+
+/// True for a real application audio playback node (not virtual, not part of a link-group filter/loopback, not DSP, not self).
+pub fn is_app_output(p: NodeProps, own_pid: u64) -> bool {
+    if p.media_class != "Stream/Output/Audio" { return false }
+    if p.is_virtual == "true" || !p.link_group.is_empty() || p.media_role == "DSP" { return false }
+    if !p.pid.is_empty() && p.pid == "$own_pid" { return false }
+    true
+}
+
+/// Bit 0 -> FL, bit 1 -> FR. Mono and center channels feed both stereo channels.
+pub fn channel_mask(channel: str) -> u64 {
+    if channel == "FL" || channel == "RL" || channel == "SL" || channel == "AUX0" { return 1 }
+    if channel == "FR" || channel == "RR" || channel == "SR" || channel == "AUX1" { return 2 }
+    3
+}
+
+priv fn has_node(state: u64, node_id: u64) -> bool needs { std.Unsafe } {
+    let r = std.ffi.Ptr.from_raw<u64>(state)
+    for i in 0..r.read_at(S_NODE_N) {
+        if r.read_at(S_NODES + i) == node_id { return true }
+    }
+    false
+}
+
+priv fn make_link(state: u64, out_node: u64, out_port: u64, in_node: u64, in_port: u64) -> u64 needs { PwAudio, C, std.Unsafe } {
+    let r = std.ffi.Ptr.from_raw<u64>(state)
+    let core = r.read_at(S_CORE)
+    if core == 0 { return 0 }
+    let s = heap_text("object.linger=false link.output.node=$out_node link.output.port=$out_port link.input.node=$in_node link.input.port=$in_port")
+    let props = PwAudio.str_props(pw_sym(state, c"pw_properties_new_string"), s)
+    C.free(s)
+    if props == 0 { return 0 }
+    let iface = std.ffi.Ptr.from_raw<u64>(core)
+    let funcs = std.ffi.Ptr.from_raw<u64>(iface.read_at(2))
+    let data = iface.read_at(3)
+    let proxy = PwAudio.create_object(funcs.read_at(7), data, c"link-factory", c"PipeWire:Interface:Link", PW_VERSION_LINK, props, 0)
+    let _ = PwAudio.r1(pw_sym(state, c"pw_properties_free"), props)
+    proxy
+}
+
+priv fn link_port(state: u64, idx: u64) needs { PwAudio, C, std.Unsafe } {
+    let r = std.ffi.Ptr.from_raw<u64>(state)
+    let w = std.ffi.MutPtr.from_raw<u64>(state)
+    let own_node = r.read_at(S_OWN_NODE)
+    let own_fl = r.read_at(S_OWN_FL)
+    let own_fr = r.read_at(S_OWN_FR)
+    if own_node == 0 || own_fl == 0 || own_fr == 0 { return }
+    let at = S_PORTS + idx * PORT_STRIDE
+    let port_id = r.read_at(at)
+    let node_id = r.read_at(at + 1)
+    let mask = r.read_at(at + 2)
+    if mask & 1 != 0 && r.read_at(at + 3) == 0 { w.write_at(at + 3, make_link(state, node_id, port_id, own_node, own_fl)) }
+    if mask & 2 != 0 && r.read_at(at + 4) == 0 { w.write_at(at + 4, make_link(state, node_id, port_id, own_node, own_fr)) }
+}
+
+priv fn link_pending(state: u64) needs { PwAudio, C, std.Unsafe } {
+    let n = std.ffi.Ptr.from_raw<u64>(state).read_at(S_PORT_N)
+    for i in 0..n { link_port(state, i) }
+}
+
+priv fn drop_port(state: u64, idx: u64) needs { PwAudio, C, std.Unsafe } {
+    let r = std.ffi.Ptr.from_raw<u64>(state)
+    let w = std.ffi.MutPtr.from_raw<u64>(state)
+    let at = S_PORTS + idx * PORT_STRIDE
+    let destroy = pw_sym(state, c"pw_proxy_destroy")
+    let fl = r.read_at(at + 3)
+    let fr = r.read_at(at + 4)
+    if fl != 0 { let _ = PwAudio.r1(destroy, fl) }
+    if fr != 0 { let _ = PwAudio.r1(destroy, fr) }
+    let last = r.read_at(S_PORT_N) - 1
+    if idx != last {
+        let from = S_PORTS + last * PORT_STRIDE
+        for k in 0u64..PORT_STRIDE { w.write_at(at + k, r.read_at(from + k)) }
+    }
+    w.write_at(S_PORT_N, last)
+}
+
+@target(os = "linux")
+@c_fn("bloodsnap_pw_core_done")
+pub fn pw_core_done(state: u64, id: u32, seq: i32) {
+    if id != 0 { return }
+    provide { C, std.Unsafe } {
+        provide { PwAudio } {
+            std.ffi.MutPtr.from_raw<u64>(state).write_at(S_DONE, seq.to_u64())
+            let loop_at = std.ffi.Ptr.from_raw<u64>(state).read_at(S_LOOP)
+            if loop_at != 0 { let _ = PwAudio.r2(pw_sym(state, c"pw_thread_loop_signal"), loop_at, 0) }
+        }
+    }
+}
+
+@target(os = "linux")
+@c_fn("bloodsnap_pw_reg_global")
+pub fn pw_reg_global(state: u64, id: u32, perms: u32, kind_ptr: u64, version: u32, props: u64) {
+    provide { C, std.Unsafe } {
+        provide { PwAudio } {
+            if kind_ptr == 0 || props == 0 { return }
+            let kind = text_at(kind_ptr)
+            let r = std.ffi.Ptr.from_raw<u64>(state)
+            let w = std.ffi.MutPtr.from_raw<u64>(state)
+            if kind == "PipeWire:Interface:Node" {
+                let cls = spa_dict_get(props, "media.class")
+                if cls == "Audio/Sink" {
+                    w.write_at(S_SINKS, r.read_at(S_SINKS) + 1)
+                    return
+                }
+                let own_pid = r.read_at(S_OWN_PID)
+                if spa_dict_get(props, "node.name") == "bloodsnap-audio-$own_pid" {
+                    w.write_at(S_OWN_NODE, id.to_u64())
+                    return
+                }
+                let np = NodeProps {
+                    media_class: cls,
+                    is_virtual: spa_dict_get(props, "node.virtual"),
+                    link_group: spa_dict_get(props, "node.link-group"),
+                    media_role: spa_dict_get(props, "media.role"),
+                    pid: spa_dict_get(props, "application.process.id"),
+                }
+                if is_app_output(np, own_pid) {
+                    let n = r.read_at(S_NODE_N)
+                    if n < MAX_NODES {
+                        w.write_at(S_NODES + n, id.to_u64())
+                        w.write_at(S_NODE_N, n + 1)
+                    }
+                }
+                return
+            }
+            if kind != "PipeWire:Interface:Port" { return }
+            let dir = spa_dict_get(props, "port.direction")
+            let node_id = std.num.parse_u64(spa_dict_get(props, "node.id")) ?? return
+            let ch = spa_dict_get(props, "audio.channel")
+            let own_node = r.read_at(S_OWN_NODE)
+            if own_node == 0 {
+                let stream = r.read_at(S_STREAM)
+                if stream != 0 {
+                    let nid = PwAudio.stream_node(pw_sym(state, c"pw_stream_get_node_id"), stream)
+                    if nid != PW_ID_ANY {
+                        own_node = nid.to_u64()
+                        w.write_at(S_OWN_NODE, own_node)
+                    }
+                }
+            }
+            if dir == "in" && own_node != 0 && node_id == own_node {
+                if ch == "FL" || r.read_at(S_OWN_FL) == 0 && ch != "FR" { w.write_at(S_OWN_FL, id.to_u64()) }
+                else if ch == "FR" || r.read_at(S_OWN_FR) == 0 { w.write_at(S_OWN_FR, id.to_u64()) }
+                if r.read_at(S_OWN_FL) != 0 && r.read_at(S_OWN_FR) != 0 { link_pending(state) }
+                return
+            }
+            if dir != "out" || !has_node(state, node_id) { return }
+            let n = r.read_at(S_PORT_N)
+            if n >= MAX_PORTS { return }
+            let at = S_PORTS + n * PORT_STRIDE
+            w.write_at(at, id.to_u64())
+            w.write_at(at + 1, node_id)
+            w.write_at(at + 2, channel_mask(ch))
+            w.write_at(at + 3, 0)
+            w.write_at(at + 4, 0)
+            w.write_at(S_PORT_N, n + 1)
+            link_port(state, n)
+        }
+    }
+}
+
+@target(os = "linux")
+@c_fn("bloodsnap_pw_reg_remove")
+pub fn pw_reg_remove(state: u64, id: u32) {
+    provide { C, std.Unsafe } {
+        provide { PwAudio } {
+            let gid = id.to_u64()
+            let r = std.ffi.Ptr.from_raw<u64>(state)
+            let w = std.ffi.MutPtr.from_raw<u64>(state)
+            let i: u64 = 0
+            while i < r.read_at(S_PORT_N) {
+                let at = S_PORTS + i * PORT_STRIDE
+                if r.read_at(at) == gid || r.read_at(at + 1) == gid { drop_port(state, i) } else { i += 1 }
+            }
+            let j: u64 = 0
+            while j < r.read_at(S_NODE_N) {
+                if r.read_at(S_NODES + j) == gid {
+                    let last = r.read_at(S_NODE_N) - 1
+                    if j != last { w.write_at(S_NODES + j, r.read_at(S_NODES + last)) }
+                    w.write_at(S_NODE_N, last)
+                    break
+                }
+                j += 1
+            }
+        }
+    }
+}
+
+priv fn pw_roundtrip(state: u64, want: i32) -> bool needs { PwAudio, C, std.Unsafe } {
+    let r = std.ffi.Ptr.from_raw<u64>(state)
+    let core = r.read_at(S_CORE)
+    let loop_at = r.read_at(S_LOOP)
+    let iface = std.ffi.Ptr.from_raw<u64>(core)
+    let funcs = std.ffi.Ptr.from_raw<u64>(iface.read_at(2))
+    let data = iface.read_at(3)
+    let seq = PwAudio.sync(funcs.read_at(3), data, 0, want)
+    if seq < 0 { return false }
+    let target = seq.to_u64()
+    for _ in 0..500 {
+        if r.read_at(S_DONE) == target { return true }
+        let _ = PwAudio.r1(pw_sym(state, c"pw_thread_loop_unlock"), loop_at)
+        let _ = C.sleep(1000)
+        let _ = PwAudio.r1(pw_sym(state, c"pw_thread_loop_lock"), loop_at)
+    }
+    r.read_at(S_DONE) == target
+}
+
+/// Opens a direct PipeWire capture stream if PipeWire handles audio on this desktop; returns `.None` to fall back to PulseAudio.
+pub fn open_pipewire() -> Option<u64> needs { PipeAudible } {
+    let lib = C.load(PW_LIB, LOAD_NOW)
+    if lib == 0 { return .None }
+    let state = C.allocate(STATE_WORDS, 8)
+    if state == 0 { return .None }
+    let w = std.ffi.MutPtr.from_raw<u64>(state)
+    let r = std.ffi.Ptr.from_raw<u64>(state)
+    let pid = std.os.current_pid().to_u64()
+    w.write_at(S_LIB, lib)
+    w.write_at(S_OWN_PID, pid)
+    let _ = PwAudio.r2(pw_sym(state, c"pw_init"), 0, 0)
+    let loop_at = PwAudio.named(pw_sym(state, c"pw_thread_loop_new"), c"bloodsnap-audio", 0)
+    if loop_at == 0 {
+        close_pipewire(state)
+        return .None
+    }
+    w.write_at(S_LOOP, loop_at)
+    let raw_loop = PwAudio.r1(pw_sym(state, c"pw_thread_loop_get_loop"), loop_at)
+    let ctx = PwAudio.r3(pw_sym(state, c"pw_context_new"), raw_loop, 0, 0)
+    if ctx == 0 {
+        close_pipewire(state)
+        return .None
+    }
+    w.write_at(S_CTX, ctx)
+    let core = PwAudio.r3(pw_sym(state, c"pw_context_connect"), ctx, 0, 0)
+    if core == 0 {
+        close_pipewire(state)
+        return .None
+    }
+    w.write_at(S_CORE, core)
+    let core_mem = C.allocate(16, 8)
+    let reg_mem = C.allocate(10, 8)
+    if core_mem == 0 || reg_mem == 0 {
+        C.free(core_mem)
+        C.free(reg_mem)
+        close_pipewire(state)
+        return .None
+    }
+    w.write_at(S_CORE_MEM, core_mem)
+    w.write_at(S_REG_MEM, reg_mem)
+    // core_mem: 6 words spa_hook (48B) + 10 words pw_core_events (80B)
+    let core_ev = core_mem + 48
+    std.ffi.MutPtr.from_raw<u32>(core_ev).write(1)
+    std.ffi.MutPtr.from_raw<u64>(core_ev).write_at(2, PwCallbacks.core_done().raw())
+    let core_iface = std.ffi.Ptr.from_raw<u64>(core)
+    let core_funcs = std.ffi.Ptr.from_raw<u64>(core_iface.read_at(2))
+    let core_data = core_iface.read_at(3)
+    let _ = PwAudio.add_listener(core_funcs.read_at(1), core_data, core_mem, core_ev, state)
+    let reg = PwAudio.get_registry(core_funcs.read_at(6), core_data, PW_VERSION_REG, 0)
+    if reg == 0 {
+        close_pipewire(state)
+        return .None
+    }
+    w.write_at(S_REG, reg)
+    // reg_mem: 6 words spa_hook (48B) + 4 words pw_registry_events (32B)
+    let reg_ev = reg_mem + 48
+    std.ffi.MutPtr.from_raw<u64>(reg_ev).write_at(1, PwCallbacks.reg_global().raw())
+    std.ffi.MutPtr.from_raw<u64>(reg_ev).write_at(2, PwCallbacks.reg_remove().raw())
+    let reg_iface = std.ffi.Ptr.from_raw<u64>(reg)
+    let reg_funcs = std.ffi.Ptr.from_raw<u64>(reg_iface.read_at(2))
+    let _ = PwAudio.add_listener(reg_funcs.read_at(1), reg_iface.read_at(3), reg_mem, reg_ev, state)
+    if PwAudio.r1(pw_sym(state, c"pw_thread_loop_start"), loop_at) & 0xffff_ffff != 0 {
+        close_pipewire(state)
+        return .None
+    }
+    let _ = PwAudio.r1(pw_sym(state, c"pw_thread_loop_lock"), loop_at)
+    let synced = pw_roundtrip(state, 1)
+    // On Ubuntu 22.04 LTS, PipeWire runs for portals while PulseAudio owns audio (0 Audio/Sink nodes).
+    if !synced || r.read_at(S_SINKS) == 0 {
+        let _ = PwAudio.r1(pw_sym(state, c"pw_thread_loop_unlock"), loop_at)
+        close_pipewire(state)
+        return .None
+    }
+    let prop_text = heap_text("media.type=Audio media.category=Capture media.role=Screen node.name=bloodsnap-audio-$pid node.want-driver=true")
+    let props = PwAudio.str_props(pw_sym(state, c"pw_properties_new_string"), prop_text)
+    C.free(prop_text)
+    let stream = PwAudio.stream_new(pw_sym(state, c"pw_stream_new"), core, c"Bloodsnap", props)
+    if stream == 0 {
+        let _ = PwAudio.r1(pw_sym(state, c"pw_thread_loop_unlock"), loop_at)
+        close_pipewire(state)
+        return .None
+    }
+    w.write_at(S_STREAM, stream)
+    let fmt = C.allocate(42, 4)
+    let params = C.allocate(1, 8)
+    let fmt_w = std.ffi.MutPtr.from_raw<u32>(fmt)
+    for i in 0u64..42 { fmt_w.write_at(i, AUDIO_FORMAT[i]) }
+    std.ffi.MutPtr.from_raw<u64>(params).write(fmt)
+    let code = PwAudio.stream_connect(pw_sym(state, c"pw_stream_connect"), stream, PW_DIR_INPUT, PW_ID_ANY, PW_FLAGS_CAPTURE, params, 1)
+    C.free(params)
+    C.free(fmt)
+    if code < 0 {
+        let _ = PwAudio.r1(pw_sym(state, c"pw_thread_loop_unlock"), loop_at)
+        close_pipewire(state)
+        return .None
+    }
+    let _ = pw_roundtrip(state, 2)
+    link_pending(state)
+    let _ = PwAudio.r1(pw_sym(state, c"pw_thread_loop_unlock"), loop_at)
+    .Some(state)
+}
+
+pub fn drain_pipewire(mut s: Stream, mut m: mixer.Mixer, origin: i64, keep: bool) -> bool needs { PipeAudible } {
+    let state = s.pw
+    let r = std.ffi.Ptr.from_raw<u64>(state)
+    let loop_at = r.read_at(S_LOOP)
+    let stream = r.read_at(S_STREAM)
+    let _ = PwAudio.r1(pw_sym(state, c"pw_thread_loop_lock"), loop_at)
+    let st = PwAudio.stream_state(pw_sym(state, c"pw_stream_get_state"), stream, 0)
+    if st <= 0 {
+        let _ = PwAudio.r1(pw_sym(state, c"pw_thread_loop_unlock"), loop_at)
+        return false
+    }
+    let samples: Vec<i16> = []
+    let dequeue = pw_sym(state, c"pw_stream_dequeue_buffer")
+    let queue = pw_sym(state, c"pw_stream_queue_buffer")
+    while true {
+        let buf = PwAudio.r1(dequeue, stream)
+        if buf == 0 { break }
+        if keep { read_pw_samples(buf, mut samples) }
+        let _ = PwAudio.r2(queue, stream, buf)
+    }
+    let _ = PwAudio.r1(pw_sym(state, c"pw_thread_loop_unlock"), loop_at)
+    if !keep || samples.is_empty() { return true }
+    let frames = (samples.len() / 2).to_i64()
+    let at = mixer.position(ticks() - frames * 10_000 / 48 - origin, s.next)
+    m.add(at, samples)
+    s.next = at + frames
+    true
+}
+
+priv fn read_pw_samples(buf: u64, mut out: Vec<i16>) needs { std.Unsafe } {
+    let inner = std.ffi.Ptr.from_raw<u64>(buf).read()
+    if inner == 0 || std.ffi.Ptr.from_raw<u32>(inner + 4).read() == 0 { return }
+    let datas = std.ffi.Ptr.from_raw<u64>(inner + 16).read()
+    if datas == 0 { return }
+    let maxsize = std.ffi.Ptr.from_raw<u32>(datas + 20).read().to_u64()
+    let data = std.ffi.Ptr.from_raw<u64>(datas + 24).read()
+    let chunk = std.ffi.Ptr.from_raw<u64>(datas + 32).read()
+    if data == 0 || chunk == 0 { return }
+    let offset = std.ffi.Ptr.from_raw<u32>(chunk).read().to_u64()
+    let size = std.ffi.Ptr.from_raw<u32>(chunk + 4).read().to_u64()
+    let flags = std.ffi.Ptr.from_raw<i32>(chunk + 12).read()
+    if size < 4 || flags & PW_CORRUPTED_OR_EMPTY != 0 || offset + size > maxsize { return }
+    let n = size / 4 * 2
+    let src = std.ffi.Ptr.from_raw<i16>(data + offset)
+    for i in 0..n { out.push(src.read_at(i)) }
+}
+
+pub fn close_pipewire(state: u64) needs { PipeAudible } {
+    if state == 0 { return }
+    let r = std.ffi.Ptr.from_raw<u64>(state)
+    let loop_at = r.read_at(S_LOOP)
+    if loop_at != 0 { let _ = PwAudio.r1(pw_sym(state, c"pw_thread_loop_stop"), loop_at) }
+    while r.read_at(S_PORT_N) > 0 { drop_port(state, r.read_at(S_PORT_N) - 1) }
+    spa_hook_remove(r.read_at(S_REG_MEM))
+    spa_hook_remove(r.read_at(S_CORE_MEM))
+    let reg = r.read_at(S_REG)
+    if reg != 0 { let _ = PwAudio.r1(pw_sym(state, c"pw_proxy_destroy"), reg) }
+    let stream = r.read_at(S_STREAM)
+    if stream != 0 { let _ = PwAudio.r1(pw_sym(state, c"pw_stream_destroy"), stream) }
+    let core = r.read_at(S_CORE)
+    if core != 0 { let _ = PwAudio.r1(pw_sym(state, c"pw_core_disconnect"), core) }
+    let ctx = r.read_at(S_CTX)
+    if ctx != 0 { let _ = PwAudio.r1(pw_sym(state, c"pw_context_destroy"), ctx) }
+    if loop_at != 0 { let _ = PwAudio.r1(pw_sym(state, c"pw_thread_loop_destroy"), loop_at) }
+    C.free(r.read_at(S_REG_MEM))
+    C.free(r.read_at(S_CORE_MEM))
+    C.free(state)
+}

@@ -20,19 +20,15 @@ priv fn rows(a: App) -> Vec<Row> {
             out.push(Row { actions: [.AgentCapture] })
             out
         }
-        .Recording => {
-            let out: Vec<Row> = [
-                Row { name: "Quality", actions: [.Preset { quality: .Compact }, .Preset { quality: .Balanced }, .Preset { quality: .High }] },
-                Row { name: "Frame rate", actions: [.Fps { value: 30 }, .Fps { value: 60 }, .Fps { value: 120 }] },
-                Row { name: "Codec", actions: [.Codec { codec: .H264 }, .Codec { codec: .Hevc }] },
-                Row { actions: [.SystemSound] },
-            ]
-            // macOS already records apps before any effects, but also the copy that an equalizer app plays.
-            if !(std.os.target() is .MacOs) { out.push(Row { actions: [.SkipEffects] }) }
-            out.push(Row { actions: [.MicrophonePage] })
-            out.push(Row { actions: [.AutoCopy] })
-            out
-        }
+        .Recording => [
+            Row { name: "Quality", actions: [.Preset { quality: .Compact }, .Preset { quality: .Balanced }, .Preset { quality: .High }] },
+            Row { name: "Frame rate", actions: [.Fps { value: 30 }, .Fps { value: 60 }, .Fps { value: 120 }] },
+            Row { name: "Codec", actions: [.Codec { codec: .H264 }, .Codec { codec: .Hevc }] },
+            Row { actions: [.SystemSound] },
+            Row { actions: [.SkipEffects] },
+            Row { actions: [.MicrophonePage] },
+            Row { actions: [.AutoCopy] },
+        ]
         .Gif => [
             Row { name: "Frame rate", actions: [.GifFps { value: 10 }, .GifFps { value: 15 }, .GifFps { value: 24 }, .GifFps { value: 30 }] },
             Row { name: "Max size", actions: [.GifSize { max_dim: 1280 }, .GifSize { max_dim: 1920 }, .GifSize { max_dim: 0 }] },

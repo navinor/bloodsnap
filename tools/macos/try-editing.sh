@@ -72,7 +72,7 @@ drive await
 drive click 570 34
 step 5-settings
 drive click 418 93
-drive click 512 302
+drive click 512 342
 step 5-microphones
 drive click 432 218
 step 5-another-microphone

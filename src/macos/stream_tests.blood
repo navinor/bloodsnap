@@ -29,3 +29,9 @@ test "macOS cuts out only regions inside the display and on whole points" {
     assert !can_cut(screen.offset(2, 0), screen, 2)
     assert !can_cut(screen, geo.Rect { x: 0, y: 0, w: 0, h: 0 }, 2)
 }
+
+test "the tap ring buffer keeps the newest frames when it overflows" {
+    assert ring_advance(0, 0, 40, 100) == (0, 40)
+    assert ring_advance(0, 80, 40, 100) == (20, 120)
+    assert ring_advance(20, 120, 100, 100) == (120, 220)
+}

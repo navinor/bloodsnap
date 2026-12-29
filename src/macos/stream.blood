@@ -12,7 +12,7 @@ pub struct SoundFormat { rate: f64, kind: u32, flags: u32, packet: u32, packet_f
 pub struct Capture { stream: u64 = 0, sink: u64 = 0, look: u64 = 0, scale: i32 = 1, whole: geo.Rect = geo.Rect { x: 0, y: 0, w: 0, h: 0 } }
 
 @derive(Copy)
-pub struct Input { stream: u64 = 0, sink: u64 = 0, look: u64 = 0, next: i64 = 0, question: Option<Reply> = .None }
+pub struct Input { stream: u64 = 0, sink: u64 = 0, look: u64 = 0, tap: u64 = 0, next: i64 = 0, question: Option<Reply> = .None }
 
 pub extern service Samples {
     @target(os: "macos")
@@ -353,9 +353,13 @@ pub fn microphone_list() -> Vec<os.Microphone> needs { Streaming, Session } {
     out
 }
 
-pub fn open_input(from: os.Ear) -> os.Input needs { Streaming } fails { os.Failed } {
+pub fn open_input(from: os.Ear) -> os.Input needs { Streaming, CoreAudio } fails { os.Failed } {
     let pool = Runtime.pool_push()
     defer Runtime.pool_pop(pool)
+    if from is .Speakers { skip_effects: true } {
+        let tap = open_virtual_tap()
+        if tap != 0 { return os.Input { macos: Input { tap } } }
+    }
     if from is .Microphone { .. } && ask_microphone()? is .Some(question) { return os.Input { macos: Input { question: .Some(question) } } }
     let shared = content(true)?
     defer release(shared)
@@ -453,7 +457,7 @@ priv fn read_sound(sample: u64) -> Vec<i16> needs { Streaming } {
     to_stereo(sound, frames, channels, planar, rate)
 }
 
-pub layer os.Audio.MacOs: os.Audio needs { Streaming, Session, Speaking, os.Clock } {
+pub layer os.Audio.MacOs: os.Audio needs { Streaming, CoreAudio, Session, Speaking, os.Clock } {
     fn open(from: os.Ear) -> os.Input fails { os.Failed } { open_input(from)? }
     fn microphones() -> Vec<os.Microphone> { microphone_list() }
     fn open_output() -> os.Output fails { os.Failed } { open_output()? }
@@ -463,6 +467,7 @@ pub layer os.Audio.MacOs: os.Audio needs { Streaming, Session, Speaking, os.Cloc
 
     // After an answer the shared code opens the input again: with Allow that works, and without it the microphone is off.
     fn drain(mut i: os.Input, mut m: mixer.Mixer, origin: i64, keep: bool) -> bool {
+        if i.macos.tap != 0 { return drain_tap(mut i.macos, mut m, origin, keep) }
         if i.macos.question is .Some(r) {
             if !r.has_answer() { return true }
             i.macos.question = .None
@@ -481,6 +486,10 @@ pub layer os.Audio.MacOs: os.Audio needs { Streaming, Session, Speaking, os.Cloc
     }
 
     fn close(i: os.Input) {
+        if i.macos.tap != 0 {
+            close_tap(i.macos.tap)
+            return
+        }
         if i.macos.question is .Some(r) { Blocks.let_go(r.block) }
         if i.macos.stream != 0 { stop_stream(i.macos.stream, i.macos.sink, i.macos.look) }
     }

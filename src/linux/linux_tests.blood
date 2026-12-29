@@ -178,10 +178,20 @@ test "a cut keeps the colors at an odd corner, and reads its progress" {
     assert frames_done("out_time=N/A\nfra") == 0
 }
 
-test "a recording takes a virtual output only while it has the sound of every app" {
-    assert outlet_for(false, 0b01, 0, 2) == 1 && outlet_for(false, 0b10, 1, 2) == 2
-    assert outlet_for(true, 0b01, 1, 1) == 0 && outlet_for(false, 0b11, 1, 2) == 0
-    // An app that starts is on its way into the only one there is.
-    assert outlet_for(false, 0, 0, 1) == 1
-    assert outlet_for(false, 0, 0, 2) == 0 && outlet_for(false, 0, 2, 2) == 2
+test "PulseAudio fallback uses a virtual sink only when it feeds speakers and holds all apps" {
+    assert outlet_for(false, 0b01, 0b11, 0, 2) == 1 && outlet_for(false, 0b10, 0b11, 1, 2) == 2
+    assert outlet_for(true, 0b01, 0b01, 1, 1) == 0 && outlet_for(false, 0b11, 0b11, 1, 2) == 0
+    // Unrelated virtual sinks (e.g. OBS null sink) do not feed speakers and are never selected.
+    assert outlet_for(false, 0b01, 0b00, 0, 1) == 0 && outlet_for(false, 0, 0b00, 0, 1) == 0
+    assert outlet_for(false, 0, 0b01, 0, 2) == 1 && outlet_for(false, 0, 0b11, 2, 2) == 2
+}
+
+test "PipeWire native filter keeps real app outputs and skips virtual, filter-chain, DSP, and self" {
+    assert is_app_output(NodeProps { media_class: "Stream/Output/Audio", is_virtual: "", link_group: "", media_role: "Music", pid: "1234" }, 9999)
+    assert !is_app_output(NodeProps { media_class: "Audio/Sink", is_virtual: "", link_group: "", media_role: "", pid: "1234" }, 9999)
+    assert !is_app_output(NodeProps { media_class: "Stream/Output/Audio", is_virtual: "true", link_group: "", media_role: "", pid: "1234" }, 9999)
+    assert !is_app_output(NodeProps { media_class: "Stream/Output/Audio", is_virtual: "", link_group: "filter-chain-1-2", media_role: "", pid: "1234" }, 9999)
+    assert !is_app_output(NodeProps { media_class: "Stream/Output/Audio", is_virtual: "", link_group: "", media_role: "DSP", pid: "1234" }, 9999)
+    assert !is_app_output(NodeProps { media_class: "Stream/Output/Audio", is_virtual: "", link_group: "", media_role: "", pid: "9999" }, 9999)
+    assert channel_mask("FL") == 1 && channel_mask("FR") == 2 && channel_mask("MONO") == 3 && channel_mask("FC") == 3
 }

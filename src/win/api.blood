@@ -93,6 +93,8 @@ pub extern service Api {
     fn set_event(h: u64) -> i32 = "SetEvent"
     fn wait_object(h: u64, ms: u32) -> u32 = "WaitForSingleObject"
     fn close_handle(h: u64) -> i32 = "CloseHandle"
+    fn lock_srw(lock: u64) = "AcquireSRWLockExclusive"
+    fn unlock_srw(lock: u64) = "ReleaseSRWLockExclusive"
     fn create_process(@ptr app: [u16], @ptr mut cmd: [u16], proc_attrs: u64, thread_attrs: u64, inherit: i32, flags: u32, env: u64, dir: u64, mut si: StartupInfo, mut pi: ProcessInfo) -> i32 = "CreateProcessW"
     fn terminate_process(h: u64, code: u32) -> i32 = "TerminateProcess"
     fn last_error() -> u32 = "GetLastError"
