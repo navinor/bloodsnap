@@ -897,9 +897,9 @@ def explains_in_settings(name):
     again("--settings")
     wait_until(overlay)
     time.sleep(0.6)
-    lit = int(text("convert", crop(shot(f"{name}-settings"), 550, 604, 300, 20), "-threshold", "60%", "-format", "%[fx:int(mean*w*h)]", "info:"))
+    lit = int(text("convert", crop(shot(f"{name}-settings"), 550, 132, 300, 20), "-threshold", "60%", "-format", "%[fx:int(mean*w*h)]", "info:"))
     check("the settings say that the desktop keeps the shortcuts", lit > 450, f"{lit} lit pixels")
-    click(700, 614)
+    click(700, 142)
     check("a click says how to change them", message_in_front(shot(f"{name}-help")), windows())
     keys("Return")
     while windows():

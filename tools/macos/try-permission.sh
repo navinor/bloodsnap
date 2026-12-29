@@ -77,10 +77,11 @@ launch_wait
 drive key 19 cmd shift
 drive await
 drive click 570 34
-drive click 512 443
+drive click 418 93
+drive click 512 302
 sleep 2
 # The question about screen recording comes up behind the overlay, and macOS 26 can lose a click then.
-[ "$(windows 1000)" = 0 ] || { echo "clicked again"; drive click 512 443; }
+[ "$(windows 1000)" = 0 ] || { echo "clicked again"; drive click 418 93; drive click 512 302; }
 step 8-page-with-question 2.5
 same "overlays while macOS asks" "$(windows 1000)" 0
 drive allow

@@ -71,7 +71,8 @@ drive key 19 cmd shift
 drive await
 drive click 570 34
 step 5-settings
-drive click 512 443
+drive click 418 93
+drive click 512 302
 step 5-microphones
 drive click 432 218
 step 5-another-microphone
@@ -94,7 +95,8 @@ pixels "the red end of the level in 5-played-no-more" "$out/5-played-no-more.png
 drive click 634 326
 drive key 53
 step 5-settings-again
-drive click 582 614
+drive click 331 93
+drive click 582 142
 step 6-listening 0.3
 drive key 40 control option
 step 7-new-shortcut
