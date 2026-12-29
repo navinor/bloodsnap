@@ -44,10 +44,13 @@ func level(_ all: [Float], _ hz: Double) -> String {
     var re = 0.0
     var im = 0.0
     for (i, v) in x.enumerated() {
-        re += Double(v) * cos(2 * Double.pi * hz * Double(i) / 48000)
-        im += Double(v) * sin(2 * Double.pi * hz * Double(i) / 48000)
+        let turn: Double = 2 * Double.pi * hz * Double(i) / 48000
+        re += Double(v) * cos(turn)
+        im += Double(v) * sin(turn)
     }
-    return String(format: "%.0f", 20 * log10(max(2 * (re * re + im * im).squareRoot() / Double(max(x.count, 1)), 1e-6) / 0.2))
+    let size: Double = 2 * (re * re + im * im).squareRoot() / Double(max(x.count, 1))
+    let ratio: Double = max(size, 1e-6) / 0.2
+    return String(format: "%.0f", 20 * log10(ratio))
 }
 
 func report(_ title: String, _ x: [Float]) {
@@ -61,7 +64,11 @@ func tone(_ hz: Double, _ list: UnsafeMutablePointer<AudioBufferList>, _ at: ino
         let n = Int(b.mNumberChannels)
         frames = Int(b.mDataByteSize) / 4 / max(n, 1)
         let to = b.mData!.assumingMemoryBound(to: Float.self)
-        for k in 0..<frames { for c in 0..<n { to[k * n + c] = c < 2 ? Float(0.2 * sin(2 * Double.pi * hz * (at + Double(k)) / 48000)) : 0 } }
+        for k in 0..<frames {
+            let turn: Double = 2 * Double.pi * hz * (at + Double(k)) / 48000
+            let v = Float(0.2 * sin(turn))
+            for c in 0..<n { to[k * n + c] = c < 2 ? v : 0 }
+        }
     }
     at += Double(frames)
 }
@@ -176,7 +183,9 @@ case "list":
     exit(0)
 case "tap": recordTap(args[2], Array(args.dropFirst(3)))
 default:
-    try await recordScreen(args[2])
-    exit(0)
+    Task {
+        do { try await recordScreen(args[2]) } catch { print("   ScreenCaptureKit failed: \(error)") }
+        exit(0)
+    }
 }
 RunLoop.main.run()
