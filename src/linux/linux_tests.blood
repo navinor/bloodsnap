@@ -177,3 +177,11 @@ test "a cut keeps the colors at an odd corner, and reads its progress" {
     assert frames_done("frame=12\nfps=0.0\nprogress=continue\nframe=  34\nfps=60\n") == 34
     assert frames_done("out_time=N/A\nfra") == 0
 }
+
+test "a recording takes a virtual output only while it has the sound of every app" {
+    assert outlet_for(false, 0b01, 0, 2) == 1 && outlet_for(false, 0b10, 1, 2) == 2
+    assert outlet_for(true, 0b01, 1, 1) == 0 && outlet_for(false, 0b11, 1, 2) == 0
+    // An app that starts is on its way into the only one there is.
+    assert outlet_for(false, 0, 0, 1) == 1
+    assert outlet_for(false, 0, 0, 2) == 0 && outlet_for(false, 0, 2, 2) == 2
+}

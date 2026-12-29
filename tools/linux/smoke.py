@@ -730,33 +730,34 @@ def microphone():
 
 
 def effects():
-    """A sink with the name of EasyEffects' own, and an app that EasyEffects leaves alone."""
+    """An output of an effects app: it passes the sound of its apps on to the speakers, here much quieter."""
     APP_DIR.mkdir(parents=True, exist_ok=True)
     file, film = APP_DIR / "settings.ini", RUN / "film.mp4"
     command = [EXE.with_name("bsnap"), "record", "--seconds", "4", "--region", "0,0,100,100", "--sound", "-o", film]
-    sink = text("pactl", "load-module", "module-null-sink", "sink_name=easyeffects_sink")
-    tone(440, "easyeffects_sink")
+    output = text("pactl", "load-module", "module-remap-sink", "sink_name=any_name", "master=speakers")
+    sh("pactl", "set-sink-input-volume", text("pactl", "list", "short", "sink-inputs").split()[0], "20%")
+    tone(440, "any_name")
     time.sleep(1)
     file.write_text("agent_capture=on\nskip_effects=off\n")
     sh(*command)
-    check("without the bypass, only the speakers are recorded", max(heard(film)) < -60, f"{heard(film)} dB")
+    processed = heard(film)[0]
     file.write_text("agent_capture=on\n")
     sh(*command)
-    check("with it, what EasyEffects gets is recorded", only(heard(film), 0), f"{heard(film)} dB")
+    check("the bypass records what apps play, not what the effects make of it", processed < -45 and only(heard(film), 0), f"{processed} dB, then {heard(film)} dB")
     p = subprocess.Popen(command)
     time.sleep(3)
     tone(1000, "speakers")
     p.wait(30)
-    check("an app that plays past EasyEffects is recorded from its start", heard(film)[1] > -40, f"{heard(film)} dB, silent {silence(film, 1000)}")
+    check("an app that goes around the effects is recorded from its start", heard(film)[1] > -40 and len(silence(film, 1000)) < 2, f"{heard(film)} dB, silent {silence(film, 1000)}")
     running.pop().kill()
     time.sleep(0.5)
     sh("pactl", "set-default-source", "attic.monitor")
-    tone(2500, "attic")
     p = subprocess.Popen(command)
     time.sleep(3)
-    sh("pactl", "unload-module", sink)
+    tone(2500, "attic")
+    sh("pactl", "unload-module", output)
     p.wait(30)
-    check("the end of EasyEffects doesn't bring in the microphone", probe(film)[1] > 3.9 and heard(film)[2] < -60, f"{heard(film)} dB")
+    check("the end of the effects app doesn't bring in the microphone", probe(film)[1] > 3.9 and heard(film)[2] < -60, f"{heard(film)} dB")
 
 
 def command_line():

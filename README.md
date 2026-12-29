@@ -175,7 +175,7 @@ Open Settings from the gear button or the tray menu. Highlights follow your OS a
 - **Recording:** Quality (Compact, Balanced, High), frame rate (30, 60, 120 fps), codec (H.264 or HEVC), system audio, and automatic copying of the finished MP4.
   - **Bypass processing (Windows and Linux):** On by default. System audio is recorded before equalizers and effects, so they apply only once, when you play the clip. Turn it off to record what the speakers play. It doesn't change the microphone.
     - On Windows, it skips the effects of your speakers or headphones, such as Equalizer APO or Dolby.
-    - On Linux, it skips EasyEffects. While an app on EasyEffects' blocklist plays, the recording has the effects, so that no app is missing.
+    - On Linux, it skips effects apps that take the sound of other apps into an output of their own, such as EasyEffects and JamesDSP. While an app plays past them to the speakers, the recording has the effects, so that no app is missing. It can't skip an effects app that starts during the recording, or JamesDSP's version for PulseAudio.
     - macOS has no switch. Recordings there have the sound of each app before any equalizer, but also the copy that an equalizer app plays.
 - **Recording > Microphone:** Dedicated channel view with device picker, 0 to 200% vertical fader, live blue-to-red dB meter with 2-second peak hold, and headphone monitoring button. Falls back to **System default** if your chosen mic is unplugged.
 - **GIF:** Frame rate (10 to 30 fps) and max size (`720p` / 1280 px default, `1080p`, or `Original`).

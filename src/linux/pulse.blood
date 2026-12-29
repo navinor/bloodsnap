@@ -1,9 +1,9 @@
 namespace linux
 
-/// One PulseAudio stream, which PipeWire desktops answer too. `clean` is a second one, of what EasyEffects gets, and `heard` says when to use it.
+/// One PulseAudio stream, which PipeWire desktops answer too. `route` has more of them, one for each virtual output, and which one to use.
 @derive(Copy)
 @repr(C)
-pub struct Stream { loop_at: u64 = 0, context: u64 = 0, stream: u64 = 0, clean: u64 = 0, heard: u64 = 0, next: i64 = 0 }
+pub struct Stream { loop_at: u64 = 0, context: u64 = 0, stream: u64 = 0, route: u64 = 0, next: i64 = 0 }
 
 @derive(Copy)
 @repr(C)
@@ -24,9 +24,9 @@ pub extern service Pulse {
     @indirect fn disconnect(f: u64, c: u64)
     @indirect fn drop_context(f: u64, c: u64)
     @indirect fn sources(f: u64, c: u64, each: std.ffi.CFn<fn(u64, u64, i32, u64) -> ()>, list: u64) -> u64
-    @indirect fn sink(f: u64, c: u64, name: std.ffi.CStr, each: std.ffi.CFn<fn(u64, u64, i32, u64) -> ()>, heard: u64) -> u64
-    @indirect fn apps(f: u64, c: u64, each: std.ffi.CFn<fn(u64, u64, i32, u64) -> ()>, heard: u64) -> u64
-    @indirect fn on_change(f: u64, c: u64, then: std.ffi.CFn<fn(u64, u32, u32, u64) -> ()>, heard: u64)
+    @indirect fn list(f: u64, c: u64, each: std.ffi.CFn<fn(u64, u64, i32, u64) -> ()>, route: u64) -> u64
+    @indirect fn on_change(f: u64, c: u64, then: std.ffi.CFn<fn(u64, u32, u32, u64) -> ()>, route: u64)
+    @indirect fn property(f: u64, list: u64, name: std.ffi.CStr) -> u64
     @indirect fn follow(f: u64, c: u64, what: u32, then: u64, with: u64) -> u64
     @indirect fn question_state(f: u64, q: u64) -> i32
     @indirect fn cancel(f: u64, q: u64)
@@ -79,40 +79,96 @@ pub fn source_found(c: u64, source: u64, end: i32, list: u64) {
     }
 }
 
-/// `heard` holds the number of EasyEffects' sink plus one, how many apps play elsewhere in the list that is coming in, and in the last whole one.
-@target(os = "linux")
-@c_fn("bloodsnap_pulse_sink")
-pub fn sink_found(c: u64, sink: u64, end: i32, heard: u64) {
-    provide { std.Unsafe } {
-        if end == 0 { std.ffi.MutPtr.from_raw<u64>(heard).write(std.ffi.Ptr.from_raw<u32>(sink).read_at(2).to_u64() + 1) }
-    }
-}
+/// `route` holds the name of the speakers' monitor and the number of the speakers, then for the list of apps that is coming in whether one plays to
+/// the speakers and a bit for each outlet that one plays to, then the outlet in use plus one, and the count of outlets. An outlet is a virtual output:
+/// its number, its module, its link group and the stream that listens to it.
+const OUTLETS: u64 = 4
+const FIRST: u64 = 6
+const HARDWARE: u32 = 4
+const NO_MODULE: u64 = 0xffff_ffff
 
 @target(os = "linux")
-@c_fn("bloodsnap_pulse_app")
-pub fn app_found(c: u64, app: u64, end: i32, heard: u64) {
-    provide { std.Unsafe } {
-        let from = std.ffi.Ptr.from_raw<u64>(heard)
-        let to = std.ffi.MutPtr.from_raw<u64>(heard)
-        if end != 0 {
-            to.write_at(2, from.read_at(1))
-            to.write_at(1, 0)
-        } else if std.ffi.Ptr.from_raw<u32>(app).read_at(6).to_u64() + 1 != from.read() {
-            to.write_at(1, from.read_at(1) + 1)
+@c_fn("bloodsnap_pulse_sink")
+pub fn sink_found(c: u64, sink: u64, end: i32, route: u64) {
+    provide { C, std.Unsafe } {
+        provide { Pulse } {
+            if end != 0 { return }
+            let from = std.ffi.Ptr.from_raw<u64>(route)
+            let to = std.ffi.MutPtr.from_raw<u64>(route)
+            let words = std.ffi.Ptr.from_raw<u64>(sink)
+            let halves = std.ffi.Ptr.from_raw<u32>(sink)
+            let monitor = words.read_at(39)
+            if text_at(monitor) == text_at(from.read()) {
+                to.write_at(1, halves.read_at(2).to_u64())
+                return
+            }
+            let n = from.read_at(5)
+            if halves.read_at(84) & HARDWARE != 0 || n == OUTLETS { return }
+            let stream = Pulse.stream(sound(c"pa_stream_new"), c, c"Bloodsnap", SampleSpec {}, 0)
+            if stream == 0 { return }
+            let _ = Pulse.record(sound(c"pa_stream_connect_record"), stream, monitor, BufferSizes { piece: TEN_MS }, ADJUST_LATENCY | STAY)
+            let group = link_group(words.read_at(43))
+            let at = FIRST + n * 4
+            to.write_at(at, halves.read_at(2).to_u64())
+            to.write_at(at + 1, halves.read_at(42).to_u64())
+            to.write_at(at + 2, if group != 0 { C.copy_text(group) } else { 0 })
+            to.write_at(at + 3, stream)
+            to.write_at(5, n + 1)
         }
     }
 }
 
+priv fn link_group(properties: u64) -> u64 needs { Pulse, C, std.Unsafe } { Pulse.property(sound(c"pa_proplist_gets"), properties, c"node.link-group") }
+
 @target(os = "linux")
-@c_fn("bloodsnap_pulse_change")
-pub fn apps_changed(c: u64, kind: u32, app: u32, heard: u64) {
+@c_fn("bloodsnap_pulse_app")
+pub fn app_found(c: u64, app: u64, end: i32, route: u64) {
     provide { C, std.Unsafe } {
-        provide { Pulse, PulseCallbacks } { ask_apps(c, heard) }
+        provide { Pulse } {
+            let from = std.ffi.Ptr.from_raw<u64>(route)
+            let to = std.ffi.MutPtr.from_raw<u64>(route)
+            if end != 0 {
+                to.write_at(4, outlet_for(from.read_at(2) != 0, from.read_at(3), from.read_at(4), from.read_at(5)))
+                to.write_at(2, 0)
+                to.write_at(3, 0)
+                return
+            }
+            let halves = std.ffi.Ptr.from_raw<u32>(app)
+            let sink = halves.read_at(6).to_u64()
+            let module = halves.read_at(4).to_u64()
+            let group = link_group(std.ffi.Ptr.from_raw<u64>(app).read_at(43))
+            let into: u64 = 0
+            for k in 0..from.read_at(5) {
+                let at = FIRST + k * 4
+                let same_group = group != 0 && from.read_at(at + 2) != 0 && text_at(group) == text_at(from.read_at(at + 2))
+                // What an outlet passes on is not an app.
+                if same_group || module != NO_MODULE && module == from.read_at(at + 1) { return }
+                if sink == from.read_at(at) { into = 1 << k }
+            }
+            if sink == from.read_at(1) { to.write_at(2, 1) }
+            to.write_at(3, from.read_at(3) | into)
+        }
     }
 }
 
-priv fn ask_apps(context: u64, heard: u64) needs { Sounding } {
-    let question = Pulse.apps(sound(c"pa_context_get_sink_input_info_list"), context, PulseCallbacks.app(), heard)
+/// The outlet that has the sound of every app, plus one, or 0 for the speakers. Apps on other outputs were never in a recording.
+pub fn outlet_for(on_speakers: bool, played: u64, now: u64, outlets: u64) -> u64 {
+    if on_speakers { return 0 }
+    if played == 0 { return if outlets == 1 { 1 } else { now } }
+    for k in 0..outlets { if played == 1 << k { return k + 1 } }
+    0
+}
+
+@target(os = "linux")
+@c_fn("bloodsnap_pulse_change")
+pub fn apps_changed(c: u64, kind: u32, app: u32, route: u64) {
+    provide { C, std.Unsafe } {
+        provide { Pulse, PulseCallbacks } { ask_apps(c, route) }
+    }
+}
+
+priv fn ask_apps(context: u64, route: u64) needs { Sounding } {
+    let question = Pulse.list(sound(c"pa_context_get_sink_input_info_list"), context, PulseCallbacks.app(), route)
     if question != 0 { Pulse.drop_question(sound(c"pa_operation_unref"), question) }
 }
 
@@ -149,7 +205,7 @@ const ANY_SIZE: u32 = 0xffff_ffff
 const CONTEXT_READY: i32 = 4
 const STREAM_READY: i32 = 2
 const ADJUST_LATENCY: i32 = 0x2000
-// Without this, the server moves the stream to the microphone when EasyEffects ends.
+// Without this, the server can move the stream to the microphone when its output is gone.
 const STAY: i32 = 0x200
 const APPS: u32 = 4
 const TEN_MS: u32 = 1920
@@ -202,26 +258,20 @@ pub fn listen(from: os.Ear) -> Stream needs { Sounding } fails { os.Failed } {
     if code < 0 { fail os.Failed { what: "sound device", code } }
     settle_stream(s)?
     if from is .Microphone { .. } && text_at(Pulse.device(sound(c"pa_stream_get_device_name"), s.stream)).ends_with(".monitor") { fail os.Failed { what: "No microphone is connected", code: 0 } }
-    if from is .Speakers { skip_effects: true } { hear_clean(mut s) }
+    if from is .Speakers { skip_effects: true } { follow_apps(mut s) }
     s
 }
 
-/// EasyEffects takes the sound of apps into a sink of its own. Apps that it leaves alone play to the speakers.
-priv fn hear_clean(mut s: Stream) needs { Sounding } {
-    let heard = C.allocate(3, 8)
-    s.heard = heard
-    wait_answer(s, Pulse.sink(sound(c"pa_context_get_sink_info_by_name"), s.context, c"easyeffects_sink", PulseCallbacks.sink(), heard))
-    if std.ffi.Ptr.from_raw<u64>(heard).read() == 0 { return }
-    std.ffi.MutPtr.from_raw<u64>(heard).write_at(2, 1)
-    s.clean = Pulse.stream(sound(c"pa_stream_new"), s.context, c"Bloodsnap", SampleSpec {}, 0)
-    if s.clean == 0 { return }
-    let device = heap_text("easyeffects_sink.monitor")
-    let _ = Pulse.record(sound(c"pa_stream_connect_record"), s.clean, device, BufferSizes { piece: TEN_MS }, ADJUST_LATENCY | STAY)
-    C.free(device)
-    Pulse.on_change(sound(c"pa_context_set_subscribe_callback"), s.context, PulseCallbacks.change(), heard)
+/// An effects app takes the sound of other apps into a virtual output, and plays its own copy to the speakers.
+priv fn follow_apps(mut s: Stream) needs { Sounding } {
+    s.route = C.allocate(FIRST + OUTLETS * 4, 8)
+    std.ffi.MutPtr.from_raw<u64>(s.route).write(Pulse.device(sound(c"pa_stream_get_device_name"), s.stream))
+    wait_answer(s, Pulse.list(sound(c"pa_context_get_sink_info_list"), s.context, PulseCallbacks.sink(), s.route))
+    if std.ffi.Ptr.from_raw<u64>(s.route).read_at(5) == 0 { return }
+    Pulse.on_change(sound(c"pa_context_set_subscribe_callback"), s.context, PulseCallbacks.change(), s.route)
     let question = Pulse.follow(sound(c"pa_context_subscribe"), s.context, APPS, 0, 0)
     if question != 0 { Pulse.drop_question(sound(c"pa_operation_unref"), question) }
-    ask_apps(s.context, heard)
+    ask_apps(s.context, s.route)
 }
 
 /// `ahead` is how much sound may wait, and `before` how much has to wait before it starts, in bytes.
@@ -251,17 +301,25 @@ pub fn play_now(s: Stream, samples: Vec<i16>) -> bool needs { Sounding } {
 }
 
 pub fn close_sound(s: Stream) needs { Sounding } {
-    for stream in [s.stream, s.clean] {
-        if stream == 0 { continue }
-        let _ = Pulse.end_stream(sound(c"pa_stream_disconnect"), stream)
-        Pulse.drop_stream(sound(c"pa_stream_unref"), stream)
+    if s.stream != 0 { drop_listener(s.stream) }
+    if s.route != 0 {
+        let from = std.ffi.Ptr.from_raw<u64>(s.route)
+        for k in 0..from.read_at(5) {
+            drop_listener(from.read_at(FIRST + k * 4 + 3))
+            C.free(from.read_at(FIRST + k * 4 + 2))
+        }
     }
     if s.context != 0 {
         Pulse.disconnect(sound(c"pa_context_disconnect"), s.context)
         Pulse.drop_context(sound(c"pa_context_unref"), s.context)
     }
     if s.loop_at != 0 { Pulse.free_loop(sound(c"pa_mainloop_free"), s.loop_at) }
-    C.free(s.heard)
+    C.free(s.route)
+}
+
+priv fn drop_listener(stream: u64) needs { Sounding } {
+    let _ = Pulse.end_stream(sound(c"pa_stream_disconnect"), stream)
+    Pulse.drop_stream(sound(c"pa_stream_unref"), stream)
 }
 
 priv fn pieces(stream: u64) -> Option<Vec<i16>> needs { Sounding } {
@@ -282,7 +340,10 @@ priv fn pieces(stream: u64) -> Option<Vec<i16>> needs { Sounding } {
 pub fn drain_sound(mut s: Stream, mut m: mixer.Mixer, origin: i64, keep: bool) -> bool needs { Sounding } {
     while Pulse.step(sound(c"pa_mainloop_iterate"), s.loop_at, 0, 0) > 0 {}
     let samples = pieces(s.stream) ?? return false
-    if s.clean != 0 && pieces(s.clean) is .Some(clean) && std.ffi.Ptr.from_raw<u64>(s.heard).read_at(2) == 0 { samples = clean }
+    if s.route != 0 {
+        let from = std.ffi.Ptr.from_raw<u64>(s.route)
+        for k in 0..from.read_at(5) { if pieces(from.read_at(FIRST + k * 4 + 3)) is .Some(clean) && from.read_at(4) == k + 1 { samples = clean } }
+    }
     if !keep || samples.is_empty() { return true }
     let frames = (samples.len() / 2).to_i64()
     let at = mixer.position(ticks() - frames * 10_000 / 48 - origin, s.next)
