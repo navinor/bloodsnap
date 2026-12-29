@@ -15,8 +15,8 @@ jobs:
         include:
           - image: 'ubuntu:24.04'
             get: 'apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends easyeffects lsp-plugins-lv2 calf-plugins pipewire wireplumber pipewire-pulse pulseaudio-utils pipewire-bin dbus xvfb xauth python3'
-          - image: 'fedora:43'
-            get: 'dnf install -y -q --setopt=install_weak_deps=False easyeffects lsp-plugins-lv2 pipewire wireplumber pipewire-pulseaudio pulseaudio-utils pipewire-utils dbus-daemon xorg-x11-server-Xvfb xauth python3'
+          - image: 'archlinux:latest'
+            get: 'pacman -Syu --noconfirm --needed easyeffects lsp-plugins-lv2 pipewire pipewire-audio wireplumber pipewire-pulse libpulse dbus xorg-server-xvfb xorg-xauth python util-linux'
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:

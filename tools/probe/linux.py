@@ -93,50 +93,81 @@ time.sleep(1)
 sh("pactl", "set-default-sink", "speakers")
 print(sh("pipewire", "--version"), "|", sh("easyeffects", "--version"))
 
-one = bg("paplay", "a.wav")
-time.sleep(1)
-look("1 no equalizer (a filter chain exists, idle)")
-one.kill()
-sh("pactl", "set-default-sink", "chain")
-one = bg("paplay", "a.wav")
-time.sleep(1.5)
-look("2 the filter chain is the default, 60 Hz low-pass")
-one.kill()
-sh("pactl", "set-default-sink", "speakers")
 
-preset = {"output": {"blocklist": [], "plugins_order": ["filter#0"], "filter#0": {"bypass": False, "input-gain": 0.0, "output-gain": 0.0, "frequency": 60.0, "type": "Low-pass", "mode": "RLC (BT)", "slope": "x4", "balance": 0.0, "resonance": 0.0, "equal-mode": "IIR"}}}
+def links():
+    lines = sh("pw-link", "-l").splitlines()
+    print("   into the speakers:", sorted({l.split("|<-")[1].strip().rsplit(":", 1)[0] for i, l in enumerate(lines) if "|<-" in l and next((x for x in reversed(lines[:i]) if "|" not in x), "").startswith("speakers:playback")}))
+
+
+def onset(x, hz):
+    return next((i / 48 for i in range(0, len(x) - 240, 48) if strength(x[i : i + 240], hz) > 100), None)
+
+
+sh("pw-cli", "create-node", "adapter", "{ factory.name=support.null-audio-sink node.name=room media.class=Audio/Sink object.linger=true audio.position=[ FL FR ] }")
+time.sleep(1)
+sh("pactl", "set-default-source", "room.monitor")
+sh("pactl", "set-default-sink", "speakers")
+preset = {"output": {"blocklist": ["blocked"], "plugins_order": ["filter#0"], "filter#0": {"bypass": False, "input-gain": 0.0, "output-gain": 0.0, "frequency": 200.0, "type": "Low-pass", "mode": "RLC (BT)", "slope": "x1", "balance": 0.0, "resonance": 0.0, "equal-mode": "IIR"}}}
 for d in ("~/.config/easyeffects/output", "~/.local/share/easyeffects/output"):
     p = Path(d).expanduser()
     p.mkdir(parents=True, exist_ok=True)
     (p / "low.json").write_text(json.dumps(preset))
 log = open("ee.log", "w")
-ee = bg("easyeffects", "--gapplication-service", err=log)
-time.sleep(5)
-if ee.poll() is not None:
-    ee = bg("easyeffects", "--service-mode", err=log)
-    time.sleep(6)
-print("easyeffects running:", ee.poll() is None, sh("easyeffects", "-l", "low"))
+
+
+def effects():
+    p = bg("easyeffects", "--gapplication-service", err=log)
+    time.sleep(5)
+    if p.poll() is not None:
+        p = bg("easyeffects", "--service-mode", err=log)
+        time.sleep(6)
+    print("easyeffects running:", p.poll() is None, sh("easyeffects", "-l", "low"))
+    return p
+
+
+ee = effects()
 time.sleep(1)
-look("3 EasyEffects runs, nothing plays")
 one = bg("paplay", "a.wav")
 time.sleep(3)
-look("4 EasyEffects, one app")
-two = bg("paplay", "--device=speakers", "b.wav")
+look("1 EasyEffects, one app")
+links()
+two = bg("paplay", "--client-name=blocked", "b.wav")
 time.sleep(3)
-look("5 EasyEffects, and an app that asks for the speakers")
+look("2 and an app on its blocklist")
+links()
+one.kill()
+time.sleep(1)
+look("3 only the app on the blocklist")
 two.kill()
 two = bg("pw-play", "--target", "speakers", "b.wav")
 time.sleep(3)
-look("6 EasyEffects, and a PipeWire app that asks for the speakers")
+look("4 a PipeWire app that asks for the speakers")
+links()
 two.kill()
-one.kill()
 time.sleep(1)
-for k in range(3):
-    beep(k)
-ee.kill()
-time.sleep(1)
+print("\n== 5 how much later the processed copy is")
+a, b = rec("-d", "easyeffects_sink.monitor"), rec("-d", "speakers.monitor")
+time.sleep(0.8)
 one = bg("paplay", "a.wav")
-time.sleep(2)
-look("8 EasyEffects has ended")
+time.sleep(1)
+print("   ms from the start of each recording:", onset(end(a), 440), onset(end(b), 440))
 one.kill()
-print(open("ee.log").read()[-1500:])
+print("\n== 6 EasyEffects ends during a recording of its sink, while the default microphone hears 1000 Hz")
+two = bg("pw-play", "--target", "room", "b.wav")
+time.sleep(2)
+print("   default source:", sh("pactl", "get-default-source"))
+hear("room.monitor before", ["-d", "room.monitor"])
+for name, more in (("plain", []), ("dont-reconnect", ["--property=node.dont-reconnect=true"])):
+    p = rec("-d", "easyeffects_sink.monitor", *more)
+    time.sleep(1)
+    ee.terminate()
+    time.sleep(1)
+    ee.kill()
+    time.sleep(2)
+    alive = p.poll() is None
+    x = end(p)
+    print(f"   {name}: still open {alive}, {len(x) / R:.1f} s, 1000 Hz at the end {20 * math.log10(max(strength(x[-24000:], 1000), 0.01) / 6000):.1f} dB")
+    if name == "plain":
+        ee = effects()
+two.kill()
+print(open("ee.log").read()[-800:])

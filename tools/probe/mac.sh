@@ -34,6 +34,12 @@ open -n eq.app --args play 1000 "BlackHole 16ch"
 sleep 3
 hear "the player, and the equalizer's copy on another device"
 hear "the same without the equalizer app" test.eq
+pkill -x eq
+sleep 1
+open -n eq.app --args play 1000 "BlackHole 16ch" menu
+sleep 3
+hear "an equalizer with an icon in the menu bar"
+hear "the same without it" test.eq
 pkill -x player
 open -n player.app --args play 440 "BlackHole 16ch"
 pkill -x eq

@@ -37,6 +37,8 @@ func play(_ hz: Double, _ name: String) {
     engine.connect(tone, to: engine.mainMixerNode, format: form)
     try! engine.start()
     NSApplication.shared.setActivationPolicy(.accessory)
+    let item = CommandLine.arguments.count > 4 ? NSStatusBar.system.statusItem(withLength: 40) : nil
+    item?.button?.title = "EQ"
     NSApplication.shared.run()
 }
 
