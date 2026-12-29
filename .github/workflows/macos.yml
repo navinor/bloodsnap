@@ -200,18 +200,6 @@ jobs:
           sudo sqlite3 "$HOME/Library/Application Support/com.apple.TCC/TCC.db" "ATTACH DATABASE '/Library/Application Support/com.apple.TCC/TCC.db' AS sys; INSERT OR REPLACE INTO main.access (service,client,client_type,auth_value,auth_reason,auth_version,csreq,flags) SELECT 'kTCCServiceAudioCapture',client,client_type,auth_value,auth_reason,auth_version,csreq,flags FROM sys.access WHERE service='kTCCServiceScreenCapture'; SELECT service,client,auth_value FROM main.access WHERE service='kTCCServiceAudioCapture';"
           sudo chown "$(id -un):$(id -gn)" "$HOME/Library/Application Support/com.apple.TCC/"TCC.db*
 
-      - name: Probe Core Audio tap configurations
-        if: ${{ !cancelled() && matrix.shard == 'audio' }}
-        run: |
-          swiftc -O tools/macos/probe_tap.swift -o probe_tap
-          python3 -c 'import math, struct, wave; f=wave.open("/tmp/probe_tone.wav","wb"); f.setparams((1,2,44100,0,"NONE",None)); f.writeframes(b"".join(struct.pack("<h",round(12000*math.sin(math.tau*i/100))) for i in range(100))*52920)'
-          afplay /tmp/probe_tone.wav &
-          ap=$!
-          sleep 1
-          ./probe_tap
-          kill $ap 2>/dev/null || true
-          wait $ap 2>/dev/null || true
-
       - name: Take screenshots
         if: ${{ !cancelled() && (matrix.shard == 'core' || matrix.shard == 'smoke') }}
         run: bash tools/macos/try-screenshots.sh "$PWD/dist/Bloodsnap.app/Contents/MacOS/bloodsnap" "$PWD/out/screenshots" "$PWD/drive"
@@ -265,6 +253,18 @@ jobs:
       - name: Use bsnap, from Terminal too
         if: ${{ !cancelled() && (matrix.shard == 'audio' || matrix.shard == 'smoke') }}
         run: bash tools/macos/try-bsnap.sh "$PWD/dist/Bloodsnap.app/Contents/MacOS/bloodsnap" "$PWD/out/bsnap" "$PWD/drive"
+
+      - name: Probe Core Audio tap configurations
+        if: ${{ always() && !cancelled() && matrix.shard == 'audio' }}
+        run: |
+          swiftc -O tools/macos/probe_tap.swift -o probe_tap
+          python3 -c 'import math, struct, wave; f=wave.open("/tmp/probe_tone.wav","wb"); f.setparams((1,2,44100,0,"NONE",None)); f.writeframes(b"".join(struct.pack("<h",round(12000*math.sin(math.tau*i/100))) for i in range(100))*52920)'
+          afplay /tmp/probe_tone.wav &
+          ap=$!
+          sleep 1
+          ./probe_tap
+          kill $ap 2>/dev/null || true
+          wait $ap 2>/dev/null || true
 
       - name: Look for crashes
         if: ${{ !cancelled() }}
