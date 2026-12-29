@@ -1,6 +1,6 @@
 namespace capture
 
-pub struct Session { monitor: u64 = 0, display: [u16; 32] = [0; 32], item: u64 = 0, pool: u64 = 0, session: u64 = 0, w: i32 = 0, h: i32 = 0, hdr: bool = false }
+pub struct Session { monitor: u64 = 0, display: [u16; 32] = [0; 32], item: u64 = 0, pool: u64 = 0, session: u64 = 0, w: i32 = 0, h: i32 = 0, border: i32 = 0, hdr: bool = false }
 
 @derive(Copy)
 pub struct Still { texture: u64, area: geo.Rect, hdr: bool = false }
@@ -74,8 +74,12 @@ pub fn open_hdr(g: gpu.Device, source: os.Source, cursor: bool, hdr: bool) -> Se
     com.ok(com.Call.r0(com.method(session, 6), session), "capture start")?
     let monitor: u64 = if source is .Monitor(handle) { handle } else { 0 }
     let display: [u16; 32] = if win.monitor_info(monitor) is .Some(info) { info.name } else { [0; 32] }
-    Session { monitor, display, item, pool, session, w: (size & 0xffff_ffff).to_i32(), h: (size >> 32).to_i32(), hdr: actual_hdr }
+    let edge = if source is .Window(handle) { windows.border(handle) } else { 0 }
+    let seen = content(size, edge)
+    Session { monitor, display, item, pool, session, w: seen.w, h: seen.h, border: edge, hdr: actual_hdr }
 }
+
+priv fn content(size: u64, border: i32) -> geo.Rect { geo.Rect { x: 0, y: 0, w: (size & 0xffff_ffff).to_i32(), h: (size >> 32).to_i32() }.inset(border) }
 
 pub fn Session.pace(s: Session, fps: i64) needs { Capturing } {
     let timing = com.query(s.session, com.guid(0x67c0ea62, 0x1f85, 0x5061, [0x92, 0x5a, 0x23, 0x9b, 0xe0, 0xac, 0x09, 0xcb]), "capture rate") ?? return
@@ -123,11 +127,11 @@ pub fn Session.newest(s: Session, g: gpu.Device, area: geo.Rect, last: u64) -> O
     defer com.release(tex)
     let size: u64 = 0
     com.ok(com.Call.o0(com.method(frame, 8), frame, mut size), "capture size")?
-    let content = geo.Rect { x: 0, y: 0, w: (size & 0xffff_ffff).to_i32(), h: (size >> 32).to_i32() }
-    let seen = geo.intersect(area, content)
+    let wanted = area.offset(s.border, s.border)
+    let seen = geo.intersect(wanted, content(size, s.border))
     let out = if last != 0 { com.retain(last) } else if s.hdr { gpu.texture_hdr(g, area.w, area.h)? } else { gpu.texture(g, area.w, area.h)? }
     errdefer com.release(out)
-    if seen != area {
+    if seen != wanted {
         if s.hdr { gpu.blacken_hdr(g, out)? } else { gpu.blacken(g, out)? }
     }
     if !seen.is_empty() { gpu.copy(g, out, tex, seen) }
