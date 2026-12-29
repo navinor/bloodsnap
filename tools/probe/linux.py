@@ -126,48 +126,38 @@ def effects():
 
 
 ee = effects()
-time.sleep(1)
-one = bg("paplay", "a.wav")
-time.sleep(3)
-look("1 EasyEffects, one app")
-links()
-two = bg("paplay", "--client-name=blocked", "b.wav")
-time.sleep(3)
-look("2 and an app on its blocklist")
-links()
-one.kill()
-time.sleep(1)
-look("3 only the app on the blocklist")
-two.kill()
-two = bg("pw-play", "--target", "speakers", "b.wav")
-time.sleep(3)
-look("4 a PipeWire app that asks for the speakers")
-links()
-two.kill()
-time.sleep(1)
-print("\n== 5 how much later the processed copy is")
-a, b = rec("-d", "easyeffects_sink.monitor"), rec("-d", "speakers.monitor")
-time.sleep(0.8)
-one = bg("paplay", "a.wav")
-time.sleep(1)
-print("   ms from the start of each recording:", onset(end(a), 440), onset(end(b), 440))
-one.kill()
-print("\n== 6 EasyEffects ends during a recording of its sink, while the default microphone hears 1000 Hz")
-two = bg("pw-play", "--target", "room", "b.wav")
-time.sleep(2)
-print("   default source:", sh("pactl", "get-default-source"))
-hear("room.monitor before", ["-d", "room.monitor"])
-for name, more in (("plain", []), ("dont-reconnect", ["--property=node.dont-reconnect=true"])):
-    p = rec("-d", "easyeffects_sink.monitor", *more)
+
+
+def follow(title, idle, *more):
+    time.sleep(idle)
+    a, b = rec("-d", "easyeffects_sink.monitor", *more), rec("-d", "speakers.monitor")
     time.sleep(1)
-    ee.terminate()
-    time.sleep(1)
-    ee.kill()
-    time.sleep(2)
-    alive = p.poll() is None
-    x = end(p)
-    print(f"   {name}: still open {alive}, {len(x) / R:.1f} s, 1000 Hz at the end {20 * math.log10(max(strength(x[-24000:], 1000), 0.01) / 6000):.1f} dB")
-    if name == "plain":
-        ee = effects()
-two.kill()
-print(open("ee.log").read()[-800:])
+    app = bg("paplay", "a.wav")
+    time.sleep(3)
+    app.kill()
+    for name, p in (("easyeffects_sink", a), ("speakers", b)):
+        x = end(p)
+        there = [strength(x[k : k + 480], 440) > 100 for k in range(0, len(x) - 480, 480)]
+        first = there.index(True) * 10 if True in there else None
+        print(f"   {title}, idle {idle} s, {name}: {len(x) / R:.2f} s recorded, sound from {first} ms, {sum(there) * 10} ms of it")
+
+
+print("== the recording starts before the app")
+for idle in (0, 2, 8, 0):
+    follow("plain", idle)
+for idle in (0, 8):
+    follow("dont-reconnect", idle, "--property=node.dont-reconnect=true")
+print("== the recording starts before a beep")
+for k in range(4):
+    beep(k)
+print("== the recording starts while an app plays, then a second app starts")
+one = bg("paplay", "a.wav")
+time.sleep(1)
+x = rec("-d", "easyeffects_sink.monitor")
+time.sleep(1)
+sh("paplay", "beep.wav")
+time.sleep(0.5)
+x = end(x)
+print("   beep:", sum(strength(x[k : k + 480], 2500) > 100 for k in range(0, len(x) - 480, 480)) * 10, "ms")
+one.kill()
+print(open("ee.log").read()[-600:])

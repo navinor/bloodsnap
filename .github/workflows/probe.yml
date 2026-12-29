@@ -28,12 +28,3 @@ jobs:
           GET: ${{ matrix.get }}
         run: |
           docker run --rm --init --shm-size=1g -v "$PWD:/work" "$IMAGE" bash -c "($GET) > /tmp/get.log 2>&1 || tail -20 /tmp/get.log; bash /work/tools/probe/linux.sh"
-
-  macos:
-    runs-on: macos-26
-    timeout-minutes: 12
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: bash tools/probe/mac.sh
