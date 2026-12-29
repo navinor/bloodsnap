@@ -729,6 +729,36 @@ def microphone():
     check("0 works like default, and a chosen microphone that is gone makes room for the system's", record("--microphone", "0")[0] == 0 and heard(film)[1] > -40, f"{heard(film)} dB")
 
 
+def effects():
+    """A sink with the name of EasyEffects' own, and an app that EasyEffects leaves alone."""
+    APP_DIR.mkdir(parents=True, exist_ok=True)
+    file, film = APP_DIR / "settings.ini", RUN / "film.mp4"
+    command = [EXE.with_name("bsnap"), "record", "--seconds", "4", "--region", "0,0,100,100", "--sound", "-o", film]
+    sink = text("pactl", "load-module", "module-null-sink", "sink_name=easyeffects_sink")
+    tone(440, "easyeffects_sink")
+    time.sleep(1)
+    file.write_text("agent_capture=on\nskip_effects=off\n")
+    sh(*command)
+    check("without the bypass, only the speakers are recorded", max(heard(film)) < -60, f"{heard(film)} dB")
+    file.write_text("agent_capture=on\n")
+    sh(*command)
+    check("with it, what EasyEffects gets is recorded", only(heard(film), 0), f"{heard(film)} dB")
+    p = subprocess.Popen(command)
+    time.sleep(3)
+    tone(1000, "speakers")
+    p.wait(30)
+    check("an app that plays past EasyEffects is recorded from its start", heard(film)[1] > -40, f"{heard(film)} dB, silent {silence(film, 1000)}")
+    running.pop().kill()
+    time.sleep(0.5)
+    sh("pactl", "set-default-source", "attic.monitor")
+    tone(2500, "attic")
+    p = subprocess.Popen(command)
+    time.sleep(3)
+    sh("pactl", "unload-module", sink)
+    p.wait(30)
+    check("the end of EasyEffects doesn't bring in the microphone", probe(film)[1] > 3.9 and heard(film)[2] < -60, f"{heard(film)} dB")
+
+
 def command_line():
     """bsnap, next to the running app."""
     permission()
@@ -874,7 +904,7 @@ def command_line():
     check("a region across two screens is refused", bsnap("shot", "--region", "600,0,100,100", "-o", out)[0] == 1)
 
 
-ALL = {"quick": quick, "editor": editor, "preferences": preferences, "tray": tray, "record": record, "full_screen": full_screen, "window": window, "trim": trim, "gif": gif, "command_line": command_line, "microphone": microphone}
+ALL = {"quick": quick, "editor": editor, "preferences": preferences, "tray": tray, "record": record, "full_screen": full_screen, "window": window, "trim": trim, "gif": gif, "command_line": command_line, "microphone": microphone, "effects": effects}
 
 
 def main():
@@ -882,7 +912,7 @@ def main():
     time.sleep(0.8)
     move(10, H - 10)
     start(sys.executable, Path(__file__).with_name("watcher.py"), RUN / "tray-item")
-    if sound_on():
+    if sound_on() and PART != "effects":
         tone(440, "speakers")
         tone(1000, "room")
         tone(2500, "attic")

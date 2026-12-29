@@ -27,7 +27,8 @@ priv fn rows(a: App) -> Vec<Row> {
                 Row { name: "Codec", actions: [.Codec { codec: .H264 }, .Codec { codec: .Hevc }] },
                 Row { actions: [.SystemSound] },
             ]
-            if std.os.target() is .Windows { out.push(Row { actions: [.SkipEffects] }) }
+            // macOS already records apps before any effects, but also the copy that an equalizer app plays.
+            if !(std.os.target() is .MacOs) { out.push(Row { actions: [.SkipEffects] }) }
             out.push(Row { actions: [.MicrophonePage] })
             out.push(Row { actions: [.AutoCopy] })
             out

@@ -248,7 +248,7 @@ Plays a clip with sound in the trim window.
 
 | Operation | Contract |
 |---|---|
-| `open(from) -> Input` | `.Speakers` is what the speakers play. With `skip_effects`, Windows records it before the effects of the output device; other systems ignore it. `.Microphone` has an id from `microphones`, or an empty text for the system's own choice. |
+| `open(from) -> Input` | `.Speakers` is what the speakers play. With `skip_effects`, it comes before equalizers and effects: Windows skips those of the output device, and Linux those of EasyEffects while every app plays through it. macOS ignores it. `.Microphone` has an id from `microphones`, or an empty text for the system's own choice. |
 | `microphones() -> Vec<Microphone>` | Every connected microphone. `id` stays the same after a restart, and `name` is what the system shows people. |
 | `is_asking(i) -> bool` | True while the system asks the person whether we may use the microphone. The default body returns false. |
 | `open_output() -> Output` | The speakers, for sound that plays at once. |

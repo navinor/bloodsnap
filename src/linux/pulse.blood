@@ -1,9 +1,9 @@
 namespace linux
 
-/// One PulseAudio stream, which PipeWire desktops answer too.
+/// One PulseAudio stream, which PipeWire desktops answer too. `clean` is a second one, of what EasyEffects gets, and `heard` says when to use it.
 @derive(Copy)
 @repr(C)
-pub struct Stream { loop_at: u64 = 0, context: u64 = 0, stream: u64 = 0, next: i64 = 0 }
+pub struct Stream { loop_at: u64 = 0, context: u64 = 0, stream: u64 = 0, clean: u64 = 0, heard: u64 = 0, next: i64 = 0 }
 
 @derive(Copy)
 @repr(C)
@@ -24,6 +24,10 @@ pub extern service Pulse {
     @indirect fn disconnect(f: u64, c: u64)
     @indirect fn drop_context(f: u64, c: u64)
     @indirect fn sources(f: u64, c: u64, each: std.ffi.CFn<fn(u64, u64, i32, u64) -> ()>, list: u64) -> u64
+    @indirect fn sink(f: u64, c: u64, name: std.ffi.CStr, each: std.ffi.CFn<fn(u64, u64, i32, u64) -> ()>, heard: u64) -> u64
+    @indirect fn apps(f: u64, c: u64, each: std.ffi.CFn<fn(u64, u64, i32, u64) -> ()>, heard: u64) -> u64
+    @indirect fn on_change(f: u64, c: u64, then: std.ffi.CFn<fn(u64, u32, u32, u64) -> ()>, heard: u64)
+    @indirect fn follow(f: u64, c: u64, what: u32, then: u64, with: u64) -> u64
     @indirect fn question_state(f: u64, q: u64) -> i32
     @indirect fn cancel(f: u64, q: u64)
     @indirect fn drop_question(f: u64, q: u64)
@@ -43,6 +47,12 @@ pub extern service Pulse {
 pub extern service PulseCallbacks {
     @c_symbol("bloodsnap_pulse_source")
     fn source() -> std.ffi.CFn<fn(u64, u64, i32, u64) -> ()>
+    @c_symbol("bloodsnap_pulse_sink")
+    fn sink() -> std.ffi.CFn<fn(u64, u64, i32, u64) -> ()>
+    @c_symbol("bloodsnap_pulse_app")
+    fn app() -> std.ffi.CFn<fn(u64, u64, i32, u64) -> ()>
+    @c_symbol("bloodsnap_pulse_change")
+    fn change() -> std.ffi.CFn<fn(u64, u32, u32, u64) -> ()>
 }
 
 pub bundle Sounding = { Pulse, PulseCallbacks, C, std.Unsafe }
@@ -69,21 +79,60 @@ pub fn source_found(c: u64, source: u64, end: i32, list: u64) {
     }
 }
 
+/// `heard` holds the number of EasyEffects' sink plus one, how many apps play elsewhere in the list that is coming in, and in the last whole one.
+@target(os = "linux")
+@c_fn("bloodsnap_pulse_sink")
+pub fn sink_found(c: u64, sink: u64, end: i32, heard: u64) {
+    provide { std.Unsafe } {
+        if end == 0 { std.ffi.MutPtr.from_raw<u64>(heard).write(std.ffi.Ptr.from_raw<u32>(sink).read_at(2).to_u64() + 1) }
+    }
+}
+
+@target(os = "linux")
+@c_fn("bloodsnap_pulse_app")
+pub fn app_found(c: u64, app: u64, end: i32, heard: u64) {
+    provide { std.Unsafe } {
+        let from = std.ffi.Ptr.from_raw<u64>(heard)
+        let to = std.ffi.MutPtr.from_raw<u64>(heard)
+        if end != 0 {
+            to.write_at(2, from.read_at(1))
+            to.write_at(1, 0)
+        } else if std.ffi.Ptr.from_raw<u32>(app).read_at(6).to_u64() + 1 != from.read() {
+            to.write_at(1, from.read_at(1) + 1)
+        }
+    }
+}
+
+@target(os = "linux")
+@c_fn("bloodsnap_pulse_change")
+pub fn apps_changed(c: u64, kind: u32, app: u32, heard: u64) {
+    provide { C, std.Unsafe } {
+        provide { Pulse, PulseCallbacks } { ask_apps(c, heard) }
+    }
+}
+
+priv fn ask_apps(context: u64, heard: u64) needs { Sounding } {
+    let question = Pulse.apps(sound(c"pa_context_get_sink_input_info_list"), context, PulseCallbacks.app(), heard)
+    if question != 0 { Pulse.drop_question(sound(c"pa_operation_unref"), question) }
+}
+
+priv fn wait_answer(s: Stream, question: u64) needs { Sounding } {
+    if question == 0 { return }
+    for _ in 0..READY_TRIES {
+        let _ = Pulse.step(sound(c"pa_mainloop_iterate"), s.loop_at, 0, 0)
+        if Pulse.question_state(sound(c"pa_operation_get_state"), question) != ASKING { break }
+        let _ = C.sleep(1000)
+    }
+    Pulse.cancel(sound(c"pa_operation_cancel"), question)
+    Pulse.drop_question(sound(c"pa_operation_unref"), question)
+}
+
 /// Every source except the monitors, which are what the speakers play.
 pub fn microphone_list() -> Vec<os.Microphone> needs { Sounding } {
     let out: Vec<os.Microphone> = []
     let s = connect() ?? return out
     let list = C.allocate(1 + SOURCES * 2, 8)
-    let question = Pulse.sources(sound(c"pa_context_get_source_info_list"), s.context, PulseCallbacks.source(), list)
-    if question != 0 {
-        for _ in 0..READY_TRIES {
-            let _ = Pulse.step(sound(c"pa_mainloop_iterate"), s.loop_at, 0, 0)
-            if Pulse.question_state(sound(c"pa_operation_get_state"), question) != ASKING { break }
-            let _ = C.sleep(1000)
-        }
-        Pulse.cancel(sound(c"pa_operation_cancel"), question)
-        Pulse.drop_question(sound(c"pa_operation_unref"), question)
-    }
+    wait_answer(s, Pulse.sources(sound(c"pa_context_get_source_info_list"), s.context, PulseCallbacks.source(), list))
     close_sound(s)
     let at = std.ffi.Ptr.from_raw<u64>(list)
     for i in 0..at.read() {
@@ -100,6 +149,9 @@ const ANY_SIZE: u32 = 0xffff_ffff
 const CONTEXT_READY: i32 = 4
 const STREAM_READY: i32 = 2
 const ADJUST_LATENCY: i32 = 0x2000
+// Without this, the server moves the stream to the microphone when EasyEffects ends.
+const STAY: i32 = 0x200
+const APPS: u32 = 4
 const TEN_MS: u32 = 1920
 const PLAY_AHEAD: u32 = 9600
 const LIVE_AHEAD: u32 = 28800
@@ -150,7 +202,26 @@ pub fn listen(from: os.Ear) -> Stream needs { Sounding } fails { os.Failed } {
     if code < 0 { fail os.Failed { what: "sound device", code } }
     settle_stream(s)?
     if from is .Microphone { .. } && text_at(Pulse.device(sound(c"pa_stream_get_device_name"), s.stream)).ends_with(".monitor") { fail os.Failed { what: "No microphone is connected", code: 0 } }
+    if from is .Speakers { skip_effects: true } { hear_clean(mut s) }
     s
+}
+
+/// EasyEffects takes the sound of apps into a sink of its own. Apps that it leaves alone play to the speakers.
+priv fn hear_clean(mut s: Stream) needs { Sounding } {
+    let heard = C.allocate(3, 8)
+    s.heard = heard
+    wait_answer(s, Pulse.sink(sound(c"pa_context_get_sink_info_by_name"), s.context, c"easyeffects_sink", PulseCallbacks.sink(), heard))
+    if std.ffi.Ptr.from_raw<u64>(heard).read() == 0 { return }
+    std.ffi.MutPtr.from_raw<u64>(heard).write_at(2, 1)
+    s.clean = Pulse.stream(sound(c"pa_stream_new"), s.context, c"Bloodsnap", SampleSpec {}, 0)
+    if s.clean == 0 { return }
+    let device = heap_text("easyeffects_sink.monitor")
+    let _ = Pulse.record(sound(c"pa_stream_connect_record"), s.clean, device, BufferSizes { piece: TEN_MS }, ADJUST_LATENCY | STAY)
+    C.free(device)
+    Pulse.on_change(sound(c"pa_context_set_subscribe_callback"), s.context, PulseCallbacks.change(), heard)
+    let question = Pulse.follow(sound(c"pa_context_subscribe"), s.context, APPS, 0, 0)
+    if question != 0 { Pulse.drop_question(sound(c"pa_operation_unref"), question) }
+    ask_apps(s.context, heard)
 }
 
 /// `ahead` is how much sound may wait, and `before` how much has to wait before it starts, in bytes.
@@ -180,30 +251,38 @@ pub fn play_now(s: Stream, samples: Vec<i16>) -> bool needs { Sounding } {
 }
 
 pub fn close_sound(s: Stream) needs { Sounding } {
-    if s.stream != 0 {
-        let _ = Pulse.end_stream(sound(c"pa_stream_disconnect"), s.stream)
-        Pulse.drop_stream(sound(c"pa_stream_unref"), s.stream)
+    for stream in [s.stream, s.clean] {
+        if stream == 0 { continue }
+        let _ = Pulse.end_stream(sound(c"pa_stream_disconnect"), stream)
+        Pulse.drop_stream(sound(c"pa_stream_unref"), stream)
     }
     if s.context != 0 {
         Pulse.disconnect(sound(c"pa_context_disconnect"), s.context)
         Pulse.drop_context(sound(c"pa_context_unref"), s.context)
     }
     if s.loop_at != 0 { Pulse.free_loop(sound(c"pa_mainloop_free"), s.loop_at) }
+    C.free(s.heard)
 }
 
-pub fn drain_sound(mut s: Stream, mut m: mixer.Mixer, origin: i64, keep: bool) -> bool needs { Sounding } {
-    while Pulse.step(sound(c"pa_mainloop_iterate"), s.loop_at, 0, 0) > 0 {}
-    if Pulse.stream_state(sound(c"pa_stream_get_state"), s.stream) != STREAM_READY { return false }
+priv fn pieces(stream: u64) -> Option<Vec<i16>> needs { Sounding } {
+    if Pulse.stream_state(sound(c"pa_stream_get_state"), stream) != STREAM_READY { return .None }
     let samples: Vec<i16> = []
     while true {
         let data: u64 = 0
         let n: u64 = 0
-        if Pulse.peek(sound(c"pa_stream_peek"), s.stream, mut data, mut n) < 0 { return false }
+        if Pulse.peek(sound(c"pa_stream_peek"), stream, mut data, mut n) < 0 { return .None }
         if n == 0 { break }
         let from = std.ffi.Ptr.from_raw<i16>(data)
         for i in 0..n / 2 { samples.push(if data == 0 { 0 } else { from.read_at(i) }) }
-        let _ = Pulse.drop_piece(sound(c"pa_stream_drop"), s.stream)
+        let _ = Pulse.drop_piece(sound(c"pa_stream_drop"), stream)
     }
+    .Some(samples)
+}
+
+pub fn drain_sound(mut s: Stream, mut m: mixer.Mixer, origin: i64, keep: bool) -> bool needs { Sounding } {
+    while Pulse.step(sound(c"pa_mainloop_iterate"), s.loop_at, 0, 0) > 0 {}
+    let samples = pieces(s.stream) ?? return false
+    if s.clean != 0 && pieces(s.clean) is .Some(clean) && std.ffi.Ptr.from_raw<u64>(s.heard).read_at(2) == 0 { samples = clean }
     if !keep || samples.is_empty() { return true }
     let frames = (samples.len() / 2).to_i64()
     let at = mixer.position(ticks() - frames * 10_000 / 48 - origin, s.next)
