@@ -1,0 +1,39 @@
+name: Sound probe
+
+on:
+  pull_request:
+    paths: ['tools/probe/**', '.github/workflows/probe.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: 'ubuntu:24.04'
+            get: 'apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends easyeffects lsp-plugins-lv2 calf-plugins pipewire wireplumber pipewire-pulse pulseaudio-utils pipewire-bin dbus xvfb xauth python3'
+          - image: 'fedora:43'
+            get: 'dnf install -y -q --setopt=install_weak_deps=False easyeffects lsp-plugins-lv2 pipewire wireplumber pipewire-pulseaudio pulseaudio-utils pipewire-utils dbus-daemon xorg-x11-server-Xvfb xauth python3'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - env:
+          IMAGE: ${{ matrix.image }}
+          GET: ${{ matrix.get }}
+        run: |
+          docker run --rm --init --shm-size=1g -v "$PWD:/work" "$IMAGE" bash -c "($GET) > /tmp/get.log 2>&1 || tail -20 /tmp/get.log; bash /work/tools/probe/linux.sh"
+
+  macos:
+    runs-on: macos-26
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: bash tools/probe/mac.sh
