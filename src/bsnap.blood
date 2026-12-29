@@ -48,8 +48,8 @@ TARGET is one of these. Without one, bsnap takes the main screen.
 
 SOUND is any of these. Without them, a recording is silent. With them, it starts a
 second later. A GIF has no sound.
-  --sound           record what the speakers play, from every app. On Windows, "Record audio without
-                    equalizer or effects" in Bloodsnap's settings applies here too
+  --sound           record what the speakers play, from every app. On Windows, "Bypass processing"
+                    in Bloodsnap's settings leaves out equalizers and effects here too
   --microphone ID   record a microphone, by its id or name in "bsnap microphones" (0 or "default" for
                     the one chosen in Bloodsnap's settings)
   --volume PERCENT  make the microphone louder or quieter, 0 to 200. It needs --microphone. Without

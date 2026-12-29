@@ -136,7 +136,7 @@ pub fn label(a: Action) -> str {
         }
         .Hdr => "Capture HDR screens in HDR"
         .SystemSound => "Record system audio"
-        .SkipEffects => "Record audio without equalizer or effects"
+        .SkipEffects => "Bypass processing"
         .Microphone => "Start with microphone on"
         .CopyVideo => "Copy MP4"
         .CopyGif => "Copy GIF"
