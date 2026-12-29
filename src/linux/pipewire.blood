@@ -77,6 +77,7 @@ const S_RING_W: u64 = 17
 const S_NODE_N: u64 = 18
 const S_PEND_N: u64 = 19
 const S_PORT_N: u64 = 20
+const S_STAMP: u64 = 21
 const S_NODES: u64 = 24
 const MAX_NODES: u64 = 128
 const S_PENDS: u64 = 152 // 3 words each: node_id, proxy, hook_mem
@@ -461,6 +462,7 @@ pub fn pw_stream_process(state: u64) {
                                 let next_r = if next_w - rpos > PW_RING_SAMPLES { next_w - PW_RING_SAMPLES } else { rpos }
                                 w.write_at(S_RING_R, next_r)
                                 w.write_at(S_RING_W, next_w)
+                                w.write_at(S_STAMP, ticks().to_u64())
                             }
                         }
                     }
@@ -618,6 +620,7 @@ pub fn drain_pipewire(mut s: Stream, mut m: mixer.Mixer, origin: i64, keep: bool
     }
     let rpos = r.read_at(S_RING_R)
     let wpos = r.read_at(S_RING_W)
+    let stamp = r.read_at(S_STAMP).to_i64()
     let samples: Vec<i16> = []
     if wpos > rpos {
         let count = wpos - rpos
@@ -631,7 +634,8 @@ pub fn drain_pipewire(mut s: Stream, mut m: mixer.Mixer, origin: i64, keep: bool
     let _ = PwAudio.r1(pw_sym(state, c"pw_thread_loop_unlock"), loop_at)
     if !keep || samples.is_empty() { return true }
     let frames = (samples.len() / 2).to_i64()
-    let at = mixer.position(ticks() - frames * 10_000 / 48 - origin, s.next)
+    let end_ticks = if stamp > 0 { stamp } else { ticks() }
+    let at = mixer.position(end_ticks - frames * 10_000 / 48 - origin, s.next)
     m.add(at, samples)
     s.next = at + frames
     true

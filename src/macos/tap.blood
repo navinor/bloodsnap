@@ -64,7 +64,8 @@ const T_PREV_L: u64 = 16
 const T_PREV_R: u64 = 17
 const T_HAS_PREV: u64 = 18
 const T_UID: u64 = 19
-const T_WORDS: u64 = 20
+const T_STAMP: u64 = 20
+const T_WORDS: u64 = 21
 const RING_FLOATS: u64 = 192_000
 const DEVICE_CHECK_EVERY: u64 = 16
 
@@ -121,7 +122,7 @@ pub fn resample_stereo(from: Vec<f32>, frames: u64, rate: i64, mut st: ResampleS
 @target(os = "macos")
 @c_fn("bloodsnap_tap_io")
 pub fn tap_io_proc(dev: u32, now: u64, in_data: u64, in_time: u64, out_data: u64, out_time: u64, state: u64) -> i32 {
-    provide { std.Unsafe, Samples } {
+    provide { std.Unsafe, Time, Samples } {
         if state == 0 || in_data == 0 { return 0 }
         Samples.lock(state)
         let r = std.ffi.Ptr.from_raw<u64>(state)
@@ -166,6 +167,7 @@ pub fn tap_io_proc(dev: u32, now: u64, in_data: u64, in_time: u64, out_data: u64
             let (nr, nw) = ring_advance(rpos, wpos, frames * 2, RING_FLOATS)
             w.write_at(T_READ, nr)
             w.write_at(T_WRITE, nw)
+            if frames > 0 { w.write_at(T_STAMP, ticks().to_u64()) }
         } else if ch0 > 0 {
             let frames = bytes0 / (4 * ch0)
             let src = std.ffi.Ptr.from_raw<f32>(data0)
@@ -179,6 +181,7 @@ pub fn tap_io_proc(dev: u32, now: u64, in_data: u64, in_time: u64, out_data: u64
             let (nr, nw) = ring_advance(rpos, wpos, frames * 2, RING_FLOATS)
             w.write_at(T_READ, nr)
             w.write_at(T_WRITE, nw)
+            if frames > 0 { w.write_at(T_STAMP, ticks().to_u64()) }
         }
         Samples.unlock(state)
         0
@@ -191,7 +194,6 @@ priv fn build_and_start_tap(state: u64) -> bool needs { std.Unsafe, Runtime, Col
     let r = std.ffi.Ptr.from_raw<u64>(state)
     let w = std.ffi.MutPtr.from_raw<u64>(state)
     let uid_cf = r.read_at(T_UID)
-    if uid_cf == 0 { return false }
     let proc_obj = own_process_object()
     let exclude = if proc_obj != 0 {
         Collections.array_of(Collections.array_class(), Collections.number(Collections.number_class(), proc_obj.to_i64()))
@@ -345,10 +347,8 @@ priv fn read_tap_format(tap_id: u32) -> Option<SoundFormat> needs { Base, Time, 
     .None
 }
 
-/// Schedules a Core Audio device-scoped process tap asynchronously when the default output is virtual. Returns `0` otherwise.
-pub fn open_virtual_tap() -> u64 needs { Streaming, CoreAudio } {
-    let dev = default_output_device()
-    if !is_virtual_output(dev) { return 0 }
+/// Schedules a Core Audio device-scoped process tap asynchronously for virtual device `dev`. Returns `0` on setup error.
+pub fn open_virtual_tap(dev: u32) -> u64 needs { Streaming, CoreAudio } {
     let uid_cf = device_uid_cf(dev)
     if uid_cf == 0 { return 0 }
     let state = Runtime.calloc(T_WORDS, 8)
@@ -392,11 +392,7 @@ pub fn drain_tap(mut i: Input, mut m: mixer.Mixer, origin: i64, keep: bool) -> b
         Samples.unlock(state)
         return false
     }
-    if !keep {
-        w.write_at(T_READ, r.read_at(T_WRITE))
-        Samples.unlock(state)
-        return true
-    }
+    if !keep { w.write_at(T_READ, r.read_at(T_WRITE)) }
     Samples.unlock(state)
     if polls % DEVICE_CHECK_EVERY == 0 {
         if default_output_device().to_u64() != r.read_at(T_DEV) { return false }
@@ -410,11 +406,12 @@ pub fn drain_tap(mut i: Input, mut m: mixer.Mixer, origin: i64, keep: bool) -> b
             }
         }
     }
-    if started != 1 || avail == 0 { return true }
+    if !keep || started != 1 || avail == 0 { return true }
     // Allocate outside the RT lock, then copy quickly under the lock.
     let cap = std.num.min(avail + 4096, RING_FLOATS)
     let floats = Vec.filled<f32>(cap, 0.0)
     let copied: u64 = 0
+    let end_ticks: i64 = 0
     Samples.lock(state)
     let rpos = r.read_at(T_READ)
     let wpos = r.read_at(T_WRITE)
@@ -424,6 +421,10 @@ pub fn drain_tap(mut i: Input, mut m: mixer.Mixer, origin: i64, keep: bool) -> b
         for k in 0..take { floats[k] = src.read_at((rpos + k) % RING_FLOATS) }
         w.write_at(T_READ, rpos + take)
         copied = take
+        let stamp = r.read_at(T_STAMP).to_i64()
+        let raw_end = if stamp > 0 { stamp } else { ticks() }
+        let unread_frames = ((wpos - (rpos + take)) / 2).to_i64()
+        end_ticks = if unread_frames > 0 && rate > 0 { raw_end - unread_frames * 10_000_000 / rate } else { raw_end }
     }
     Samples.unlock(state)
     if copied < 2 { return true }
@@ -440,7 +441,7 @@ pub fn drain_tap(mut i: Input, mut m: mixer.Mixer, origin: i64, keep: bool) -> b
     w.write_at(T_HAS_PREV, if rs.has_prev { 1 } else { 0 })
     if sound.is_empty() { return true }
     let frames = (sound.len() / 2).to_i64()
-    let at = mixer.position(ticks() - frames * 10_000 / 48 - origin, i.next)
+    let at = mixer.position(end_ticks - frames * 10_000 / 48 - origin, i.next)
     m.add(at, sound)
     i.next = at + frames
     true
