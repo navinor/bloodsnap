@@ -15,6 +15,7 @@ PART = sys.argv[3]
 HOME = Path(tempfile.mkdtemp(prefix="bloodsnap-home-"))
 RUN = Path(tempfile.mkdtemp(prefix="bloodsnap-run-"))
 W, H = 1280, 800
+GENERAL_TAB, RECORDING_TAB = (459, 93), (546, 93)
 OUT.mkdir(parents=True, exist_ok=True)
 os.environ.update(HOME=str(HOME), XDG_RUNTIME_DIR=str(RUN))
 os.environ.pop("WAYLAND_DISPLAY", None)
@@ -312,10 +313,12 @@ def preferences():
     click(700, 34)
     shot("10-settings")
     file = APP_DIR / "settings.ini"
-    click(592, 200)
+    click(*RECORDING_TAB)
+    click(592, 182)
     check("a click changes the frame rate", wait_until(lambda: file.exists() and "fps=30" in file.read_text(), 5))
     shot("11-settings-30fps")
-    quick_key = (640, 614)
+    quick_key = (640, 142)
+    click(*GENERAL_TAB)
     click(*quick_key)
     keys("ctrl+shift+s")
     check("a new shortcut is saved", wait_until(lambda: "quick_key=Ctrl+Shift+S" in file.read_text(), 5), file.read_text().split("quick_key=")[-1].split("\n")[0])
@@ -350,11 +353,11 @@ def preferences():
     launch()
     keys("Return")
     again("--settings")
-    click(quick_key[0], quick_key[1] + 38)
+    click(quick_key[0], quick_key[1] + 40)
     keys("F10")
     keys("Return")
     check("a key that another app uses is refused", "full_key=F10" in file.read_text())
-    click(quick_key[0], quick_key[1] + 38)
+    click(quick_key[0], quick_key[1] + 40)
     keys("ctrl+shift+f")
     shot("13-other-still-taken")
     check("one shortcut can be changed while the other one is taken", "full_key=Ctrl+Shift+F" in file.read_text() and "quick_key=F9" in file.read_text())
@@ -653,7 +656,7 @@ def bsnap(*args):
 
 def permission():
     """The switch in the settings, next to the running app."""
-    file, made, switch = APP_DIR / "settings.ini", RUN / "refused", (640, 539)
+    file, made, switch = APP_DIR / "settings.ini", RUN / "refused", (640, 262)
     for args in (["windows"], ["shot", "-o", f"{made}.png"], ["record", "--seconds", "1", "-o", f"{made}.mp4"]):
         code, said, errors = bsnap(*args)
         check(f"bsnap {args[0]} is refused until the user allows it", code == 1 and said == "" and errors.startswith("bsnap: Captures from the command line are off. To allow them, right-click"), errors)
@@ -668,8 +671,10 @@ def permission():
     file.write_text("agent_capture=off\n")
     keys("ctrl+Print")
     click(700, 34)
-    click(592, 200)
+    click(*RECORDING_TAB)
+    click(592, 182)
     check("the app doesn't undo a no that someone wrote into the file", "fps=30" in file.read_text() and "agent_capture=off" in file.read_text(), file.read_text())
+    click(*GENERAL_TAB)
     click(*switch)
     keys("Escape")
     keys("Escape")

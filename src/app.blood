@@ -91,6 +91,7 @@ pub struct App {
     settings_path: str = ""
     tray: os.Tray = os.Tray {}
     listening: Option<ui.Action> = .None
+    tab: ui.Tab = .General
     page: Option<MicrophonePage> = .None
     sliding: bool = false
     /// Where typed text goes, in bytes from the start of the text.
@@ -834,6 +835,10 @@ pub fn act(mut a: App, action: ui.Action) needs { Running } fails { os.Failed } 
             layout(mut a)
         }
         .Preset { .. } | .Fps { .. } | .Codec { .. } | .GifFps { .. } | .GifSize { .. } | .Hdr | .SystemSound | .Microphone | .AutoCopy | .CopyShot | .AgentCapture => change_setting(mut a, action)
+        .Tab { tab } => {
+            a.tab = tab
+            layout(mut a)
+        }
         .MicrophonePage => open_page(mut a)
         .Back => {
             close_page(mut a)

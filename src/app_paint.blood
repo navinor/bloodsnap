@@ -140,6 +140,7 @@ priv fn active(a: App) -> Vec<ui.Action> {
         let v = a.settings.clone()
         let on: Vec<ui.Action> = [
             .Settings,
+            .Tab { tab: a.tab },
             .Preset { quality: v.quality },
             .Fps { value: v.fps },
             .Codec { codec: v.codec },
