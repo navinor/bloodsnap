@@ -196,8 +196,9 @@ jobs:
           sudo killall coreaudiod
           sleep 3
           ./drive sound "BlackHole 2ch"
-          # Mirror Screen Recording grants to System Audio Recording Only on this throwaway CI runner so Core Audio process taps on BlackHole do not block on a dialog.
-          sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" "INSERT OR REPLACE INTO access (service,client,client_type,auth_value,auth_reason,auth_version,csreq,flags) SELECT 'kTCCServiceAudioCapture',client,client_type,auth_value,auth_reason,auth_version,csreq,flags FROM access WHERE service='kTCCServiceScreenCapture'"
+          # Mirror Screen Recording grants into the user TCC database for System Audio Recording Only on this throwaway CI runner so Core Audio process taps on BlackHole do not block on a dialog.
+          sudo sqlite3 "$HOME/Library/Application Support/com.apple.TCC/TCC.db" "ATTACH DATABASE '/Library/Application Support/com.apple.TCC/TCC.db' AS sys; INSERT OR REPLACE INTO main.access (service,client,client_type,auth_value,auth_reason,auth_version,csreq,flags) SELECT 'kTCCServiceAudioCapture',client,client_type,auth_value,auth_reason,auth_version,csreq,flags FROM sys.access WHERE service='kTCCServiceScreenCapture'; SELECT service,client,auth_value FROM main.access WHERE service='kTCCServiceAudioCapture';"
+          sudo chown "$(id -un):$(id -gn)" "$HOME/Library/Application Support/com.apple.TCC/"TCC.db* 2>/dev/null || true
 
       - name: Take screenshots
         if: ${{ !cancelled() && (matrix.shard == 'core' || matrix.shard == 'smoke') }}

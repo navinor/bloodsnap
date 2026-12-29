@@ -43,7 +43,7 @@ const PROP_TAP_FORMAT: u32 = 0x7466_6d74
 const TRANSPORT_VIRTUAL: u32 = 0x7669_7274
 const BAD_OBJECT: i32 = 0x216f_626a
 
-// Tap state layout (16 u64 words) + fixed stereo f32 ring buffer (2 seconds at 48 kHz = 192,000 floats).
+// Tap state layout (20 u64 words) + fixed stereo f32 ring buffer (2 seconds at 48 kHz = 192,000 floats).
 const T_LOCK: u64 = 0
 const T_TAP: u64 = 1
 const T_AGG: u64 = 2
@@ -63,6 +63,7 @@ const T_PHASE: u64 = 15
 const T_PREV_L: u64 = 16
 const T_PREV_R: u64 = 17
 const T_HAS_PREV: u64 = 18
+const T_UID: u64 = 19
 const T_WORDS: u64 = 20
 const RING_FLOATS: u64 = 192_000
 const DEVICE_CHECK_EVERY: u64 = 16
@@ -184,21 +185,77 @@ pub fn tap_io_proc(dev: u32, now: u64, in_data: u64, in_time: u64, out_data: u64
     }
 }
 
-/// Runs on the serial tap queue; strictly precedes `tap_destroy_async`.
+priv fn build_and_start_tap(state: u64) -> bool needs { std.Unsafe, Runtime, Collections, Kit, Time, Sharing, Samples, CoreAudio } {
+    let pool = Runtime.pool_push()
+    defer Runtime.pool_pop(pool)
+    let r = std.ffi.Ptr.from_raw<u64>(state)
+    let w = std.ffi.MutPtr.from_raw<u64>(state)
+    let uid_cf = r.read_at(T_UID)
+    if uid_cf == 0 { return false }
+    let proc_obj = own_process_object()
+    let exclude = if proc_obj != 0 {
+        Collections.array_of(Collections.array_class(), Collections.number(Collections.number_class(), proc_obj.to_i64()))
+    } else {
+        Collections.empty_array(Collections.array_class()).raw()
+    }
+    let desc = CoreAudio.init_excluding_device(Kit.alloc(CoreAudio.tap_desc_class()), exclude, uid_cf, 0)
+    if desc == 0 { return false }
+    defer release(desc)
+    CoreAudio.set_private(id(desc), 1)
+    CoreAudio.set_mute(id(desc), 0)
+    let tap_id: u32 = 0
+    if CoreAudio.create_tap(desc, mut tap_id) != 0 || tap_id == 0 { return false }
+    Samples.lock(state)
+    w.write_at(T_TAP, tap_id.to_u64())
+    let closed_early = r.read_at(T_CLOSED) != 0
+    Samples.unlock(state)
+    if closed_early { return false }
+    let fmt = read_tap_format(tap_id) ?? return false
+    Samples.lock(state)
+    w.write_at(T_RATE, fmt.rate.round().to_u64())
+    w.write_at(T_FLAGS, fmt.flags.to_u64())
+    w.write_at(T_BITS, fmt.bits.to_u64())
+    Samples.unlock(state)
+    let uuid_str = CoreAudio.uuid_string(CoreAudio.uuid(id(desc)))
+    let sub = Collections.dictionary(Collections.dictionary_class())
+    Collections.put(sub, uuid_str, text("uid"))
+    Collections.put(sub, Collections.number(Collections.number_class(), 1), text("drift"))
+    let agg_dict = Collections.dictionary(Collections.dictionary_class())
+    Collections.put(agg_dict, text("Bloodsnap"), text("name"))
+    Collections.put(agg_dict, text("io.github.navinor.bloodsnap.tap.${Sharing.own_process()}.${ticks()}"), text("uid"))
+    Collections.put(agg_dict, Collections.number(Collections.number_class(), 1), text("private"))
+    Collections.put(agg_dict, Collections.array_of(Collections.array_class(), sub.raw()), text("taps"))
+    let agg_id: u32 = 0
+    if CoreAudio.create_agg(agg_dict.raw(), mut agg_id) != 0 || agg_id == 0 { return false }
+    Samples.lock(state)
+    w.write_at(T_AGG, agg_id.to_u64())
+    let closed_mid = r.read_at(T_CLOSED) != 0
+    Samples.unlock(state)
+    if closed_mid { return false }
+    let io_id: u64 = 0
+    if CoreAudio.create_io(agg_id, CoreAudio.io_cb(), state, mut io_id) != 0 || io_id == 0 { return false }
+    Samples.lock(state)
+    w.write_at(T_IO, io_id)
+    let closed_late = r.read_at(T_CLOSED) != 0
+    Samples.unlock(state)
+    if closed_late { return false }
+    CoreAudio.start_io(agg_id, io_id) == 0
+}
+
+/// Runs tap creation, aggregate device setup, and `AudioDeviceStart` off the main thread so an
+/// undecided macOS System Audio permission dialog never blocks recording startup.
 @target(os = "macos")
 @c_fn("bloodsnap_tap_start")
 pub fn tap_start_async(state: u64) {
-    provide { std.Unsafe, Samples, CoreAudio } {
+    provide { std.Unsafe, Runtime, Collections, Kit, Time, Sharing, Samples, CoreAudio } {
         let r = std.ffi.Ptr.from_raw<u64>(state)
         Samples.lock(state)
         let closed = r.read_at(T_CLOSED) != 0
         Samples.unlock(state)
         if closed { return }
-        let agg = r.read_at(T_AGG).to_u32()
-        let io = r.read_at(T_IO)
-        let err = CoreAudio.start_io(agg, io)
+        let ok = build_and_start_tap(state)
         Samples.lock(state)
-        std.ffi.MutPtr.from_raw<u64>(state).write_at(T_STARTED, if err == 0 { 1 } else { 2 })
+        std.ffi.MutPtr.from_raw<u64>(state).write_at(T_STARTED, if ok { 1 } else { 2 })
         Samples.unlock(state)
     }
 }
@@ -225,6 +282,7 @@ priv fn destroy_tap_resources(state: u64) needs { std.Unsafe, Runtime, Blocks, C
     if agg != 0 { let _ = CoreAudio.destroy_agg(agg) }
     let tap = r.read_at(T_TAP).to_u32()
     if tap != 0 { let _ = CoreAudio.destroy_tap(tap) }
+    release(r.read_at(T_UID))
     let queue = r.read_at(T_QUEUE)
     if queue != 0 { Blocks.drop(queue) }
     let ring = r.read_at(T_RING)
@@ -232,7 +290,7 @@ priv fn destroy_tap_resources(state: u64) needs { std.Unsafe, Runtime, Blocks, C
     Runtime.free(state)
 }
 
-pub fn default_output_device() -> u32 needs { Streaming, CoreAudio } {
+pub fn default_output_device() -> u32 needs { Base, CoreAudio } {
     let dev_box = Runtime.calloc(1, 4)
     defer Runtime.free(dev_box)
     let addr = global_addr(PROP_DEFAULT_OUT)
@@ -241,7 +299,7 @@ pub fn default_output_device() -> u32 needs { Streaming, CoreAudio } {
     std.ffi.Ptr.from_raw<u32>(dev_box).read()
 }
 
-pub fn is_virtual_output(dev: u32) -> bool needs { Streaming, CoreAudio } {
+pub fn is_virtual_output(dev: u32) -> bool needs { Base, CoreAudio } {
     if dev == 0 { return false }
     let tr_box = Runtime.calloc(1, 4)
     defer Runtime.free(tr_box)
@@ -251,7 +309,7 @@ pub fn is_virtual_output(dev: u32) -> bool needs { Streaming, CoreAudio } {
     std.ffi.Ptr.from_raw<u32>(tr_box).read() == TRANSPORT_VIRTUAL
 }
 
-priv fn device_uid_cf(dev: u32) -> u64 needs { Streaming, CoreAudio } {
+priv fn device_uid_cf(dev: u32) -> u64 needs { Base, CoreAudio } {
     if dev == 0 { return 0 }
     let uid_box = Runtime.calloc(1, 8)
     defer Runtime.free(uid_box)
@@ -261,7 +319,7 @@ priv fn device_uid_cf(dev: u32) -> u64 needs { Streaming, CoreAudio } {
     std.ffi.Ptr.from_raw<u64>(uid_box).read()
 }
 
-priv fn own_process_object() -> u32 needs { Streaming, CoreAudio } {
+priv fn own_process_object() -> u32 needs { Base, Sharing, CoreAudio } {
     let pid_box = Runtime.calloc(1, 4)
     let obj_box = Runtime.calloc(1, 4)
     defer Runtime.free(pid_box)
@@ -273,7 +331,7 @@ priv fn own_process_object() -> u32 needs { Streaming, CoreAudio } {
     std.ffi.Ptr.from_raw<u32>(obj_box).read()
 }
 
-priv fn read_tap_format(tap_id: u32) -> Option<SoundFormat> needs { Streaming, CoreAudio } {
+priv fn read_tap_format(tap_id: u32) -> Option<SoundFormat> needs { Base, Time, CoreAudio } {
     let box = Runtime.calloc(1, 40)
     defer Runtime.free(box)
     for _ in 0..25 {
@@ -287,69 +345,25 @@ priv fn read_tap_format(tap_id: u32) -> Option<SoundFormat> needs { Streaming, C
     .None
 }
 
-/// Opens a Core Audio device-scoped process tap when the default output is virtual. Returns `0` otherwise.
+/// Schedules a Core Audio device-scoped process tap asynchronously when the default output is virtual. Returns `0` otherwise.
 pub fn open_virtual_tap() -> u64 needs { Streaming, CoreAudio } {
-    let pool = Runtime.pool_push()
-    defer Runtime.pool_pop(pool)
     let dev = default_output_device()
     if !is_virtual_output(dev) { return 0 }
     let uid_cf = device_uid_cf(dev)
     if uid_cf == 0 { return 0 }
-    defer release(uid_cf)
-    let proc_obj = own_process_object()
-    let exclude = if proc_obj != 0 {
-        Collections.array_of(Collections.array_class(), Collections.number(Collections.number_class(), proc_obj.to_i64()))
-    } else {
-        Collections.empty_array(Collections.array_class()).raw()
-    }
-    let desc = CoreAudio.init_excluding_device(Kit.alloc(CoreAudio.tap_desc_class()), exclude, uid_cf, 0)
-    if desc == 0 { return 0 }
-    defer release(desc)
-    CoreAudio.set_private(id(desc), 1)
-    CoreAudio.set_mute(id(desc), 0)
-    let tap_id: u32 = 0
-    if CoreAudio.create_tap(desc, mut tap_id) != 0 || tap_id == 0 { return 0 }
     let state = Runtime.calloc(T_WORDS, 8)
     let ring = Runtime.calloc(RING_FLOATS, 4)
     if state == 0 || ring == 0 {
+        release(uid_cf)
         Runtime.free(ring)
         Runtime.free(state)
-        let _ = CoreAudio.destroy_tap(tap_id)
         return 0
     }
+    let queue = Samples.queue(c"bloodsnap.tap", 0)
     let w = std.ffi.MutPtr.from_raw<u64>(state)
-    w.write_at(T_TAP, tap_id.to_u64())
     w.write_at(T_DEV, dev.to_u64())
     w.write_at(T_RING, ring)
-    let fmt = read_tap_format(tap_id) ?? {
-        destroy_tap_resources(state)
-        return 0
-    }
-    w.write_at(T_RATE, fmt.rate.round().to_u64())
-    w.write_at(T_FLAGS, fmt.flags.to_u64())
-    w.write_at(T_BITS, fmt.bits.to_u64())
-    let uuid_str = CoreAudio.uuid_string(CoreAudio.uuid(id(desc)))
-    let sub = Collections.dictionary(Collections.dictionary_class())
-    Collections.put(sub, uuid_str, text("uid"))
-    Collections.put(sub, Collections.number(Collections.number_class(), 1), text("drift"))
-    let agg_dict = Collections.dictionary(Collections.dictionary_class())
-    Collections.put(agg_dict, text("Bloodsnap"), text("name"))
-    Collections.put(agg_dict, text("io.github.navinor.bloodsnap.tap.${Sharing.own_process()}.${ticks()}"), text("uid"))
-    Collections.put(agg_dict, Collections.number(Collections.number_class(), 1), text("private"))
-    Collections.put(agg_dict, Collections.array_of(Collections.array_class(), sub.raw()), text("taps"))
-    let agg_id: u32 = 0
-    if CoreAudio.create_agg(agg_dict.raw(), mut agg_id) != 0 || agg_id == 0 {
-        destroy_tap_resources(state)
-        return 0
-    }
-    w.write_at(T_AGG, agg_id.to_u64())
-    let io_id: u64 = 0
-    if CoreAudio.create_io(agg_id, CoreAudio.io_cb(), state, mut io_id) != 0 || io_id == 0 {
-        destroy_tap_resources(state)
-        return 0
-    }
-    w.write_at(T_IO, io_id)
-    let queue = Samples.queue(c"bloodsnap.tap", 0)
+    w.write_at(T_UID, uid_cf)
     w.write_at(T_QUEUE, queue)
     CoreAudio.async_f(queue, state, CoreAudio.start_cb())
     state
@@ -369,31 +383,34 @@ pub fn drain_tap(mut i: Input, mut m: mixer.Mixer, origin: i64, keep: bool) -> b
     let w = std.ffi.MutPtr.from_raw<u64>(state)
     let polls = r.read_at(T_POLLS) + 1
     w.write_at(T_POLLS, polls)
-    if polls % DEVICE_CHECK_EVERY == 0 {
-        if default_output_device().to_u64() != r.read_at(T_DEV) { return false }
-        if read_tap_format(r.read_at(T_TAP).to_u32()) is .Some(fmt) {
-            let new_rate = fmt.rate.round().to_u64()
-            if new_rate > 0 && new_rate != r.read_at(T_RATE) {
-                Samples.lock(state)
-                w.write_at(T_RATE, new_rate)
-                Samples.unlock(state)
-            }
-        }
-    }
     Samples.lock(state)
-    if r.read_at(T_STARTED) == 2 {
+    let started = r.read_at(T_STARTED)
+    let tap_id = r.read_at(T_TAP).to_u32()
+    let avail = r.read_at(T_WRITE) - r.read_at(T_READ)
+    let rate = r.read_at(T_RATE).to_i64()
+    if started == 2 {
         Samples.unlock(state)
         return false
     }
-    let avail = r.read_at(T_WRITE) - r.read_at(T_READ)
-    let rate = r.read_at(T_RATE).to_i64()
     if !keep {
         w.write_at(T_READ, r.read_at(T_WRITE))
         Samples.unlock(state)
         return true
     }
     Samples.unlock(state)
-    if avail == 0 { return true }
+    if polls % DEVICE_CHECK_EVERY == 0 {
+        if default_output_device().to_u64() != r.read_at(T_DEV) { return false }
+        if started == 1 && tap_id != 0 && read_tap_format(tap_id) is .Some(fmt) {
+            let new_rate = fmt.rate.round().to_u64()
+            if new_rate > 0 && new_rate != rate.to_u64() {
+                Samples.lock(state)
+                w.write_at(T_RATE, new_rate)
+                Samples.unlock(state)
+                rate = new_rate.to_i64()
+            }
+        }
+    }
+    if started != 1 || avail == 0 { return true }
     // Allocate outside the RT lock, then copy quickly under the lock.
     let cap = std.num.min(avail + 4096, RING_FLOATS)
     let floats = Vec.filled<f32>(cap, 0.0)
