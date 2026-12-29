@@ -1,4 +1,4 @@
-import array, cmath, json, math, subprocess as S, time, wave
+import array, cmath, json, math, subprocess as S, sys, time, wave
 from pathlib import Path
 
 R = 48000
@@ -107,7 +107,7 @@ sh("pw-cli", "create-node", "adapter", "{ factory.name=support.null-audio-sink n
 time.sleep(1)
 sh("pactl", "set-default-source", "room.monitor")
 sh("pactl", "set-default-sink", "speakers")
-preset = {"output": {"blocklist": ["blocked"], "plugins_order": ["filter#0"], "filter#0": {"bypass": False, "input-gain": 0.0, "output-gain": 0.0, "frequency": 200.0, "type": "Low-pass", "mode": "RLC (BT)", "slope": "x1", "balance": 0.0, "resonance": 0.0, "equal-mode": "IIR"}}}
+preset = {"output": {"blocklist": ["blocked", "pw-play"], "plugins_order": ["filter#0"], "filter#0": {"bypass": False, "input-gain": 0.0, "output-gain": 0.0, "frequency": 200.0, "type": "Low-pass", "mode": "RLC (BT)", "slope": "x1", "balance": 0.0, "resonance": 0.0, "equal-mode": "IIR"}}}
 for d in ("~/.config/easyeffects/output", "~/.local/share/easyeffects/output"):
     p = Path(d).expanduser()
     p.mkdir(parents=True, exist_ok=True)
@@ -128,36 +128,77 @@ def effects():
 ee = effects()
 
 
-def follow(title, idle, *more):
-    time.sleep(idle)
-    a, b = rec("-d", "easyeffects_sink.monitor", *more), rec("-d", "speakers.monitor")
+BSNAP = sys.argv[1]
+INI = Path("~/.local/share/Bloodsnap/settings.ini").expanduser()
+INI.parent.mkdir(parents=True, exist_ok=True)
+
+
+def film(on, during=None, secs=4):
+    INI.write_text(f"agent_capture=on\nskip_effects={'on' if on else 'off'}\n")
+    p = S.Popen([BSNAP, "record", "--seconds", str(secs), "--region", "0,0,100,100", "--sound", "-o", "film.mp4"], stdout=S.DEVNULL)
+    if during:
+        time.sleep(3)
+        during()
+    p.wait(40)
+    raw = S.run(["ffmpeg", "-loglevel", "error", "-i", "film.mp4", "-ac", "1", "-ar", "48000", "-f", "s16le", "-"], capture_output=True).stdout
+    a = array.array("h")
+    a.frombytes(raw[: len(raw) // 2 * 2])
+    return a
+
+
+def db(x, hz):
+    return f"{20 * math.log10(max(strength(x, hz), 0.01) / 6000):.1f}"
+
+
+def tell(title, x, *tones):
+    print(f"   {title}: {len(x) / R:.2f} s")
+    for hz in tones:
+        parts = [x[k : k + 960] for k in range(0, len(x) - 960, 960)]
+        there = [strength(q, hz) > 300 for q in parts]
+        first = there.index(True) * 20 if True in there else None
+        print(f"      {hz} Hz in steps of 0.5 s: {[db(x[k : k + R // 2], hz) for k in range(0, len(x) - R // 2 + 1, R // 2)]}, from {first} ms, missing after that {there[there.index(True):].count(False) * 20 if True in there else 0} ms")
+
+
+kept = []
+
+
+def app(*a):
+    kept.append(bg(*a))
+    return kept[-1]
+
+
+def stop():
+    while kept:
+        kept.pop().kill()
     time.sleep(1)
-    app = bg("paplay", "a.wav")
-    time.sleep(3)
-    app.kill()
-    for name, p in (("easyeffects_sink", a), ("speakers", b)):
-        x = end(p)
-        there = [strength(x[k : k + 480], 440) > 100 for k in range(0, len(x) - 480, 480)]
-        first = there.index(True) * 10 if True in there else None
-        print(f"   {title}, idle {idle} s, {name}: {len(x) / R:.2f} s recorded, sound from {first} ms, {sum(there) * 10} ms of it")
 
 
-print("== the recording starts before the app")
-for idle in (0, 2, 8, 0):
-    follow("plain", idle)
-for idle in (0, 8):
-    follow("dont-reconnect", idle, "--property=node.dont-reconnect=true")
-print("== the recording starts before a beep")
-for k in range(4):
-    beep(k)
-print("== the recording starts while an app plays, then a second app starts")
-one = bg("paplay", "a.wav")
+print("== one app through EasyEffects")
+app("paplay", "a.wav")
+time.sleep(2)
+tell("off", film(False), 440)
+tell("on", film(True), 440)
+print("== short sounds of a second app through EasyEffects, every 0.5 s")
+tell("on", film(True, lambda: [(sh("paplay", "beep.wav"), time.sleep(0.4)) for _ in range(4)]), 440, 2500)
+print("== an app on the blocklist joins")
+tell("on", film(True, lambda: app("paplay", "--client-name=blocked", "b.wav")), 440, 1000)
+stop()
+print("== nothing plays, then an app starts")
+tell("on", film(True, lambda: app("paplay", "a.wav")), 440)
+print("== EasyEffects ends, and the default microphone hears 2500 Hz")
+wav("c.wav", 2500, 100)
+app("paplay", "--device=room", "--client-name=blocked", "c.wav")
 time.sleep(1)
-x = rec("-d", "easyeffects_sink.monitor")
+sh("pactl", "set-default-source", "room.monitor")
+print("   inputs", inputs())
+kept.pop().kill()
+app("pw-play", "-P", "{ node.dont-move=true node.dont-reconnect=true }", "--target", "room", "c.wav")
 time.sleep(1)
-sh("paplay", "beep.wav")
-time.sleep(0.5)
-x = end(x)
-print("   beep:", sum(strength(x[k : k + 480], 2500) > 100 for k in range(0, len(x) - 480, 480)) * 10, "ms")
-one.kill()
-print(open("ee.log").read()[-600:])
+print("   inputs", inputs(), sh("pactl", "get-default-source"))
+tell("on", film(True, ee.kill), 440, 2500)
+stop()
+print("== without EasyEffects")
+app("paplay", "a.wav")
+time.sleep(1)
+tell("on", film(True), 440)
+stop()
