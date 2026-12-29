@@ -36,15 +36,25 @@ test "the tap ring buffer keeps the newest frames when it overflows" {
     assert ring_advance(20, 120, 100, 100) == (120, 220)
 }
 
-test "chunked 44.1 kHz resampling keeps exact frame count with no drift" {
-    let chunk = Vec.filled<f32>(512 * 2, 0.25)
-    let phase: f64 = 0.0
-    let total_frames: u64 = 0
-    for _ in 0..100 {
-        let out = resample_stereo(chunk, 512, 44100, mut phase)
-        total_frames += out.len() / 2
+test "chunked 44.1 kHz resampling matches unchunked output across chunk boundaries" {
+    let whole: Vec<f32> = Vec.with_capacity(5120 * 2)
+    for i in 0u64..5120 {
+        let v = (i.to_f32() / 5120.0) * 1.6 - 0.8
+        whole.push(v)
+        whole.push(-v)
     }
-    let total_in: f64 = 51200.0
-    let expected = (total_in * 48000.0 / 44100.0).ceil().to_u64()
-    assert total_frames >= expected - 1 && total_frames <= expected + 1
+    let st_one = ResampleState {}
+    let ref_out = resample_stereo(whole, 5120, 44100, mut st_one)
+    let st_chunk = ResampleState {}
+    let chunked: Vec<i16> = []
+    for c in 0u64..10 {
+        let part: Vec<f32> = Vec.with_capacity(512 * 2)
+        for i in 0u64..512 * 2 { part.push(whole[c * 512 * 2 + i]) }
+        for s in resample_stereo(part, 512, 44100, mut st_chunk) { chunked.push(s) }
+    }
+    assert chunked.len() == ref_out.len()
+    for i in 0..ref_out.len() {
+        let diff = chunked[i].to_i32() - ref_out[i].to_i32()
+        assert diff >= -1 && diff <= 1
+    }
 }

@@ -680,7 +680,7 @@ def sound():
     )
     fc = subprocess.Popen(["pipewire", "-c", "filter-chain.conf"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     tone = HOME / "tone.wav"
-    sh("ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=1000:r=48000:d=8", "-af", "volume=0.5", tone)
+    sh("ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=1000:r=48000:d=8", "-af", "volume=4", tone)
     time.sleep(1.5)
     player = subprocess.Popen(["env", "SDL_AUDIODRIVER=pulse", "PULSE_SINK=eq_sink", "ffplay", "-loglevel", "error", "-nodisp", "-loop", "0", str(tone)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     time.sleep(1.5)

@@ -87,7 +87,7 @@ const MAX_PORTS: u64 = 512
 const PORT_STRIDE: u64 = 5
 const STATE_WORDS: u64 = 344 + 512 * 5
 
-pub struct NodeProps { media_class: str, client_api: str, is_virtual: str, link_group: str, media_role: str, pid: str }
+pub struct NodeProps { media_class: str, is_virtual: str, link_group: str, media_role: str, pid: str }
 
 priv fn pw_sym(state: u64, name: std.ffi.CStr) -> u64 needs { C, std.Unsafe } {
     C.symbol(std.ffi.Ptr.from_raw<u64>(state).read_at(S_LIB), name)
@@ -125,8 +125,7 @@ priv fn spa_hook_remove(hook: u64) needs { std.Unsafe } {
 
 /// True for a real application audio playback node (evaluated on full `pw_node_info.props`).
 pub fn is_app_output(p: NodeProps, own_pid: u64) -> bool {
-    let is_stream = p.media_class == "Stream/Output/Audio" || p.media_class.is_empty() && p.client_api == "jack"
-    if !is_stream { return false }
+    if p.media_class != "Stream/Output/Audio" { return false }
     if p.is_virtual == "true" || !p.link_group.is_empty() || p.media_role == "DSP" { return false }
     if !p.pid.is_empty() && p.pid == "$own_pid" { return false }
     true
@@ -290,7 +289,6 @@ pub fn pw_node_info(state: u64, info: u64) {
             let w = std.ffi.MutPtr.from_raw<u64>(state)
             let np = NodeProps {
                 media_class: spa_dict_get(props, "media.class"),
-                client_api: spa_dict_get(props, "client.api"),
                 is_virtual: spa_dict_get(props, "node.virtual"),
                 link_group: spa_dict_get(props, "node.link-group"),
                 media_role: spa_dict_get(props, "media.role"),
@@ -334,8 +332,7 @@ pub fn pw_reg_global(state: u64, id: u32, perms: u32, kind_ptr: u64, version: u3
                     return
                 }
                 let role = spa_dict_get(props, "media.role")
-                let api = spa_dict_get(props, "client.api")
-                if role != "DSP" && (cls == "Stream/Output/Audio" || cls.is_empty() && api == "jack") {
+                if cls == "Stream/Output/Audio" && role != "DSP" {
                     bind_candidate_node(state, id)
                 }
                 return

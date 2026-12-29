@@ -186,13 +186,12 @@ test "PulseAudio fallback uses a virtual sink only when it feeds speakers and ho
     assert outlet_for(false, 0, 0b01, 0, 2) == 1 && outlet_for(false, 0, 0b11, 2, 2) == 2
 }
 
-test "PipeWire native filter keeps real app and JACK outputs and skips virtual, filter-chain, DSP, and self" {
-    assert is_app_output(NodeProps { media_class: "Stream/Output/Audio", client_api: "pipewire-pulse", is_virtual: "", link_group: "", media_role: "Music", pid: "1234" }, 9999)
-    assert is_app_output(NodeProps { media_class: "", client_api: "jack", is_virtual: "", link_group: "", media_role: "", pid: "1234" }, 9999)
-    assert !is_app_output(NodeProps { media_class: "Audio/Sink", client_api: "", is_virtual: "", link_group: "", media_role: "", pid: "1234" }, 9999)
-    assert !is_app_output(NodeProps { media_class: "Stream/Output/Audio", client_api: "", is_virtual: "true", link_group: "", media_role: "", pid: "1234" }, 9999)
-    assert !is_app_output(NodeProps { media_class: "Stream/Output/Audio", client_api: "", is_virtual: "", link_group: "filter-chain-1-2", media_role: "", pid: "1234" }, 9999)
-    assert !is_app_output(NodeProps { media_class: "Stream/Output/Audio", client_api: "", is_virtual: "", link_group: "", media_role: "DSP", pid: "1234" }, 9999)
-    assert !is_app_output(NodeProps { media_class: "Stream/Output/Audio", client_api: "", is_virtual: "", link_group: "", media_role: "", pid: "9999" }, 9999)
+test "PipeWire native filter keeps real app outputs and skips virtual, filter-chain, DSP, and self" {
+    assert is_app_output(NodeProps { media_class: "Stream/Output/Audio", is_virtual: "", link_group: "", media_role: "Music", pid: "1234" }, 9999)
+    assert !is_app_output(NodeProps { media_class: "Audio/Sink", is_virtual: "", link_group: "", media_role: "", pid: "1234" }, 9999)
+    assert !is_app_output(NodeProps { media_class: "Stream/Output/Audio", is_virtual: "true", link_group: "", media_role: "", pid: "1234" }, 9999)
+    assert !is_app_output(NodeProps { media_class: "Stream/Output/Audio", is_virtual: "", link_group: "filter-chain-1-2", media_role: "", pid: "1234" }, 9999)
+    assert !is_app_output(NodeProps { media_class: "Stream/Output/Audio", is_virtual: "", link_group: "", media_role: "DSP", pid: "1234" }, 9999)
+    assert !is_app_output(NodeProps { media_class: "Stream/Output/Audio", is_virtual: "", link_group: "", media_role: "", pid: "9999" }, 9999)
     assert channel_mask("FL") == 1 && channel_mask("FR") == 2 && channel_mask("MONO") == 3 && channel_mask("FC") == 3
 }

@@ -60,7 +60,10 @@ const T_WRITE: u64 = 12
 const T_RING: u64 = 13
 const T_POLLS: u64 = 14
 const T_PHASE: u64 = 15
-const T_WORDS: u64 = 16
+const T_PREV_L: u64 = 16
+const T_PREV_R: u64 = 17
+const T_HAS_PREV: u64 = 18
+const T_WORDS: u64 = 20
 const RING_FLOATS: u64 = 192_000
 const DEVICE_CHECK_EVERY: u64 = 16
 
@@ -73,32 +76,44 @@ pub fn ring_advance(read_pos: u64, write_pos: u64, count: u64, cap: u64) -> (u64
     (next_read, next_write)
 }
 
-/// Resamples interleaved stereo float32 frames to 48 kHz stereo i16, carrying the fractional input phase across chunks.
-pub fn resample_stereo(from: Vec<f32>, frames: u64, rate: i64, mut phase: f64) -> Vec<i16> {
+@derive(Copy)
+pub struct ResampleState { phase: f64 = 0.0, prev_l: f32 = 0.0, prev_r: f32 = 0.0, has_prev: bool = false }
+
+/// Resamples interleaved stereo float32 frames to 48 kHz stereo i16, carrying fractional phase and the last frame across chunks.
+pub fn resample_stereo(from: Vec<f32>, frames: u64, rate: i64, mut st: ResampleState) -> Vec<i16> {
     let out: Vec<i16> = []
     if frames == 0 || rate <= 0 { return out }
     if rate == video.RATE {
-        phase = 0.0
+        st = ResampleState {}
         for i in 0..frames * 2 {
             out.push((std.num.clamp(from[i], -1.0, 1.0) * 32767.0).round().to_i16())
         }
         return out
     }
     let step = rate.to_f64() / video.RATE.to_f64()
-    let limit = frames.to_f64()
-    let pos = phase
+    let limit = (frames - 1).to_f64()
+    let pos = if st.has_prev { st.phase } else { 0.0 }
     while pos < limit {
-        let a = std.num.min(pos.floor().to_u64(), frames - 1)
-        let b = std.num.min(a + 1, frames - 1)
-        let frac = (pos - a.to_f64()).to_f32()
-        for side in 0u64..2 {
-            let x = from[a * 2 + side]
-            let y = from[b * 2 + side]
-            out.push((std.num.clamp(x + (y - x) * frac, -1.0, 1.0) * 32767.0).round().to_i16())
+        if pos < 0.0 {
+            let frac = (pos + 1.0).to_f32()
+            out.push((std.num.clamp(st.prev_l + (from[0] - st.prev_l) * frac, -1.0, 1.0) * 32767.0).round().to_i16())
+            out.push((std.num.clamp(st.prev_r + (from[1] - st.prev_r) * frac, -1.0, 1.0) * 32767.0).round().to_i16())
+        } else {
+            let a = pos.floor().to_u64()
+            let b = a + 1
+            let frac = (pos - a.to_f64()).to_f32()
+            for side in 0u64..2 {
+                let x = from[a * 2 + side]
+                let y = from[b * 2 + side]
+                out.push((std.num.clamp(x + (y - x) * frac, -1.0, 1.0) * 32767.0).round().to_i16())
+            }
         }
         pos += step
     }
-    phase = pos - limit
+    st.prev_l = from[(frames - 1) * 2]
+    st.prev_r = from[(frames - 1) * 2 + 1]
+    st.has_prev = true
+    st.phase = pos - frames.to_f64()
     out
 }
 
@@ -395,9 +410,17 @@ pub fn drain_tap(mut i: Input, mut m: mixer.Mixer, origin: i64, keep: bool) -> b
     }
     Samples.unlock(state)
     if copied < 2 { return true }
-    let phase = std.ffi.Ptr.from_raw<f64>(state + T_PHASE * 8).read()
-    let sound = resample_stereo(floats, copied / 2, rate, mut phase)
-    std.ffi.MutPtr.from_raw<f64>(state + T_PHASE * 8).write(phase)
+    let rs = ResampleState {
+        phase: std.ffi.Ptr.from_raw<f64>(state + T_PHASE * 8).read(),
+        prev_l: std.ffi.Ptr.from_raw<f32>(state + T_PREV_L * 8).read(),
+        prev_r: std.ffi.Ptr.from_raw<f32>(state + T_PREV_R * 8).read(),
+        has_prev: r.read_at(T_HAS_PREV) != 0,
+    }
+    let sound = resample_stereo(floats, copied / 2, rate, mut rs)
+    std.ffi.MutPtr.from_raw<f64>(state + T_PHASE * 8).write(rs.phase)
+    std.ffi.MutPtr.from_raw<f32>(state + T_PREV_L * 8).write(rs.prev_l)
+    std.ffi.MutPtr.from_raw<f32>(state + T_PREV_R * 8).write(rs.prev_r)
+    w.write_at(T_HAS_PREV, if rs.has_prev { 1 } else { 0 })
     if sound.is_empty() { return true }
     let frames = (sound.len() / 2).to_i64()
     let at = mixer.position(ticks() - frames * 10_000 / 48 - origin, i.next)

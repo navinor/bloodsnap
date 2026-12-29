@@ -377,10 +377,13 @@ pub fn open_input(from: os.Ear) -> os.Input needs { Streaming, CoreAudio } fails
     let pool = Runtime.pool_push()
     defer Runtime.pool_pop(pool)
     if from is .Speakers { skip_effects: true } {
-        let tap = open_virtual_tap()
-        if tap != 0 { return os.Input { macos: Input { tap } } }
+        let was_virtual = is_virtual_output(default_output_device())
+        if was_virtual {
+            let tap = open_virtual_tap()
+            if tap != 0 { return os.Input { macos: Input { tap } } }
+        }
         let sc = open_sc_speakers()?
-        return os.Input { macos: Input { watch_virtual: true, ..sc } }
+        return os.Input { macos: Input { watch_virtual: !was_virtual, ..sc } }
     }
     if from is .Speakers { .. } { return os.Input { macos: open_sc_speakers()? } }
     if ask_microphone()? is .Some(question) { return os.Input { macos: Input { question: .Some(question) } } }
