@@ -1,6 +1,9 @@
 namespace ui
 
 @derive(Copy, Eq, Show)
+pub enum Tab { General, Recording, Gif }
+
+@derive(Copy, Eq, Show)
 pub enum Action {
     Shot
     Record
@@ -39,6 +42,7 @@ pub enum Action {
     Export
     Line
     Settings
+    Tab { tab: Tab }
     Preset { quality: settings.Quality }
     Fps { value: i64 }
     Codec { codec: settings.Codec }
@@ -80,7 +84,7 @@ pub fn icon(a: Action) -> u32 {
     match a {
         .Shot => 0xe722
         .Record => 0xe714
-        .Full | .AgentCapture => 0xe7f4
+        .Full => 0xe7f4
         .Close => 0xe711
         .Pen => 0xe70f
         .Highlighter => 0xe7e6
@@ -90,15 +94,10 @@ pub fn icon(a: Action) -> u32 {
         .Blur => 0xe80a
         .Crop => 0xe7a8
         .Settings => 0xe713
-        .Hdr => 0xe706
-        .SystemSound => 0xe767
         .Listen => 0xe7f6
-        .Microphone | .MicrophonePage => 0xe720
         .CopyVideo => 0xe16b
         .CopyGif => 0xe7c4
-        .AutoCopy => 0xe714
         .Gif => 0xe7c4
-        .CopyShot => 0xe722
         .Undo => 0xe7a7
         .Redo => 0xe7a6
         .Eraser => 0xe75c
@@ -120,6 +119,11 @@ pub fn label(a: Action) -> str {
         .Stop => "Stop"
         .Export => "Save MP4"
         .Settings => "Settings"
+        .Tab { tab } => match tab {
+            .General => "General"
+            .Recording => "Recording"
+            .Gif => "GIF"
+        }
         .Preset { quality } => settings.quality_name(quality)
         .Fps { value } => "$value fps"
         .Codec { codec } => settings.codec_name(codec)
@@ -342,6 +346,11 @@ priv fn button(g: os.Device, b: Button, column: bool, look: Look) needs { os.Dra
             return
         }
         .Strip => return
+        .Tab { .. } => {
+            if active || hover { os.Draw.fill_round(g, r, radius, 0xffffff, if active { 0.08 } else { 0.06 }) }
+            os.Draw.label(g, label(b.action), r, 14.0 * s, 600, if active || hover { 0xffffff } else { 0xbcbcbc })?
+            if active { active_bar(g, r, column, s) }
+        }
         .Preset { .. } | .Fps { .. } | .Codec { .. } | .GifFps { .. } | .GifSize { .. } => {
             let bg = if active { g.accent } else { 0xffffff }
             os.Draw.fill_round(g, r, radius, bg, if active { 1.0 } else if hover { 0.14 } else { 0.065 })
@@ -365,8 +374,7 @@ priv fn button(g: os.Device, b: Button, column: bool, look: Look) needs { os.Dra
         }
         .Hdr | .SystemSound | .Microphone | .CopyShot | .AutoCopy | .AgentCapture => {
             if hover { os.Draw.fill_round(g, r, radius, 0xffffff, 0.06) }
-            os.Draw.icon(g, icon(b.action), geo.Rect { w: px(38, s), ..r }, 16.0 * s, 0xdedede)?
-            let text = geo.Rect { x: r.x + px(42, s), w: r.w - px(110, s), ..r }
+            let text = geo.Rect { x: r.x + px(10, s), w: r.w - px(70, s), ..r }
             os.Draw.caption(g, label(b.action), text, 14.0 * s, 450, 0xffffff)?
             let track = geo.Rect { x: r.right() - px(50, s), y: r.y + (r.h - px(20, s)) / 2, w: px(40, s), h: px(20, s) }
             if active {
@@ -380,8 +388,7 @@ priv fn button(g: os.Device, b: Button, column: bool, look: Look) needs { os.Dra
         .Device(_) => os.Draw.fill_round(g, r, radius, if active { g.accent } else { 0xffffff }, if active { 1.0 } else if hover { 0.14 } else { 0.065 })
         .MicrophonePage => {
             if hover { os.Draw.fill_round(g, r, radius, 0xffffff, 0.06) }
-            os.Draw.icon(g, icon(b.action), geo.Rect { w: px(38, s), ..r }, 16.0 * s, 0xdedede)?
-            os.Draw.caption(g, label(b.action), geo.Rect { x: r.x + px(42, s), w: px(110, s), ..r }, 14.0 * s, 450, 0xffffff)?
+            os.Draw.caption(g, label(b.action), geo.Rect { x: r.x + px(10, s), w: px(110, s), ..r }, 14.0 * s, 450, 0xffffff)?
             chevron(g, draw.PointF { x: (r.right() - px(18, s)).to_f32(), y: mid.y }, 1.0, s)
         }
         .Back => {

@@ -129,7 +129,7 @@ Bloodsnap runs in the notification area (tray). Double-click the icon to capture
 
 `bsnap` is the headless CLI companion to Bloodsnap, built for both humans and coding agents. It runs with or without the tray app open, creates no overlay window, and prints plain tab-separated text or `--json`.
 
-**Opt-in permission lock:** Open Settings and enable **Let agents capture screen and sound**. While off, `bsnap` refuses `windows`, `shot`, and `record` (only `screens`, `microphones`, and `--help` run).
+**Opt-in permission lock:** Open Settings and, under General, enable **Let agents capture screen and sound**. While off, `bsnap` refuses `windows`, `shot`, and `record` (only `screens`, `microphones`, and `--help` run).
 
 ```console
 $ bsnap windows
@@ -164,16 +164,17 @@ Run `bsnap --help` for the complete reference (targets, sound flags, GIFs, outpu
 
 ## Settings
 
-<img src="docs/assets/settings.png" alt="The settings panel with video quality, frame rate and codec, GIF frame rate and size, switches for HDR, audio and automatic copying, a switch that lets agents capture screen and sound, and the two shortcuts" width="400" align="right">
+<img src="docs/assets/settings.png" alt="The settings panel on its Recording tab, with video quality, frame rate and codec, switches for system audio and automatic copying, and the way to the microphone page, beside the tabs General and GIF" width="400" align="right">
 
 Open Settings from the gear button or the tray menu. Highlights follow your OS accent color.
 
-- **Video:** Quality (Compact, Balanced, High), frame rate (30, 60, 120 fps), and codec (H.264 or HEVC).
+- **General:** Shortcuts, automatic copying of screenshots, HDR, and access for agents.
+  - **Shortcuts:** Click any binding and press your new key combo (choosing the other action's binding swaps them).
+  - **HDR (Windows):** Off by default; HDR monitors are tone-mapped to SDR unless enabled.
+  - **Let agents capture screen and sound:** Off by default; unlocks [`bsnap`](#command-line).
+- **Recording:** Quality (Compact, Balanced, High), frame rate (30, 60, 120 fps), codec (H.264 or HEVC), system audio, and automatic copying of the finished MP4.
+- **Recording > Microphone:** Dedicated channel view with device picker, 0 to 200% vertical fader, live blue-to-red dB meter with 2-second peak hold, and headphone monitoring button. Falls back to **System default** if your chosen mic is unplugged.
 - **GIF:** Frame rate (10 to 30 fps) and max size (`720p` / 1280 px default, `1080p`, or `Original`).
-- **Microphone:** Dedicated channel view with device picker, 0 to 200% vertical fader, live blue-to-red dB meter with 2-second peak hold, and headphone monitoring button. Falls back to **System default** if your chosen mic is unplugged.
-- **Shortcuts:** Click any binding and press your new key combo (choosing the other action's binding swaps them).
-- **HDR (Windows):** Off by default; HDR monitors are tone-mapped to SDR unless enabled.
-- **Let agents capture screen and sound:** Off by default; unlocks [`bsnap`](#command-line).
 
 Settings are stored in `settings.ini` (`%LOCALAPPDATA%\Bloodsnap` on Windows, `~/Library/Application Support/Bloodsnap` on macOS, `~/.local/share/Bloodsnap` on Linux).
 

@@ -538,20 +538,22 @@ test "Esc closing the Size popover clears thickness focus so arrow keys stop cha
     }
 }
 
-priv fn assert_settings_fit(area: geo.Rect, scale: f32) {
-    let a = App { g: os.Device { accent: 0 }, area, scale }
-    let p = settings_panel(a)
-    assert p.rect.y >= 0 && p.rect.bottom() <= area.h
-    assert !p.buttons.is_empty()
-    for b in p.buttons { assert b.rect.y >= 0 && b.rect.bottom() <= area.h }
-}
-
-test "settings panel shrinks to fit high DPI screens and keeps the 100% layout" {
-    assert_settings_fit(geo.Rect { x: 0, y: 0, w: 1920, h: 1080 }, 1.75)
-    assert_settings_fit(geo.Rect { x: 0, y: 0, w: 1366, h: 768 }, 1.25)
-    let a = App { g: os.Device { accent: 0 }, area: geo.Rect { x: 0, y: 0, w: 1280, h: 800 }, scale: 1.0 }
-    let p = settings_panel(a)
-    assert p.rect == geo.Rect { x: 400, y: 66, w: 480, h: switches_end() + 126 }
+test "every settings tab fits below the toolbar, also on short screens with a high scale" {
+    let screens: [(i32, i32, f32); 4] = [(1280, 800, 1.0), (1920, 1080, 1.75), (1366, 768, 1.5), (1280, 720, 2.0)]
+    for (w, h, scale) in screens {
+        for (tab, _) in TABS {
+            let a = App { g: os.Device { accent: 0 }, area: geo.Rect { x: 0, y: 0, w, h }, scale, tab }
+            let p = settings_panel(a)
+            assert geo.intersect(a.area, p.rect) == p.rect && p.rect.y >= ui.px(56, scale)
+            for b in p.buttons {
+                assert geo.intersect(p.rect, b.rect) == b.rect
+                assert b.rect.h >= ui.px(20, scale)
+                for other in p.buttons {
+                    if b.action != other.action { assert geo.intersect(b.rect, other.rect).is_empty() }
+                }
+            }
+        }
+    }
 }
 
 priv fn edit_frame(a: App, fade: f32) -> Vec<u8> needs { Running, linux.Painting } fails { os.Failed } {
