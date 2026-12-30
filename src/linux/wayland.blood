@@ -350,15 +350,16 @@ pub fn find_pointer() -> geo.Point needs { Running } {
 
 const REST: i64 = 20_000_000
 
-/// XWayland can keep the last place on the preview after the pointer left it, so a pointer that rests there is looked up.
+/// XWayland keeps the last place on the preview after the pointer left it. It names another window then, or the pointer seems to rest and is looked up.
 pub fn pointer_near_card() -> geo.Point needs { Running } {
     let s = Memory.get()
     let (at, window) = pointer_over(s.x)
-    if at == s.rest.from && window == s.rest.window && ticks() - s.rest.at < REST { return at }
-    let looks = pane_of(window).is_some() && at == s.rest.from && window == s.rest.window
+    if pane_of(window).is_none() { return geo.Point { x: -1, y: -1 } }
+    let rests = at == s.rest.from && window == s.rest.window
+    if rests && ticks() - s.rest.at < REST { return at }
     s.rest = Pull { window, from: at, at: ticks() }
     Memory.set(s)
-    if looks { find_pointer() } else { at }
+    if rests { find_pointer() } else { at }
 }
 
 /// GNOME gives the keyboard only to windows it manages, and hides a message behind the overlay unless it belongs to it. `X.map_raised` comes next.
