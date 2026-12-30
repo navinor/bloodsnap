@@ -753,6 +753,44 @@ def region():
     check("one Bloodsnap is left", wait_until(lambda: processes() == 1), processes())
 
 
+def unnamed(w, h):
+    """The app's windows of this size that have no name, such as the preview."""
+    found = re.findall(rf"(0x[0-9a-f]+) \(has no name\).* {w}x{h}\+", text("xwininfo", "-root", "-children"))
+    return [f for f in found if "IsViewable" in text("xwininfo", "-id", f)]
+
+
+def preview():
+    """The preview after a quick copy knows where the pointer is without a window over the whole screen."""
+    allow("yes")
+    settings = HOME / ".local/share/Bloodsnap/settings.ini"
+    settings.parent.mkdir(parents=True, exist_ok=True)
+    settings.write_text("show_card=on\n")
+    start_quietly()
+    card = lambda: unnamed(256, 206)
+
+    def copy_quickly():
+        again("--copy")
+        wait_until(overlay)
+        time.sleep(0.5)
+        drag(200, 200, 599, 499)
+        return wait_until(card, 3)
+
+    check("a preview shows after a quick copy", copy_quickly())
+    shot("preview")
+    covers, end = 0, time.time() + 6
+    while card() and time.time() < end:
+        covers += len(unnamed(1280, 800))
+    check("nothing covers the screen meanwhile", covers == 0, covers)
+    check("and it goes away by itself", not card())
+    copy_quickly()
+    for i in range(6):
+        move(1100 + i, 610)
+    time.sleep(5)
+    check("it stays while the pointer is on it", card())
+    move(400, 300)
+    check("and goes away after that", wait_until(lambda: not card(), 6))
+
+
 def cancelled():
     """Cancel in GNOME's question is not an error."""
     allow("yes")
@@ -1255,7 +1293,7 @@ def film_beside():
 
 ALL = {
     "film_made": film_made, "film_ended": film_ended, "film_beside": film_beside,
-    "region": region, "cancelled": cancelled, "full": full, "again_quietly": again_quietly, "paused": paused, "edge": edge, "other_screen": other_screen, "pace": pace, "missing": missing, "cut": cut, "blank": blank, "hint": hint, "sound": sound,
+    "region": region, "preview": preview, "cancelled": cancelled, "full": full, "again_quietly": again_quietly, "paused": paused, "edge": edge, "other_screen": other_screen, "pace": pace, "missing": missing, "cut": cut, "blank": blank, "hint": hint, "sound": sound,
     "command_line": command_line,
     "question": question, "question_alone": question, "denied": denied, "gone_left": lambda: gone(0), "follows": follows, "cold": cold, "refused": refused, "screenshots": screenshots, "two": lambda: screenshots((1600, 900, 1280, 0)),
     "double": lambda: scaled(2.0, True), "fraction": lambda: scaled(1.25, False), "custom": custom, "portal": portal, "portal_refused": portal_refused,

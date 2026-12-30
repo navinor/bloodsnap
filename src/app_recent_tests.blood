@@ -5,9 +5,12 @@ test "neither a blur nor the eraser brings back what a black area hides" {
     provide { std.sys.Host, std.Unsafe } {
         provide { win.Backend, Upload } {
             let _ = com.Call.ro_init(0)
-            let a = staged(os.Gpu.open()?, noise(400, 300), 400, 300)?
-            take(mut a, a.area)
             let secret = geo.Rect { x: 100, y: 100, w: 120, h: 60 }
+            let other = noise(400, 300)
+            for y in secret.y..secret.bottom() { for x in secret.x * 4..secret.right() * 4 { other[(y * 1600 + x).to_u64()] = 255 } }
+            let a = staged(os.Gpu.open()?, noise(400, 300), 400, 300)?
+            let b = staged(a.g, other, 400, 300)?
+            take(mut a, a.area)
             let black: marks.Mark = .Blur { rect: secret, solid: true }
             let wide: marks.Mark = .Blur { rect: geo.Rect { x: 50, y: 50, w: 300, h: 200 } }
             let rub: marks.Mark = .Erase { points: [geo.Point { x: 110, y: 130 }, geo.Point { x: 210, y: 130 }], width: 40.0 }
@@ -15,6 +18,7 @@ test "neither a blur nor the eraser brings back what a black area hides" {
             let orders: Vec<Vec<marks.Mark>> = [[black.clone()], [black.clone(), wide.clone()], [wide, black]]
             for list in orders {
                 let seen = output.render(a.g, a.picture, a.shot, list, 1.0)?
+                assert seen.pixels == output.render(b.g, b.picture, a.shot, list, 1.0)?.pixels
                 for i in 0..secret.w * secret.h {
                     let at = (((secret.y + i / secret.w) * seen.w + secret.x + i % secret.w) * 4).to_u64()
                     assert seen.pixels[at] == 0 && seen.pixels[at + 1] == 0 && seen.pixels[at + 2] == 0
@@ -33,9 +37,28 @@ test "a copied screenshot opens again with the same pixels" {
             let r = geo.Rect { x: 31, y: 47, w: 333, h: 201 }
             a.recent = [output.png(output.render(a.g, a.picture, r, [], 1.0)?)?]
             act(mut a, .Recent)?
-            act(mut a, .Kept { index: 0 })?
+            a.focus = .Some(.Kept { index: 0 })
+            key(mut a, 13, 0)?
+            assert a.focus.is_none()
             assert a.mode == .Edit && a.shot == geo.Rect { x: 0, y: 0, w: 333, h: 201 }
             assert output.render(a.g, a.picture, a.shot, a.marks, unit(a))?.pixels == cut(noise(900, 700), 900, r)
+        }
+    }
+}
+
+@tag("windows")
+test "the list keeps a screenshot as it was saved or pinned, not as it was captured" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { win.Backend, Upload } {
+            let _ = com.Call.ro_init(0)
+            let a = staged(os.Gpu.open()?, noise(400, 300), 400, 300)?
+            take(mut a, a.area)
+            remember(mut a, output.png(output.render(a.g, a.picture, a.shot, [], 1.0)?)?)
+            a.marks = [.Blur { rect: a.shot, solid: true }]
+            keep_edited(mut a)
+            assert a.recent.len() == 1
+            let kept = output.decode_png(a.recent[0])?
+            assert kept.pixels[0] == 0 && kept.pixels[1] == 0 && kept.pixels[2] == 0
         }
     }
 }

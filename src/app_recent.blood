@@ -16,6 +16,12 @@ priv fn remember(mut a: App, move png: Vec<u8>) {
     a.is_kept = true
 }
 
+/// After a save or a pin, the list has that picture too, and no longer what was blacked out or cropped in it.
+priv fn keep_edited(mut a: App) needs { Running } {
+    if !a.is_kept { return }
+    if (try { output.png(output.render(a.g, a.picture, a.shot, a.marks, unit(a))?)? }) is .Ok(png) { remember(mut a, png) }
+}
+
 priv fn tile(s: f32) -> geo.Rect { geo.Rect { x: 0, y: 0, w: ui.px(196, s), h: ui.px(124, s) } }
 
 priv fn recent_size(n: i32, s: f32) -> geo.Rect {
@@ -98,6 +104,7 @@ priv fn reopen(mut a: App, index: u64) needs { Running } fails { os.Failed } {
     a.shot = full.area
     a.fit = geo.fit(full.area.w, full.area.h, clip_room(a))
     a.is_reopened = true
+    a.focus = .None
     a.mode = .Edit
     layout(mut a)
 }

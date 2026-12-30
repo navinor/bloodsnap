@@ -1000,11 +1000,15 @@ pub fn act(mut a: App, action: ui.Action) needs { Running } fails { os.Failed } 
         }
         .Pin => {
             finish_draft(mut a)
+            keep_edited(mut a)
             pin(mut a)?
         }
         .Save => {
             finish_draft(mut a)
-            if save(a) { close(mut a) }
+            if save(a) {
+                keep_edited(mut a)
+                close(mut a)
+            }
         }
         .Play | .Pause => {
             if a.mode == .Trim {

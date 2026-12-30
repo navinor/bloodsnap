@@ -37,7 +37,7 @@ record() {
   sleep 0.5
 }
 record window 300 270 400x300
-record screen 650 34 1024x768
+record screen 670 34 1024x768
 pixels "the bar on the screen" "$out/screen-recording.png" 749 708 275 60 255 107 94 20 1500 4000
 pixels "the bar in the video" "$out/screen-0.png" 749 708 275 60 255 107 94 20 0 60
 pixels "the border on the screen" "$out/screen-recording.png" 0 60 3 600 255 107 94 20 1700 1800

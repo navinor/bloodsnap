@@ -247,7 +247,15 @@ pub fn words_at(d: XDisplay, w: u64, name: u64) -> Vec<u64> needs { Xlib } {
 /// Any app can write any number there, and sums have to fit into 32 bits.
 pub fn pixels(n: u64) -> i32 { std.num.min(n, PIXELS_MAX).to_i32() }
 
-pub fn pointer_at(d: XDisplay) -> geo.Point needs { X } {
+pub fn pointer_at(d: XDisplay) -> geo.Point needs { X } { pointer_over(d).0 }
+
+/// XWayland keeps the last place after the pointer leaves the X windows, but then names no window below it.
+pub fn pointer_on_pane(d: XDisplay) -> geo.Point needs { X } {
+    let (at, window) = pointer_over(d)
+    if window == 0 { geo.Point { x: -1, y: -1 } } else { at }
+}
+
+priv fn pointer_over(d: XDisplay) -> (geo.Point, u64) needs { X } {
     let root: u64 = 0
     let child: u64 = 0
     let x: i32 = 0
@@ -256,7 +264,7 @@ pub fn pointer_at(d: XDisplay) -> geo.Point needs { X } {
     let wy: i32 = 0
     let mask: u32 = 0
     let _ = X.pointer(d.raw, d.root, mut root, mut child, mut x, mut y, mut wx, mut wy, mut mask)
-    geo.Point { x, y }
+    (geo.Point { x, y }, child)
 }
 
 /// Never empty: without RandR the whole screen counts as one monitor.

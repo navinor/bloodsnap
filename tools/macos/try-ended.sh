@@ -13,7 +13,7 @@ record() {
   drive move 300 270
   drive key 19 cmd shift
   drive await
-  drive click 710 34
+  drive click 690 34
   begin drag 100 120 499 419
   sleep 5
   ended=$(drive now)

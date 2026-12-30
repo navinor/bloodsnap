@@ -234,7 +234,7 @@ pub fn draw_one(g: os.Device, m: Mark, picture: u64, unit: f32) needs { os.Draw 
             defer if turned { os.Draw.pop_rotate(g, saved) }
             write(g, m, unit)?
         }
-        .Blur { rect, solid } => if solid { os.Draw.fill(g, rect, 0x000000, 1.0) } else { os.Draw.blur(g, picture, rect, 12.0 * unit)? },
+        .Blur { rect, solid } => if solid { os.Draw.fill(g, rect, 0x000000, 1.0) } else { os.Draw.blur(g, picture, rect, BLUR * unit)? },
         .Erase { .. } => {}
     }
 }
@@ -424,7 +424,7 @@ pub fn draw_all(g: os.Device, list: Vec<Mark>, draft: Option<Mark>, editing: Opt
         let cut_by_draft = if draft is .Some(d) { (d is .Erase { .. }) && editing != .Some(i) && !is_solid(list[i]) && overlaps(list[i], d, unit) } else { false }
         if end == i + 1 && editing != .Some(i) && !cut_by_draft {
             draw_one(g, list[i], picture, unit)?
-            if is_soft(list[i]) { hide_again(g, list, i) }
+            hide_again(g, list, list[i], unit)
             i = end
             continue
         }
@@ -439,22 +439,29 @@ pub fn draw_all(g: os.Device, list: Vec<Mark>, draft: Option<Mark>, editing: Opt
             }
         }
         draw_cut(g, m, holes, picture, unit)?
-        if is_soft(m) { hide_again(g, list, i) }
+        hide_again(g, list, m, unit)
         i = end
     }
     if draft is .Some(d) && editing.is_none() {
         draw_one(g, d, picture, unit)?
-        if is_soft(d) { hide_again(g, list, list.len()) }
+        hide_again(g, list, d, unit)
     }
 }
 
 priv fn is_solid(m: Mark) -> bool { m is .Blur { solid, .. } && solid }
 
-priv fn is_soft(m: Mark) -> bool { m is .Blur { solid, .. } && !solid }
+const BLUR: f32 = 12.0
 
-/// A soft blur shows the picture from before any mark, and with it what a black area below it hides.
-priv fn hide_again(g: os.Device, list: Vec<Mark>, end: u64) needs { os.Draw } {
-    for i in 0..end { if list[i] is .Blur { rect, solid } && solid { os.Draw.fill(g, rect, 0x000000, 1.0) } }
+/// A soft blur shows the picture from before any mark, and spreads what a black area hides to the pixels around it.
+priv fn hide_again(g: os.Device, list: Vec<Mark>, m: Mark, unit: f32) needs { os.Draw } {
+    let .Blur { rect: seen, solid: is_black } = m else { return }
+    if is_black { return }
+    for other in list {
+        if other is .Blur { rect, solid } && solid && !geo.intersect(rect, seen).is_empty() {
+            let reach = (BLUR * 4.0 * unit).ceil().to_i32()
+            os.Draw.fill(g, geo.intersect(rect.inset(-reach), seen), 0x000000, 1.0)
+        }
+    }
 }
 
 priv fn draw_cut(g: os.Device, m: Mark, holes: Vec<Mark>, picture: u64, unit: f32) needs { os.Draw } fails { os.Failed } {

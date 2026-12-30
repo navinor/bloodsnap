@@ -9,7 +9,7 @@ pub struct Pane { window: u64 = 0, pen: u64 = 0, picture: u64 = 0, shared: Share
 
 /// Where the person took hold of a pinned window, and when.
 @derive(Copy)
-pub struct Pull { window: u64 = 0, x: i32 = 0, y: i32 = 0, at: i64 = 0 }
+pub struct Pull { window: u64 = 0, x: i32 = 0, y: i32 = 0, from: geo.Point = geo.Point { x: 0, y: 0 }, at: i64 = 0 }
 
 pub extern service Shm {
     fn create(d: u64, visual: u64, depth: u32, format: i32, data: u64, info: u64, w: u32, h: u32) -> u64 = "XShmCreateImage"
@@ -164,18 +164,24 @@ pub fn float_pane(p: Pane) needs { Running } {
 }
 
 const DOUBLE_CLICK: i64 = 5_000_000
+const CLICK_SLACK: i32 = 4
 const LEFT_HELD: i32 = 0x100
 
-/// Moves a pinned window with the pointer. Two quick clicks close it.
+/// Moves a pinned window with the pointer. Two quick clicks close it, but not a click right after a move.
 pub fn pull_pane(e: XEvent, window: u64) needs { Running } {
     let s = Memory.get()
+    let to = geo.Point { x: low(e.words[9]), y: high(e.words[9]) }
     if e.kind() == BUTTON_PRESS && high(e.words[10]) == LEFT {
         let again = s.pull.window == window && ticks() - s.pull.at < DOUBLE_CLICK
-        s.pull = if again { Pull {} } else { Pull { window, x: low(e.words[8]), y: high(e.words[8]), at: ticks() } }
+        s.pull = if again { Pull {} } else { Pull { window, x: low(e.words[8]), y: high(e.words[8]), from: to, at: ticks() } }
         Memory.set(s)
         if again { Memory.push(.Unpin { window }) } else { let _ = X.map_raised(s.x.raw, window) }
     } else if e.kind() == MOTION && s.pull.window == window && low(e.words[10]) & LEFT_HELD != 0 {
-        let _ = X.move_window(s.x.raw, window, low(e.words[9]) - s.pull.x, high(e.words[9]) - s.pull.y)
+        if (to.x - s.pull.from.x).abs() > CLICK_SLACK || (to.y - s.pull.from.y).abs() > CLICK_SLACK {
+            s.pull.at = 0
+            Memory.set(s)
+        }
+        let _ = X.move_window(s.x.raw, window, to.x - s.pull.x, to.y - s.pull.y)
         let _ = X.flush(s.x.raw)
     }
 }
