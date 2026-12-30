@@ -1,0 +1,37 @@
+namespace macos
+
+pub extern service Seeing {
+    @objc_class("VNImageRequestHandler") fn handler_class() -> Id
+    @objc_class("VNRecognizeTextRequest") fn request_class() -> Id
+    @objc("initWithData:options:") fn over(o: Id, data: u64, options: u64) -> u64
+    @objc("setAutomaticallyDetectsLanguage:") fn detect_language(o: Id, on: u8)
+    @objc("performRequests:error:") fn perform(o: Id, list: u64, error: u64) -> u8
+    @objc("results") fn results(o: Id) -> u64
+    @objc("topCandidates:") fn best(o: Id, n: u64) -> u64
+    @objc("firstObject") fn first(o: Id) -> u64
+    @objc("string") fn words(o: Id) -> u64
+    @objc("count") fn count(o: Id) -> u64
+    @objc("objectAtIndex:") fn item(o: Id, i: u64) -> u64
+}
+
+pub layer os.Reading.MacOs: os.Reading needs { Saving, Seeing } {
+    fn text_in(image: output.Image) -> str fails { os.Failed } {
+        let pool = Runtime.pool_push()
+        defer Runtime.pool_pop(pool)
+        let data = png_data(image.pixels, image.w, image.h)?
+        defer release(data)
+        let handler = Seeing.over(Kit.alloc(Seeing.handler_class()), data, Collections.dictionary(Collections.dictionary_class()).raw())
+        defer release(handler)
+        let request = Kit.make(Seeing.request_class())
+        defer release(request.raw())
+        Seeing.detect_language(request, 1)
+        if Seeing.perform(id(handler), Collections.array_of(Collections.array_class(), request.raw()), 0) == 0 { fail os.Failed { what: "text recognition", code: 0 } }
+        let found = Seeing.results(request)
+        let out: Vec<str> = []
+        for i in 0..if found == 0 { 0 } else { Seeing.count(id(found)) } {
+            let best = Seeing.first(id(Seeing.best(id(Seeing.item(id(found), i)), 1)))
+            if best != 0 { out.push(text_of(Seeing.words(id(best)))) }
+        }
+        std.text.join(out, "\n")
+    }
+}

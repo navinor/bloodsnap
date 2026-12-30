@@ -19,6 +19,7 @@ priv fn rows(a: App) -> Vec<Row> {
             if std.os.target() is .Windows { out.push(Row { actions: [.Hdr] }) }
             out.push(Row { actions: [.AgentCapture] })
             out.push(Row { actions: [.AutoUpdate] })
+            out.push(Row { actions: [.ShowCard] })
             out
         }
         .Recording => [
@@ -109,6 +110,7 @@ pub fn change_setting(mut a: App, action: ui.Action) needs { Running } {
         .CopyShot => v.copy_shot = !v.copy_shot
         .AgentCapture => v.agent_capture = !v.agent_capture
         .AutoUpdate => v.auto_update = !v.auto_update
+        .ShowCard => v.show_card = !v.show_card
         _ => return
     }
     let _ = store(mut a, v)

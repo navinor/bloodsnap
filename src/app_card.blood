@@ -1,0 +1,114 @@
+namespace app
+
+/// How long the preview stays after a quick copy, or after the pointer leaves it.
+const CARD_TIME: i64 = 30_000_000
+const CARD_TICK: i64 = 100
+
+priv fn card_edge(a: App) -> i32 { ui.px(8, a.scale) }
+
+priv fn card_panel(a: App) -> ui.Panel {
+    let s = a.scale
+    let row = ui.row([.Reopen, .Save, .Pin, .Close], s)
+    let pad = ui.px(6, s)
+    let picture = geo.Rect { x: pad, y: pad, w: row.rect.w - 2 * pad, h: ui.px(140, s) }
+    let below = row.at(0, picture.bottom())
+    let buttons: Vec<ui.Button> = [ui.Button { action: .Kept { index: 0 }, rect: picture }]
+    for b in below.buttons { buttons.push(b) }
+    ui.Panel { rect: geo.Rect { x: 0, y: 0, w: below.rect.w, h: below.rect.bottom() }, buttons, column: false }
+}
+
+/// Swaps the overlay for a small preview in the corner. The picture stays, so the editor can still open it.
+priv fn open_card(mut a: App) needs { Running } fails { os.Failed } {
+    close_surfaces(mut a)
+    let size = card_panel(a).rect
+    // Above the taskbar or the dock.
+    let at = size.offset(a.screen.right() - size.w - ui.px(16, a.scale), a.screen.bottom() - size.h - ui.px(64, a.scale))
+    let s = os.Overlay.open(a.g, at.inset(-card_edge(a)), false)?
+    a.overlay = .Some(s)
+    a.seen = []
+    a.mode = .Card
+    a.down = .None
+    a.pointer = geo.Point { x: -1, y: -1 }
+    a.opened = os.Clock.now() - FADE
+    a.card_until = os.Clock.now() + CARD_TIME
+    layout(mut a)
+    paint(mut a)?
+    if a.overlay is .Some(s) { os.Overlay.float(s) }
+}
+
+priv fn card_tick(mut a: App) -> u32 needs { Running } {
+    update_bar_hover(mut a)
+    let now = os.Clock.now()
+    if ui.covers(a.panels, a.pointer) { a.card_until = now + CARD_TIME }
+    if now >= a.card_until {
+        close(mut a)
+        return 0
+    }
+    std.num.min((a.card_until - now) / 10_000 + 1, CARD_TICK).to_u32()
+}
+
+/// Takes the preview off the screen, so that the next capture doesn't show it.
+pub fn dismiss_card(mut a: App) needs { Running } {
+    if a.mode != .Card { return }
+    close(mut a)
+    os.Desktop.settle()
+}
+
+priv fn edit_card(mut a: App) needs { Running } fails { os.Failed } {
+    let s = os.Overlay.open(a.g, a.screen, false)?
+    close_surfaces(mut a)
+    a.overlay = .Some(s)
+    a.seen = []
+    a.quick_shot = false
+    a.mode = .Edit
+    layout(mut a)
+    paint(mut a)?
+    if a.overlay is .Some(s) { os.Overlay.show(s) }
+}
+
+priv fn paint_card(a: App) needs { Running } {
+    let .Some(r) = ui.rect_of(a.panels, .Kept { index: 0 }) else { return }
+    let to = geo.fit(a.shot.w, a.shot.h, r.inset(ui.px(4, a.scale))).to_view(geo.Rect { x: 0, y: 0, ..a.shot })
+    os.Draw.image(a.g, a.picture, draw.rectf(to), draw.rectf(a.shot), true)
+}
+
+/// Keeps the picture above other windows, where it is on the screen.
+priv fn pin(mut a: App) needs { Running } fails { os.Failed } {
+    let view = a.fit.to_view(a.shot)
+    let s = os.Overlay.pin(a.g, view.offset(a.screen.x, a.screen.y))?
+    let painted = try paint_pin(a, s, view)
+    if painted is .Err(_) { os.Overlay.close(s) }
+    os.pass(painted)?
+    os.Overlay.float(s)
+    a.pins.push(s)
+    close(mut a)
+}
+
+priv fn paint_pin(a: App, s: os.Surface, view: geo.Rect) needs { Running } fails { os.Failed } {
+    os.Overlay.begin(s, a.g)?
+    let drawn = try {
+        os.Draw.clear(a.g, 0x000000, 1.0)
+        os.Draw.place(a.g, a.fit.scale, a.fit.x - view.x.to_f32(), a.fit.y - view.y.to_f32())
+        os.Draw.image(a.g, a.picture, draw.rectf(a.shot), draw.rectf(a.shot), a.fit.scale != 1.0)
+        marks.draw_all(a.g, a.marks, .None, .None, a.picture, unit(a))?
+    }
+    os.Draw.place(a.g, 1.0, 0.0, 0.0)
+    let whole = geo.Rect { x: 0, y: 0, ..view }
+    os.Draw.outline(a.g, whole.inset(1), 0.0, 1.0, a.g.accent, 1.0)
+    os.Overlay.end(s, a.g, true, [whole])?
+    os.pass(drawn)?
+}
+
+pub fn unpin(mut a: App, window: u64) needs { Running } {
+    for i in 0..a.pins.len() {
+        if a.pins[i].is(window) {
+            if (try a.pins.remove(i)) is .Ok(s) { os.Overlay.close(s) }
+            return
+        }
+    }
+}
+
+pub fn unpin_all(mut a: App) needs { Running } {
+    for s in a.pins { os.Overlay.close(s) }
+    a.pins = []
+}

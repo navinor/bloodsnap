@@ -1,0 +1,63 @@
+namespace app
+
+@tag("windows")
+test "neither a blur nor the eraser brings back what a black area hides" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { win.Backend, Upload } {
+            let _ = com.Call.ro_init(0)
+            let a = staged(os.Gpu.open()?, noise(400, 300), 400, 300)?
+            take(mut a, a.area)
+            let secret = geo.Rect { x: 100, y: 100, w: 120, h: 60 }
+            let black: marks.Mark = .Blur { rect: secret, solid: true }
+            let wide: marks.Mark = .Blur { rect: geo.Rect { x: 50, y: 50, w: 300, h: 200 } }
+            let rub: marks.Mark = .Erase { points: [geo.Point { x: 110, y: 130 }, geo.Point { x: 210, y: 130 }], width: 40.0 }
+            assert marks.with_hole([black.clone()], rub, 1.0).is_none()
+            let orders: Vec<Vec<marks.Mark>> = [[black.clone()], [black.clone(), wide.clone()], [wide, black]]
+            for list in orders {
+                let seen = output.render(a.g, a.picture, a.shot, list, 1.0)?
+                for i in 0..secret.w * secret.h {
+                    let at = (((secret.y + i / secret.w) * seen.w + secret.x + i % secret.w) * 4).to_u64()
+                    assert seen.pixels[at] == 0 && seen.pixels[at + 1] == 0 && seen.pixels[at + 2] == 0
+                }
+            }
+        }
+    }
+}
+
+@tag("windows")
+test "a copied screenshot opens again with the same pixels" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { win.Backend, Upload } {
+            let _ = com.Call.ro_init(0)
+            let a = staged(os.Gpu.open()?, noise(900, 700), 900, 700)?
+            let r = geo.Rect { x: 31, y: 47, w: 333, h: 201 }
+            a.recent = [output.png(output.render(a.g, a.picture, r, [], 1.0)?)?]
+            act(mut a, .Recent)?
+            act(mut a, .Kept { index: 0 })?
+            assert a.mode == .Edit && a.shot == geo.Rect { x: 0, y: 0, w: 333, h: 201 }
+            assert output.render(a.g, a.picture, a.shot, a.marks, unit(a))?.pixels == cut(noise(900, 700), 900, r)
+        }
+    }
+}
+
+test "copying one capture again replaces its older copy, and the oldest captures go" {
+    let a = App { g: os.Device { accent: 0 } }
+    for n in 0u64..RECENT_MAX + 2 {
+        a.is_kept = false
+        remember(mut a, [n.to_u8()])
+    }
+    remember(mut a, [99])
+    assert a.recent.len() == RECENT_MAX
+    assert a.recent[0] == [99u8] && a.recent[1] == [RECENT_MAX.to_u8()]
+}
+
+test "the list of recent screenshots fits on small and scaled screens" {
+    let a = App { g: os.Device { accent: 0 }, mode: .Recent, recent: Vec.filled<Vec<u8>>(RECENT_MAX, []) }
+    for (w, h, scale) in [(1024i32, 768i32, 1.0f32), (1366, 768, 1.5), (1920, 1080, 2.0), (1280, 800, 2.0)] {
+        a.area = geo.Rect { x: 0, y: 0, w, h }
+        a.scale = scale
+        let panel = recent_panel(a)
+        assert geo.intersect(panel.rect, a.area) == panel.rect
+        assert panel.buttons.all { b => geo.intersect(b.rect, panel.rect) == b.rect }
+    }
+}

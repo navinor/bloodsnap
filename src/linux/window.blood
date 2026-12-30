@@ -5,7 +5,11 @@ namespace linux
 pub struct Shared { image: u64 = 0, info: u64 = 0, pixels: u64 = 0, stride: i32 = 0, depth: i32 = 0, w: i32 = 0, h: i32 = 0 }
 
 @derive(Copy)
-pub struct Pane { window: u64 = 0, pen: u64 = 0, picture: u64 = 0, shared: Shared = Shared {}, typing: u64 = 0, click_through: bool = false, quiet: bool = false }
+pub struct Pane { window: u64 = 0, pen: u64 = 0, picture: u64 = 0, shared: Shared = Shared {}, typing: u64 = 0, click_through: bool = false, quiet: bool = false, floats: bool = false, pinned: bool = false }
+
+/// Where the person took hold of a pinned window, and when.
+@derive(Copy)
+pub struct Pull { window: u64 = 0, x: i32 = 0, y: i32 = 0, at: i64 = 0 }
 
 pub extern service Shm {
     fn create(d: u64, visual: u64, depth: u32, format: i32, data: u64, info: u64, w: u32, h: u32) -> u64 = "XShmCreateImage"
@@ -132,6 +136,50 @@ pub fn close_pane(p: Pane) needs { Running } {
     unshare(x, p.shared)
 }
 
+/// The window that has the person's attention, not one that stays beside their work.
+pub fn front_pane(s: State) -> u64 {
+    for p in s.shown { if p.window != 0 && !p.floats { return p.window } }
+    0
+}
+
+priv fn mark_pane(p: Pane) needs { Memory } {
+    let s = Memory.get()
+    for i in 0..QUIET_MAX { if s.shown[i].window == p.window { s.shown[i] = p } }
+    Memory.set(s)
+}
+
+pub fn pin_pane(area: geo.Rect) -> Pane needs { Running } fails { os.Failed } {
+    let n: u64 = 0
+    for p in Memory.get().shown { if p.window != 0 { n += 1 } }
+    if n > PINS_MAX { fail os.Failed { what: "Too many pinned screenshots. Double-click one to close it", code: 0 } }
+    let p = Pane { floats: true, pinned: true, ..open_pane(area, false)? }
+    mark_pane(p)
+    p
+}
+
+pub fn float_pane(p: Pane) needs { Running } {
+    mark_pane(Pane { floats: true, ..p })
+    let _ = X.map_raised(Memory.get().x.raw, p.window)
+    put_pane(p)
+}
+
+const DOUBLE_CLICK: i64 = 5_000_000
+const LEFT_HELD: i32 = 0x100
+
+/// Moves a pinned window with the pointer. Two quick clicks close it.
+pub fn pull_pane(e: XEvent, window: u64) needs { Running } {
+    let s = Memory.get()
+    if e.kind() == BUTTON_PRESS && high(e.words[10]) == LEFT {
+        let again = s.pull.window == window && ticks() - s.pull.at < DOUBLE_CLICK
+        s.pull = if again { Pull {} } else { Pull { window, x: low(e.words[8]), y: high(e.words[8]), at: ticks() } }
+        Memory.set(s)
+        if again { Memory.push(.Unpin { window }) } else { let _ = X.map_raised(s.x.raw, window) }
+    } else if e.kind() == MOTION && s.pull.window == window && low(e.words[10]) & LEFT_HELD != 0 {
+        let _ = X.move_window(s.x.raw, window, low(e.words[9]) - s.pull.x, high(e.words[9]) - s.pull.y)
+        let _ = X.flush(s.x.raw)
+    }
+}
+
 pub fn put_pane(p: Pane) needs { Running } { put_parts(p, [geo.Rect { x: 0, y: 0, w: p.shared.w, h: p.shared.h }]) }
 
 pub fn put_parts(p: Pane, parts: Vec<geo.Rect>) needs { Running } {
@@ -215,6 +263,6 @@ pub fn use_cursor(c: os.Cursor) needs { Running } {
     s.cursor = c
     Memory.set(s)
     let shape = X.font_cursor(s.x.raw, CURSORS[cursor_index(c)])
-    for p in s.shown { if p.window != 0 { let _ = X.define_cursor(s.x.raw, p.window, shape) } }
+    for p in s.shown { if p.window != 0 && !p.pinned { let _ = X.define_cursor(s.x.raw, p.window, shape) } }
     let _ = X.free_cursor(s.x.raw, shape)
 }

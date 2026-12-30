@@ -1,0 +1,75 @@
+namespace reading
+
+pub extern service Ocr {
+    @indirect fn buffer(f: u64, me: u64, n: u32, @ptr data: [u8], mut out: u64) -> i32
+    @indirect fn bitmap(f: u64, me: u64, buffer: u64, format: i32, w: i32, h: i32, mut out: u64) -> i32
+    @indirect fn number(f: u64, me: u64, mut out: u32) -> i32
+    @indirect fn item(f: u64, me: u64, i: u32, mut out: u64) -> i32
+    fn string_units(s: u64, mut n: u32) -> u64 = "WindowsGetStringRawBuffer"
+}
+
+pub bundle Reads = { com.Windows, Ocr }
+
+const BGRA8: i32 = 87
+const RUNNING: u32 = 0
+const COMPLETED: u32 = 1
+
+/// Windows has its own text recognition, for the languages of the person that have it installed.
+pub fn text_in(image: output.Image) -> str needs { Reads } fails { os.Failed } {
+    let engines = com.activation("Windows.Media.Ocr.OcrEngine", com.guid(0x5bffa85a, 0x3384, 0x3540, [0x99, 0x40, 0x69, 0x91, 0x20, 0xd4, 0x28, 0xa8]))?
+    defer com.release(engines)
+    let engine: u64 = 0
+    com.ok(com.Call.o0(com.method(engines, 10), engines, mut engine), "text recognition")?
+    if engine == 0 { fail os.Failed { what: "Windows has no text recognition for your languages yet. In Settings > Time & language > Language & region, open the options of your language and add optical character recognition", code: 0 } }
+    defer com.release(engine)
+    let picture = bitmap(image)?
+    defer com.release(picture)
+    let job: u64 = 0
+    com.ok(com.Call.o1(com.method(engine, 6), engine, picture, mut job), "text recognition")?
+    defer com.release(job)
+    let info = com.query(job, com.guid(0x36, 0, 0, [0xc0, 0, 0, 0, 0, 0, 0, 0x46]), "text recognition")?
+    defer com.release(info)
+    let status = RUNNING
+    while status == RUNNING {
+        win.Api.sleep(1)
+        com.ok(Ocr.number(com.method(info, 7), info, mut status), "text recognition")?
+    }
+    if status != COMPLETED { fail os.Failed { what: "text recognition", code: 0 } }
+    let result: u64 = 0
+    com.ok(com.Call.o0(com.method(job, 8), job, mut result), "text recognition")?
+    defer com.release(result)
+    lines(result)?
+}
+
+priv fn bitmap(image: output.Image) -> u64 needs { Reads } fails { os.Failed } {
+    let buffers = com.activation("Windows.Security.Cryptography.CryptographicBuffer", com.guid(0x320b7e22, 0x3cb0, 0x4cdf, [0x86, 0x63, 0x1d, 0x28, 0x91, 0x00, 0x65, 0xeb]))?
+    defer com.release(buffers)
+    let buffer: u64 = 0
+    com.ok(Ocr.buffer(com.method(buffers, 9), buffers, image.pixels.len().to_u32(), image.pixels, mut buffer), "picture memory")?
+    defer com.release(buffer)
+    let bitmaps = com.activation("Windows.Graphics.Imaging.SoftwareBitmap", com.guid(0xdf0385db, 0x672f, 0x4a9d, [0x80, 0x6e, 0xc2, 0x44, 0x2f, 0x34, 0x3e, 0x86]))?
+    defer com.release(bitmaps)
+    let out: u64 = 0
+    com.ok(Ocr.bitmap(com.method(bitmaps, 9), bitmaps, buffer, BGRA8, image.w, image.h, mut out), "picture memory")?
+    out
+}
+
+priv fn lines(result: u64) -> str needs { Reads } fails { os.Failed } {
+    let list: u64 = 0
+    com.ok(com.Call.o0(com.method(result, 6), result, mut list), "recognized text")?
+    defer com.release(list)
+    let n: u32 = 0
+    com.ok(Ocr.number(com.method(list, 7), list, mut n), "recognized text")?
+    let out: Vec<str> = []
+    for i in 0..n {
+        let line: u64 = 0
+        com.ok(Ocr.item(com.method(list, 6), list, i, mut line), "recognized text")?
+        defer com.release(line)
+        let words: u64 = 0
+        com.ok(com.Call.o0(com.method(line, 7), line, mut words), "recognized text")?
+        defer { let _ = com.Call.free_string(words) }
+        let units: u32 = 0
+        out.push(win.read_wide(Ocr.string_units(words, mut units)))
+    }
+    std.text.join(out, "\n")
+}

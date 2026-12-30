@@ -65,6 +65,7 @@ priv layer os.Gpu.PerfStub: os.Gpu {
     fn texture(g: os.Device, w: i32, h: i32) -> u64 fails { os.Failed } { 1 }
     fn picture(g: os.Device, texture: u64) -> u64 fails { os.Failed } { texture }
     fn release(handle: u64) { }
+    fn load(g: os.Device, png: Vec<u8>) -> os.Still fails { os.Failed } { fail os.Failed { what: "", code: 0 } }
     fn copy(g: os.Device, to: u64, x: i32, y: i32, from: u64, r: geo.Rect) { }
     fn read(g: os.Device, texture: u64, w: i32, h: i32) -> Vec<u8> fails { os.Failed } { [] }
     fn begin(g: os.Device, texture: u64) fails { os.Failed } { }

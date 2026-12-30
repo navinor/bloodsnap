@@ -133,6 +133,7 @@ A `Device` owns everything needed to draw. A CPU renderer is fine. `accent` is t
 | `texture(g, w, h) -> u64` | A new texture. The contents are undefined until drawn. The caller releases it. |
 | `picture(g, texture) -> u64` | A drawable view of a texture. It shows later changes to the texture, ignores the texture's alpha, and keeps the texture alive. The caller releases it. |
 | `release(handle)` | Releases a texture or a picture. 0 does nothing. |
+| `load(g, png) -> Still` | A PNG from `encode_png` as a texture with exactly the same pixels. The caller releases it. |
 | `copy(g, to, x, y, from, r)` | Copies the pixels of `r` in `from` to `x, y` in `to`. No scaling or blending. `to` and `from` can be the same texture if the areas don't overlap. |
 | `read(g, texture, w, h) -> Vec<u8>` | The top left `w` x `h` pixels as BGRA, exactly `w * 4` bytes per row. |
 | `begin(g, texture)` | Points all `Draw` calls at `texture`. Never nested. |
@@ -176,12 +177,14 @@ A borderless window that stays above everything, isn't in the taskbar, and has p
 | Operation | Contract |
 |---|---|
 | `open(g, area, click_through) -> Surface` | `area` is in screen coordinates and must be covered exactly, panels and docks included. With `click_through`, input goes to whatever is below. |
+| `pin(g, area) -> Surface` | A surface that the person can drag to another place, below the overlay but above other apps. A double-click on it sends `Event.Unpin`. It sends nothing else. |
 | `close(s)` | |
 | `begin(s, g)`, `end(s, g, wait, parts)` | Draws a frame. `begin` must leave the pixels of an earlier frame in place, because shared code draws only what changed since then. `parts` are the areas that differ from that frame. With `wait`, `end` waits for the screen's refresh, which paces the fade-in. |
 | `age() -> u64` | How many frames ago `begin` finds the surface as it was drawn: 1 with one buffer, 2 with two that take turns. The default body returns 2. |
 | `scale(s) -> f32` | Physical pixels per logical pixel, such as 1.5. |
 | `show(s)` | Shows it at `s.area` on top, with keyboard focus. |
 | `show_quietly(s)` | Shows it without taking focus, and keeps it out of screen captures. The recording bar and border use this. If the system can't exclude a window, say so in your README. |
+| `float(s)` | Shows it without taking focus, for the preview after a quick copy and for pinned screenshots. |
 | `move_to(s, to)` | Moves it on screen without taking focus, and shows it if hidden. The size stays the same. |
 | `hide(s)` | |
 
@@ -290,6 +293,7 @@ If `open` fails, the recording goes on without that sound.
 - `Typed { unit }`: text from the keyboard layout, as a Unicode scalar value. Backspace is 8. It comes after its `Key`.
 - `Shortcut { quick, keys }`: a global shortcut. `quick` is true for `quick_key`. Holding the keys sends it once.
 - `Tray { command }`: a click in the menu. Double-clicking the icon sends `Capture`, except on macOS, where one click opens the menu and no double-click is expected.
+- `Unpin { window }`: a double-click on a pinned surface. `window` is the handle that `os.Surface.is` compares.
 - `Quit`: the app must end.
 
 ### Clipboard
@@ -299,11 +303,17 @@ If `open` fails, the recording goes on without that sound.
 | Operation | Contract |
 |---|---|
 | `encode_png(pixels, w, h, deep) -> Vec<u8>` | No padding between rows. Normally BGR with 8 bits each. With `deep`, RGB with 16 bits each, little-endian. Only HDR uses `deep`, so fail if you leave HDR out. |
-| `copy_image(owner, image)` | An `output.Image`, with BGRA pixels. Ignore the alpha. Offer at least PNG. |
+| `copy_image(owner, image, png)` | An `output.Image`, with BGRA pixels, and the same picture from `encode_png`. Ignore the alpha. Offer at least PNG. |
 | `copy_file(owner, path) -> bool` | Copies the file itself, so it can be pasted in a chat or a file manager. |
 | `copy_text(owner, text) -> bool` | Copies plain text. Lines end with `\n`. |
 | `pasted_text(owner) -> str` | The text on the clipboard, or an empty text. |
 | `copied_file() -> str` | The path of the file on the clipboard, or an empty text. Bloodsnap asks when it starts, so that it doesn't delete a recording someone still wants to paste. The default body returns an empty text. |
+
+### Reading
+
+| Operation | Contract |
+|---|---|
+| `text_in(image) -> str` | The text in an `output.Image`, one line of the picture per line, or an empty text. It never leaves the computer. If something has to be installed first, fail and say what. |
 
 ### Worker
 

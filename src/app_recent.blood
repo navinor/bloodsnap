@@ -1,0 +1,103 @@
+namespace app
+
+pub const RECENT_MAX: u64 = 12
+const COLUMNS: i32 = 4
+const RECENT_TOP: i32 = 66
+
+/// A copied screenshot in the list, small enough to show many. `picture` is 0 if it can't be shown.
+@derive(Copy)
+pub struct Thumb { picture: u64 = 0, w: i32 = 0, h: i32 = 0 }
+
+/// Keeps the picture that was just copied, in memory only. A capture that is copied again replaces its older copy.
+priv fn remember(mut a: App, move png: Vec<u8>) {
+    if a.is_kept { let _ = try a.recent.remove(0) }
+    let _ = try a.recent.insert(0, png)
+    a.recent.truncate(RECENT_MAX)
+    a.is_kept = true
+}
+
+priv fn tile(s: f32) -> geo.Rect { geo.Rect { x: 0, y: 0, w: ui.px(196, s), h: ui.px(124, s) } }
+
+priv fn recent_size(n: i32, s: f32) -> geo.Rect {
+    let rows = std.num.max((n + COLUMNS - 1) / COLUMNS, 1)
+    let (t, gap, pad) = (tile(s), ui.px(8, s), ui.px(16, s))
+    geo.Rect { x: 0, y: 0, w: COLUMNS * (t.w + gap) - gap + 2 * pad, h: ui.px(48, s) + rows * (t.h + gap) - gap + pad }
+}
+
+/// The largest scale at which the list fits on the screen.
+priv fn recent_scale(a: App) -> f32 {
+    let n = a.recent.len().to_i32()
+    let room = geo.Rect { x: 0, y: 0, w: a.area.w - ui.px(16, a.scale), h: a.area.h - ui.px(RECENT_TOP + 8, a.scale) }
+    let s = a.scale
+    while (recent_size(n, s).w > room.w || recent_size(n, s).h > room.h) && s > 0.3 { s *= 0.97 }
+    s
+}
+
+priv fn recent_panel(a: App) -> ui.Panel {
+    let s = recent_scale(a)
+    let (t, gap, pad) = (tile(s), ui.px(8, s), ui.px(16, s))
+    let buttons: Vec<ui.Button> = []
+    for i in 0..a.recent.len() {
+        let at = i.to_i32()
+        let rect = t.offset(pad + at % COLUMNS * (t.w + gap), ui.px(48, s) + at / COLUMNS * (t.h + gap))
+        buttons.push(ui.Button { action: .Kept { index: i }, rect })
+    }
+    let rect = recent_size(a.recent.len().to_i32(), s)
+    ui.Panel { rect, buttons, column: false }.at((a.area.w - rect.w) / 2, ui.px(RECENT_TOP, a.scale))
+}
+
+priv fn paint_recent(a: App) needs { Running } fails { os.Failed } {
+    let s = recent_scale(a)
+    let r = a.panels[a.panels.len() - 1].rect
+    os.Draw.caption(a.g, ui.tip(.Recent), geo.Rect { x: r.x + ui.px(20, s), y: r.y + ui.px(8, s), w: r.w - ui.px(40, s), h: ui.px(34, s) }, 14.0 * s, 600, 0xffffff)?
+    if a.recent.is_empty() {
+        os.Draw.label(a.g, "Screenshots you copy stay here until you quit Bloodsnap", r, 14.0 * s, 450, 0xbcbcbc)?
+        return
+    }
+    for i in 0..a.recent.len() {
+        let .Some(box) = ui.rect_of(a.panels, .Kept { index: i }) else { continue }
+        os.Draw.outline(a.g, box, 5.0 * s, 1.0, 0xffffff, 0.12)
+        if i >= a.thumbs.len() || a.thumbs[i].picture == 0 { continue }
+        let whole = geo.Rect { x: 0, y: 0, w: a.thumbs[i].w, h: a.thumbs[i].h }
+        os.Draw.image(a.g, a.thumbs[i].picture, draw.rectf(geo.fit(whole.w, whole.h, box.inset(ui.px(5, s))).to_view(whole)), draw.rectf(whole), true)
+    }
+}
+
+/// Loads one picture at a time, so that the list opens at once.
+priv fn recent_tick(mut a: App) -> u32 needs { Running } {
+    let i = a.thumbs.len()
+    if i >= a.recent.len() { return os.FOREVER }
+    a.thumbs.push((try thumb(a, a.recent[i])).ok() ?? Thumb {})
+    a.dirty = true
+    0
+}
+
+priv fn thumb(a: App, png: Vec<u8>) -> Thumb needs { Running } fails { os.Failed } {
+    let full = os.Gpu.load(a.g, png)?
+    defer os.Gpu.release(full.texture)
+    let picture = os.Gpu.picture(a.g, full.texture)?
+    defer os.Gpu.release(picture)
+    let size = geo.fit(full.area.w, full.area.h, tile(a.scale)).to_view(full.area)
+    let (w, h) = (std.num.max(size.w, 1), std.num.max(size.h, 1))
+    let small = os.Gpu.texture(a.g, w, h)?
+    defer os.Gpu.release(small)
+    output.paint_scaled(a.g, small, picture, full.area, w, h, [], 1.0)?
+    Thumb { picture: os.Gpu.picture(a.g, small)?, w, h }
+}
+
+/// Opens an earlier screenshot in the editor, above the dimmed screen.
+priv fn reopen(mut a: App, index: u64) needs { Running } fails { os.Failed } {
+    let full = os.Gpu.load(a.g, a.recent[index])?
+    let made = try os.Gpu.picture(a.g, full.texture)
+    if made is .Err(_) { os.Gpu.release(full.texture) }
+    let picture = made?
+    release_pictures(mut a)
+    a.still = full.texture
+    a.picture = picture
+    a.bounds = full.area
+    a.shot = full.area
+    a.fit = geo.fit(full.area.w, full.area.h, clip_room(a))
+    a.is_reopened = true
+    a.mode = .Edit
+    layout(mut a)
+}

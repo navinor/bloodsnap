@@ -207,6 +207,10 @@ def again(*args):
 
 def start(*args):
     global app
+    settings = HOME / ".local/share/Bloodsnap/settings.ini"
+    if not settings.exists():
+        settings.parent.mkdir(parents=True, exist_ok=True)
+        settings.write_text("show_card=off\n")
     app = subprocess.Popen([EXE, *args], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
@@ -400,7 +404,7 @@ def full():
     again("--record")
     wait_until(overlay)
     time.sleep(0.5)
-    click(778, 34)
+    click(798, 34)
     way = rb"Press (Ctrl|Control)\+Print" if has_key else rb"Press your shortcut for a full capture or a quick copy, or run /usr/bin/bloodsnap --copy"
     check("a message says how to stop it", wait_until(message) and said(rb"To stop it:\n\n" + way), said(rb"To stop it:[^\0]*"))
     time.sleep(0.5)
@@ -437,7 +441,7 @@ def hint():
     again("--record")
     wait_until(overlay)
     time.sleep(0.5)
-    click(778, 34)
+    click(798, 34)
     wait_until(message)
     keys("Return")
     wait_until(asks_for_screen)

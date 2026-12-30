@@ -165,7 +165,7 @@ jobs:
           - { name: ubuntu-22.04, image: 'ubuntu:22.04', parts: 'record trim', pkg_dir: '/var/cache/apt/archives' }
           - { name: debian-12, image: 'debian:12', abi_only: '1', pkg_dir: '/var/cache/apt/archives' }
           - { name: fedora-42, image: 'fedora:42', parts: 'record trim', pkg_dir: '/var/cache/libdnf5' }
-          - { name: composited, image: 'ubuntu:24.04', composited: '1', parts: 'quick editor window trim gif', pkg_dir: '/var/cache/apt/archives' }
+          - { name: composited, image: 'ubuntu:24.04', composited: '1', parts: 'quick preview editor window trim gif', pkg_dir: '/var/cache/apt/archives' }
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:

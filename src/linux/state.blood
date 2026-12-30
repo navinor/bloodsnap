@@ -1,6 +1,8 @@
 namespace linux
 
-const QUIET_MAX: u64 = 4
+const QUIET_MAX: u64 = 12
+/// Leaves room for the overlay, its border and a message.
+const PINS_MAX: u64 = 8
 
 @derive(Copy)
 pub struct State {
@@ -10,7 +12,8 @@ pub struct State {
     wayland: bool = false
     typing: u64 = 0
     waiting: u64 = 0
-    shown: [Pane; 4] = [Pane {}; 4]
+    shown: [Pane; 12] = [Pane {}; 12]
+    pull: Pull = Pull {}
     quick: settings.Shortcut = settings.Shortcut { mods: 0, key: 0 }
     full: settings.Shortcut = settings.Shortcut { mods: 0, key: 0 }
     held: i32 = 0

@@ -47,18 +47,19 @@ pub fn start(session: bool) -> Option<u64> needs { com.Windows, Thunks } fails {
     }
     com.ok(com.Call.ro_init(0), "Windows runtime")?
     let _ = Api.fine_timer(1)
-    register_class("BloodsnapSurface")
+    register_class("BloodsnapSurface", Thunks.window_proc().raw())
+    register_class("BloodsnapPin", Thunks.pin_proc().raw())
     .Some(instance)
 }
 
-priv fn register_class(class_name: str) needs { Api, Thunks, std.Unsafe } {
+priv fn register_class(class_name: str, proc: u64) needs { Api, std.Unsafe } {
     let name = wide(class_name)
     let at = Api.global_alloc(0, name.len() * 2)
     for i in 0..name.len() { std.ffi.MutPtr.from_raw<u16>(at).write_at(i, name[i]) }
     let icon = Api.load_icon(Api.module(0), ICON_ID)
     if icon == 0 { icon = Api.load_icon(0, 32512) }
     let _ = Api.register_class(WndClass {
-        size: 80, style: 0, proc: Thunks.window_proc().raw(), class_extra: 0, window_extra: 0,
+        size: 80, style: 0, proc, class_extra: 0, window_extra: 0,
         instance: Api.module(0), icon, cursor: 0, background: 0, menu: 0, name: at, small_icon: icon,
     })
     let _ = Api.global_free(at)
@@ -179,6 +180,7 @@ priv fn event_of(m: Msg, idle: bool) -> Option<os.Event> needs { Api } {
         0x101 | 0x105 => .Some(.Key { code: m.wparam.to_u32(), mods: held_mods(), down: false })
         0x102 => .Some(.Typed { unit: m.wparam.to_u32() })
         HOTKEY => .Some(shortcut(m))
+        UNPIN => .Some(.Unpin { window: m.hwnd })
         MENU_HOTKEY => {
             if idle { Api.sleep(os.MENU_FADE) }
             .Some(shortcut(m))

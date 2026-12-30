@@ -355,7 +355,7 @@ pub fn let_manage(p: Pane) needs { Running } {
     let set = [c"_NET_WM_WINDOW_TYPE", c"WM_PROTOCOLS"]
     let to = [c"_NET_WM_WINDOW_TYPE_UTILITY", c"WM_DELETE_WINDOW"]
     for i in 0u64..2 { let _ = X.set_property_words(d.raw, p.window, atom(d, set[i]), ATOM, 32, REPLACE_PROPERTY, [atom(d, to[i])], 1) }
-    let under = Memory.get().shown[0].window
+    let under = front_pane(Memory.get())
     if under != 0 && under != p.window { let _ = X.set_property_words(d.raw, p.window, atom(d, c"WM_TRANSIENT_FOR"), atom(d, c"WINDOW"), 32, REPLACE_PROPERTY, [under], 1) }
     let no_frame: Vec<u64> = [2, 0, 0, 0, 0]
     let _ = X.set_property_words(d.raw, p.window, atom(d, c"_MOTIF_WM_HINTS"), atom(d, c"_MOTIF_WM_HINTS"), 32, REPLACE_PROPERTY, no_frame, 5)

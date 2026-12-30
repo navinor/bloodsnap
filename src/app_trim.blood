@@ -29,11 +29,15 @@ pub fn show_clip(mut a: App, move c: clip.Clip) needs { Running } fails { os.Fai
     a.future = []
     let_go(mut a)
     a.mode = .Trim
-    let u = a.scale
-    let room = geo.Rect { x: ui.px(70, u), y: ui.px(28, u), w: a.area.w - ui.px(140, u), h: a.area.h - ui.px(108, u) }
-    a.fit = geo.fit(p.w, p.h, room)
+    a.fit = geo.fit(p.w, p.h, clip_room(a))
     a.time = ui.clock(0)
     layout(mut a)
+}
+
+/// Where a clip or an earlier screenshot goes, with space for the buttons around it.
+priv fn clip_room(a: App) -> geo.Rect {
+    let u = a.scale
+    geo.Rect { x: ui.px(70, u), y: ui.px(28, u), w: a.area.w - ui.px(140, u), h: a.area.h - ui.px(108, u) }
 }
 
 pub fn trim_buttons(a: App) -> Vec<ui.Action> {

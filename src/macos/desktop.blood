@@ -41,6 +41,8 @@ pub extern service Session {
     @objc("data1") fn data(e: Id) -> i64
     @objc("window") fn window(o: Id) -> u64
     @objc("locationInWindow") fn location(e: Id) -> Point
+    @objc("clickCount") fn clicks(e: Id) -> i64
+    @objc("performWindowDragWithEvent:") fn drag(o: Id, event: u64)
     @objc("keyCode") fn key_code(e: Id) -> u16
     @objc("modifierFlags") fn flags(e: Id) -> u64
     @objc("characters") fn characters(e: Id) -> u64
@@ -280,6 +282,12 @@ priv fn translate(e: Id) -> Option<os.Event> needs { Desk } {
     let w = if kind >= 1 && kind <= FLAGS_CHANGED { Session.window(e) } else { 0 }
     if w == 0 || Session.is_kind(id(w), Windows.find_class(c"BloodsnapPanel")) == 0 {
         Session.send(shared_app(), e.raw())
+        return .None
+    }
+    if Windows.is_movable(id(w)) != 0 {
+        if kind != 1 { return .None }
+        if Session.clicks(e) == 2 { return .Some(.Unpin { window: w }) }
+        Session.drag(id(w), e.raw())
         return .None
     }
     match kind {

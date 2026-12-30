@@ -21,7 +21,7 @@ test "a tray right click sent straight to the window reaches the message loop" {
 test "one shortcut press is one event" {
     provide { std.sys.Host, std.Unsafe } {
         provide { Api, Thunks } {
-            register_class("BloodsnapSurface")
+            register_class("BloodsnapSurface", Thunks.window_proc().raw())
             let hwnd = Api.create_window(0, wide("BloodsnapSurface"), wide("Bloodsnap"), 0x80000000, 0, 0, 0, 0, 0, 0, Api.module(0), 0)
             assert hwnd != 0
             defer { let _ = Api.destroy_window(hwnd) }

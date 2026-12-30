@@ -22,6 +22,7 @@ priv fn handle(mut a: app.App, mut child: Option<worker.Child>, mut u: update.Up
         .Quit => return false
         .Shortcut { quick, keys } => {
             collect_if_done(mut a, mut child)
+            app.dismiss_card(mut a)
             if child is .Some(c) {
                 os.Worker.stop(c.process)
             } else if a.mode == .Idle {
@@ -34,6 +35,7 @@ priv fn handle(mut a: app.App, mut child: Option<worker.Child>, mut u: update.Up
         .Tray(command) => {
             collect_if_done(mut a, mut child)
             if child.is_some() { return true }
+            app.dismiss_card(mut a)
             if command == .Update {
                 u.click()
                 return true
@@ -46,6 +48,7 @@ priv fn handle(mut a: app.App, mut child: Option<worker.Child>, mut u: update.Up
             if command == .Record && a.mode == .Pick { app.act(mut a, .Record)? }
             if command == .Settings && a.mode == .Pick { app.act(mut a, .Settings)? }
         }
+        .Unpin { window } => app.unpin(mut a, window)
         _ => app.handle_input(mut a, e)?
     }
     true
@@ -64,22 +67,22 @@ priv fn turn(mut a: app.App, mut child: Option<worker.Child>, mut u: update.Upda
         child = .Some(worker.spawn(req, a.ink, a.settings_path)?)
     }
     collect_if_done(mut a, mut child)
-    if a.mode == .Idle && child.is_none() && u.step(mut a) { return .Restart }
+    if a.mode == .Idle && child.is_none() && a.pins.is_empty() && u.step(mut a) { return .Restart }
     let wait = app.tick(mut a)?
     if a.copy_soon {
         a.copy_soon = false
         if a.quick_shot {
-            app.finish_quick_shot(mut a)
+            app.finish_quick_shot(mut a)?
         } else {
             app.paint(mut a)?
             let _ = app.copy(mut a)
         }
     } else if a.dirty && a.mode != .Idle {
         app.paint(mut a)?
-    } else if a.page.is_some() {
+    } else if a.page.is_some() || a.mode == .Card {
         os.Desktop.wait(wait)
     } else if a.mode == .Idle {
-        if child is .Some(c) { os.Desktop.rest(a.g, .Some(c.process), os.FOREVER) } else { os.Desktop.rest(a.g, .None, u.wait()) }
+        if child is .Some(c) { os.Desktop.rest(a.g, .Some(c.process), os.FOREVER) } else { os.Desktop.rest(a.g, .None, if a.pins.is_empty() { u.wait() } else { os.FOREVER }) }
     } else {
         os.Desktop.wait(os.FOREVER)
     }
@@ -123,6 +126,7 @@ priv fn run() needs { app.Running, update.Online } fails { os.Failed } {
         worker.apply_outcome(mut a, c.collect())
     }
     app.close(mut a)
+    app.unpin_all(mut a)
     let _ = output.cleanup_other_temp(a.clipboard_file)
     os.Desktop.close_tray(a.tray)
     u.close(next == .Restart)

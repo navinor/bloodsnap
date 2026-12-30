@@ -397,3 +397,20 @@ test "a hole in a shape shows exactly what is under the shape, also when the pic
         }
     }
 }
+
+@tag("linux")
+test "a PNG loads with the same pixels" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { Backend } {
+            let g = os.Gpu.open()?
+            let picture = plain(37, 21, 0x203040)?
+            os.Gpu.begin(g, picture)?
+            os.Draw.fill(g, geo.Rect { x: 3, y: 5, w: 11, h: 7 }, 0xff8000, 1.0)
+            os.Gpu.end(g)?
+            let pixels = read_opaque(picture, 37, 21)
+            let back = os.Gpu.load(g, os.Clipboard.encode_png(pixels, 37, 21, false)?)?
+            assert back.area == geo.Rect { x: 0, y: 0, w: 37, h: 21 } && read_opaque(back.texture, 37, 21) == pixels
+            for handle in [picture, back.texture] { os.Gpu.release(handle) }
+        }
+    }
+}

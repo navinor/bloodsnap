@@ -23,6 +23,8 @@ pub enum Action {
     Segment
     Text
     Blur
+    BlurSoft
+    BlackOut
     Crop
     Color
     Size
@@ -42,6 +44,11 @@ pub enum Action {
     Export
     Line
     Settings
+    Recent
+    Kept { index: u64 }
+    Reopen
+    Pin
+    CopyText
     Tab { tab: Tab }
     Preset { quality: settings.Quality }
     Fps { value: i64 }
@@ -59,6 +66,7 @@ pub enum Action {
     CopyShot
     AgentCapture
     AutoUpdate
+    ShowCard
     Shortcut { quick: bool, keys: settings.Shortcut }
     MicrophonePage
     Back
@@ -93,9 +101,12 @@ pub fn icon(a: Action) -> u32 {
         .Arrow => 0xe8ad
         .Box => 0xe739
         .Text => 0xe8d2
-        .Blur => 0xe80a
+        .Blur | .BlurSoft => 0xe80a
         .Crop => 0xe7a8
         .Settings => 0xe713
+        .Recent => 0xe81c
+        .Pin => 0xe718
+        .Reopen => 0xe70f
         .Listen => 0xe7f6
         .CopyVideo => 0xe16b
         .CopyGif => 0xe7c4
@@ -121,6 +132,7 @@ pub fn label(a: Action) -> str {
         .Stop => "Stop"
         .Export => "Save MP4"
         .Settings => "Settings"
+        .Reopen => "Edit"
         .Tab { tab } => match tab {
             .General => "General"
             .Recording => "Recording"
@@ -146,6 +158,7 @@ pub fn label(a: Action) -> str {
         .CopyShot => "Copy screenshots automatically"
         .AgentCapture => "Let agents capture screen and sound"
         .AutoUpdate => "Update automatically"
+        .ShowCard => "Show a preview after a quick copy"
         .MicrophonePage => "Microphone"
         .Shortcut { keys, .. } => if keys.key == 0 { "Set in your desktop's settings" } else { settings.shortcut_name(keys) }
         _ => ""
@@ -168,6 +181,11 @@ pub fn tip(a: Action) -> str {
         .Arrow => "Arrow (A)"
         .Text => "Text (T)"
         .Blur => "Blur (B)"
+        .BlurSoft => "Blur"
+        .BlackOut => "Black out"
+        .Recent => "Recent screenshots"
+        .Pin => "Pin on top (double-click a pin to close it)"
+        .CopyText => "Copy the text or QR code in the picture"
         .Crop => "Crop (C)"
         .Color => "Color"
         .Size => "Size"
@@ -194,6 +212,7 @@ priv fn width(a: Action) -> i32 {
         .Time => 62
         .Strip => 320
         .Settings => 96
+        .Reopen => 72
         .Line => 9
         .Ink(_) => 32
         _ => 38
@@ -365,6 +384,7 @@ priv fn button(g: os.Device, b: Button, column: bool, look: Look) needs { os.Dra
             os.Draw.label(g, if active { "Press keys, like ${settings.shortcut_name(EXAMPLE)}" } else { label(b.action) }, r, 13.0 * s, 600, if active { 0x101820 } else { 0xf2f2f2 })?
         }
         .Volume => {}
+        .Kept(_) => if hover { os.Draw.fill_round(g, r, radius, 0xffffff, 0.10) }
         .Listen => {
             let bg = if active { g.accent } else if hover { 0x403438 } else { 0x2e2428 }
             let color = if active { 0x101820 } else if hover { 0xffffff } else { 0xbcbcbc }
@@ -376,7 +396,7 @@ priv fn button(g: os.Device, b: Button, column: bool, look: Look) needs { os.Dra
                 os.Draw.icon(g, icon(.Close), mark, 9.0 * s, color)?
             }
         }
-        .Hdr | .SystemSound | .SkipEffects | .Microphone | .CopyShot | .AutoCopy | .AgentCapture | .AutoUpdate => {
+        .Hdr | .SystemSound | .SkipEffects | .Microphone | .CopyShot | .AutoCopy | .AgentCapture | .AutoUpdate | .ShowCard => {
             if hover { os.Draw.fill_round(g, r, radius, 0xffffff, 0.06) }
             let text = geo.Rect { x: r.x + px(10, s), w: r.w - px(70, s), ..r }
             os.Draw.caption(g, label(b.action), text, 14.0 * s, 450, 0xffffff)?
@@ -417,7 +437,7 @@ priv fn button(g: os.Device, b: Button, column: bool, look: Look) needs { os.Dra
             os.Draw.fill_round(g, r, radius, 0xffffff, if hover { 0.14 } else { 0.08 })
             os.Draw.label(g, label(b.action), r, 13.0 * s, 600, if hover { 0xffffff } else { 0xe8e8e8 })?
         }
-        .Shapes | .Box | .Oval | .Segment | .Size | .Select | .EraseMarks | .ErasePixels | .Look(_) => {
+        .Shapes | .Box | .Oval | .Segment | .Size | .Select | .EraseMarks | .ErasePixels | .BlackOut | .CopyText | .Look(_) => {
             if active { os.Draw.fill_round(g, r, radius, 0xffffff, 0.08) } else if hover { os.Draw.fill_round(g, r, radius, 0xffffff, 0.06) }
             let color: u32 = if look.off.contains(b.action) { 0x8a8a8a } else if active || hover { 0xffffff } else { 0xd6d6d6 }
             let side = px(14, s)
@@ -448,6 +468,15 @@ priv fn button(g: os.Device, b: Button, column: bool, look: Look) needs { os.Dra
                     if kind == .Label { os.Draw.fill_round(g, box.inset(-px(2, s)), 4.0 * s, color, 1.0) }
                     if kind == .Outline { os.Draw.outline(g, box.inset(-px(1, s)), 3.0 * s, 1.3 * s, color, 0.8) }
                     os.Draw.label(g, "A", box.inset(-px(2, s)), if kind == .Plain { 16.0 * s } else { 13.0 * s }, 650, if kind == .Label { SURFACE } else { color })?
+                }
+                .BlackOut => os.Draw.fill(g, box, color, 1.0)
+                .CopyText => {
+                    let (left, top, right, low) = (mid.x - 7.5 * s, mid.y - 7.5 * s, mid.x + 7.5 * s, mid.y + 7.5 * s)
+                    for (x, y, across, down) in [(left, top, 1.0f32, 1.0f32), (right, top, -1.0, 1.0), (left, low, 1.0, -1.0), (right, low, -1.0, -1.0)] {
+                        os.Draw.line(g, draw.PointF { x, y }, draw.PointF { x: x + across * 3.5 * s, y }, 1.4 * s, color, 1.0)
+                        os.Draw.line(g, draw.PointF { x, y }, draw.PointF { x, y: y + down * 3.5 * s }, 1.4 * s, color, 1.0)
+                    }
+                    os.Draw.label(g, "T", box, 12.0 * s, 650, color)?
                 }
                 .Box => os.Draw.outline(g, box, 1.5 * s, 1.5 * s, color, 1.0)
                 .Oval => os.Draw.oval(g, box, 1.5 * s, color, 1.0)

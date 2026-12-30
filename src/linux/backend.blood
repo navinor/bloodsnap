@@ -30,6 +30,10 @@ pub layer os.Gpu.Linux: os.Gpu needs { Memory, Painting } {
     fn texture(g: os.Device, w: i32, h: i32) -> u64 fails { os.Failed } { new_image(w, h, RGB)? }
     fn picture(g: os.Device, texture: u64) -> u64 { Cairo.keep_surface(texture) }
     fn release(handle: u64) { if handle != 0 { Cairo.drop_surface(handle) } }
+    fn load(g: os.Device, png: Vec<u8>) -> os.Still fails { os.Failed } {
+        let texture = png_picture(png)?
+        os.Still { texture, area: geo.Rect { x: 0, y: 0, w: Cairo.width(texture), h: Cairo.height(texture) } }
+    }
     fn copy(g: os.Device, to: u64, x: i32, y: i32, from: u64, r: geo.Rect) { copy_part(to, x, y, from, r) }
     fn read(g: os.Device, texture: u64, w: i32, h: i32) -> Vec<u8> { read_opaque(texture, w, h) }
     fn begin(g: os.Device, texture: u64) { aim(texture) }
@@ -75,6 +79,7 @@ pub layer os.Overlay.Linux: os.Overlay needs { Capturing } {
         let to = if click_through { area } else { beside_panels(area, monitor, words(Memory.get().x, Memory.get().x.root, c"_NET_WORKAREA")) }
         os.Surface { linux: open_pane(to, click_through)?, area: to }
     }
+    fn pin(g: os.Device, area: geo.Rect) -> os.Surface fails { os.Failed } { os.Surface { linux: pin_pane(area)?, area } }
     fn close(s: os.Surface) { close_quiet_pane(s.linux) }
     fn begin(s: os.Surface, g: os.Device) { aim(s.linux.picture) }
     fn end(s: os.Surface, g: os.Device, wait: bool, parts: Vec<geo.Rect>) fails { os.Failed } {
@@ -87,6 +92,7 @@ pub layer os.Overlay.Linux: os.Overlay needs { Capturing } {
     fn scale(s: os.Surface) -> f32 { display_scale(Memory.get().x) }
     fn show(s: os.Surface) { show_pane(s.linux) }
     fn show_quietly(s: os.Surface) { show_quietly(s.linux) }
+    fn float(s: os.Surface) { float_pane(s.linux) }
     fn move_to(s: os.Surface, to: geo.Rect) {
         let d = Memory.get().x
         let _ = X.move_window(d.raw, s.linux.window, to.x, to.y)
@@ -103,7 +109,7 @@ pub layer os.Overlay.Linux: os.Overlay needs { Capturing } {
 pub layer os.Screen.Linux: os.Screen needs { Capturing, Bus, std.sys.Fs } {
     fn pointer() -> geo.Point {
         let s = Memory.get()
-        if s.wayland && s.shown[0].window == 0 { find_pointer() } else { pointer_at(s.x) }
+        if s.wayland && front_pane(s) == 0 { find_pointer() } else { pointer_at(s.x) }
     }
     fn monitor_at(p: geo.Point) -> os.Monitor { os.Monitor { handle: monitor_at(p), area: nearest_monitor(p) } }
     fn monitors() -> Vec<os.Monitor> {
@@ -193,8 +199,8 @@ pub layer os.Clipboard.Linux: os.Clipboard needs { Memory, Xlib, Cairo, PngCallb
         if deep { fail os.Failed { what: "HDR is not supported on this system", code: 0 } }
         png_from(pixels, w, h)?
     }
-    fn copy_image(owner: Option<os.Surface>, image: output.Image) fails { os.Failed } {
-        if !copy_bytes(png_from(image.pixels, image.w, image.h)?, .Image) { fail os.Failed { what: "the clipboard is busy", code: 0 } }
+    fn copy_image(owner: Option<os.Surface>, image: output.Image, png: Vec<u8>) fails { os.Failed } {
+        if !copy_bytes(png, .Image) { fail os.Failed { what: "the clipboard is busy", code: 0 } }
     }
     fn copy_file(owner: Option<os.Surface>, path: str) -> bool {
         if Memory.get().is_session && hand_over(path) { return true }
@@ -203,6 +209,18 @@ pub layer os.Clipboard.Linux: os.Clipboard needs { Memory, Xlib, Cairo, PngCallb
     fn copied_file() -> str { copied_file() }
     fn copy_text(owner: Option<os.Surface>, text: str) -> bool { copy_bytes(std.bytes.of_str(text), .Text) }
     fn pasted_text(owner: Option<os.Surface>) -> str { pasted_text() }
+}
+
+pub layer os.Reading.Linux: os.Reading needs { Processes, Painting, PngCallbacks } {
+    fn text_in(image: output.Image) -> str fails { os.Failed } {
+        let fd = png_file(png_from(image.pixels, image.w, image.h)?)?
+        defer { let _ = C.close(fd) }
+        let reader = (try start_process(["tesseract", "/proc/${std.os.current_pid()}/fd/$fd", "stdout"], .Listen)).ok() ?? fail os.Failed { what: "To copy text from pictures, install tesseract-ocr first", code: 0 }
+        let said = read_all(reader.from)
+        shut(reader.from)
+        if !join_process(reader) { fail os.Failed { what: "tesseract could not read the picture", code: 0 } }
+        (std.bytes.to_str(said) ?? "").trim()
+    }
 }
 
 pub layer os.Video.Linux: os.Video needs { Memory, Processes, Painting, std.sys.Env, std.sys.Fs } {
@@ -273,5 +291,5 @@ pub layer os.Worker.Linux: os.Worker needs { Eventful, std.sys.Env, std.sys.Fs, 
 pub bundle Backend = {
     C, Spawn, X, XCallbacks, Shm, Shape, Composite, Cairo, PngCallbacks, Dbus, Pipe, Pulse, PulseCallbacks, PwAudio, PwCallbacks, Memory.Live,
     os.Clock.Linux, os.Gpu.Linux, os.Draw.Linux, os.Overlay.Linux, os.Screen.Linux, os.Video.Linux,
-    os.Playback.Linux, os.Audio.Linux, os.Desktop.Linux, os.Clipboard.Linux, os.Worker.Linux,
+    os.Playback.Linux, os.Audio.Linux, os.Desktop.Linux, os.Clipboard.Linux, os.Reading.Linux, os.Worker.Linux,
 }

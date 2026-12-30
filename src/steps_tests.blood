@@ -11,7 +11,7 @@ priv fn busy_editor(g: os.Device, area: geo.Rect) -> App needs { Running } fails
     a.marks = [
         .Box { rect: geo.Rect { x: 220, y: 150, w: 160, h: 110 }, color: 0xff5140, width: 5.0, angle: 0.5 },
         .Erase { points: [geo.Point { x: 210, y: 140 }, geo.Point { x: 300, y: 190 }, geo.Point { x: 390, y: 160 }], width: 14.0 },
-        .Blur(geo.Rect { x: 420, y: 140, w: 120, h: 90 }),
+        .Blur { rect: geo.Rect { x: 420, y: 140, w: 120, h: 90 } },
         marks.measure_text(g, .Text { at: geo.Point { x: 260, y: 330 }, text: "Some words", color: 0xffb900, size: 30.0, angle: 0.2, w: 0, h: 0, look: .Label }, 1.0)?,
         .Stroke { points: [geo.Point { x: 500 + i * 6, y: 300 + (i * 29) % 70 } for i in 0i32..30], color: 0x20c040, highlight: true, width: 18.0 },
     ]

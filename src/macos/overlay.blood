@@ -52,6 +52,8 @@ pub extern service Windows {
     @objc("becomesKeyOnlyIfNeeded") fn is_quiet(o: Id) -> u8
     @objc("orderOut:") fn hide(o: Id, sender: u64)
     @objc("setFrame:display:") fn set_frame(o: Id, move r: Rect, display: u8)
+    @objc("setMovableByWindowBackground:") fn set_movable(o: Id, on: u8)
+    @objc("isMovableByWindowBackground") fn is_movable(o: Id) -> u8
     @objc("close") fn close(o: Id)
 }
 
@@ -60,6 +62,8 @@ pub bundle Showing = { Painting, Placing, Windows, Time, Session, Samples, Typin
 const NONACTIVATING: u64 = 0x80
 const BUFFERED: u64 = 2
 const ABOVE_ALL: i64 = 1000
+// Above other apps, but below the overlay.
+const FLOATING: i64 = 3
 // All spaces, stationary, out of the window cycle, and next to full screen apps.
 const EVERYWHERE: u64 = 0x151
 const NO_ANIMATION: i64 = 2
@@ -94,37 +98,54 @@ priv fn screen_texture(g: os.Device, w: i32, h: i32) -> u64 needs { Showing } fa
 
 priv fn buffers(s: os.Surface) -> Buffers needs { Showing } { std.ffi.Ptr.from_raw<Buffers>(s.macos.state).read() }
 
+priv fn open_panel(g: os.Device, area: geo.Rect, click_through: bool) -> os.Surface needs { Showing } fails { os.Failed } {
+    let pool = Runtime.pool_push()
+    defer Runtime.pool_pop(pool)
+    let d = display_at(displays(), geo.Point { x: area.x + area.w / 2, y: area.y + area.h / 2 })
+    let made = Windows.init(Kit.alloc(panel_class()), flipped(d.to_points(area)), NONACTIVATING, BUFFERED, 0)
+    if made == 0 { fail os.Failed { what: "window", code: 0 } }
+    let w = id(made)
+    errdefer release(made)
+    Windows.release_when_closed(w, 0)
+    Windows.set_level(w, ABOVE_ALL)
+    Windows.set_opaque(w, 0)
+    Windows.set_shadow(w, 0)
+    Windows.set_background(w, Windows.clear_color(Kit.color_class()))
+    Windows.hide_when_inactive(w, 0)
+    Windows.accept_moves(w, 1)
+    Windows.ignore_mouse(w, if click_through { 1 } else { 0 })
+    Windows.set_behavior(w, EVERYWHERE)
+    Windows.set_animation(w, NO_ANIMATION)
+    let layer = Windows.new_layer(Windows.layer_class())
+    Windows.set_gravity(layer, constant(c"kCAGravityTopLeft"))
+    Windows.set_scale(layer, d.scale)
+    let view = add_text_view(w, frame(geo.Rect { x: 0, y: 0, ..area }))
+    Windows.set_layer(view, layer.raw())
+    Windows.wants_layer(view, 1)
+    let front = screen_texture(g, area.w, area.h)?
+    errdefer release(front)
+    let back = screen_texture(g, area.w, area.h)?
+    let state = Runtime.calloc(1, 24)
+    std.ffi.MutPtr.from_raw<Buffers>(state).write(Buffers { front, back })
+    os.Surface { macos: Surface { window: made, layer: layer.raw(), state, scale: d.scale, pause: (10_000_000.0 / d.rate).to_i64() }, area }
+}
+
+priv fn show_beside(s: os.Surface) needs { Showing } {
+    let pool = Runtime.pool_push()
+    defer Runtime.pool_pop(pool)
+    Windows.be_quiet(id(s.macos.window), 1)
+    Windows.show(id(s.macos.window))
+    Windows.flush(Windows.transaction_class())
+}
+
 pub layer os.Overlay.MacOs: os.Overlay needs { Showing, os.Gpu } {
-    fn open(g: os.Device, area: geo.Rect, click_through: bool) -> os.Surface fails { os.Failed } {
-        let pool = Runtime.pool_push()
-        defer Runtime.pool_pop(pool)
-        let d = display_at(displays(), geo.Point { x: area.x + area.w / 2, y: area.y + area.h / 2 })
-        let made = Windows.init(Kit.alloc(panel_class()), flipped(d.to_points(area)), NONACTIVATING, BUFFERED, 0)
-        if made == 0 { fail os.Failed { what: "window", code: 0 } }
-        let w = id(made)
-        errdefer release(made)
-        Windows.release_when_closed(w, 0)
-        Windows.set_level(w, ABOVE_ALL)
-        Windows.set_opaque(w, 0)
-        Windows.set_shadow(w, 0)
-        Windows.set_background(w, Windows.clear_color(Kit.color_class()))
-        Windows.hide_when_inactive(w, 0)
-        Windows.accept_moves(w, 1)
-        Windows.ignore_mouse(w, if click_through { 1 } else { 0 })
-        Windows.set_behavior(w, EVERYWHERE)
-        Windows.set_animation(w, NO_ANIMATION)
-        let layer = Windows.new_layer(Windows.layer_class())
-        Windows.set_gravity(layer, constant(c"kCAGravityTopLeft"))
-        Windows.set_scale(layer, d.scale)
-        let view = add_text_view(w, frame(geo.Rect { x: 0, y: 0, ..area }))
-        Windows.set_layer(view, layer.raw())
-        Windows.wants_layer(view, 1)
-        let front = screen_texture(g, area.w, area.h)?
-        errdefer release(front)
-        let back = screen_texture(g, area.w, area.h)?
-        let state = Runtime.calloc(1, 24)
-        std.ffi.MutPtr.from_raw<Buffers>(state).write(Buffers { front, back })
-        os.Surface { macos: Surface { window: made, layer: layer.raw(), state, scale: d.scale, pause: (10_000_000.0 / d.rate).to_i64() }, area }
+    fn open(g: os.Device, area: geo.Rect, click_through: bool) -> os.Surface fails { os.Failed } { open_panel(g, area, click_through)? }
+
+    fn pin(g: os.Device, area: geo.Rect) -> os.Surface fails { os.Failed } {
+        let s = open_panel(g, area, false)?
+        Windows.set_level(id(s.macos.window), FLOATING)
+        Windows.set_movable(id(s.macos.window), 1)
+        s
     }
 
     fn close(s: os.Surface) {
@@ -167,13 +188,9 @@ pub layer os.Overlay.MacOs: os.Overlay needs { Showing, os.Gpu } {
         Windows.flush(Windows.transaction_class())
     }
 
-    fn show_quietly(s: os.Surface) {
-        let pool = Runtime.pool_push()
-        defer Runtime.pool_pop(pool)
-        Windows.be_quiet(id(s.macos.window), 1)
-        Windows.show(id(s.macos.window))
-        Windows.flush(Windows.transaction_class())
-    }
+    fn show_quietly(s: os.Surface) { show_beside(s) }
+
+    fn float(s: os.Surface) { show_beside(s) }
 
     fn move_to(s: os.Surface, to: geo.Rect) {
         let pool = Runtime.pool_push()

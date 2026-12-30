@@ -559,3 +559,23 @@ test "a hole in a shape shows exactly what is under the shape, also when the pic
         }
     }
 }
+
+@tag("macos")
+test "a PNG loads with the same pixels, and its text is read line by line" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { Backend } {
+            let g = os.Gpu.open()?
+            let picture = painted(g, 640, 200, 0xffffff)?
+            os.Gpu.begin(g, picture)?
+            os.Draw.label(g, "Pinned above windows", geo.Rect { x: 0, y: 10, w: 640, h: 80 }, 44.0, 500, 0x000000)?
+            os.Draw.label(g, "Second line", geo.Rect { x: 0, y: 100, w: 640, h: 80 }, 44.0, 500, 0x000000)?
+            os.Gpu.end(g)?
+            let pixels = os.Gpu.read(g, picture, 640, 200)?
+            let back = os.Gpu.load(g, os.Clipboard.encode_png(pixels, 640, 200, false)?)?
+            assert back.area == geo.Rect { x: 0, y: 0, w: 640, h: 200 } && os.Gpu.read(g, back.texture, 640, 200)? == pixels
+            assert os.Reading.text_in(output.Image { pixels, w: 640, h: 200 })? == "Pinned above windows\nSecond line"
+            for handle in [picture, back.texture] { os.Gpu.release(handle) }
+            os.Gpu.close(g)
+        }
+    }
+}

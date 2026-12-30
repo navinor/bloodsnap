@@ -6,7 +6,8 @@ app=$1 out=$2 driver=$3
 support="$HOME/Library/Application Support/Bloodsnap"
 settings="$support/settings.ini"
 mkdir -p "$out" "$support"
-rm -f "$out/failed.txt" "$settings"
+rm -f "$out/failed.txt"
+echo "show_card=off" > "$settings"
 # The app keeps a recording that is still on the clipboard, and the next script would find it.
 pbcopy < /dev/null
 # Only one copy of the app can run, so one that is left over would fail every later script.

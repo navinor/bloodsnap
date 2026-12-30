@@ -33,7 +33,7 @@ if [ -n "${ABI_ONLY:-}" ]; then
     exit 0
 fi
 if command -v apt-get >/dev/null; then
-    apt-get install -y -qq --no-install-recommends xvfb openbox dbus pulseaudio pulseaudio-utils xdotool xclip x11-utils x11-xserver-utils imagemagick libglib2.0-bin python3 python3-dbus python3-gi procps fonts-dejavu-core ${COMPOSITED:+picom feh} >/dev/null
+    apt-get install -y -qq --no-install-recommends xvfb openbox dbus pulseaudio pulseaudio-utils xdotool xclip x11-utils x11-xserver-utils imagemagick libglib2.0-bin python3 python3-dbus python3-gi procps fonts-dejavu-core tesseract-ocr ${COMPOSITED:+picom feh} >/dev/null
 else
     dnf install -y -q --setopt=keepcache=True xorg-x11-server-Xvfb openbox dbus-daemon pulseaudio pulseaudio-utils xdotool xclip xwininfo xmessage xrandr ImageMagick python3-dbus python3-gobject-base procps-ng dejavu-sans-fonts which --allowerasing >/dev/null
 fi

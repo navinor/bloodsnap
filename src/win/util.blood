@@ -3,12 +3,18 @@ namespace win
 pub extern service Thunks {
     @c_symbol("bloodsnap_window_proc")
     fn window_proc() -> std.ffi.CFn<fn(u64, u32, u64, i64) -> i64>
+    @c_symbol("bloodsnap_pin_proc")
+    fn pin_proc() -> std.ffi.CFn<fn(u64, u32, u64, i64) -> i64>
 }
 
 pub const TRAY_MESSAGE: u32 = 0x8001
 pub const TRAY_EVENT: u32 = 0x8002
 pub const MENU_HOTKEY: u32 = 0x8003
+pub const UNPIN: u32 = 0x8004
 const HOTKEY: u32 = 0x312
+const HIT_TEST: u32 = 0x84
+const TITLE_BAR: i64 = 2
+const TITLE_DOUBLE_CLICK: u32 = 0xa3
 
 @target(os = "windows")
 @c_fn("bloodsnap_window_proc")
@@ -22,6 +28,20 @@ pub fn window_proc(h: u64, id: u32, w: u64, l: i64) -> i64 {
         if id == HOTKEY {
             let _ = Api.end_menu()
             let _ = Api.post(h, MENU_HOTKEY, w, l)
+            return 0
+        }
+        Api.default_proc(h, id, w, l)
+    }
+}
+
+/// Windows moves a window that is all title bar by itself.
+@target(os = "windows")
+@c_fn("bloodsnap_pin_proc")
+pub fn pin_proc(h: u64, id: u32, w: u64, l: i64) -> i64 {
+    provide { Api } {
+        if id == HIT_TEST { return TITLE_BAR }
+        if id == TITLE_DOUBLE_CLICK {
+            let _ = Api.post(h, UNPIN, 0, 0)
             return 0
         }
         Api.default_proc(h, id, w, l)

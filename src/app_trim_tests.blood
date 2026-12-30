@@ -230,7 +230,7 @@ test "copying edited MP4 and GIF writes to temp, pins clipboard, deletes raw cli
 
 priv layer os.Clipboard.FakeTrim: os.Clipboard {
     fn encode_png(pixels: Vec<u8>, w: i32, h: i32, deep: bool) -> Vec<u8> fails { os.Failed } { [] }
-    fn copy_image(owner: Option<os.Surface>, image: output.Image) fails { os.Failed } { }
+    fn copy_image(owner: Option<os.Surface>, image: output.Image, png: Vec<u8>) fails { os.Failed } { }
     fn copy_file(owner: Option<os.Surface>, path: str) -> bool { true }
     fn copy_text(owner: Option<os.Surface>, text: str) -> bool { true }
     fn pasted_text(owner: Option<os.Surface>) -> str { "" }

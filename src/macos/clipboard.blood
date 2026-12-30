@@ -9,6 +9,10 @@ pub extern service Pasting {
     fn writer(data: u64, kind: u64, n: u64, options: u64) -> u64 = "CGImageDestinationCreateWithData"
     fn add(to: u64, image: u64, options: u64) = "CGImageDestinationAddImage"
     fn finish(to: u64) -> u8 = "CGImageDestinationFinalize"
+    fn reader(data: u64, options: u64) -> u64 = "CGImageSourceCreateWithData"
+    fn picture_in(from: u64, i: u64, options: u64) -> u64 = "CGImageSourceCreateImageAtIndex"
+    fn picture_width(image: u64) -> u64 = "CGImageGetWidth"
+    fn picture_height(image: u64) -> u64 = "CGImageGetHeight"
     @objc_class("NSPasteboard") fn board_class() -> Id
     @objc("generalPasteboard") fn board(c: Id) -> Id
     @objc("clearContents") fn clear(o: Id) -> i64
@@ -41,6 +45,29 @@ priv fn png_data(pixels: Vec<u8>, w: i32, h: i32) -> u64 needs { Saving } fails 
     data
 }
 
+/// The caller releases the texture.
+pub fn png_texture(g: os.Device, png: Vec<u8>) -> os.Still needs { Painting, Pasting } fails { os.Failed } {
+    let data = Pasting.data_of(0, png, png.len().to_i64())
+    defer release(data)
+    let from = Pasting.reader(data, 0)
+    defer release(from)
+    let picture = if from == 0 { 0 } else { Pasting.picture_in(from, 0, 0) }
+    if picture == 0 { fail os.Failed { what: "PNG", code: 0 } }
+    defer release(picture)
+    let area = geo.Rect { x: 0, y: 0, w: Pasting.picture_width(picture).to_i32(), h: Pasting.picture_height(picture).to_i32() }
+    let out = make_texture(area.w, area.h)?
+    let _ = Graphics.lock(out, 0)
+    let c = Graphics.context(Graphics.base(out), area.w.to_u64(), area.h.to_u64(), 8, Graphics.pitch(out), g.macos.space, PREMULTIPLIED)
+    if c != 0 { Graphics.draw_image(c, frame(area), picture) }
+    release(c)
+    let _ = Graphics.unlock(out, 0)
+    if c == 0 {
+        release(out)
+        fail os.Failed { what: "drawing", code: 0 }
+    }
+    os.Still { texture: out, area }
+}
+
 pub layer os.Clipboard.MacOs: os.Clipboard needs { Saving } {
     fn encode_png(pixels: Vec<u8>, w: i32, h: i32, deep: bool) -> Vec<u8> fails { os.Failed } {
         if deep { fail os.Failed { what: "HDR PNG", code: 0 } }
@@ -54,10 +81,10 @@ pub layer os.Clipboard.MacOs: os.Clipboard needs { Saving } {
         out
     }
 
-    fn copy_image(owner: Option<os.Surface>, image: output.Image) fails { os.Failed } {
+    fn copy_image(owner: Option<os.Surface>, image: output.Image, png: Vec<u8>) fails { os.Failed } {
         let pool = Runtime.pool_push()
         defer Runtime.pool_pop(pool)
-        let data = png_data(image.pixels, image.w, image.h)?
+        let data = Pasting.data_of(0, png, png.len().to_i64())
         defer release(data)
         let board = Pasting.board(Pasting.board_class())
         let _ = Pasting.clear(board)

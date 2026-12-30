@@ -1,7 +1,7 @@
 namespace app
 
 @derive(Copy, Eq)
-pub enum Mode { Idle, Pick, Edit, Countdown, Record, Trim, Settings }
+pub enum Mode { Idle, Pick, Edit, Countdown, Record, Trim, Settings, Recent, Card }
 
 @derive(Eq)
 pub struct RecordRequest {
@@ -57,6 +57,7 @@ pub struct App {
     guides: Vec<Guide> = []
     hover_mark: Option<u64> = .None
     erases_pixels: bool = false
+    blacks_out: bool = false
     text_look: marks.TextLook = .Plain
     mods: u32 = 0
     clicks: i32 = 0
@@ -78,6 +79,8 @@ pub struct App {
     countdown_shown: i64 = 0
     recorder: Option<record.Recorder> = .None
     border: Option<os.Surface> = .None
+    pins: Vec<os.Surface> = []
+    card_until: i64 = 0
     clip: Option<clip.Clip> = .None
     grab: Option<clip.Grab> = .None
     playing: bool = false
@@ -107,6 +110,12 @@ pub struct App {
     desktop_sets_keys: bool = false
     /// The version that people can update to.
     update: str = ""
+    /// The last copied screenshots as PNG, newest first.
+    recent: Vec<Vec<u8>> = []
+    /// Whether the first of them is the picture that is open now.
+    is_kept: bool = false
+    is_reopened: bool = false
+    thumbs: Vec<Thumb> = []
 }
 
 pub bundle Running = { os.Backend, std.sys.Fs }
@@ -154,10 +163,13 @@ pub fn close(mut a: App) needs { Running } {
     }
     drop_picture(mut a)
     let clipboard_file = a.clipboard_file.clone()
+    let recent = std.mem.replace(mut a.recent, [])
+    let pins = std.mem.replace(mut a.pins, [])
     a = App {
-        g: a.g, ink: a.ink, shape_tool: a.shape_tool, thickness: a.thickness, erases_pixels: a.erases_pixels, text_look: a.text_look, settings: a.settings,
+        g: a.g, ink: a.ink, shape_tool: a.shape_tool, thickness: a.thickness, erases_pixels: a.erases_pixels, blacks_out: a.blacks_out, text_look: a.text_look, settings: a.settings,
         settings_path: a.settings_path.clone(), tray: a.tray,
         clipboard_file, clipboard_touched: a.clipboard_touched, desktop_sets_keys: a.desktop_sets_keys, update: a.update.clone(),
+        recent, pins,
     }
 }
 
@@ -180,6 +192,12 @@ priv fn close_surfaces(mut a: App) needs { Running } {
 
 priv fn drop_picture(mut a: App) needs { Running } {
     close_surfaces(mut a)
+    for t in a.thumbs { os.Gpu.release(t.picture) }
+    a.thumbs = []
+    release_pictures(mut a)
+}
+
+priv fn release_pictures(mut a: App) needs { Running } {
     os.Gpu.release(a.picture)
     os.Gpu.release(a.still)
     os.Gpu.release(a.hdr_still)
@@ -194,6 +212,8 @@ pub fn tick(mut a: App) -> u32 needs { Running } fails { os.Failed } {
         .Record => record_tick(mut a)?
         .Trim => trim_tick(mut a)?
         .Settings => page_tick(mut a)
+        .Recent => recent_tick(mut a)
+        .Card => card_tick(mut a)
         _ => 0
     }
 }
@@ -212,22 +232,27 @@ pub fn layout(mut a: App) {
     a.panels = []
     match a.mode {
         .Idle => {}
-        .Pick | .Settings => {
+        .Pick | .Settings | .Recent => {
             if !(a.mode == .Pick && a.quick_shot) {
-                let p = ui.row([.Shot, .Record, .Settings, .Line, .Full, .Close], s)
+                let p = ui.row([.Shot, .Record, .Settings, .Recent, .Line, .Full, .Close], s)
                 let x = (a.area.w - p.rect.w) / 2
                 a.panels.push(p.at(x + a.bar.x, ui.px(12, s) + a.bar.y))
                 if a.mode == .Pick && a.recording { add_sound(mut a) }
             }
+            if a.mode == .Recent { a.panels.push(recent_panel(a)) }
             if a.mode == .Settings { a.panels.push(if a.page is .Some(p) { microphone_panel(a, p.list) } else { settings_panel(a) }) }
         }
         .Edit => {
-            let bottom = ui.row([.Save, .Copy], s)
-            let b = geo.place_bottom(bottom.rect.w, bottom.rect.h, a.shot, a.area, gap)
+            let bottom = ui.row([.CopyText, .Pin, .Save, .Copy], s)
+            let view = a.fit.to_view(a.shot)
+            let b = geo.place_bottom(bottom.rect.w, bottom.rect.h, view, a.area, gap)
             a.panels.push(bottom.at(b.x, b.y))
-            let shot = a.shot
-            add_tools(mut a, shot, b)
+            add_tools(mut a, view, b)
             add_looks(mut a)
+        }
+        .Card => {
+            let edge = card_edge(a)
+            a.panels.push(card_panel(a).at(edge, edge))
         }
         .Countdown => {
             let m = ui.px(8, s)
@@ -283,6 +308,12 @@ priv fn add_tools(mut a: App, view: geo.Rect, bottom: geo.Rect) {
         .Some(.Eraser) => {
             let .Some(button) = ui.rect_of(a.panels, .Eraser) else { return }
             let modes = ui.column([.EraseMarks, .ErasePixels], a.scale)
+            let p = geo.place_inks(modes.rect.w, modes.rect.h, button, at, view, a.area, gap, bottom)
+            a.panels.push(modes.at(p.x, p.y))
+        }
+        .Some(.Blur) => {
+            let .Some(button) = ui.rect_of(a.panels, .Blur) else { return }
+            let modes = ui.column([.BlurSoft, .BlackOut], a.scale)
             let p = geo.place_inks(modes.rect.w, modes.rect.h, button, at, view, a.area, gap, bottom)
             a.panels.push(modes.at(p.x, p.y))
         }
@@ -462,7 +493,7 @@ priv fn cursor(a: App) -> os.Cursor {
     if a.hover.is_some() { return .Hand }
     if ui.covers(a.panels, a.pointer) { return if has_movable_bar(a) { .Move } else { .Arrow } }
     if a.mode == .Pick { return .Cross }
-    if a.mode is .Settings | .Countdown | .Record { return .Arrow }
+    if a.mode is .Settings | .Recent | .Card | .Countdown | .Record { return .Arrow }
     if a.moving_frame { return .Move }
     if is_typing(a) && (a.selecting || is_over_draft(a)) { return .Text }
     if a.selected is .Some(idx) && idx < a.marks.len() {
@@ -547,7 +578,7 @@ priv fn press_down(mut a: App) needs { Running } {
         a.popover = .None
         layout(mut a)
     }
-    if is_exporting(a) || a.mode is .Countdown | .Record | .Settings { return }
+    if is_exporting(a) || a.mode is .Countdown | .Record | .Settings | .Recent | .Card { return }
     if !is_editing(a) {
         a.down = .Some(a.pointer)
         return
@@ -619,7 +650,7 @@ priv fn press_down(mut a: App) needs { Running } {
             return
         }
     }
-    if a.tool is .Some(t) { a.draft = marks.start(t, spot(a), a.ink, a.thickness, a.text_look) }
+    if a.tool is .Some(t) { a.draft = marks.start(if t == .Blur && a.blacks_out { .BlackOut } else { t }, spot(a), a.ink, a.thickness, a.text_look) }
 }
 
 pub fn pointer_up(mut a: App) needs { Running } fails { os.Failed } {
@@ -836,7 +867,14 @@ pub fn act(mut a: App, action: ui.Action) needs { Running } fails { os.Failed } 
             a.settings.agent_capture = settings.load(a.settings_path).agent_capture
             layout(mut a)
         }
-        .Preset { .. } | .Fps { .. } | .Codec { .. } | .GifFps { .. } | .GifSize { .. } | .Hdr | .SystemSound | .SkipEffects | .Microphone | .AutoCopy | .CopyShot | .AgentCapture | .AutoUpdate => change_setting(mut a, action)
+        .Recent => {
+            a.mode = if a.mode == .Recent { .Pick } else { .Recent }
+            close_page(mut a)
+            layout(mut a)
+        }
+        .Kept { index } => if a.mode == .Card { edit_card(mut a)? } else { reopen(mut a, index)? }
+        .Reopen => edit_card(mut a)?
+        .Preset { .. } | .Fps { .. } | .Codec { .. } | .GifFps { .. } | .GifSize { .. } | .Hdr | .SystemSound | .SkipEffects | .Microphone | .AutoCopy | .CopyShot | .AgentCapture | .AutoUpdate | .ShowCard => change_setting(mut a, action)
         .Tab { tab } => {
             a.tab = tab
             layout(mut a)
@@ -893,16 +931,21 @@ pub fn act(mut a: App, action: ui.Action) needs { Running } fails { os.Failed } 
             a.tool = .None
             layout(mut a)
         }
-        .Eraser => {
+        .Eraser | .Blur => {
             finish_draft(mut a)
             a.selected = .None
-            let again = a.tool == .Some(.Eraser) && a.popover == .Some(.Eraser)
-            a.tool = if again { .None } else { .Some(.Eraser) }
-            a.popover = if again { .None } else { .Some(.Eraser) }
+            let again = a.tool == .Some(action) && a.popover == .Some(action)
+            a.tool = if again { .None } else { .Some(action) }
+            a.popover = if again { .None } else { .Some(action) }
             layout(mut a)
         }
         .EraseMarks | .ErasePixels => {
             a.erases_pixels = action == .ErasePixels
+            a.popover = .None
+            layout(mut a)
+        }
+        .BlurSoft | .BlackOut => {
+            a.blacks_out = action == .BlackOut
             a.popover = .None
             layout(mut a)
         }
@@ -914,7 +957,7 @@ pub fn act(mut a: App, action: ui.Action) needs { Running } fails { os.Failed } 
                 change_selected(mut a, marks.set_look(m, look))
             }
         }
-        .Pen | .Highlighter | .Text | .Blur | .Crop => {
+        .Pen | .Highlighter | .Text | .Crop => {
             finish_draft(mut a)
             a.selected = .None
             a.popover = .None
@@ -950,6 +993,14 @@ pub fn act(mut a: App, action: ui.Action) needs { Running } fails { os.Failed } 
         .Copy => {
             finish_draft(mut a)
             if copy(mut a) { close(mut a) }
+        }
+        .CopyText => {
+            finish_draft(mut a)
+            copy_text(mut a)
+        }
+        .Pin => {
+            finish_draft(mut a)
+            pin(mut a)?
         }
         .Save => {
             finish_draft(mut a)
@@ -1003,8 +1054,11 @@ priv fn with_recorder(mut a: App, action: ui.Action) needs { Running } {
 pub fn copy(mut a: App) -> bool needs { Running } {
     if a.overlay.is_none() { return false }
     try {
-        os.Clipboard.copy_image(a.overlay, output.render(a.g, a.picture, a.shot, a.marks, a.scale)?)?
+        let image = output.render(a.g, a.picture, a.shot, a.marks, unit(a))?
+        let png = output.png(image)?
+        os.Clipboard.copy_image(a.overlay, image, png)?
         track_clipboard(mut a, "")
+        remember(mut a, png)
         true
     } catch {
         os.Failed { what, code } => {
@@ -1014,18 +1068,40 @@ pub fn copy(mut a: App) -> bool needs { Running } {
     }
 }
 
-pub fn finish_quick_shot(mut a: App) needs { Running } {
+pub fn finish_quick_shot(mut a: App) needs { Running } fails { os.Failed } {
     if a.overlay is .Some(s) { os.Overlay.hide(s) }
-    let _ = copy(mut a)
-    close(mut a)
+    if copy(mut a) && a.settings.show_card { open_card(mut a)? } else { close(mut a) }
+}
+
+priv fn copy_text(mut a: App) needs { Running } {
+    let text = try {
+        let image = output.render(a.g, a.picture, a.shot, a.marks, unit(a))?
+        let codes = qr.read(image)
+        if codes.is_empty() { os.Reading.text_in(image)? } else { std.text.join(codes, "\n") }
+    } catch {
+        os.Failed { what, code } => {
+            complain(a, os.reason(what, code))
+            return
+        }
+    }
+    if text.is_empty() {
+        complain(a, "There is no text or QR code to copy in this picture")
+        return
+    }
+    if os.Clipboard.copy_text(a.overlay, text) {
+        track_clipboard(mut a, "")
+        close(mut a)
+    } else {
+        complain(a, "Could not copy the text")
+    }
 }
 
 priv fn save(a: App) -> bool needs { Running } {
     try {
         let bytes = if a.hdr_still != 0 {
-            output.png_hdr(a.g, a.hdr_still, a.shot, a.marks, a.scale)?
+            output.png_hdr(a.g, a.hdr_still, a.shot, a.marks, unit(a))?
         } else {
-            output.png(output.render(a.g, a.picture, a.shot, a.marks, a.scale)?)?
+            output.png(output.render(a.g, a.picture, a.shot, a.marks, unit(a))?)?
         }
         std.sys.Fs.write(output.new_path(false)?, bytes)?
         true
@@ -1075,6 +1151,9 @@ pub fn key(mut a: App, code: u32, mods: u32) needs { Running } fails { os.Failed
         } else if a.mode == .Settings {
             a.focus = .None
             act(mut a, .Settings)?
+        } else if a.mode == .Recent {
+            a.focus = .None
+            act(mut a, .Recent)?
         } else if a.popover.is_some() {
             a.popover = .None
             a.focus = .None

@@ -216,6 +216,71 @@ def quick():
     check("the leftover ends when another app copies", wait_until(lambda: processes() == 1, 3), f"{processes()} running")
 
 
+def ours(w, h):
+    """Where the app's window of this size is."""
+    for line in text("xwininfo", "-root", "-children").splitlines():
+        found = re.match(rf"\s+(0x[0-9a-f]+) \(has no name\): \(\)\s+{w}x{h}\+(-?\d+)\+(-?\d+) ", line)
+        if found and "IsViewable" in text("xwininfo", "-id", found[1]):
+            return int(found[2]), int(found[3])
+    return None
+
+
+def preview():
+    """The preview after a quick copy, a pinned screenshot, the list of recent ones, and text from a picture."""
+    before = shot("00-desktop")
+    card = lambda: ours(256, 206)
+
+    def copy_quickly():
+        keys("Print")
+        drag(60, 100, 459, 399)
+        return wait_until(card, 3)
+
+    check("a preview shows after a quick copy", copy_quickly() and not viewable(), card())
+    shot("20-preview")
+    first = clipboard_png("20-quick-copy")
+    check("and the clipboard has the picture", difference(crop(before, 60, 100, 400, 300), first) == 0, size(first))
+    keys("Print")
+    check("the next capture doesn't show it", viewable() and difference(before, shot("00-second")) >= 0 and card() is None)
+    keys("Escape")
+    check("the preview opens the editor", copy_quickly())
+    click(1064, 714)
+    check("on the whole screen", wait_until(viewable, 3) and card() is None)
+    keys("Escape")
+    copy_quickly()
+    move(10, H - 10)
+    check("it goes away by itself", wait_until(lambda: card() is None, 9))
+    copy_quickly()
+    click(1201, 714)
+    pinned = lambda: ours(400, 300)
+    check("a pin stays where the picture was", wait_until(lambda: pinned() == (60, 100), 3) and card() is None, pinned())
+    drag(160, 150, 360, 250)
+    check("dragging moves it", pinned() == (260, 200), pinned())
+    shot("21-pinned")
+    keys("ctrl+Print")
+    check("a capture starts above it", viewable())
+    click(747, 34)
+    time.sleep(1)
+    shot("22-recent")
+    click(334, 176)
+    time.sleep(0.5)
+    shot("23-reopened")
+    clear_clipboard()
+    keys("ctrl+c")
+    wait_until(lambda: "image/png" in targets())
+    check("a recent screenshot opens again with the same pixels", difference(first, clipboard_png("23-again")) == 0)
+    move(460, 350)
+    time.sleep(0.6)
+    sh("xdotool", "click", "--repeat", 2, "--delay", 80, 1)
+    check("a double-click closes the pin", wait_until(lambda: pinned() is None, 3))
+    if shutil.which("tesseract"):
+        keys("ctrl+Print")
+        drag(80, 150, 520, 230)
+        click(304, 261)
+        wait_until(lambda: "UTF8_STRING" in targets(), 8)
+        said = clipboard("UTF8_STRING").decode(errors="replace")
+        check("the text in a picture is copied", "Known wallpaper" in said and not viewable(), said)
+
+
 def editor():
     sh("xdotool", "search", "--name", "^xmessage$", "set_desktop_for_window", "%@", "-1")
     time.sleep(0.3)
@@ -470,7 +535,7 @@ def tray():
     other.kill()
     other = rude("keyboard")
     pick(1)
-    click(818, 34)
+    click(838, 34)
     check("the close button works while another app holds the keyboard", not viewable())
     pick(1)
     other.kill()
@@ -517,7 +582,7 @@ def full_screen():
     before = shot("00-desktop")
     keys("ctrl+Print")
     click(605, 34)
-    click(778, 34)
+    click(798, 34)
     bar = wait_until(small_window, 3) and small_window()
     check("a full-screen recording starts", bool(bar))
     move(640, 700)
@@ -905,7 +970,7 @@ def command_line():
     check("a region across two screens is refused", bsnap("shot", "--region", "600,0,100,100", "-o", out)[0] == 1)
 
 
-ALL = {"quick": quick, "editor": editor, "preferences": preferences, "tray": tray, "record": record, "full_screen": full_screen, "window": window, "trim": trim, "gif": gif, "command_line": command_line, "microphone": microphone, "effects": effects}
+ALL = {"quick": quick, "preview": preview, "editor": editor, "preferences": preferences, "tray": tray, "record": record, "full_screen": full_screen, "window": window, "trim": trim, "gif": gif, "command_line": command_line, "microphone": microphone, "effects": effects}
 
 
 def main():
@@ -917,6 +982,9 @@ def main():
         tone(440, "speakers")
         tone(1000, "room")
         tone(2500, "attic")
+    if PART != "preview":
+        APP_DIR.mkdir(parents=True, exist_ok=True)
+        (APP_DIR / "settings.ini").write_text("show_card=off\n")
     launch()
     try:
         print(f"-- {PART}", flush=True)

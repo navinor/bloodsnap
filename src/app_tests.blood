@@ -434,7 +434,7 @@ test "recolor, clamped thickness, and thickness on a Blur add no undo steps" {
             let _ = com.Call.ro_init(0)
             let full = geo.Rect { x: 0, y: 0, w: 600, h: 500 }
             let a = App { g: os.Gpu.open()?, mode: .Edit, area: full, bounds: full, shot: full }
-            let shade: marks.Mark = .Blur(geo.Rect { x: 20, y: 20, w: 60, h: 40 })
+            let shade: marks.Mark = .Blur { rect: geo.Rect { x: 20, y: 20, w: 60, h: 40 } }
             let box: marks.Mark = .Box { rect: geo.Rect { x: 100, y: 100, w: 80, h: 60 }, color: 0xff5140, width: 20.0, angle: 0.0 }
             a.marks.push(shade.clone())
             a.marks.push(box.clone())

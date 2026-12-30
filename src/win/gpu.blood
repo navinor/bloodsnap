@@ -78,6 +78,7 @@ pub extern service D3 {
     @indirect fn texture(f: u64, me: u64, d: TextureDesc, init: u64, mut out: u64) -> i32
     @indirect fn swap_chain(f: u64, me: u64, dev: u64, d: SwapDesc, output: u64, mut out: u64) -> i32
     @indirect fn bitmap(f: u64, me: u64, surface: u64, p: BitmapProps, mut out: u64) -> i32
+    @indirect fn upload(f: u64, me: u64, to: u64, to_sub: u32, area: u64, @ptr data: [u8], pitch: u32, depth: u32)
     @indirect fn copy_box(f: u64, me: u64, to: u64, to_sub: u32, x: u32, y: u32, z: u32, from: u64, from_sub: u32, b: Box)
     @indirect fn map(f: u64, me: u64, tex: u64, sub: u32, how: u32, flags: u32, mut m: Mapped) -> i32
     @indirect fn query(f: u64, me: u64, @ptr kind: [u32], mut out: u64) -> i32
@@ -167,6 +168,10 @@ pub fn copy(g: Device, to: u64, from: u64, r: geo.Rect) needs { com.Windows, D3 
 pub fn copy_at(g: Device, to: u64, x: i32, y: i32, from: u64, r: geo.Rect) needs { com.Windows, D3 } {
     let b = Box { l: r.x.to_u32(), t: r.y.to_u32(), r: r.right().to_u32(), b: r.bottom().to_u32() }
     D3.copy_box(com.method(g.context, 46), g.context, to, 0, x.to_u32(), y.to_u32(), 0, from, 0, b)
+}
+
+pub fn write(g: Device, to: u64, w: i32, pixels: Vec<u8>) needs { com.Windows, D3 } {
+    D3.upload(com.method(g.context, 48), g.context, to, 0, 0, pixels, w.to_u32() * 4, 0)
 }
 
 pub fn is_lost(g: Device) -> bool needs { com.Windows } { com.Call.r0(com.method(g.d3d, 39), g.d3d) < 0 }
@@ -289,8 +294,8 @@ pub struct Surface { hwnd: u64 = 0, swap: u64 = 0, target: u64 = 0, visual: u64 
 
 pub const PASS_THROUGH: u32 = 0x8080020
 
-pub fn surface(g: Device, area: geo.Rect, extra: u32) -> Surface needs { com.Windows, D3 } fails { os.Failed } {
-    let hwnd = win.Api.create_window(0x200088 | extra, win.wide("BloodsnapSurface"), win.wide("Bloodsnap"), 0x80000000, area.x, area.y, area.w, area.h, 0, 0, win.Api.module(0), 0)
+pub fn surface(g: Device, area: geo.Rect, class: str, extra: u32) -> Surface needs { com.Windows, D3 } fails { os.Failed } {
+    let hwnd = win.Api.create_window(0x200088 | extra, win.wide(class), win.wide("Bloodsnap"), 0x80000000, area.x, area.y, area.w, area.h, 0, 0, win.Api.module(0), 0)
     if hwnd == 0 { fail os.Failed { what: "window", code: win.Api.last_error().to_i32() } }
     errdefer { let _ = win.Api.destroy_window(hwnd) }
     let swap: u64 = 0

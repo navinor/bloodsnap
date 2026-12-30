@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="https://github.com/navinor/bloodsnap/releases/latest"><img src="https://img.shields.io/github/v/release/navinor/bloodsnap?color=e8233f&labelColor=0b090c" alt="Latest release"></a>
-  <a href="https://github.com/anomalyco/blood"><img src="https://img.shields.io/badge/blood-0.0.26-e8233f?labelColor=0b090c" alt="Blood 0.0.26"></a>
+  <a href="https://github.com/anomalyco/blood"><img src="https://img.shields.io/badge/blood-0.0.27-e8233f?labelColor=0b090c" alt="Blood 0.0.27"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-e8233f?labelColor=0b090c" alt="MIT license"></a>
 </p>
 
@@ -12,7 +12,7 @@
   <a href="#install">Install</a> · <a href="#use">Use</a> · <a href="#command-line">Command line</a> · <a href="#settings">Settings</a> · <a href="#how-it-works">How it works</a> · <a href="#build">Build</a>
 </p>
 
-A ~815 KB native screenshot and screen-recording app with zero Electron or runtime bloat, written in [Blood](https://github.com/anomalyco/blood).
+A ~870 KB native screenshot and screen-recording app with zero Electron or runtime bloat, written in [Blood](https://github.com/anomalyco/blood).
 
 On Windows, Bloodsnap freezes your screen within 1 to 6 ms of the hotkey, so menus and tooltips stay where they were when you pressed the key. Press **Print Screen** (`PrtSc`) to drag straight to your clipboard, or **Ctrl+PrtSc** to annotate or record.
 
@@ -22,9 +22,10 @@ On Windows, Bloodsnap freezes your screen within 1 to 6 ms of the hotkey, so men
 
 ### Why Bloodsnap
 
-- **Instant capture, tiny footprint.** Single ~815 KB native executable that trims to under 1 MB of idle RAM on Windows after five idle seconds, releases GPU memory, and runs recording and trimming in a separate worker process that exits when the clip closes. Idle RAM is about 10 MB on Linux and 14 MB on macOS.
-- **Two-speed workflow.** `PrtSc` copies a region to your clipboard with no toolbar and no files written to disk. `Ctrl+PrtSc` opens the full capture bar for markup or recording.
+- **Instant capture, tiny footprint.** Single ~870 KB native executable that trims to under 1 MB of idle RAM on Windows after five idle seconds, releases GPU memory, and runs recording and trimming in a separate worker process that exits when the clip closes. Idle RAM is about 10 MB on Linux and 14 MB on macOS.
+- **Two-speed workflow.** `PrtSc` copies a region to your clipboard with no toolbar and no files written to disk, then shows a small preview to edit, save, or pin it. `Ctrl+PrtSc` opens the full capture bar for markup or recording.
 - **4K 120 fps recording and built-in clip editor.** Hardware-accelerated H.264/HEVC MP4 and GIF recording on Windows. Toggle system audio and microphone right under Record, then trim, crop, or draw on your clip before saving or copying.
+- **Pin, reuse, and read screenshots.** Keep one above your other windows, open any of the last 12 again, or copy the text or QR code in it.
 - **Live microphone mixer.** Pick any input, set gain from 0 to 200%, watch a real-time dB meter with peak hold, and monitor through headphones inside Settings.
 - **Clean folders by default.** Nothing lands in Pictures or Videos until you click Save.
 - **First-class CLI for people and agents.** [`bsnap`](#command-line) captures screens, occluded windows, and timed recordings with audio and `--json` output, gated by an opt-in switch in Settings.
@@ -128,7 +129,12 @@ Bloodsnap runs in the notification area (tray). Double-click the icon to capture
 | `Space` | Play or pause while trimming |
 | `Tab`, `Enter` | Move between buttons, press one |
 
-- **Screenshots:** Drag a region, click a window, or choose full screen. Mark up with pen, highlighter, shapes (rectangle, oval, line, arrow), text, blur, and crop. With the pointer at the top of the tools, select a shape or a text to move, resize, or rotate it, or drag the border of the capture to move that. Saves to `Pictures\Screenshots`.
+- **Screenshots:** Drag a region, click a window, or choose full screen. Mark up with pen, highlighter, shapes (rectangle, oval, line, arrow), text, blur, black-out, and crop. With the pointer at the top of the tools, select a shape or a text to move, resize, or rotate it, or drag the border of the capture to move that. Saves to `Pictures\Screenshots`.
+- **Preview:** After `PrtSc`, a small preview stays in the corner for 3 seconds, or for as long as the pointer is on it. Click it to open the editor, or save or pin the picture from there. It never takes the focus from your app.
+- **Recent screenshots:** The clock button in the capture bar shows the last 12 pictures you copied, and a click opens one in the editor. They are kept in memory only and are gone when Bloodsnap quits. Recordings aren't in the list.
+- **Pin:** The pin button keeps the picture above other windows. Drag it to move it, and double-click it to close it. While one is open, Bloodsnap waits with updates.
+- **Copy text or a QR code:** The **T** button below the capture copies the text in it. If there is a QR code, it copies what the code says instead. The picture never leaves your computer. Windows uses the text recognition of your languages, which you can add in Settings > Time & language > Language & region if it's missing. Linux needs `tesseract-ocr` and reads English.
+- **Blur or black out:** Click the blur tool to switch between the two. Use black-out for passwords and anything else that must stay hidden, because large text can still be readable through a blur.
 - **Text:** `Enter` starts a new line, and `Esc` or a click elsewhere finishes. Select by dragging, with a double-click, or with `Shift` and the arrow keys, then type, copy, cut, or paste. Double-click a finished text to change it. The bar below it switches between plain, on a label, and outlined.
 - **Eraser:** It removes whole strokes and shapes, or only the pixels under it. **Size** sets how wide it is. What you erase from a shape moves along with it. The screenshot itself stays as it is.
 - **Recordings:** Click **Record**, toggle speakers and microphone right below it, then pick a region, window, or screen. After a 3-second countdown, record and stop; then trim, crop, or draw on the clip and copy or save as MP4 or GIF. Saves to `Videos\Screen Recordings`.
@@ -177,7 +183,7 @@ Run `bsnap --help` for the complete reference (targets, sound flags, GIFs, outpu
 
 Open Settings from the gear button or the tray menu. Highlights follow your OS accent color.
 
-- **General:** Shortcuts, automatic copying of screenshots, HDR, access for agents, and automatic [updates](#updates).
+- **General:** Shortcuts, automatic copying of screenshots, HDR, access for agents, automatic [updates](#updates), and the preview after a quick copy.
   - **Shortcuts:** Click any binding and press your new key combo (choosing the other action's binding swaps them).
   - **HDR (Windows):** Off by default; HDR monitors are tone-mapped to SDR unless enabled.
   - **Let agents capture screen and sound:** Off by default; unlocks [`bsnap`](#command-line).
@@ -214,7 +220,7 @@ On macOS, Bloodsnap uses ScreenCaptureKit and AVFoundation. On Linux, capture ru
 
 ## Build
 
-Requires [Blood](https://github.com/anomalyco/blood) `0.0.26`.
+Requires [Blood](https://github.com/anomalyco/blood) `0.0.27`.
 
 **Windows** (Clang 16+ with `llvm-rc`, MSVC build tools, Windows SDK; set `BLOOD_CC` to `clang.exe` if needed):
 

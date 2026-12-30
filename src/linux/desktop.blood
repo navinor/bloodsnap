@@ -35,6 +35,10 @@ pub fn next_event() -> Option<os.Event> needs { Eventful } {
 priv fn take_event(e: XEvent) needs { Eventful } {
     let window = e.words[4].to_u64()
     let at = geo.Point { x: low(e.words[8]), y: high(e.words[8]) }
+    if pane_of(window) is .Some(p) && p.pinned && e.kind() != EXPOSE {
+        pull_pane(e, window)
+        return
+    }
     match e.kind() {
         MOTION => Memory.push(.Move { at })
         BUTTON_PRESS => if high(e.words[10]) == LEFT { Memory.push(.Down { at }) }
