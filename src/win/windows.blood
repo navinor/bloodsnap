@@ -2,12 +2,37 @@ namespace windows
 
 const CLOAKED: u32 = 14
 const FRAME: u32 = 9
+const CORNERS: u32 = 33
+const ROUND: u32 = 2
+const BORDER: u32 = 37
 
-pub fn frame(hwnd: u64) -> geo.Rect needs { win.Api } {
+priv fn rect(b: win.Bounds) -> geo.Rect { geo.Rect { x: b.l, y: b.t, w: b.r - b.l, h: b.b - b.t } }
+
+priv fn attribute(hwnd: u64, which: u32) -> u32 needs { win.Api } {
+    let v: u32 = 0
+    let _ = win.Api.window_attribute(hwnd, which, mut v, 4)
+    v
+}
+
+priv fn outer(hwnd: u64) -> geo.Rect needs { win.Api } {
     let b = win.Bounds { l: 0, t: 0, r: 0, b: 0 }
     let _ = win.Api.window_frame(hwnd, FRAME, mut b, 16)
-    geo.Rect { x: b.l, y: b.t, w: b.r - b.l, h: b.b - b.t }
+    rect(b)
 }
+
+// Windows 11 reports a border thickness even for windows that have no border.
+fn has_border(outer: geo.Rect, whole: geo.Rect, maximized: bool, corners: u32) -> bool {
+    if outer == whole { corners >= ROUND } else { !maximized }
+}
+
+/// The width of the see-through border that Windows 11 draws inside the edges of a window.
+pub fn border(hwnd: u64) -> i32 needs { win.Api } {
+    let b = win.Bounds { l: 0, t: 0, r: 0, b: 0 }
+    let _ = win.Api.window_rect(hwnd, mut b)
+    if has_border(outer(hwnd), rect(b), win.Api.is_zoomed(hwnd) != 0, attribute(hwnd, CORNERS)) { attribute(hwnd, BORDER).to_i32() } else { 0 }
+}
+
+pub fn frame(hwnd: u64) -> geo.Rect needs { win.Api } { outer(hwnd).inset(border(hwnd)) }
 
 pub fn title(hwnd: u64) -> str needs { win.Api } {
     let out = Vec.filled<u16>(512, 0)
@@ -18,9 +43,7 @@ pub fn title(hwnd: u64) -> str needs { win.Api } {
 priv fn is_pickable(hwnd: u64) -> bool needs { win.Api } {
     if win.Api.is_visible(hwnd) == 0 || win.Api.is_iconic(hwnd) != 0 { return false }
     if win.Api.window_long(hwnd, -20) & 0x20 != 0 { return false }
-    let cloak: u32 = 0
-    let _ = win.Api.window_cloak(hwnd, CLOAKED, mut cloak, 4)
-    cloak == 0
+    attribute(hwnd, CLOAKED) == 0
 }
 
 pub fn list(screen: geo.Rect) -> Vec<Window> needs { win.Api } {

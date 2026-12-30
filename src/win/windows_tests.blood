@@ -1,0 +1,13 @@
+namespace windows
+
+test "only a border that Windows draws is cut off a window" {
+    let whole = geo.Rect { x: 100, y: 100, w: 400, h: 300 }
+    let frame = geo.Rect { x: 109, y: 100, w: 382, h: 291 }
+    assert has_border(frame, whole, false, 0)
+    assert has_border(frame, whole, false, 1)
+    assert !has_border(frame, whole, true, 2)
+    assert !has_border(whole, whole, false, 0)
+    assert !has_border(whole, whole, false, 1)
+    assert has_border(whole, whole, false, 2)
+    assert has_border(whole, whole, true, 3)
+}
