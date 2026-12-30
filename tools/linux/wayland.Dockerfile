@@ -10,4 +10,5 @@ RUN apt-get update -qq -o Acquire::Languages=none && apt-get install -y -qq --no
 RUN useradd -m me && rm -df /run/systemd/seats && mkdir -p /run/dbus /tmp/.X11-unix && chmod 1777 /tmp/.X11-unix \
     && convert -size 1280x800 -seed 7 plasma:tomato-steelblue /usr/local/share/bloodsnap-wall.png
 COPY dist/*.deb /tmp/
-RUN apt-get install -y -qq --no-install-recommends /tmp/bloodsnap_*.deb >/dev/null
+# The layers above can come from a cache whose package list is out of date.
+RUN apt-get update -qq -o Acquire::Languages=none && apt-get install -y -qq --no-install-recommends /tmp/bloodsnap_*.deb >/dev/null

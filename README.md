@@ -105,7 +105,7 @@ Bloodsnap looks for a new version on GitHub a minute after it starts and once a 
 
 - **Update automatically:** Turn it off in Settings under General. Bloodsnap then still looks once a day, but downloads nothing until you click **Update to v…**.
 - **Signed releases:** Bloodsnap only installs files that the release key signed.
-- **Installed from the `.deb`, or in a folder you can't change:** Bloodsnap can't replace itself there, so **Update to v…** opens the download page.
+- **Installed from the `.deb`, or in a folder you can't change:** Bloodsnap can't replace itself there, so **Update to v…** opens the download page. That includes a Mac app that you open from Downloads, so move it to Applications first.
 - **Privacy:** This is the only time Bloodsnap goes online. It downloads files from GitHub and sends nothing about you or your PC. `bsnap` never goes online.
 
 ## Use
