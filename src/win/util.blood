@@ -11,10 +11,21 @@ pub const TRAY_MESSAGE: u32 = 0x8001
 pub const TRAY_EVENT: u32 = 0x8002
 pub const MENU_HOTKEY: u32 = 0x8003
 pub const UNPIN: u32 = 0x8004
+pub const PIN_MOVE: u32 = 0x8005
+pub const PIN_LEAVE: u32 = 0x8006
+pub const PIN_DOWN: u32 = 0x8007
 const HOTKEY: u32 = 0x312
 const HIT_TEST: u32 = 0x84
+const CLIENT: i64 = 1
 const TITLE_BAR: i64 = 2
+const NC_MOUSE_MOVE: u32 = 0xa0
 const TITLE_DOUBLE_CLICK: u32 = 0xa3
+const MOUSE_MOVE: u32 = 0x200
+const LEFT_DOWN: u32 = 0x201
+const NC_MOUSE_LEAVE: u32 = 0x2a2
+const MOUSE_LEAVE: u32 = 0x2a3
+const TME_LEAVE: u32 = 0x2
+const TME_NONCLIENT: u32 = 0x10
 
 @target(os = "windows")
 @c_fn("bloodsnap_window_proc")
@@ -34,12 +45,69 @@ pub fn window_proc(h: u64, id: u32, w: u64, l: i64) -> i64 {
     }
 }
 
-/// Windows moves a window that is all title bar by itself.
+pub fn pin_close_hit(dpi: u32) -> i32 {
+    let d = if dpi == 0 { 96 } else { dpi }
+    (32 * d / 96).to_i32()
+}
+
+pub fn in_pin_close(r: Bounds, x: i32, y: i32, dpi: u32) -> bool {
+    let hit = pin_close_hit(dpi)
+    x >= r.r - hit && y <= r.t + hit
+}
+
+pub fn pack_point(x: i32, y: i32) -> i64 {
+    (y.to_i16().to_u16().to_i64() << 16) | x.to_i16().to_u16().to_i64()
+}
+
+priv fn track_pin_leave(h: u64, flags: u32) needs { Api } {
+    let t = TrackMouse { flags, hwnd: h }
+    let _ = Api.track_mouse(mut t)
+}
+
+priv fn cursor_in_window(h: u64) -> bool needs { Api } {
+    let r = Bounds { l: 0, t: 0, r: 0, b: 0 }
+    let p = geo.Point { x: 0, y: 0 }
+    if Api.window_rect(h, mut r) == 0 || Api.cursor_pos(mut p) == 0 { return false }
+    p.x >= r.l && p.x < r.r && p.y >= r.t && p.y < r.b
+}
+
+/// Windows moves a window that is all title bar by itself, except the top-right close corner.
 @target(os = "windows")
 @c_fn("bloodsnap_pin_proc")
 pub fn pin_proc(h: u64, id: u32, w: u64, l: i64) -> i64 {
     provide { Api } {
-        if id == HIT_TEST { return TITLE_BAR }
+        if id == HIT_TEST {
+            let r = Bounds { l: 0, t: 0, r: 0, b: 0 }
+            if Api.window_rect(h, mut r) != 0 {
+                let x = l.to_i16().to_i32()
+                let y = (l >> 16).to_i16().to_i32()
+                if in_pin_close(r, x, y, Api.window_dpi(h)) { return CLIENT }
+            }
+            return TITLE_BAR
+        }
+        if id == MOUSE_MOVE {
+            track_pin_leave(h, TME_LEAVE)
+            let _ = Api.post(h, PIN_MOVE, 0, l)
+            return 0
+        }
+        if id == NC_MOUSE_MOVE {
+            track_pin_leave(h, TME_LEAVE | TME_NONCLIENT)
+            let r = Bounds { l: 0, t: 0, r: 0, b: 0 }
+            if Api.window_rect(h, mut r) != 0 {
+                let x = l.to_i16().to_i32() - r.l
+                let y = (l >> 16).to_i16().to_i32() - r.t
+                let _ = Api.post(h, PIN_MOVE, 0, pack_point(x, y))
+            }
+            return Api.default_proc(h, id, w, l)
+        }
+        if id == MOUSE_LEAVE || id == NC_MOUSE_LEAVE {
+            if !cursor_in_window(h) { let _ = Api.post(h, PIN_LEAVE, 0, 0) }
+            return 0
+        }
+        if id == LEFT_DOWN {
+            let _ = Api.post(h, PIN_DOWN, 0, l)
+            return 0
+        }
         if id == TITLE_DOUBLE_CLICK {
             let _ = Api.post(h, UNPIN, 0, 0)
             return 0

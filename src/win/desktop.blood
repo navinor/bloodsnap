@@ -12,6 +12,7 @@ const TRAY_RECORD: u64 = 3
 const TRAY_SETTINGS: u64 = 4
 const TRAY_ADMIN: u64 = 5
 const TRAY_UPDATE: u64 = 6
+const TRAY_RECENT: u64 = 7
 const TITLE: str = "Bloodsnap"
 const INSTANCE: str = "BloodsnapInstance"
 const MF_GRAYED: u32 = 0x1
@@ -115,6 +116,7 @@ priv fn tray_menu(hwnd: u64, idle: bool) needs { Api } {
     if offered != TITLE { let _ = Api.append_menu(menu, 0, TRAY_UPDATE, wide(offered)) }
     let _ = Api.append_menu(menu, 0, TRAY_OPEN, wide("Take a screenshot"))
     let _ = Api.append_menu(menu, 0, TRAY_RECORD, wide("Start recording"))
+    let _ = Api.append_menu(menu, 0, TRAY_RECENT, wide("Recent screenshots"))
     let _ = Api.append_menu(menu, 0, TRAY_SETTINGS, wide("Settings"))
     if idle && Api.is_admin() == 0 { let _ = Api.append_menu(menu, 0, TRAY_ADMIN, wide("Restart as administrator")) }
     let _ = Api.append_menu(menu, 0, TRAY_QUIT, wide("Quit"))
@@ -151,7 +153,7 @@ pub fn Tray.restart_as_admin(mut t: Tray, v: settings.Values) -> bool needs { Ap
     false
 }
 
-pub fn next_event(idle: bool) -> Option<os.Event> needs { Api } {
+pub fn next_event(idle: bool) -> Option<os.Event> needs { Api, Thunks } {
     let m = Msg { hwnd: 0, id: 0, wparam: 0, lparam: 0, time: 0, x: 0, y: 0 }
     while Api.peek(mut m, 0, 0, 0, 1) != 0 {
         if m.id == QUIT { return .Some(.Quit) }
@@ -164,23 +166,33 @@ pub fn next_event(idle: bool) -> Option<os.Event> needs { Api } {
     .None
 }
 
-priv fn event_of(m: Msg, idle: bool) -> Option<os.Event> needs { Api } {
+priv fn is_pin(hwnd: u64) -> bool needs { Api, Thunks } {
+    hwnd != 0 && Api.window_long(hwnd, -4).to_u64() == Thunks.pin_proc().raw()
+}
+
+priv fn event_of(m: Msg, idle: bool) -> Option<os.Event> needs { Api, Thunks } {
     let at = geo.Point { x: m.lparam.to_i16().to_i32(), y: (m.lparam >> 16).to_i16().to_i32() }
     match m.id {
-        0x200 => .Some(.Move { at })
+        0x200 => if is_pin(m.hwnd) { .None } else { .Some(.Move { at }) }
         0x201 => {
+            if is_pin(m.hwnd) { return .None }
             let _ = Api.capture_mouse(m.hwnd)
             .Some(.Down { at })
         }
         0x202 => {
+            if is_pin(m.hwnd) { return .None }
             let _ = Api.release_mouse()
             .Some(.Up { at })
         }
+        0x204 => if is_pin(m.hwnd) { .None } else { .Some(.RightDown { at }) }
         0x100 | 0x104 => .Some(.Key { code: m.wparam.to_u32(), mods: held_mods(), down: true })
         0x101 | 0x105 => .Some(.Key { code: m.wparam.to_u32(), mods: held_mods(), down: false })
         0x102 => .Some(.Typed { unit: m.wparam.to_u32() })
         HOTKEY => .Some(shortcut(m))
         UNPIN => .Some(.Unpin { window: m.hwnd })
+        PIN_MOVE => .Some(.PinMove { window: m.hwnd, at })
+        PIN_LEAVE => .Some(.PinLeave { window: m.hwnd })
+        PIN_DOWN => .Some(.PinDown { window: m.hwnd, at })
         MENU_HOTKEY => {
             if idle { Api.sleep(os.MENU_FADE) }
             .Some(shortcut(m))
@@ -194,6 +206,7 @@ priv fn event_of(m: Msg, idle: bool) -> Option<os.Event> needs { Api } {
         TRAY_COMMAND => match m.wparam & 0xffff {
             TRAY_OPEN => .Some(.Tray { command: .Capture })
             TRAY_RECORD => .Some(.Tray { command: .Record })
+            TRAY_RECENT => .Some(.Tray { command: .Recent })
             TRAY_SETTINGS => .Some(.Tray { command: .Settings })
             TRAY_ADMIN => .Some(.Tray { command: .RestartAsAdmin })
             TRAY_UPDATE => .Some(.Tray { command: .Update })

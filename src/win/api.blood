@@ -33,6 +33,10 @@ pub struct LastInput { size: u32 = 8, time: u32 = 0 }
 
 @derive(Copy)
 @repr(C)
+pub struct TrackMouse { size: u32 = 24, flags: u32, hwnd: u64, hover_time: u32 = 0 }
+
+@derive(Copy)
+@repr(C)
 pub struct SystemTime { year: u16, month: u16, weekday: u16, day: u16, hour: u16, minute: u16, second: u16, ms: u16 }
 
 @repr(C)
@@ -137,6 +141,7 @@ pub extern service Api {
     fn post_thread(tid: u32, id: u32, w: u64, l: i64) -> i32 = "PostThreadMessageW"
     fn capture_mouse(h: u64) -> u64 = "SetCapture"
     fn release_mouse() -> i32 = "ReleaseCapture"
+    fn track_mouse(mut t: TrackMouse) -> i32 = "TrackMouseEvent"
     fn load_cursor(instance: u64, id: u64) -> u64 = "LoadCursorW"
     fn set_cursor(c: u64) -> u64 = "SetCursor"
     fn cursor_pos(mut p: geo.Point) -> i32 = "GetCursorPos"

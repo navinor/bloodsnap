@@ -223,6 +223,11 @@ pub layer os.Clipboard.Windows: os.Clipboard needs { output.Saving } {
 
 pub layer os.Reading.Windows: os.Reading needs { reading.Reads } {
     fn text_in(image: output.Image) -> str fails { os.Failed } { reading.text_in(image)? }
+    fn words_in(image: output.Image) -> Vec<os.Word> fails { os.Failed } { reading.words_in(image)? }
+    fn start(image: output.Image) -> Option<os.Scan> fails { os.Failed } { reading.start(image)? }
+    fn poll(mut s: os.Scan) -> Option<Vec<os.Word>> fails { os.Failed } { reading.poll(mut s)? }
+    fn cancel(s: os.Scan) { reading.cancel(s) }
+    fn status() -> str { reading.status() }
 }
 
 pub layer os.Worker.Windows: os.Worker needs { Api } {
