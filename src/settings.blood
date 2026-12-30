@@ -147,7 +147,7 @@ pub fn codec_name(c: Codec) -> str {
 
 pub fn load(path: str) -> Values needs { std.sys.Fs } {
     let normalized = normalize(path)
-    let bytes = std.sys.Fs.read_regular_bounded(normalized, 4096) ?? return Values {}
+    let bytes = std.sys.Fs.read(normalized) ?? return Values {}
     parse(bytes.into_str_lossy())
 }
 

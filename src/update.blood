@@ -107,11 +107,19 @@ priv fn newest(folder: str) -> Option<Release> needs { Online } {
     release_in(bytes.into_str_lossy())
 }
 
+priv fn sha512_hex(data: Vec<u8>) -> str {
+    let st = std.crypto.Sha512.new()
+    st.update(data.view_of())
+    let digest: [u8; 64] = [0; 64]
+    st.finish_into_wipe(mut digest)
+    std.text.to_hex(digest.to_vec())
+}
+
 /// Downloads, checks and unpacks the release next to the program, so that a rename can put it in place.
 priv fn fetch(r: Release, folder: str) -> bool needs { Online } {
     let file = "$folder/${r.file}"
     if !load("$RELEASES/download/v${r.version}/${r.file}", file) { return false }
-    if std.text.to_hex(std.crypto.sha512(std.sys.Fs.read(file) ?? return false).to_vec()) != r.hash { return false }
+    if sha512_hex(std.sys.Fs.read(file) ?? return false) != r.hash { return false }
     let new = "$folder/new"
     if (try std.sys.Fs.make_dir_all(new)).is_err() { return false }
     os.Worker.run(if std.os.target() is .MacOs { [tool("ditto"), "-x", "-k", file, new] } else { [tool("tar"), "-xf", file, "-C", new] })
@@ -151,7 +159,7 @@ pub fn helper_main() -> Option<u8> needs { Online } {
     } else {
         let _ = output.remove_quiet(folder)
     }
-    .Some(if (try std.sys.write_text("$work/answer", "$word ${r.version}")).is_ok() { 0 } else { 1 })
+    .Some(if (try std.sys.Fs.write("$work/answer", std.bytes.of_str("$word ${r.version}"))).is_ok() { 0 } else { 1 })
 }
 
 pub fn start() -> Updates needs { std.sys.Process, std.sys.Clock } { Updates { place: own_place(), next: now() + FIRST_CHECK } }
@@ -217,7 +225,7 @@ priv fn hear(mut u: Updates, mut a: app.App, job: os.Child) needs { app.Running,
     u.job = .None
     let time = now()
     let work = (try work_folder()).ok() ?? ""
-    let text = std.sys.Fs.read_text("$work/answer") ?? ""
+    let text = if (try std.sys.Fs.read("$work/answer")) is .Ok(b) { b.into_str_lossy() } else { "" }
     clear(work)
     if (try std.text.split_once(text, " ")) is .Ok(pair) {
         if pair.before == "newest" {
