@@ -228,7 +228,7 @@ def ours(w, h):
 def preview():
     """The preview after a quick copy, a pinned screenshot, the list of recent ones, and text from a picture."""
     before = shot("00-desktop")
-    card = lambda: ours(256, 206)
+    card = lambda: ours(228, 178)
 
     def copy_quickly():
         keys("Print")
@@ -243,14 +243,14 @@ def preview():
     check("the next capture doesn't show it", viewable() and difference(before, shot("00-second")) >= 0 and card() is None)
     keys("Escape")
     check("the preview opens the editor", copy_quickly())
-    click(1064, 714)
+    click(1158, 655)
     check("on the whole screen", wait_until(viewable, 3) and card() is None)
     keys("Escape")
     copy_quickly()
     move(10, H - 10)
     check("it goes away by itself", wait_until(lambda: card() is None, 9))
     copy_quickly()
-    click(1201, 714)
+    click(1237, 709)
     pinned = lambda: ours(400, 300)
     check("a pin stays where the picture was", wait_until(lambda: pinned() == (60, 100), 3) and card() is None, pinned())
     drag(160, 150, 360, 250)
@@ -258,7 +258,7 @@ def preview():
     shot("21-pinned")
     keys("ctrl+Print")
     check("a capture starts above it", viewable())
-    click(747, 34)
+    click(729, 34)
     time.sleep(1)
     shot("22-recent")
     click(334, 176)
@@ -273,12 +273,17 @@ def preview():
     sh("xdotool", "click", "--repeat", 2, "--delay", 80, 1)
     check("a double-click closes the pin", wait_until(lambda: pinned() is None, 3))
     if shutil.which("tesseract"):
+        clear_clipboard()
         keys("ctrl+Print")
         drag(80, 150, 520, 230)
-        click(304, 261)
-        wait_until(lambda: "UTF8_STRING" in targets(), 8)
+        time.sleep(2.5)
+        keys("ctrl+a")
+        keys("ctrl+c")
+        wait_until(lambda: "UTF8_STRING" in targets(), 5)
         said = clipboard("UTF8_STRING").decode(errors="replace")
-        check("the text in a picture is copied", "Known wallpaper" in said and not viewable(), said)
+        check("the text in a picture is copied", "Known wallpaper" in said and viewable(), said)
+        keys("Escape")
+        keys("Escape")
 
 
 def editor():
@@ -304,6 +309,7 @@ def editor():
     for name, (x, y, x2, y2) in areas.items():
         click(left, tools.get(name, tools["shapes"]))
         if name == "arrow":
+            click(left, tools["shapes"])
             keys("shift+Tab")
             keys("Return")
         drag(x, y, x2, y2)
@@ -375,7 +381,7 @@ def editor():
 
 def preferences():
     keys("ctrl+Print")
-    click(700, 34)
+    click(769, 34)
     shot("10-settings")
     file = APP_DIR / "settings.ini"
     click(*RECORDING_TAB)
@@ -397,7 +403,7 @@ def preferences():
     check("the new shortcut works", viewable())
     keys("Escape")
     keys("ctrl+Print")
-    click(700, 34)
+    click(769, 34)
     click(*quick_key)
     keys("Print")
     check("Print Screen can be chosen again", "quick_key=PrtSc" in file.read_text())
@@ -501,7 +507,7 @@ def recording():
 
 def begin(area=None):
     keys("ctrl+Print")
-    click(605, 34)
+    click(612, 34)
     if area:
         drag(*area)
     return wait_until(small_window, 3)
@@ -535,7 +541,7 @@ def tray():
     other.kill()
     other = rude("keyboard")
     pick(1)
-    click(838, 34)
+    click(809, 34)
     check("the close button works while another app holds the keyboard", not viewable())
     pick(1)
     other.kill()
@@ -581,8 +587,8 @@ def record():
 def full_screen():
     before = shot("00-desktop")
     keys("ctrl+Print")
-    click(605, 34)
-    click(798, 34)
+    click(612, 34)
+    click(689, 34)
     bar = wait_until(small_window, 3) and small_window()
     check("a full-screen recording starts", bool(bar))
     move(640, 700)
@@ -615,7 +621,7 @@ def window():
     before = shot("00-desktop")
     x, y, w, h = window_frame()
     keys("ctrl+Print")
-    click(605, 34)
+    click(612, 34)
     click(850, 520)
     check("a window recording starts", wait_until(small_window, 3))
     wait_until(recording, 15)
@@ -663,11 +669,7 @@ def trim():
     click(243, y)
     drag(267, y, 344, y)
     drag(581, y, 504, y)
-    # In the shapes bar, Shift+Tab lands on Arrow, the last shape; four Shift+Tabs reaches Box.
     click(309, 180 + 33 * 4)
-    for _ in range(4):
-        keys("shift+Tab")
-    keys("Return")
     drag(400, 230, 500, 300)
     click(309, 180 + 33 * 7)
     drag(360, 200, 759, 499)
@@ -727,7 +729,7 @@ def permission():
         check(f"bsnap {args[0]} is refused until the user allows it", code == 1 and said == "" and errors.startswith("bsnap: Captures from the command line are off. To allow them, right-click"), errors)
     check("and nothing was written", not list(RUN.glob("refused*")))
     keys("ctrl+Print")
-    click(700, 34)
+    click(769, 34)
     click(*switch)
     shot("27-agents-allowed")
     keys("Escape")
@@ -735,7 +737,7 @@ def permission():
     check("a click on the switch allows it at once", bsnap("windows")[0] == 0, file.read_text())
     file.write_text("agent_capture=off\n")
     keys("ctrl+Print")
-    click(700, 34)
+    click(769, 34)
     click(*RECORDING_TAB)
     click(592, 182)
     check("the app doesn't undo a no that someone wrote into the file", "fps=30" in file.read_text() and "agent_capture=off" in file.read_text(), file.read_text())

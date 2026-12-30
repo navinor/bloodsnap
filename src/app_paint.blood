@@ -64,12 +64,18 @@ pub fn scene(a: App, fade: f32) needs { Running } fails { os.Failed } {
             if a.mode == .Pick { paint_pick(a)? } else if a.mode == .Edit { paint_edit(a, keep_shot)? }
         }
     }
-    let look = ui.Look {
-        active: active(a), off: off(a), hover: a.hover, focus: a.focus, ink: a.ink, time: a.time.clone(), scale: a.scale,
-        thickness: a.thickness, idle: idle(a),
+    if a.mode == .Edit { read_paint(a)? }
+    if a.mode == .Card {
+        paint_card(a)?
+    } else {
+        let look = ui.Look {
+            active: active(a), off: off(a), hover: a.hover, focus: a.focus, ink: a.ink, time: a.time.clone(), scale: a.scale,
+            thickness: a.thickness, idle: idle(a),
+            shape_tool: a.shape_tool, erases_pixels: a.erases_pixels, blacks_out: a.blacks_out,
+        }
+        for p in a.panels { ui.draw(a.g, p, look)? }
+        paint_tip(a)?
     }
-    for p in a.panels { ui.draw(a.g, p, look)? }
-    if a.mode == .Card { paint_card(a) } else { paint_tip(a)? }
     if a.mode == .Recent { paint_recent(a)? }
     if a.mode == .Settings { if a.page is .Some(p) { paint_microphones(a, p)? } else { paint_settings(a)? } }
     if a.mode == .Trim { paint_strip(a) }

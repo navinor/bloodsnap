@@ -404,7 +404,7 @@ def full():
     again("--record")
     wait_until(overlay)
     time.sleep(0.5)
-    click(798, 34)
+    click(689, 34)
     way = rb"Press (Ctrl|Control)\+Print" if has_key else rb"Press your shortcut for a full capture or a quick copy, or run /usr/bin/bloodsnap --copy"
     check("a message says how to stop it", wait_until(message) and said(rb"To stop it:\n\n" + way), said(rb"To stop it:[^\0]*"))
     time.sleep(0.5)
@@ -441,7 +441,7 @@ def hint():
     again("--record")
     wait_until(overlay)
     time.sleep(0.5)
-    click(798, 34)
+    click(689, 34)
     wait_until(message)
     keys("Return")
     wait_until(asks_for_screen)
@@ -766,7 +766,7 @@ def preview():
     settings.parent.mkdir(parents=True, exist_ok=True)
     settings.write_text("show_card=on\n")
     start_quietly()
-    card = lambda: unnamed(256, 206)
+    card = lambda: unnamed(228, 178)
 
     def copy_quickly():
         again("--copy")
