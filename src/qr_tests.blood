@@ -1,5 +1,7 @@
 namespace qr
 
+priv fn read(image: output.Image) -> Vec<str> { [f.text.clone() for f in read_boxes(image)] }
+
 const LINK: [str; 25] = [
     "#######.#.###.#...#######",
     "#.....#.#..#....#.#.....#",

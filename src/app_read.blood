@@ -57,7 +57,11 @@ pub fn read_tick(mut a: App) -> u32 needs { Running } {
                 shifted.push(qr.Found { text: f.text.clone(), rect: f.rect.offset(ox, oy), corners })
             }
             a.read.codes = shifted
-            if !a.read.codes.is_empty() { a.dirty = true }
+            if !a.read.codes.is_empty() {
+                read_hover(mut a)
+                os.Desktop.set_cursor(cursor(a))
+                a.dirty = true
+            }
             if (try os.Reading.start(image)) is .Ok(.Some(s)) { a.read.scan = .Some(s) }
         }
     }
@@ -68,7 +72,11 @@ pub fn read_tick(mut a: App) -> u32 needs { Running } {
                 let ox = a.read.origin.x
                 let oy = a.read.origin.y
                 a.read.words = [os.Word { text: w.text.clone(), rect: w.rect.offset(ox, oy), line: w.line } for w in words]
-                if !a.read.words.is_empty() { a.dirty = true }
+                if !a.read.words.is_empty() {
+                    read_hover(mut a)
+                    os.Desktop.set_cursor(cursor(a))
+                    a.dirty = true
+                }
             }
             .Ok(.None) => {
                 a.read.scan = .Some(scan)

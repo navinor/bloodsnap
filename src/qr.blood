@@ -20,7 +20,7 @@ const FORMAT_MASK: u32 = 0x5412
 /// A decoded QR code and its location in the picture.
 pub struct Found { text: str, rect: geo.Rect, corners: [draw.PointF; 4] }
 
-/// What the QR codes in a picture say, with their bounding boxes.
+/// What the QR codes in a picture say, with their bounding boxes. Only the kanji mode and micro codes are missing.
 pub fn read_boxes(image: output.Image) -> Vec<Found> {
     if image.w <= 0 || image.h <= 0 || image.pixels.len() < (image.w * image.h).to_u64() * 4 { return [] }
     let gray = Vec.with_capacity<u8>((image.w * image.h).to_u64())
@@ -35,9 +35,6 @@ pub fn read_boxes(image: output.Image) -> Vec<Found> {
     }
     []
 }
-
-/// What the QR codes in a picture say. Only the kanji mode and micro codes are missing.
-pub fn read(image: output.Image) -> Vec<str> { [f.text.clone() for f in read_boxes(image)] }
 
 /// Splits at the level that keeps both halves most even in themselves (Otsu's method).
 priv fn all_dark(gray: Vec<u8>) -> Vec<u8> {
