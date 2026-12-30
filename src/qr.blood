@@ -17,6 +17,12 @@ struct Grid { a: draw.PointF, right: draw.PointF, down: draw.PointF, g: f32 = 0.
 const CORNERS_MAX: u64 = 30
 const FORMAT_MASK: u32 = 0x5412
 
+/// A decoded QR code and its location in the picture.
+pub struct Found { text: str, rect: geo.Rect, corners: [draw.PointF; 4] }
+
+/// What the QR codes in a picture say, with their bounding boxes.
+pub fn read_boxes(image: output.Image) -> Vec<Found> { [] }
+
 /// What the QR codes in a picture say. Only the kanji mode and micro codes are missing.
 pub fn read(image: output.Image) -> Vec<str> {
     let gray = Vec.with_capacity<u8>((image.w * image.h).to_u64())

@@ -61,20 +61,36 @@ pub enum Folder { AppData, Pictures, Videos }
 pub enum Cursor { Arrow, Hand, Cross, Text, Move, NwSe, NeSw, WestEast, NorthSouth }
 
 @derive(Copy, Eq)
-pub enum Command { Capture, Record, Settings, RestartAsAdmin, Update }
+pub enum Command { Capture, Record, Settings, Recent, RestartAsAdmin, Update }
 
 @derive(Copy)
 pub enum Event {
     Move { at: geo.Point }
     Down { at: geo.Point }
     Up { at: geo.Point }
+    RightDown { at: geo.Point }
     Key { code: u32, mods: u32, down: bool }
     Typed { unit: u32 }
     Shortcut { quick: bool, keys: settings.Shortcut }
     Tray { command: Command }
     /// The person double-clicked a pinned surface.
     Unpin { window: u64 }
+    PinMove { window: u64, at: geo.Point }
+    PinLeave { window: u64 }
+    PinDown { window: u64, at: geo.Point }
     Quit
+}
+
+pub struct Word { text: str, rect: geo.Rect, line: u32 }
+
+pub struct Scan {
+    handles: [u64; 4] = [0; 4]
+    pid: i32 = 0
+    fd: i32 = -1
+    aux_fd: i32 = -1
+    buf: Vec<u8> = []
+    w: i32 = 0
+    h: i32 = 0
 }
 
 pub const FOREVER: u32 = 0xffff_ffff
@@ -274,6 +290,29 @@ pub service Clipboard {
 pub service Reading {
     /// The text in a picture, line by line, read on this computer. Empty if there is none.
     fn text_in(image: output.Image) -> str fails { Failed }
+    /// Word bounding boxes in `image` (coordinates relative to `image` top-left).
+    fn words_in(image: output.Image) -> Vec<Word> fails { Failed } { [] }
+    /// Starts reading words without waiting. Returns None if unavailable or synchronous only.
+    fn start(image: output.Image) -> Option<Scan> fails { Failed } { .None }
+    /// Returns Some(words) once `s` finishes, or None while still running.
+    fn poll(mut s: Scan) -> Option<Vec<Word>> fails { Failed } { .Some([]) }
+    /// Releases a scan early if the editor closes.
+    fn cancel(s: Scan) { }
+    /// Empty if text recognition is ready, or a short status note for Settings.
+    fn status() -> str { "" }
+}
+
+pub fn join_words(words: Vec<Word>) -> str {
+    let out = ""
+    let line: u32 = 0
+    let first = true
+    for w in words {
+        if !first { out.push(if w.line != line { "\n" } else { " " }) }
+        out.push(w.text)
+        line = w.line
+        first = false
+    }
+    out
 }
 
 pub service Worker {

@@ -116,6 +116,7 @@ pub struct App {
     is_kept: bool = false
     is_reopened: bool = false
     thumbs: Vec<Thumb> = []
+    read: ReadState = ReadState {}
 }
 
 pub bundle Running = { os.Backend, std.sys.Fs }

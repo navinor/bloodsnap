@@ -1,0 +1,48 @@
+namespace app
+
+pub struct ReadState {
+    started: bool = false
+    origin: geo.Point = geo.Point { x: 0, y: 0 }
+    scan: Option<os.Scan> = .None
+    words: Vec<os.Word> = []
+    codes: Vec<qr.Found> = []
+    anchor: Option<u64> = .None
+    caret: Option<u64> = .None
+    dragging: bool = false
+    hover_qr: Option<u64> = .None
+    hover_word: Option<u64> = .None
+    toast: str = ""
+    toast_at: geo.Point = geo.Point { x: 0, y: 0 }
+    toast_until: i64 = 0
+}
+
+pub fn read_reset(mut a: App) needs { Running } {
+    if a.read.scan.take() is .Some(s) { os.Reading.cancel(s) }
+    a.read = ReadState {}
+}
+
+pub fn read_tick(mut a: App) -> u32 needs { Running } { os.FOREVER }
+
+pub fn read_has_selection(a: App) -> bool { a.read.anchor.is_some() && a.read.caret.is_some() }
+
+pub fn read_clear_selection(mut a: App) {
+    a.read.anchor = .None
+    a.read.caret = .None
+    a.read.dragging = false
+}
+
+pub fn read_select_all(mut a: App) -> bool { false }
+
+pub fn read_copy_selection(mut a: App) -> bool needs { Running } { false }
+
+pub fn read_cursor(a: App) -> Option<os.Cursor> { .None }
+
+pub fn read_hover(mut a: App) {}
+
+pub fn read_down(mut a: App) -> bool needs { Running } { false }
+
+pub fn read_drag(mut a: App) -> bool { false }
+
+pub fn read_up(mut a: App) -> bool { false }
+
+pub fn read_paint(a: App) needs { Running } fails { os.Failed } {}
