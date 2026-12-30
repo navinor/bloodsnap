@@ -166,7 +166,8 @@ pub layer os.Desktop.Windows: os.Desktop needs { com.Windows, Thunks } {
     fn start(session: bool) -> Option<u64> fails { os.Failed } { start(session)? }
     fn next_event(idle: bool) -> Option<os.Event> { next_event(idle) }
     fn wait(ms: u32) { wait(ms) }
-    fn rest(g: os.Device, child: Option<os.Child>) { if child is .Some(c) { wait_child(g.win, c.win) } else { rest(g.win) } }
+    fn rest(g: os.Device, child: Option<os.Child>, ms: u32) { rest(g.win, if child is .Some(c) { [c.win.process] } else { [] }, ms) }
+    fn away() -> i64 { away() }
     fn settle() {
         let _ = Api.compose()
         let _ = Api.compose()
@@ -187,6 +188,7 @@ pub layer os.Desktop.Windows: os.Desktop needs { com.Windows, Thunks } {
     }
     fn open_tray(instance: u64) -> os.Tray fails { os.Failed } { os.Tray { win: open_tray(instance)? } }
     fn close_tray(t: os.Tray) { t.win.close() }
+    fn offer(t: os.Tray, name: str) { t.win.offer(name) }
     fn use_shortcuts(t: os.Tray, v: settings.Values) -> Option<settings.Shortcut> { t.win.use_shortcuts(v) }
     fn restart_as_admin(mut t: os.Tray, v: settings.Values) -> bool fails { os.Failed } { t.win.restart_as_admin(v)? }
     fn alert(owner: Option<os.Surface>, text: str) { let _ = Api.message_box(hwnd_of(owner), wide(text), wide("Bloodsnap"), 0x10030) }
@@ -213,6 +215,8 @@ pub layer os.Clipboard.Windows: os.Clipboard needs { output.Saving } {
 
 pub layer os.Worker.Windows: os.Worker needs { Api } {
     fn spawn(spec_path: str, stop: str) -> os.Child fails { os.Failed } { os.Child { win: spawn(spec_path, stop)? } }
+    fn launch(args: Vec<str>) -> os.Child fails { os.Failed } { os.Child { win: launch(args)? } }
+    fn run(args: Vec<str>) -> bool { run(args) }
     fn is_done(c: os.Child) -> bool { c.win.wait_exit(0) }
     fn stop(c: os.Child) { c.win.stop() }
     fn quit(c: os.Child) { c.win.quit() }

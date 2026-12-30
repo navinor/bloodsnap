@@ -29,6 +29,10 @@ pub struct MonitorInfo { size: u32, monitor: Bounds, work: Bounds, flags: u32, n
 
 @derive(Copy)
 @repr(C)
+pub struct LastInput { size: u32 = 8, time: u32 = 0 }
+
+@derive(Copy)
+@repr(C)
 pub struct SystemTime { year: u16, month: u16, weekday: u16, day: u16, hour: u16, minute: u16, second: u16, ms: u16 }
 
 @repr(C)
@@ -97,6 +101,7 @@ pub extern service Api {
     fn unlock_srw(lock: u64) = "ReleaseSRWLockExclusive"
     fn create_process(@ptr app: [u16], @ptr mut cmd: [u16], proc_attrs: u64, thread_attrs: u64, inherit: i32, flags: u32, env: u64, dir: u64, mut si: StartupInfo, mut pi: ProcessInfo) -> i32 = "CreateProcessW"
     fn terminate_process(h: u64, code: u32) -> i32 = "TerminateProcess"
+    fn exit_code(h: u64, mut code: u32) -> i32 = "GetExitCodeProcess"
     fn last_error() -> u32 = "GetLastError"
     fn register_class(c: WndClass) -> u16 = "RegisterClassExW"
     fn load_icon(instance: u64, id: u64) -> u64 = "LoadIconW"
@@ -143,6 +148,9 @@ pub extern service Api {
     fn window_dpi(h: u64) -> u32 = "GetDpiForWindow"
     fn top_window(h: u64) -> u64 = "GetTopWindow"
     fn next_window(h: u64, how: u32) -> u64 = "GetWindow"
+    fn set_window_text(h: u64, @ptr text: [u16]) -> i32 = "SetWindowTextW"
+    fn last_input(mut i: LastInput) -> i32 = "GetLastInputInfo"
+    fn ticks() -> u32 = "GetTickCount"
     fn window_text(h: u64, @ptr mut out: [u16], n: i32) -> i32 = "GetWindowTextW"
     fn is_window(h: u64) -> i32 = "IsWindow"
     fn is_visible(h: u64) -> i32 = "IsWindowVisible"

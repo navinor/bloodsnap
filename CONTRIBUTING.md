@@ -9,6 +9,7 @@ Bug reports, ideas and pull requests are welcome. For a bug or an idea, [open an
 - [Publish a release](#publish-a-release)
 - [Port to another system](#port-to-another-system)
 - [Sign the macOS app](#sign-the-macos-app)
+- [Sign the updates](#sign-the-updates)
 
 ## Set up
 
@@ -62,7 +63,7 @@ Pull requests skip workflows for platforms they cannot affect, run a single macO
 
 ## Publish a release
 
-Set the version in `src/version.blood` and push the matching tag, such as `v1.2.0`. CI refuses a tag that doesn't match. Otherwise it builds and tests the Windows and Linux files, builds and signs the Mac app, and publishes everything with `SHA256SUMS.txt`. The long Mac tests in `macos.yml` don't run on a tag, so check that they passed on `master` first.
+Set the version in `src/version.blood` and push the matching tag, such as `v1.2.0`. CI refuses a tag that doesn't match. Otherwise it builds and tests the Windows and Linux files, builds and signs the Mac app, and publishes everything with a signed `SHA512SUMS.txt`. Installed copies [update themselves](#sign-the-updates) within about a day, so test the files first. The long Mac tests in `macos.yml` don't run on a tag, so check that they passed on `master` first.
 
 ## Port to another system
 
@@ -266,11 +267,13 @@ If `open` fails, the recording goes on without that sound.
 | `start(session) -> Option<u64>` | Called once, before anything else. `session` is true in the recorder process. Otherwise return `.None` if Bloodsnap already runs, and it quits. The number goes to `open_tray`. |
 | `next_event(idle) -> Option<Event>` | The next waiting event, or `.None`. Never waits. See below. `idle` is true while nothing is open or recording. Windows uses it to offer the admin restart, and to let its menu fade before a shortcut takes a screenshot. |
 | `wait(ms)` | Sleeps until there is an event or the time is up. `os.FOREVER` has no limit. |
-| `rest(g, child)` | The app is idle. Sleeps until there is an event or `child` ends. A good place to give back memory. |
+| `rest(g, child, ms)` | The app is idle. Sleeps until there is an event, `child` ends or the time is up. `os.FOREVER` has no limit. A good place to give back memory. |
+| `away() -> i64` | How many milliseconds ago someone last used the keyboard or mouse. An update waits for this. |
 | `settle()` | Waits until closed overlays are gone from the screen, so a capture can't contain them. |
 | `set_cursor(c)` | The pointer shape over the overlay. |
 | `open_tray(instance) -> Tray` | The icon, its tooltip, and its menu: Take a screenshot, Start recording, Settings, Quit. The menu sends `Event.Tray`, and Quit sends `Event.Quit`. |
-| `close_tray(t)` | |
+| `close_tray(t)` | Also gives up the shortcuts and whatever keeps a second Bloodsnap from starting, because after an update the new version starts next. |
+| `offer(t, name)` | Puts an entry called `name` in the menu that sends `Command.Update`. A second call gives it a new name. |
 | `use_shortcuts(t, v) -> Option<settings.Shortcut>` | Replaces both global shortcuts with `v.quick_key` and `v.full_key`. Returns one that couldn't be registered, and `v.quick_key` if both couldn't. |
 | `shortcut_help() -> str` | For a desktop that keeps the global shortcuts itself: how the person changes them there. The settings then show this instead of asking for a key. The default body returns an empty text, which means Bloodsnap sets its own shortcuts. |
 | `restart_as_admin(mut t, v) -> bool` | Windows only. The default body returns false. True means the app must quit. |
@@ -309,6 +312,8 @@ Recording runs in a second process, so a crash can't take the app down.
 | Operation | Contract |
 |---|---|
 | `spawn(spec_path, stop) -> Child` | Starts this program with the arguments `--record-session` and `spec_path`. `stop` is a unique name for the stop signal. |
+| `launch(args) -> Child` | Starts another program without a window. It goes on after `close`, and after Bloodsnap quits. |
+| `run(args) -> bool` | Runs another program without a window and waits. True if it exited with 0. |
 | `is_done(c) -> bool` | |
 | `stop(c)` | Asks the recorder to finish. Sets the signal once. |
 | `quit(c)` | Sends the recorder `Event.Quit`. |
@@ -325,7 +330,7 @@ Only the maintainer needs this. The certificate and its password are secrets of 
 
 macOS remembers the Screen Recording permission for the signature of an app. Without a certificate, every build has a signature of its own, so people have to give the permission again after each update. If every release is signed with the same certificate, the permission stays. The certificate can be one you make yourself. It costs nothing.
 
-It doesn't replace Apple's paid signature. macOS still blocks a downloaded copy until someone chooses **Open Anyway**, also after an update.
+It doesn't replace Apple's paid signature. macOS still blocks a copy from the browser until someone chooses **Open Anyway**.
 
 ### Make the certificate once
 
@@ -363,3 +368,18 @@ codesign -d -r- dist/Bloodsnap.app
 ```
 
 It should name `certificate leaf` or `certificate root` with the same number for every build. If it shows `cdhash`, the build is signed ad hoc.
+
+## Sign the updates
+
+Only the maintainer needs this. Installed copies refuse every update that this key didn't sign, so the key never belongs in a commit, an issue or a log. It is the secret `UPDATE_KEY` of this repository, and its public half is `KEY` in [`src/update.blood`](src/update.blood). `tools/sign.sh` signs `SHA512SUMS.txt` with it, and fails if the two don't match.
+
+```sh
+openssl genpkey -algorithm ed25519 -out update-key.pem
+gh secret set UPDATE_KEY < update-key.pem
+openssl pkey -in update-key.pem -pubout -outform DER | tail -c 32 | od -An -tx1 | tr -d ' \n'
+```
+
+The last command prints the public half.
+
+- Keep `update-key.pem` in a password manager. If you lose it, nobody gets updates anymore until they install a version with a new key by hand.
+- Whoever has it, and can publish a release here, can put any program on every PC with Bloodsnap. If it leaks, publish a version with a new key that the old key signed.

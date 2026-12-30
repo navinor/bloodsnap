@@ -17,7 +17,7 @@ priv fn collect_if_done(mut a: app.App, mut child: Option<worker.Child>) needs {
     }
 }
 
-priv fn handle(mut a: app.App, mut child: Option<worker.Child>, e: os.Event) -> bool needs { app.Running } fails { os.Failed } {
+priv fn handle(mut a: app.App, mut child: Option<worker.Child>, mut u: update.Updates, e: os.Event) -> bool needs { app.Running, update.Online } fails { os.Failed } {
     match e {
         .Quit => return false
         .Shortcut { quick, keys } => {
@@ -34,6 +34,10 @@ priv fn handle(mut a: app.App, mut child: Option<worker.Child>, e: os.Event) -> 
         .Tray(command) => {
             collect_if_done(mut a, mut child)
             if child.is_some() { return true }
+            if command == .Update {
+                u.click()
+                return true
+            }
             if command == .RestartAsAdmin { return !os.Desktop.restart_as_admin(mut a.tray, a.settings)? }
             if a.mode == .Idle {
                 os.Clock.sleep(os.MENU_FADE)
@@ -47,15 +51,20 @@ priv fn handle(mut a: app.App, mut child: Option<worker.Child>, e: os.Event) -> 
     true
 }
 
-priv fn turn(mut a: app.App, mut child: Option<worker.Child>) -> bool needs { app.Running } fails { os.Failed, std.sys.IoError } {
+/// What the main loop does next.
+@derive(Copy, Eq)
+priv enum Next { Go, Quit, Restart }
+
+priv fn turn(mut a: app.App, mut child: Option<worker.Child>, mut u: update.Updates) -> Next needs { app.Running, update.Online } fails { os.Failed, std.sys.IoError } {
     collect_if_done(mut a, mut child)
     while os.Desktop.next_event(a.mode == .Idle && child.is_none()) is .Some(e) {
-        if !handle(mut a, mut child, e)? { return false }
+        if !handle(mut a, mut child, mut u, e)? { return .Quit }
     }
     if a.record_request.take() is .Some(req) {
         child = .Some(worker.spawn(req, a.ink, a.settings_path)?)
     }
     collect_if_done(mut a, mut child)
+    if a.mode == .Idle && child.is_none() && u.step(mut a) { return .Restart }
     let wait = app.tick(mut a)?
     if a.copy_soon {
         a.copy_soon = false
@@ -70,14 +79,14 @@ priv fn turn(mut a: app.App, mut child: Option<worker.Child>) -> bool needs { ap
     } else if a.page.is_some() {
         os.Desktop.wait(wait)
     } else if a.mode == .Idle {
-        os.Desktop.rest(a.g, if child is .Some(c) { .Some(c.process) } else { .None })
+        if child is .Some(c) { os.Desktop.rest(a.g, .Some(c.process), os.FOREVER) } else { os.Desktop.rest(a.g, .None, u.wait()) }
     } else {
         os.Desktop.wait(os.FOREVER)
     }
-    true
+    .Go
 }
 
-priv fn run() needs { app.Running, std.sys.Env } fails { os.Failed } {
+priv fn run() needs { app.Running, update.Online } fails { os.Failed } {
     if worker.session_arg() is .Some(spec_path) {
         let _ = os.Desktop.start(true)?
         worker.run_session(spec_path)?
@@ -91,9 +100,10 @@ priv fn run() needs { app.Running, std.sys.Env } fails { os.Failed } {
     let a = app.App { g, settings: settings.load(settings_path), settings_path, clipboard_file, tray: os.Desktop.open_tray(instance)? }
     let child: Option<worker.Child> = .None
     app.start_shortcuts(mut a, std.sys.Env.var("XDG_CURRENT_DESKTOP") ?? "")
-    let running = true
-    while running {
-        try { running = turn(mut a, mut child)? } catch {
+    let u = update.start()
+    let next: Next = .Go
+    while next == .Go {
+        try { next = turn(mut a, mut child, mut u)? } catch {
             os.Failed { what, code } => {
                 app.close(mut a)
                 app.complain(a, os.reason(what, code))
@@ -115,9 +125,11 @@ priv fn run() needs { app.Running, std.sys.Env } fails { os.Failed } {
     app.close(mut a)
     let _ = output.cleanup_other_temp(a.clipboard_file)
     os.Desktop.close_tray(a.tray)
+    u.close(next == .Restart)
 }
 
-priv fn launch() -> u8 needs { app.Running, std.sys.Env } {
+priv fn launch() -> u8 needs { app.Running, update.Online } {
+    if update.helper_main() is .Some(code) { return code }
     try { run()?; 0 } catch {
         os.Failed { what, code } => {
             os.Desktop.alert(.None, os.reason(what, code))

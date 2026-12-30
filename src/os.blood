@@ -58,7 +58,7 @@ pub enum Folder { AppData, Pictures, Videos }
 pub enum Cursor { Arrow, Hand, Cross, Text, Move, NwSe, NeSw, WestEast, NorthSouth }
 
 @derive(Copy, Eq)
-pub enum Command { Capture, Record, Settings, RestartAsAdmin }
+pub enum Command { Capture, Record, Settings, RestartAsAdmin, Update }
 
 @derive(Copy)
 pub enum Event {
@@ -225,11 +225,16 @@ pub service Desktop {
     fn start(session: bool) -> Option<u64> fails { Failed }
     fn next_event(idle: bool) -> Option<Event>
     fn wait(ms: u32)
-    fn rest(g: Device, child: Option<Child>)
+    fn rest(g: Device, child: Option<Child>, ms: u32)
+    /// How many milliseconds ago someone last used the keyboard or mouse.
+    fn away() -> i64
     fn settle()
     fn set_cursor(c: Cursor)
     fn open_tray(instance: u64) -> Tray fails { Failed }
+    /// Also lets another Bloodsnap start.
     fn close_tray(t: Tray)
+    /// Puts `Command.Update` in the menu, or gives it a new name.
+    fn offer(t: Tray, name: str)
     /// Returns a shortcut that another app holds, and `v.quick_key` if both are taken: `set_shortcut` relies on that.
     fn use_shortcuts(t: Tray, v: settings.Values) -> Option<settings.Shortcut>
     /// How to set the shortcuts, on systems where only the desktop can do it.
@@ -255,6 +260,10 @@ pub service Clipboard {
 
 pub service Worker {
     fn spawn(spec_path: str, stop: str) -> Child fails { Failed }
+    /// Starts another program without a window. It goes on if we quit, and `close` forgets it.
+    fn launch(args: Vec<str>) -> Child fails { Failed }
+    /// Runs another program and waits for it. True if it ended well.
+    fn run(args: Vec<str>) -> bool
     fn is_done(c: Child) -> bool
     fn stop(c: Child)
     fn quit(c: Child)

@@ -56,6 +56,7 @@ pub fn wait_over(r: Recorder, ms: u32) -> bool needs { Processes } {
 pub fn forget_recorder(r: Recorder) needs { Processes, std.sys.Fs } {
     shut(r.process.from)
     shut(r.line)
+    if r.path == 0 { return }
     let _ = try std.sys.Fs.remove(text_at(r.path))
     C.free(r.path)
 }

@@ -14,6 +14,7 @@ MinVersion=10.0.22000
 LicenseFile=..\LICENSE
 SetupIconFile=..\assets\bloodsnap.ico
 UninstallDisplayIcon={app}\bloodsnap.exe
+UninstallDisplayName=Bloodsnap
 WizardStyle=modern
 ChangesEnvironment=yes
 OutputDir=..\dist
@@ -26,6 +27,9 @@ Name: path; Description: "Add the bsnap command to PATH, for people and agents"
 [Files]
 Source: "..\bloodsnap.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\bsnap.exe"; DestDir: "{app}"; Flags: ignoreversion
+
+[UninstallDelete]
+Type: filesandordirs; Name: "{app}\.bloodsnap-update"
 
 [Icons]
 Name: "{autoprograms}\Bloodsnap"; Filename: "{app}\bloodsnap.exe"

@@ -1,7 +1,7 @@
 namespace macos
 
 @derive(Copy)
-pub struct Child { pid: i32 = 0, signal: i32 = 0 }
+pub struct Child { pid: i32 = 0, signal: i32 = -1 }
 
 pub extern service Processes {
     fn own_path(@ptr mut out: [u8], mut size: u32) -> i32 = "_NSGetExecutablePath"
@@ -48,12 +48,14 @@ priv fn c_text(s: str) -> u64 needs { Runtime } {
     at
 }
 
-priv fn start_copy(exe: str, spec_path: str) -> i32 needs { Working } fails { os.Failed } {
-    let words: [u64; 4] = [c_text(exe), c_text(worker.SESSION_FLAG), c_text(spec_path), 0]
+priv fn start(args: Vec<str>) -> i32 needs { Working } fails { os.Failed } {
+    let words: Vec<u64> = []
+    for a in args { words.push(c_text(a)) }
+    words.push(0)
     let pid: i32 = 0
     let code = Processes.start(mut pid, words[0], 0, 0, words, std.ffi.Ptr.from_raw<u64>(Processes.environment()).read())
     for w in words { Runtime.free(w) }
-    if code != 0 { fail os.Failed { what: "recording worker", code } }
+    if code != 0 { fail os.Failed { what: args[0].clone(), code } }
     pid
 }
 
@@ -73,7 +75,15 @@ pub layer os.Worker.MacOs: os.Worker needs { Working } {
     fn spawn(spec_path: str, stop: str) -> os.Child fails { os.Failed } {
         let signal = open_signal(stop)?
         errdefer { let _ = Processes.close_signal(signal) }
-        os.Child { macos: Child { pid: start_copy(own_path()?, spec_path)?, signal } }
+        os.Child { macos: Child { pid: start([own_path()?, worker.SESSION_FLAG, spec_path.clone()])?, signal } }
+    }
+
+    fn launch(args: Vec<str>) -> os.Child fails { os.Failed } { os.Child { macos: Child { pid: start(args)? } } }
+
+    fn run(args: Vec<str>) -> bool {
+        let pid = (try start(args)).ok() ?? return false
+        let status: i32 = -1
+        Processes.ended(pid, mut status, 0) == pid && status == 0
     }
 
     fn is_done(c: os.Child) -> bool { c.macos.has_ended() }
@@ -93,7 +103,7 @@ pub layer os.Worker.MacOs: os.Worker needs { Working } {
 
     fn kill(c: os.Child) { let _ = Processes.end(c.macos.pid, KILL) }
 
-    fn close(c: os.Child) { let _ = Processes.close_signal(c.macos.signal) }
+    fn close(c: os.Child) { if c.macos.signal != -1 { let _ = Processes.close_signal(c.macos.signal) } }
 
     fn open_stop(name: str) -> u64 { (try open_signal(name)).ok().map({ move n => n.to_u64() + 1 }) ?? 0 }
 

@@ -108,13 +108,57 @@ pub fn wait_for(ms: i32, also: i32) needs { Eventful } {
     let _ = C.poll(mut list, n, if s.waiting != 0 && (ms < 0 || ms > RETRY_MS) { RETRY_MS } else { ms })
 }
 
-pub fn rest(also: i32) needs { Eventful } {
+pub fn rest(also: i32, ms: u32) needs { Eventful } {
     offer_shortcuts()
     let before = ticks()
-    wait_for(IDLE_AFTER, also)
-    if ticks() - before < IDLE_AFTER.to_i64() * 10_000 { return }
+    let short = std.num.min(ms, IDLE_AFTER.to_u32()).to_i32()
+    wait_for(short, also)
+    if ms <= IDLE_AFTER.to_u32() || ticks() - before < IDLE_AFTER.to_i64() * 10_000 { return }
     let _ = C.trim_memory(0)
-    wait_for(ANY_LENGTH, also)
+    wait_for(if ms == os.FOREVER { ANY_LENGTH } else { ms.to_i32() }, also)
+}
+
+const IDLE_MS: i32 = 1000
+
+/// GNOME counts for itself, because X11 programs can't see what happens in Wayland windows.
+pub fn away() -> i64 needs { Eventful } {
+    let s = Memory.get()
+    if s.bus != 0 {
+        let m = Dbus.call(c"org.gnome.Mutter.IdleMonitor", c"/org/gnome/Mutter/IdleMonitor/Core", c"org.gnome.Mutter.IdleMonitor", c"GetIdletime")
+        let answer = Dbus.ask(s.bus, m, IDLE_MS, 0)
+        Dbus.drop_message(m)
+        if answer != 0 {
+            defer Dbus.drop_message(answer)
+            let i = Cursor {}
+            let ms: u64 = 0
+            if Dbus.reader(answer, mut i) != 0 && Dbus.arg_type(mut i) == LONG { Dbus.get(mut i, mut ms) }
+            return ms.to_i64()
+        }
+    }
+    let major: i32 = 0
+    let minor: i32 = 0
+    let n: i32 = 0
+    let _ = X.start_counters(s.x.raw, mut major, mut minor)
+    let list = X.counters(s.x.raw, mut n)
+    if list == 0 { return 0 }
+    defer X.free_counters(list)
+    // Each entry has a name, a counter and its resolution, all 8 bytes long.
+    let words = std.ffi.Ptr.from_raw<u64>(list)
+    let idle = Count {}
+    for i in 0..n.to_u64() { if text_at(words.read_at(i * 3)) == "IDLETIME" { let _ = X.count(s.x.raw, words.read_at(i * 3 + 1), mut idle) } }
+    (idle.high.to_i64() << 32) + idle.low.to_i64()
+}
+
+/// Gives up the shortcuts and the name that keeps a second Bloodsnap from starting.
+pub fn leave_desktop() needs { Memory, Xlib } {
+    let s = Memory.get()
+    drop_shortcuts(s)
+    let _ = X.own(s.x.raw, atom(s.x, c"_BLOODSNAP"), 0, 0)
+    let _ = X.sync(s.x.raw, 0)
+}
+
+priv fn drop_shortcuts(s: State) needs { Xlib } {
+    for old in [s.quick, s.full] { if old.key != 0 { ungrab_key(s.x, mask_of(old.mods).to_u16(), sym_of(old.key)) } }
 }
 
 /// What the launcher's right-click menu and the desktop's own shortcuts ask for.
@@ -185,7 +229,7 @@ pub fn start_desktop(session: bool) -> Option<u64> needs { Eventful, XCallbacks,
 
 pub fn use_shortcuts(quick: settings.Shortcut, full: settings.Shortcut) -> Option<settings.Shortcut> needs { Memory, Xlib } {
     let s = Memory.get()
-    for old in [s.quick, s.full] { if old.key != 0 { ungrab_key(s.x, mask_of(old.mods).to_u16(), sym_of(old.key)) } }
+    drop_shortcuts(s)
     s.quick = quick
     s.full = full
     Memory.set(s)

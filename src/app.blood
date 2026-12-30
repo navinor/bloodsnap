@@ -105,6 +105,8 @@ pub struct App {
     undone: Vec<TextStep> = []
     typed_at: i64 = 0
     desktop_sets_keys: bool = false
+    /// The version that people can update to.
+    update: str = ""
 }
 
 pub bundle Running = { os.Backend, std.sys.Fs }
@@ -155,7 +157,7 @@ pub fn close(mut a: App) needs { Running } {
     a = App {
         g: a.g, ink: a.ink, shape_tool: a.shape_tool, thickness: a.thickness, erases_pixels: a.erases_pixels, text_look: a.text_look, settings: a.settings,
         settings_path: a.settings_path.clone(), tray: a.tray,
-        clipboard_file, clipboard_touched: a.clipboard_touched, desktop_sets_keys: a.desktop_sets_keys,
+        clipboard_file, clipboard_touched: a.clipboard_touched, desktop_sets_keys: a.desktop_sets_keys, update: a.update.clone(),
     }
 }
 
@@ -834,7 +836,7 @@ pub fn act(mut a: App, action: ui.Action) needs { Running } fails { os.Failed } 
             a.settings.agent_capture = settings.load(a.settings_path).agent_capture
             layout(mut a)
         }
-        .Preset { .. } | .Fps { .. } | .Codec { .. } | .GifFps { .. } | .GifSize { .. } | .Hdr | .SystemSound | .SkipEffects | .Microphone | .AutoCopy | .CopyShot | .AgentCapture => change_setting(mut a, action)
+        .Preset { .. } | .Fps { .. } | .Codec { .. } | .GifFps { .. } | .GifSize { .. } | .Hdr | .SystemSound | .SkipEffects | .Microphone | .AutoCopy | .CopyShot | .AgentCapture | .AutoUpdate => change_setting(mut a, action)
         .Tab { tab } => {
             a.tab = tab
             layout(mut a)

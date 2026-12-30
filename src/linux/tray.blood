@@ -5,6 +5,7 @@ const ITEM: str = "org.kde.StatusNotifierItem"
 const MENU: str = "com.canonical.dbusmenu"
 const WATCHER_RULE: std.ffi.CStr = c"type='signal',sender='org.freedesktop.DBus',member='NameOwnerChanged',arg0='org.kde.StatusNotifierWatcher'"
 const ENTRIES: [(i32, str); 4] = [(1, "Take a screenshot"), (2, "Start recording"), (3, "Settings"), (4, "Quit")]
+const UPDATE_ENTRY: i32 = 5
 const ITEM_FIELDS: [str; 8] = ["Category", "Id", "Title", "Status", "IconName", "IconPixmap", "ItemIsMenu", "Menu"]
 const MENU_FIELDS: [str; 4] = ["Version", "TextDirection", "Status", "IconThemePath"]
 const ICON_SIZES: [i32; 3] = [22, 32, 48]
@@ -18,6 +19,32 @@ pub fn register_tray(c: u64) needs { Bus } {
     put_string(mut i, text_at(Dbus.unique_name(c)))
     let _ = Dbus.send(c, m, 0)
     Dbus.flush(c)
+    Dbus.drop_message(m)
+}
+
+priv fn entries() -> Vec<(i32, str)> needs { Traying } {
+    let s = Memory.get()
+    let out: Vec<(i32, str)> = []
+    if s.offered != 0 { out.push((UPDATE_ENTRY, text_at(s.offered))) }
+    for e in ENTRIES { out.push((e.0, e.1.clone())) }
+    out
+}
+
+/// Desktops keep the menu until they hear that it changed.
+pub fn offer(name: str) needs { Traying } {
+    let s = Memory.get()
+    if s.offered != 0 { C.free(s.offered) }
+    s.offered = heap_text(name)
+    s.offers += 1
+    Memory.set(s)
+    if s.bus == 0 { return }
+    let m = Dbus.signal(c"/Menu", c"com.canonical.dbusmenu", c"LayoutUpdated")
+    let i = Cursor {}
+    Dbus.writer(m, mut i)
+    put_number(mut i, UINT, s.offers.to_i64() + 1)
+    put_number(mut i, INT, 0)
+    let _ = Dbus.send(s.bus, m, 0)
+    Dbus.flush(s.bus)
     Dbus.drop_message(m)
 }
 
@@ -63,12 +90,12 @@ priv fn serve(c: u64, m: u64) needs { Traying } {
             answer(c, m) { mut _ => {} }
         }
         "GetLayout" => answer(c, m) { mut i =>
-            put_number(mut i, UINT, 1)
+            put_number(mut i, UINT, Memory.get().offers.to_i64() + 1)
             put_layout(mut i)
         }
         "GetGroupProperties" => answer(c, m) { mut i =>
             inside(mut i, ARRAY, "(ia{sv})") { mut list =>
-                for e in ENTRIES {
+                for e in entries() {
                     inside(mut list, STRUCT, "") { mut s =>
                         put_number(mut s, INT, e.0.to_i64())
                         put_label(mut s, e.1)
@@ -110,6 +137,7 @@ priv fn click(id: i32) needs { Memory } {
         2 => Memory.push(.Tray { command: .Record })
         3 => Memory.push(.Tray { command: .Settings })
         4 => Memory.push(.Quit)
+        UPDATE_ENTRY => Memory.push(.Tray { command: .Update })
         _ => {}
     }
 }
@@ -168,7 +196,7 @@ priv fn put_label(mut i: Cursor, label: str) needs { Bus } {
     }
 }
 
-priv fn put_layout(mut i: Cursor) needs { Bus } {
+priv fn put_layout(mut i: Cursor) needs { Traying } {
     inside(mut i, STRUCT, "") { mut root =>
         put_number(mut root, INT, 0)
         inside(mut root, ARRAY, "{sv}") { mut fields =>
@@ -178,7 +206,7 @@ priv fn put_layout(mut i: Cursor) needs { Bus } {
             }
         }
         inside(mut root, ARRAY, "v") { mut list =>
-            for e in ENTRIES {
+            for e in entries() {
                 inside(mut list, VARIANT, "(ia{sv}av)") { mut v =>
                     inside(mut v, STRUCT, "") { mut s =>
                         put_number(mut s, INT, e.0.to_i64())

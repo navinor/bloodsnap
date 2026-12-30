@@ -1,0 +1,295 @@
+namespace update
+
+const FLAG: str = "--update"
+const RELEASES: str = "https://github.com/navinor/bloodsnap/releases"
+/// The public half of the key that signs `SHA512SUMS.txt` in each release.
+const KEY: str = "ccf94c4517549d75b3c2ecccbe5f2f15aea277c1b09fd6aaa8bdaf296b61a1db"
+const FOLDER: str = ".bloodsnap-update"
+const SECOND: i64 = 1000
+const FIRST_CHECK: i64 = 60 * SECOND
+const HOUR: i64 = 3600 * SECOND
+const DAY: i64 = 24 * HOUR
+const AWAY: i64 = 300 * SECOND
+
+pub bundle Online = { os.Desktop, os.Worker, std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock }
+
+/// The program, or on a Mac the app around it, and the folder it is in.
+@derive(Eq)
+pub struct Place { folder: str, name: str }
+
+@derive(Eq)
+priv struct Release { version: str, file: str, hash: str }
+
+/// A second process does the downloading, so nothing of it stays in the app's memory.
+pub struct Updates {
+    place: Option<Place>
+    job: Option<os.Child> = .None
+    /// The time of the next step, in milliseconds since 1970, so that sleep counts too.
+    next: i64
+    asked: bool = false
+    ready: bool = false
+    /// Bloodsnap can't replace itself here, for example because a package installed it.
+    stuck: bool = false
+}
+
+priv fn now() -> i64 needs { std.sys.Clock } { std.sys.Clock.wall().ns / 1_000_000 }
+
+priv fn place_of(exe: str, system: std.os.Os) -> Option<Place> {
+    let path = exe.replace("\\", "/")
+    if system is .MacOs { path = (std.text.split_once(path, "/Contents/MacOS/") ?? return .None).before.clone() }
+    let folder = std.path.parent(path) ?? return .None
+    .Some(Place { name: path[folder.len() + 1..path.len()].clone(), folder })
+}
+
+priv fn own_place() -> Option<Place> needs { std.sys.Process } { place_of(std.sys.Process.self_path() ?? return .None, std.os.target()) }
+
+priv fn numbers(version: str) -> Option<Vec<u64>> {
+    let out: Vec<u64> = []
+    for part in version.split(".") { out.push(std.num.parse_u64(part) ?? return .None) }
+    if out.len() == 3 { .Some(out) } else { .None }
+}
+
+priv fn is_newer(version: str, than: str) -> bool {
+    let new = numbers(version) ?? return false
+    let old = numbers(than) ?? return false
+    for i in 0u64..3 { if new[i] != old[i] { return new[i] > old[i] } }
+    false
+}
+
+priv fn file_name(version: str) -> str {
+    match std.os.target() {
+        .Windows => "Bloodsnap-v$version-win64.zip"
+        .MacOs => "Bloodsnap-v$version-macos-arm64.zip"
+        _ => "bloodsnap-$version-linux-x86_64.tar.gz"
+    }
+}
+
+/// Finds this system's file in the output of `sha512sum`.
+priv fn release_in(list: str) -> Option<Release> {
+    let ends = std.text.split_once(file_name("*"), "*") ?? return .None
+    for line in list.lines() {
+        let pair = std.text.split_once(line, "  ") ?? continue
+        let file = pair.after.clone()
+        if !file.starts_with(ends.before) || !file.ends_with(ends.after) { continue }
+        let version = file[ends.before.len()..file.len() - ends.after.len()].clone()
+        if numbers(version).is_some() { return .Some(Release { version, file, hash: pair.before.clone() }) }
+    }
+    .None
+}
+
+priv fn is_signed(list: Vec<u8>, signature: Vec<u8>) -> bool {
+    let bytes = std.text.from_hex(KEY) ?? return false
+    let key: [u8; 32] = [0; 32]
+    for i in 0u64..32 { key[i] = bytes[i] }
+    signature.len() == 64 && std.crypto.ed25519_verify(key, list, signature) == .Valid
+}
+
+/// The system's own programs. Another `tar.exe` on the PATH can't read a `.zip`.
+priv fn tool(name: str) -> str needs { std.sys.Env } {
+    match std.os.target() {
+        .Windows => "${std.sys.Env.var("SystemRoot") ?? "C:\\Windows"}\\System32\\$name.exe"
+        .MacOs => "/usr/bin/$name"
+        _ => name.clone()
+    }
+}
+
+/// Downloads to `to`. The system's `curl` knows the certificates, and it ends with the second process.
+priv fn load(url: str, to: str) -> bool needs { Online } {
+    os.Worker.run([tool("curl"), "-fsSL", "--proto", "=https", "--connect-timeout", "20", "--max-time", "300", "--max-filesize", "100000000", "-o", to.clone(), url.clone()])
+}
+
+priv fn newest(folder: str) -> Option<Release> needs { Online } {
+    let list = "$folder/SHA512SUMS.txt"
+    let signature = "$list.sig"
+    if !load("$RELEASES/latest/download/SHA512SUMS.txt", list) || !load("$RELEASES/latest/download/SHA512SUMS.txt.sig", signature) { return .None }
+    let bytes = std.sys.Fs.read(list) ?? return .None
+    if !is_signed(bytes, std.sys.Fs.read(signature) ?? return .None) { return .None }
+    release_in(bytes.into_str_lossy())
+}
+
+/// Downloads, checks and unpacks the release next to the program, so that a rename can put it in place.
+priv fn fetch(r: Release, folder: str) -> bool needs { Online } {
+    let file = "$folder/${r.file}"
+    if !load("$RELEASES/download/v${r.version}/${r.file}", file) { return false }
+    if std.text.to_hex(std.crypto.sha512(std.sys.Fs.read(file) ?? return false).to_vec()) != r.hash { return false }
+    let new = "$folder/new"
+    if (try std.sys.Fs.make_dir_all(new)).is_err() { return false }
+    os.Worker.run(if std.os.target() is .MacOs { [tool("ditto"), "-x", "-k", file, new] } else { [tool("tar"), "-xf", file, "-C", new] })
+}
+
+/// Deletes a folder with everything in it. `std.sys.Fs.remove_tree` would add 20 KB to the program.
+priv fn clear(path: str) needs { std.sys.Fs } {
+    for e in std.sys.Fs.list(path) ?? [] {
+        let inner = "$path/${e.name}"
+        if e.kind is .Dir { clear(inner) } else { let _ = output.remove_quiet(inner) }
+    }
+    let _ = output.remove_quiet(path)
+}
+
+/// Where the second process puts its answer.
+priv fn work_folder() -> str needs { os.Desktop } fails { os.Failed } { output.app_dir("update")?.replace("\\", "/") }
+
+/// The second process, if this is one. It answers with one word and the version, and doesn't if something failed.
+pub fn helper_main() -> Option<u8> needs { Online } {
+    let args = std.os.args()
+    if args.len() != 2 || args[0] != FLAG { return .None }
+    let place = own_place() ?? return .Some(1)
+    let work = work_folder() ?? return .Some(1)
+    let folder = "${place.folder}/$FOLDER"
+    clear(folder)
+    clear(work)
+    if (try std.sys.Fs.make_dir_all(work)).is_err() { return .Some(1) }
+    let r = newest(work) ?? return .Some(1)
+    let word = "found"
+    if !is_newer(r.version, version.NUMBER) {
+        word = "newest"
+    } else if (try std.sys.Fs.make_dir_all(folder)).is_err() {
+        word = "stuck"
+    } else if args[1] == "get" {
+        if !fetch(r, folder) { return .Some(1) }
+        word = "ready"
+    } else {
+        let _ = output.remove_quiet(folder)
+    }
+    .Some(if (try std.sys.write_text("$work/answer", "$word ${r.version}")).is_ok() { 0 } else { 1 })
+}
+
+pub fn start() -> Updates needs { std.sys.Process, std.sys.Clock } { Updates { place: own_place(), next: now() + FIRST_CHECK } }
+
+/// How long the app can sleep before the next step.
+pub fn Updates.wait(u: Updates) -> u32 needs { std.sys.Clock } {
+    if u.place.is_none() { return os.FOREVER }
+    std.num.clamp(u.next - now(), 0, DAY).to_u32()
+}
+
+priv fn leave(args: Vec<str>) needs { os.Worker } { if (try os.Worker.launch(args)) is .Ok(c) { os.Worker.close(c) } }
+
+priv fn open_page() needs { Online } {
+    leave([match std.os.target() { .Windows => "${std.sys.Env.var("SystemRoot") ?? "C:\\Windows"}\\explorer.exe", .MacOs => tool("open"), _ => "xdg-open" }, "$RELEASES/latest"])
+}
+
+/// The person clicked the update in the menu.
+pub fn Updates.click(mut u: Updates) needs { Online } {
+    if u.stuck {
+        open_page()
+        return
+    }
+    u.asked = true
+    u.next = now()
+}
+
+/// Does what is due while the app is idle. True if a new version is in place and the app has to restart.
+pub fn Updates.step(mut u: Updates, mut a: app.App) -> bool needs { app.Running, Online } {
+    let .Some(place) = u.place else { return false }
+    let time = now()
+    if time < u.next { return false }
+    if u.job is .Some(job) {
+        if os.Worker.is_done(job) { hear(mut u, mut a, job) } else { u.next = time + SECOND }
+        return false
+    }
+    if u.ready {
+        let left = if u.asked { 0 } else if a.settings.auto_update { AWAY - os.Desktop.away() } else { DAY }
+        if left > 0 {
+            u.next = time + left
+            return false
+        }
+        if swap(place, a.update) { return true }
+        give_up(mut u, a)
+        return false
+    }
+    let get = u.asked || (a.settings.auto_update && !u.stuck)
+    u.job = (try os.Worker.launch([std.sys.Process.self_path() ?? "", FLAG, if get { "get" } else { "look" }])).ok()
+    u.next = time + if u.job.is_some() { SECOND } else { HOUR }
+    false
+}
+
+priv fn give_up(mut u: Updates, a: app.App) needs { app.Running, Online } {
+    u.ready = false
+    u.stuck = true
+    u.next = now() + DAY
+    if u.asked { open_page() }
+    u.asked = false
+}
+
+/// Takes the answer of the second process.
+priv fn hear(mut u: Updates, mut a: app.App, job: os.Child) needs { app.Running, Online } {
+    os.Worker.close(job)
+    u.job = .None
+    let time = now()
+    let work = (try work_folder()).ok() ?? ""
+    let text = std.sys.Fs.read_text("$work/answer") ?? ""
+    clear(work)
+    if (try std.text.split_once(text, " ")) is .Ok(pair) {
+        if pair.before == "newest" {
+            u.next = time + DAY
+            return
+        }
+        a.update = pair.after.clone()
+        os.Desktop.offer(a.tray, "Update to v${a.update}")
+        if pair.before == "stuck" {
+            give_up(mut u, a)
+            return
+        }
+        u.ready = pair.before == "ready"
+        u.next = if u.ready || u.asked { time } else { time + DAY }
+        return
+    }
+    u.next = time + HOUR
+    if u.asked { app.complain(a, "Could not download the update. Check your internet connection and try again") }
+    u.asked = false
+}
+
+/// What to replace in the folder of `place`, and with which part of the unpacked release.
+priv fn parts(place: Place, version: str) -> Vec<(str, str)> {
+    match std.os.target() {
+        .Windows => [("bloodsnap.exe", place.name.clone()), ("bsnap.exe", "bsnap.exe")]
+        .MacOs => [("Bloodsnap.app", place.name.clone())]
+        _ => [("bloodsnap-$version-linux-x86_64/bloodsnap", place.name.clone())]
+    }
+}
+
+priv fn is_there(path: str) -> bool needs { std.sys.Fs } { std.sys.Fs.exists(path) ?? false }
+
+/// Moves the old files away and the new ones in, or changes nothing. The system lets a running program move.
+priv fn replace(place: Place, list: Vec<(str, str)>) -> bool needs { std.sys.Fs } {
+    let folder = "${place.folder}/$FOLDER"
+    let old = "$folder/old"
+    if (try std.sys.Fs.make_dir_all(old)).is_err() { return false }
+    for (from, to) in list { if !is_there("$folder/new/$from") { return false } }
+    let done: Vec<str> = []
+    for (from, to) in list {
+        let here = "${place.folder}/$to"
+        let gone = "$old/$to"
+        if !is_there(here) { continue }
+        let moved = (try std.sys.Fs.rename(here, gone)).is_ok()
+        if moved && (try std.sys.Fs.rename("$folder/new/$from", here)).is_ok() {
+            done.push(to.clone())
+            continue
+        }
+        if moved { let _ = try std.sys.Fs.rename(gone, here) }
+        for name in done { let _ = try std.sys.Fs.rename("$old/$name", "${place.folder}/$name") }
+        return false
+    }
+    true
+}
+
+priv fn swap(place: Place, version: str) -> bool needs { Online } {
+    if !replace(place, parts(place, version)) { return false }
+    // The uninstaller is only there after a setup, and Windows shows the version that the setup wrote.
+    if std.os.target() is .Windows && is_there("${place.folder}/unins000.exe") {
+        let _ = os.Worker.run([tool("reg"), "add", "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{A66502A4-062D-4F41-8663-2F6023244950}_is1", "/v", "DisplayVersion", "/d", version.clone(), "/f"])
+    }
+    true
+}
+
+/// Ends the second process, and starts the new version after an update. The app must have given up its place by now.
+pub fn Updates.close(u: Updates, restart: bool) needs { Online } {
+    if u.job is .Some(c) {
+        os.Worker.kill(c)
+        os.Worker.close(c)
+    }
+    let .Some(p) = u.place else { return }
+    let program = "${p.folder}/${p.name}"
+    // With an argument, Linux doesn't explain the shortcuts again.
+    if restart { leave(if std.os.target() is .MacOs { [tool("open"), "-n", program] } else { [program, "--updated"] }) }
+}
