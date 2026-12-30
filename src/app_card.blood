@@ -4,17 +4,44 @@ namespace app
 const CARD_TIME: i64 = 30_000_000
 const CARD_TICK: i64 = 100
 
+pub struct Pin {
+    surface: os.Surface
+    texture: u64
+    picture: u64
+    view: geo.Rect
+    scale: f32
+    hovered: bool = false
+    over_close: bool = false
+}
+
 priv fn card_edge(a: App) -> i32 { ui.px(8, a.scale) }
 
 priv fn card_panel(a: App) -> ui.Panel {
     let s = a.scale
-    let row = ui.row([.Reopen, .Save, .Pin, .Close], s)
     let pad = ui.px(6, s)
-    let picture = geo.Rect { x: pad, y: pad, w: row.rect.w - 2 * pad, h: ui.px(140, s) }
-    let below = row.at(0, picture.bottom())
-    let buttons: Vec<ui.Button> = [ui.Button { action: .Kept { index: 0 }, rect: picture }]
-    for b in below.buttons { buttons.push(b) }
-    ui.Panel { rect: geo.Rect { x: 0, y: 0, w: below.rect.w, h: below.rect.bottom() }, buttons, column: false }
+    let max_w = ui.px(220, s)
+    let max_h = ui.px(150, s)
+    let min_w = ui.px(120, s)
+    let min_h = ui.px(80, s)
+    let sw = std.num.max(a.shot.w, 1).to_f32()
+    let sh = std.num.max(a.shot.h, 1).to_f32()
+    let k = std.num.min(std.num.min(max_w.to_f32() / sw, max_h.to_f32() / sh), 1.0)
+    let img_w = std.num.clamp((sw * k).round().to_i32(), min_w, max_w)
+    let img_h = std.num.clamp((sh * k).round().to_i32(), min_h, max_h)
+    let picture = geo.Rect { x: pad, y: pad, w: img_w, h: img_h }
+    let pill = ui.px(30, s)
+    let inset = ui.px(6, s)
+    let gap = ui.px(4, s)
+    let close_r = geo.Rect { x: picture.right() - inset - pill, y: picture.y + inset, w: pill, h: pill }
+    let pin_r = geo.Rect { x: picture.right() - inset - pill, y: picture.bottom() - inset - pill, w: pill, h: pill }
+    let save_r = geo.Rect { x: pin_r.x - gap - pill, y: pin_r.y, w: pill, h: pill }
+    let buttons: Vec<ui.Button> = [
+        ui.Button { action: .Close, rect: close_r },
+        ui.Button { action: .Save, rect: save_r },
+        ui.Button { action: .Pin, rect: pin_r },
+        ui.Button { action: .Kept { index: 0 }, rect: picture },
+    ]
+    ui.Panel { rect: geo.Rect { x: 0, y: 0, w: img_w + 2 * pad, h: img_h + 2 * pad }, buttons, column: false }
 }
 
 /// Swaps the overlay for a small preview in the corner. The picture stays, so the editor can still open it.
@@ -37,9 +64,12 @@ priv fn open_card(mut a: App) needs { Running } fails { os.Failed } {
 }
 
 priv fn card_tick(mut a: App) -> u32 needs { Running } {
+    let was = ui.covers(a.panels, a.pointer)
     update_bar_hover(mut a)
+    let now_hovered = ui.covers(a.panels, a.pointer)
+    if now_hovered != was { a.dirty = true }
     let now = os.Clock.now()
-    if ui.covers(a.panels, a.pointer) { a.card_until = now + CARD_TIME }
+    if now_hovered { a.card_until = now + CARD_TIME }
     if now >= a.card_until {
         close(mut a)
         return 0
@@ -61,54 +91,157 @@ priv fn edit_card(mut a: App) needs { Running } fails { os.Failed } {
     a.seen = []
     a.quick_shot = false
     a.mode = .Edit
+    read_reset(mut a)
     layout(mut a)
     paint(mut a)?
     if a.overlay is .Some(s) { os.Overlay.show(s) }
 }
 
-priv fn paint_card(a: App) needs { Running } {
-    let .Some(r) = ui.rect_of(a.panels, .Kept { index: 0 }) else { return }
-    let to = geo.fit(a.shot.w, a.shot.h, r.inset(ui.px(4, a.scale))).to_view(geo.Rect { x: 0, y: 0, ..a.shot })
+priv fn paint_card(a: App) needs { Running } fails { os.Failed } {
+    if a.panels.is_empty() { return }
+    let panel = a.panels[0]
+    let s = a.scale
+    let r = panel.rect
+    os.Draw.fill_round(a.g, r.offset(0, ui.px(3, s)).inset(-ui.px(2, s)), 10.0 * s, 0, 0.28)
+    os.Draw.fill_round(a.g, r, 8.0 * s, ui.SURFACE, 1.0)
+    os.Draw.outline(a.g, r, 8.0 * s, 1.0, 0xffffff, 0.16)
+    let .Some(pic) = ui.rect_of(a.panels, .Kept { index: 0 }) else { return }
+    let to = geo.fit(a.shot.w, a.shot.h, pic).to_view(geo.Rect { x: 0, y: 0, ..a.shot })
     os.Draw.image(a.g, a.picture, draw.rectf(to), draw.rectf(a.shot), true)
+    if a.focus == .Some(.Kept { index: 0 }) {
+        os.Draw.outline(a.g, pic.inset(1), 5.0 * s, 2.0 * s, 0xffffff, 1.0)
+    }
+    if !(ui.covers(a.panels, a.pointer) || a.focus.is_some()) { return }
+    for b in panel.buttons {
+        if !(b.action is .Close | .Save | .Pin) { continue }
+        let hovered = a.hover == .Some(b.action)
+        let rad = 8.0 * s
+        let bg: u32 = if hovered && b.action == .Close { 0x6b2024 } else if hovered { 0x2e2126 } else { ui.SURFACE }
+        let alpha: f32 = if hovered { 0.94 } else { 0.82 }
+        os.Draw.fill_round(a.g, b.rect, rad, bg, alpha)
+        os.Draw.outline(a.g, b.rect, rad, 1.0, 0xffffff, if hovered { 0.36 } else { 0.22 })
+        os.Draw.icon(a.g, ui.icon(b.action), b.rect, 14.0 * s, if hovered { 0xffffff } else { 0xe6e6e6 })?
+        if a.focus == .Some(b.action) { os.Draw.outline(a.g, b.rect.inset(1), rad, 2.0 * s, 0xffffff, 1.0) }
+    }
+}
+
+pub fn pin_close_rect(p: Pin) -> geo.Rect {
+    let inset = ui.px(6, p.scale)
+    let size = std.num.min(ui.px(24, p.scale), std.num.min(p.view.w, p.view.h))
+    let x = std.num.max(p.view.w - inset - size, 0)
+    let y = std.num.min(inset, std.num.max(p.view.h - size, 0))
+    geo.Rect { x, y, w: size, h: size }
+}
+
+priv fn pin_close_hit(p: Pin, at: geo.Point) -> bool {
+    let corner = ui.px(32, p.scale)
+    let hit = geo.Rect { x: std.num.max(p.view.w - corner, 0), y: 0, w: corner, h: corner }
+    hit.contains(at) || pin_close_rect(p).contains(at)
 }
 
 /// Keeps the picture above other windows, where it is on the screen.
 priv fn pin(mut a: App) needs { Running } fails { os.Failed } {
     let view = a.fit.to_view(a.shot)
-    let s = os.Overlay.pin(a.g, view.offset(a.screen.x, a.screen.y))?
-    let painted = try paint_pin(a, s, view)
-    if painted is .Err(_) { os.Overlay.close(s) }
+    let w = std.num.max(view.w, 1)
+    let h = std.num.max(view.h, 1)
+    let texture = os.Gpu.texture(a.g, w, h)?
+    let made = try {
+        output.paint_scaled(a.g, texture, a.picture, a.shot, w, h, a.marks, unit(a))?
+        os.Gpu.picture(a.g, texture)?
+    }
+    if made is .Err(_) { os.Gpu.release(texture) }
+    let picture = made?
+    let opened = try os.Overlay.pin(a.g, view.offset(a.screen.x, a.screen.y))
+    if opened is .Err(_) {
+        os.Gpu.release(picture)
+        os.Gpu.release(texture)
+    }
+    let surface = opened?
+    let p = Pin { surface, texture, picture, view: geo.Rect { x: 0, y: 0, w, h }, scale: os.Overlay.scale(surface) }
+    let painted = try paint_pin(a.g, p)
+    if painted is .Err(_) { release_pin(p) }
     os.pass(painted)?
-    os.Overlay.float(s)
-    a.pins.push(s)
+    os.Overlay.float(p.surface)
+    a.pins.push(p)
     close(mut a)
 }
 
-priv fn paint_pin(a: App, s: os.Surface, view: geo.Rect) needs { Running } fails { os.Failed } {
-    os.Overlay.begin(s, a.g)?
+priv fn paint_pin(g: os.Device, p: Pin) needs { Running } fails { os.Failed } {
+    os.Overlay.begin(p.surface, g)?
+    let whole = p.view
     let drawn = try {
-        os.Draw.clear(a.g, 0x000000, 1.0)
-        os.Draw.place(a.g, a.fit.scale, a.fit.x - view.x.to_f32(), a.fit.y - view.y.to_f32())
-        os.Draw.image(a.g, a.picture, draw.rectf(a.shot), draw.rectf(a.shot), a.fit.scale != 1.0)
-        marks.draw_all(a.g, a.marks, .None, .None, a.picture, unit(a))?
+        os.Draw.clear(g, 0x000000, 1.0)
+        os.Draw.image(g, p.picture, draw.rectf(whole), draw.rectf(whole), false)
+        os.Draw.outline(g, whole.inset(1), 0.0, 1.0, g.accent, 1.0)
+        if p.hovered {
+            let r = pin_close_rect(p)
+            let rad = r.w.to_f32() / 2.0
+            let bg: u32 = if p.over_close { 0xb52d26 } else { ui.SURFACE }
+            let alpha: f32 = if p.over_close { 0.95 } else { 0.82 }
+            os.Draw.fill_round(g, r, rad, bg, alpha)
+            os.Draw.outline(g, r, rad, 1.0, 0xffffff, if p.over_close { 0.45 } else { 0.24 })
+            os.Draw.icon(g, ui.icon(.Close), r, 11.0 * p.scale, 0xffffff)?
+        }
     }
-    os.Draw.place(a.g, 1.0, 0.0, 0.0)
-    let whole = geo.Rect { x: 0, y: 0, ..view }
-    os.Draw.outline(a.g, whole.inset(1), 0.0, 1.0, a.g.accent, 1.0)
-    os.Overlay.end(s, a.g, true, [whole])?
+    os.Overlay.end(p.surface, g, true, [whole])?
     os.pass(drawn)?
+}
+
+pub fn pin_move(mut a: App, window: u64, at: geo.Point) needs { Running } fails { os.Failed } {
+    for i in 0..a.pins.len() {
+        if a.pins[i].surface.is(window) {
+            let over = pin_close_hit(a.pins[i], at)
+            if !a.pins[i].hovered || a.pins[i].over_close != over {
+                a.pins[i].hovered = true
+                a.pins[i].over_close = over
+                paint_pin(a.g, a.pins[i])?
+            }
+        } else if a.pins[i].hovered || a.pins[i].over_close {
+            a.pins[i].hovered = false
+            a.pins[i].over_close = false
+            paint_pin(a.g, a.pins[i])?
+        }
+    }
+}
+
+pub fn pin_leave(mut a: App, window: u64) needs { Running } fails { os.Failed } {
+    for i in 0..a.pins.len() {
+        if a.pins[i].surface.is(window) {
+            if a.pins[i].hovered || a.pins[i].over_close {
+                a.pins[i].hovered = false
+                a.pins[i].over_close = false
+                paint_pin(a.g, a.pins[i])?
+            }
+            return
+        }
+    }
+}
+
+pub fn pin_down(mut a: App, window: u64, at: geo.Point) needs { Running } {
+    for i in 0..a.pins.len() {
+        if a.pins[i].surface.is(window) {
+            if pin_close_hit(a.pins[i], at) { unpin(mut a, window) }
+            return
+        }
+    }
+}
+
+priv fn release_pin(p: Pin) needs { Running } {
+    os.Overlay.close(p.surface)
+    os.Gpu.release(p.picture)
+    os.Gpu.release(p.texture)
 }
 
 pub fn unpin(mut a: App, window: u64) needs { Running } {
     for i in 0..a.pins.len() {
-        if a.pins[i].is(window) {
-            if (try a.pins.remove(i)) is .Ok(s) { os.Overlay.close(s) }
+        if a.pins[i].surface.is(window) {
+            if (try a.pins.remove(i)) is .Ok(p) { release_pin(p) }
             return
         }
     }
 }
 
 pub fn unpin_all(mut a: App) needs { Running } {
-    for s in a.pins { os.Overlay.close(s) }
+    for p in a.pins { release_pin(p) }
     a.pins = []
 }

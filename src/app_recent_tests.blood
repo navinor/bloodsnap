@@ -84,3 +84,49 @@ test "the list of recent screenshots fits on small and scaled screens" {
         assert panel.buttons.all { b => geo.intersect(b.rect, panel.rect) == b.rect }
     }
 }
+
+@tag("windows")
+test "Recent shows Clear and hover Copy/Pin pills when non-empty, and Clear empties the list" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { win.Backend } {
+            let area = geo.Rect { x: 0, y: 0, w: 1280, h: 800 }
+            let a = App { g: os.Device { accent: 0 }, mode: .Recent, area, bounds: area, scale: 1.0 }
+            layout(mut a)
+            assert ui.rect_of(a.panels, .ClearRecent).is_none()
+
+            a.recent = [[1u8], [2u8]]
+            a.is_kept = true
+            layout(mut a)
+            assert ui.rect_of(a.panels, .ClearRecent).is_some()
+            let .Some(copy_r) = ui.rect_of(a.panels, .KeptCopy { index: 0 }) else { fail os.Failed { what: "no copy pill", code: 0 } }
+            let .Some(pin_r) = ui.rect_of(a.panels, .KeptPin { index: 0 }) else { fail os.Failed { what: "no pin pill", code: 0 } }
+            let .Some(tile_r) = ui.rect_of(a.panels, .Kept { index: 0 }) else { fail os.Failed { what: "no tile", code: 0 } }
+            assert ui.hit(a.panels, geo.Point { x: copy_r.x + copy_r.w / 2, y: copy_r.y + copy_r.h / 2 }) == .Some(.KeptCopy { index: 0 })
+            assert ui.hit(a.panels, geo.Point { x: pin_r.x + pin_r.w / 2, y: pin_r.y + pin_r.h / 2 }) == .Some(.KeptPin { index: 0 })
+            assert ui.hit(a.panels, geo.Point { x: tile_r.x + tile_r.w / 2, y: tile_r.y + tile_r.h / 2 }) == .Some(.Kept { index: 0 })
+
+            act(mut a, .ClearRecent)?
+            assert a.recent.is_empty() && !a.is_kept && a.thumbs.is_empty()
+            assert ui.rect_of(a.panels, .ClearRecent).is_none()
+        }
+    }
+}
+
+test "smart clipboard sync only runs when already copied and modified by marks or crop" {
+    let r = geo.Rect { x: 10, y: 20, w: 300, h: 200 }
+    let a = App { g: os.Device { accent: 0 }, shot: r }
+    a.marks = [.Blur { rect: r, solid: true }]
+    assert !should_sync_clipboard(a)
+
+    a.marks = []
+    remember(mut a, [1u8])
+    assert a.is_kept && a.copied_shot == r
+    assert !should_sync_clipboard(a)
+
+    a.marks = [.Blur { rect: r, solid: true }]
+    assert should_sync_clipboard(a)
+
+    a.marks = []
+    a.shot = geo.Rect { x: 10, y: 20, w: 200, h: 150 }
+    assert should_sync_clipboard(a)
+}

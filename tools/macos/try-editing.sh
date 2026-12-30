@@ -19,11 +19,10 @@ drive click 69 205; drive drag 120 220 280 220
 drive click 69 414
 step 1-colors 0.3
 drive click 69 414
-# Esc closes the shapes bar, which otherwise covers the start of the box.
-drive click 69 271; drive key 53; drive drag 120 300 220 380
+drive click 69 271; drive drag 120 300 220 380
 drive click 69 337; drive drag 260 230 340 310
-# Shift+Tab chooses Arrow, the last button in the shapes bar.
-drive click 69 271; drive key 48 shift; drive key 36; drive drag 320 150 460 240
+# Clicking Shapes a second time opens the shapes bar; Shift+Tab chooses Arrow, the last button in it.
+drive click 69 271; drive click 69 271; drive key 48 shift; drive key 36; drive drag 320 150 460 240
 drive click 69 304; drive click 330 330; drive type "Hello é"
 step 2-all-tools
 shot=$out/2-all-tools.png
@@ -69,7 +68,7 @@ same "overlays after Esc" "$(windows 1000)" 0
 # The settings, and a new shortcut for quick copy: Control+Option+K.
 drive key 19 cmd shift
 drive await
-drive click 570 34
+drive click 641 34
 step 5-settings
 drive click 418 93
 drive click 512 342
@@ -117,7 +116,7 @@ sleep 0.5
 rm -f "$HOME/Movies/Screen Recordings"/*
 drive key 19 cmd shift
 drive await
-drive click 475 34
+drive click 484 34
 begin drag 100 120 499 419
 sleep 4.5
 end click 468 450
@@ -126,8 +125,8 @@ cp "$support/temp"/Recording*.mp4 "$out/whole.mp4" || fail "there is no recordin
 recorded "the whole clip" "$out/whole.mp4" 400x300
 whole=$length
 drive drag 138 538 216 538
-# In the shapes bar, Shift+Tab lands on Arrow, the last shape; four Shift+Tabs reaches Box.
-drive click 281 246
+# Clicking Shapes twice opens the shapes bar; Shift+Tab lands on Arrow, the last shape; four Shift+Tabs reaches Box.
+drive click 281 246; drive click 281 246
 drive key 48 shift; drive key 48 shift; drive key 48 shift; drive key 48 shift; drive key 36
 drive drag 400 260 600 420
 step 9-trimmed

@@ -104,3 +104,74 @@ test "a code is read at any size and angle, light on dark, and with a hole" {
 test "a code that is too damaged gives nothing instead of something wrong" {
     assert read(drawn(LINK, 4.0, 0.0, false, 11.0)).is_empty()
 }
+
+test "read_boxes returns accurate text, enclosing rect, and 4 corners for upright and rotated codes" {
+    let img = drawn(LINK, 4.0, 0.0, false, 0.0)
+    let found = read_boxes(img)
+    assert found.len() == 1
+    let f = found[0]
+    assert f.text == "https://example.com/a?b=1"
+    let mid = img.w.to_f32() / 2.0
+    let half = 25.0 * 4.0 / 2.0
+    let tol: f32 = 3.0
+    assert (f.corners[0].x - (mid - half)).abs() <= tol && (f.corners[0].y - (mid - half)).abs() <= tol
+    assert (f.corners[1].x - (mid + half)).abs() <= tol && (f.corners[1].y - (mid - half)).abs() <= tol
+    assert (f.corners[2].x - (mid + half)).abs() <= tol && (f.corners[2].y - (mid + half)).abs() <= tol
+    assert (f.corners[3].x - (mid - half)).abs() <= tol && (f.corners[3].y - (mid + half)).abs() <= tol
+    assert (f.rect.x - (mid - half).round().to_i32()).abs() <= 3
+    assert (f.rect.y - (mid - half).round().to_i32()).abs() <= 3
+    assert (f.rect.w - 100).abs() <= 6 && (f.rect.h - 100).abs() <= 6
+
+    let rot = drawn(LINK, 4.0, 0.4, false, 0.0)
+    let rfound = read_boxes(rot)
+    assert rfound.len() == 1
+    let rf = rfound[0]
+    assert rf.text == "https://example.com/a?b=1"
+    let bounds = geo.Rect { x: 0, y: 0, w: rot.w, h: rot.h }
+    assert geo.intersect(rf.rect, bounds) == rf.rect && !rf.rect.is_empty()
+    for c in rf.corners {
+        assert c.x >= 0.0 && c.x <= rot.w.to_f32() && c.y >= 0.0 && c.y <= rot.h.to_f32()
+        assert c.x >= rf.rect.x.to_f32() && c.x <= rf.rect.right().to_f32()
+        assert c.y >= rf.rect.y.to_f32() && c.y <= rf.rect.bottom().to_f32()
+    }
+    assert (rf.corners[0].y - rf.corners[1].y).abs() > 10.0
+
+    assert read_boxes(output.Image { pixels: [], w: 0, h: 0 }).is_empty()
+}
+
+test "read_boxes locates two side-by-side codes with disjoint bounding boxes" {
+    let left = drawn(LINK, 3.0, 0.0, false, 0.0)
+    let right = drawn(GREETING, 2.0, 0.0, false, 0.0)
+    let w = left.w + right.w
+    let h = std.num.max(left.h, right.h)
+    let pixels = Vec.filled<u8>((w * h).to_u64() * 4, 230)
+    for y in 0..left.h {
+        for x in 0..left.w {
+            let src = ((y * left.w + x) * 4).to_u64()
+            let dst = ((y * w + x) * 4).to_u64()
+            for c in 0u64..4 { pixels[dst + c] = left.pixels[src + c] }
+        }
+    }
+    for y in 0..right.h {
+        for x in 0..right.w {
+            let src = ((y * right.w + x) * 4).to_u64()
+            let dst = ((y * w + left.w + x) * 4).to_u64()
+            for c in 0u64..4 { pixels[dst + c] = right.pixels[src + c] }
+        }
+    }
+    let found = read_boxes(output.Image { pixels, w, h })
+    assert found.len() == 2
+    assert geo.intersect(found[0].rect, found[1].rect).is_empty()
+    let saw_link = false
+    let saw_greeting = false
+    for f in found {
+        if f.text == "https://example.com/a?b=1" {
+            assert f.rect.right() <= left.w
+            saw_link = true
+        } else if f.text == "Grüße aus Köln, 日本へようこそ. Bloodsnap reads this without the internet. " {
+            assert f.rect.x >= left.w
+            saw_greeting = true
+        }
+    }
+    assert saw_link && saw_greeting
+}

@@ -4,8 +4,9 @@ const MENU_PATH: str = "/Menu"
 const ITEM: str = "org.kde.StatusNotifierItem"
 const MENU: str = "com.canonical.dbusmenu"
 const WATCHER_RULE: std.ffi.CStr = c"type='signal',sender='org.freedesktop.DBus',member='NameOwnerChanged',arg0='org.kde.StatusNotifierWatcher'"
-const ENTRIES: [(i32, str); 4] = [(1, "Take a screenshot"), (2, "Start recording"), (3, "Settings"), (4, "Quit")]
+const ENTRIES: [(i32, str); 5] = [(1, "Take a screenshot"), (2, "Start recording"), (RECENT_ENTRY, "Recent screenshots"), (3, "Settings"), (4, "Quit")]
 const UPDATE_ENTRY: i32 = 5
+const RECENT_ENTRY: i32 = 6
 const ITEM_FIELDS: [str; 8] = ["Category", "Id", "Title", "Status", "IconName", "IconPixmap", "ItemIsMenu", "Menu"]
 const MENU_FIELDS: [str; 4] = ["Version", "TextDirection", "Status", "IconThemePath"]
 const ICON_SIZES: [i32; 3] = [22, 32, 48]
@@ -138,6 +139,7 @@ priv fn click(id: i32) needs { Memory } {
         3 => Memory.push(.Tray { command: .Settings })
         4 => Memory.push(.Quit)
         UPDATE_ENTRY => Memory.push(.Tray { command: .Update })
+        RECENT_ENTRY => Memory.push(.Tray { command: .Recent })
         _ => {}
     }
 }

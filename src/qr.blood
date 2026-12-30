@@ -21,10 +21,8 @@ const FORMAT_MASK: u32 = 0x5412
 pub struct Found { text: str, rect: geo.Rect, corners: [draw.PointF; 4] }
 
 /// What the QR codes in a picture say, with their bounding boxes.
-pub fn read_boxes(image: output.Image) -> Vec<Found> { [] }
-
-/// What the QR codes in a picture say. Only the kanji mode and micro codes are missing.
-pub fn read(image: output.Image) -> Vec<str> {
+pub fn read_boxes(image: output.Image) -> Vec<Found> {
+    if image.w <= 0 || image.h <= 0 || image.pixels.len() < (image.w * image.h).to_u64() * 4 { return [] }
     let gray = Vec.with_capacity<u8>((image.w * image.h).to_u64())
     let p = image.pixels.view_of()
     for i in 0..(image.w * image.h).to_u64() { gray.push(((p[i * 4].to_u32() * 29 + p[i * 4 + 1].to_u32() * 150 + p[i * 4 + 2].to_u32() * 77) >> 8).to_u8()) }
@@ -37,6 +35,9 @@ pub fn read(image: output.Image) -> Vec<str> {
     }
     []
 }
+
+/// What the QR codes in a picture say. Only the kanji mode and micro codes are missing.
+pub fn read(image: output.Image) -> Vec<str> { [f.text.clone() for f in read_boxes(image)] }
 
 /// Splits at the level that keeps both halves most even in themselves (Otsu's method).
 priv fn all_dark(gray: Vec<u8>) -> Vec<u8> {
@@ -197,7 +198,7 @@ priv fn best_first(scores: Vec<f32>) -> Vec<u64> {
     order
 }
 
-priv fn read_tones(t: Tones) -> Vec<str> {
+priv fn read_tones(t: Tones) -> Vec<Found> {
     let all = corners(t)
     let list = [all[i] for i in best_first([c.seen for c in all])]
     list.truncate(CORNERS_MAX)
@@ -208,15 +209,15 @@ priv fn read_tones(t: Tones) -> Vec<str> {
             for k in j + 1..n { if triple(list[i], list[j], list[k]) is .Some(found) { maybe.push(found) } }
         }
     }
-    let out: Vec<str> = []
+    let out: Vec<Found> = []
     let used: Vec<Corner> = []
     for i in best_first([-m.off for m in maybe]) {
         let m = maybe[i]
         let corners: Vec<Corner> = [m.a, m.b, m.c]
         if (corners.any { c => used.any { u => c.x == u.x && c.y == u.y } }) { continue }
-        if read_code(t, m) is .Some(text) {
+        if read_code(t, m) is .Some(found) {
             for c in corners { used.push(c) }
-            out.push(text)
+            out.push(found)
         }
     }
     out
@@ -230,7 +231,41 @@ priv fn module_along(a: Corner, b: Corner) -> f32 {
     (a.module + b.module) / 2.0 * std.num.max((b.x - a.x).abs(), (b.y - a.y).abs()) / d
 }
 
-priv fn read_code(t: Tones, m: Triple) -> Option<str> {
+priv fn clamp_spot(p: draw.PointF, w: i32, h: i32) -> draw.PointF {
+    let max_x = std.num.max(w, 0).to_f32()
+    let max_y = std.num.max(h, 0).to_f32()
+    draw.PointF {
+        x: std.num.clamp(if p.x.is_finite() { p.x } else { 0.0 }, 0.0, max_x),
+        y: std.num.clamp(if p.y.is_finite() { p.y } else { 0.0 }, 0.0, max_y),
+    }
+}
+
+priv fn found_of(t: Tones, p: Grid, text: str) -> Found {
+    let size = p.size.to_f32()
+    let corners: [draw.PointF; 4] = [
+        clamp_spot(p.spot(0.0, 0.0), t.w, t.h),
+        clamp_spot(p.spot(size, 0.0), t.w, t.h),
+        clamp_spot(p.spot(size, size), t.w, t.h),
+        clamp_spot(p.spot(0.0, size), t.w, t.h),
+    ]
+    let min_x = corners[0].x
+    let max_x = corners[0].x
+    let min_y = corners[0].y
+    let max_y = corners[0].y
+    for c in corners {
+        min_x = std.num.min(min_x, c.x)
+        max_x = std.num.max(max_x, c.x)
+        min_y = std.num.min(min_y, c.y)
+        max_y = std.num.max(max_y, c.y)
+    }
+    let x0 = std.num.clamp(min_x.floor().to_i32(), 0, t.w)
+    let y0 = std.num.clamp(min_y.floor().to_i32(), 0, t.h)
+    let x1 = std.num.clamp(max_x.ceil().to_i32(), x0, t.w)
+    let y1 = std.num.clamp(max_y.ceil().to_i32(), y0, t.h)
+    Found { text: text.clone(), rect: geo.Rect { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, corners }
+}
+
+priv fn read_code(t: Tones, m: Triple) -> Option<Found> {
     let guess = (far(m.a, m.b) / module_along(m.a, m.b) + far(m.a, m.c) / module_along(m.a, m.c)) / 2.0 + 7.0
     let near = ((guess - 17.0) / 4.0).round().to_i32()
     let reach = 1 + near / 8
@@ -246,8 +281,8 @@ priv fn read_code(t: Tones, m: Triple) -> Option<str> {
     for i in best_first(scores) {
         let version = versions[i]
         let plain = flat(m, 17 + 4 * version)
-        if version > 1 && bend(t, plain) is .Some(bent) && decode(t, bent, version) is .Some(text) { return .Some(text) }
-        if decode(t, plain, version) is .Some(text) { return .Some(text) }
+        if version > 1 && bend(t, plain) is .Some(bent) && decode(t, bent, version) is .Some(text) { return .Some(found_of(t, bent, text)) }
+        if decode(t, plain, version) is .Some(text) { return .Some(found_of(t, plain, text)) }
     }
     .None
 }

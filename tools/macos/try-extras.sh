@@ -12,7 +12,7 @@ record() {
   pbcopy < /dev/null
   drive key 19 cmd shift
   drive await
-  drive click 475 34
+  drive click 484 34
   begin drag 100 120 499 419
   sleep "${1:-4.5}"
   end key 19 cmd shift

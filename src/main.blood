@@ -48,8 +48,12 @@ priv fn handle(mut a: app.App, mut child: Option<worker.Child>, mut u: update.Up
             }
             if command == .Record && a.mode == .Pick { app.act(mut a, .Record)? }
             if command == .Settings && a.mode == .Pick { app.act(mut a, .Settings)? }
+            if command == .Recent && a.mode == .Pick { app.act(mut a, .Recent)? }
         }
         .Unpin { window } => app.unpin(mut a, window)
+        .PinMove { window, at } => app.pin_move(mut a, window, at)?
+        .PinLeave { window } => app.pin_leave(mut a, window)?
+        .PinDown { window, at } => app.pin_down(mut a, window, at)
         _ => app.handle_input(mut a, e)?
     }
     true
@@ -80,7 +84,7 @@ priv fn turn(mut a: app.App, mut child: Option<worker.Child>, mut u: update.Upda
         }
     } else if a.dirty && a.mode != .Idle {
         app.paint(mut a)?
-    } else if a.page.is_some() || a.mode == .Card {
+    } else if a.page.is_some() || a.mode == .Card || (a.mode == .Edit && wait != os.FOREVER) {
         os.Desktop.wait(wait)
     } else if a.mode == .Idle {
         if child is .Some(c) { os.Desktop.rest(a.g, .Some(c.process), os.FOREVER) } else { os.Desktop.rest(a.g, .None, if a.pins.is_empty() { u.wait() } else { os.FOREVER }) }

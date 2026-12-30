@@ -23,6 +23,7 @@ pub extern service Windows {
     @objc_class("NSPanel") fn panel_class() -> Id
     @objc_class("CALayer") fn layer_class() -> Id
     @objc_class("CATransaction") fn transaction_class() -> Id
+    @objc_class("NSTrackingArea") fn tracking_area_class() -> Id
     @objc("initWithContentRect:styleMask:backing:defer:") fn init(o: Id, move r: Rect, style: u64, backing: u64, later: u8) -> u64
     @objc("setReleasedWhenClosed:") fn release_when_closed(o: Id, on: u8)
     @objc("setLevel:") fn set_level(o: Id, level: i64)
@@ -54,6 +55,8 @@ pub extern service Windows {
     @objc("setFrame:display:") fn set_frame(o: Id, move r: Rect, display: u8)
     @objc("setMovableByWindowBackground:") fn set_movable(o: Id, on: u8)
     @objc("isMovableByWindowBackground") fn is_movable(o: Id) -> u8
+    @objc("initWithRect:options:owner:userInfo:") fn init_tracking(o: Id, move r: Rect, options: u64, owner: u64, info: u64) -> u64
+    @objc("addTrackingArea:") fn add_tracking(view: Id, area: u64)
     @objc("close") fn close(o: Id)
 }
 
@@ -67,6 +70,8 @@ const FLOATING: i64 = 3
 // All spaces, stationary, out of the window cycle, and next to full screen apps.
 const EVERYWHERE: u64 = 0x151
 const NO_ANIMATION: i64 = 2
+// MouseEnteredAndExited (0x01) | MouseMoved (0x02) | ActiveAlways (0x80) | InVisibleRect (0x200).
+const PIN_TRACKING: u64 = 0x283
 
 @target(os = "macos")
 @c_fn("bloodsnap_takes_keys")
@@ -143,8 +148,17 @@ pub layer os.Overlay.MacOs: os.Overlay needs { Showing, os.Gpu } {
 
     fn pin(g: os.Device, area: geo.Rect) -> os.Surface fails { os.Failed } {
         let s = open_panel(g, area, false)?
-        Windows.set_level(id(s.macos.window), FLOATING)
-        Windows.set_movable(id(s.macos.window), 1)
+        let w = id(s.macos.window)
+        Windows.set_level(w, FLOATING)
+        Windows.set_movable(w, 1)
+        let pool = Runtime.pool_push()
+        defer Runtime.pool_pop(pool)
+        let view = Windows.content(w)
+        let track = Windows.init_tracking(Kit.alloc(Windows.tracking_area_class()), Rect { at: Point { x: 0.0, y: 0.0 }, size: Size { w: 0.0, h: 0.0 } }, PIN_TRACKING, view.raw(), 0)
+        if track != 0 {
+            Windows.add_tracking(view, track)
+            release(track)
+        }
         s
     }
 

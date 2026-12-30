@@ -54,15 +54,18 @@ priv fn push_segment(mut buttons: Vec<ui.Button>, actions: Vec<ui.Action>, r: ge
     }
 }
 
+priv fn ocr_note(a: App) -> str { if a.tab == .General { a.reading_status.clone() } else { "" } }
+
 pub fn settings_panel(a: App) -> ui.Panel {
     let s = a.scale
     let w = ui.px(PANEL_W, s)
     let top = ui.px(66, s)
     let first = ui.px(ROWS_Y, s)
     let below = ui.px(12, s)
+    let footer = if ocr_note(a).is_empty() { 0 } else { ui.px(28, s) }
     let list = rows(a)
     let n = list.len().to_i32()
-    let row = std.num.min(ui.px(ROW_H, s), (a.area.h - top - first - below - ui.px(8, s)) / n)
+    let row = std.num.min(ui.px(ROW_H, s), (a.area.h - top - first - below - footer - ui.px(8, s)) / n)
     let buttons: Vec<ui.Button> = []
     let x = ui.px(20, s)
     for (tab, tab_w) in TABS {
@@ -74,7 +77,7 @@ pub fn settings_panel(a: App) -> ui.Panel {
         let right = ui.px(if list[i].name.is_empty() { 10 } else { 20 }, s)
         push_segment(mut buttons, list[i].actions, geo.Rect { x: left, y: first + row * i.to_i32(), w: w - left - right, h: row - row / 5 }, ui.px(4, s))
     }
-    ui.Panel { rect: geo.Rect { x: 0, y: 0, w, h: first + row * n + below }, buttons, column: false }.at((a.area.w - w) / 2, top)
+    ui.Panel { rect: geo.Rect { x: 0, y: 0, w, h: first + row * n + footer + below }, buttons, column: false }.at((a.area.w - w) / 2, top)
 }
 
 pub fn paint_settings(a: App) needs { Running } fails { os.Failed } {
@@ -90,6 +93,12 @@ pub fn paint_settings(a: App) needs { Running } fails { os.Failed } {
         if row.name.is_empty() { continue }
         let .Some(first) = ui.rect_of(a.panels, row.actions[0]) else { continue }
         os.Draw.caption(a.g, row.name, geo.Rect { x: left, w: first.x - left, ..first }, 14.0 * s, 450, 0xffffff)?
+    }
+    let note = ocr_note(a)
+    if !note.is_empty() {
+        let y = r.bottom() - ui.px(32, s)
+        os.Draw.fill(a.g, geo.Rect { x: left, y: y - ui.px(4, s), w: right - left, h: 1 }, 0xffffff, 0.08)
+        os.Draw.caption(a.g, note, geo.Rect { x: left, y, w: right - left, h: ui.px(24, s) }, 12.0 * s, 450, 0x9a9094)?
     }
 }
 

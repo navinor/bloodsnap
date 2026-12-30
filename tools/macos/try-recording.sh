@@ -9,7 +9,7 @@ start_app
 
 drive key 19 cmd shift
 drive await
-drive click 475 34
+drive click 484 34
 step 1-record-chosen
 begin drag 100 120 499 419
 step 2-countdown 1

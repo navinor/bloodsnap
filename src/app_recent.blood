@@ -14,12 +14,24 @@ priv fn remember(mut a: App, move png: Vec<u8>) {
     let _ = try a.recent.insert(0, png)
     a.recent.truncate(RECENT_MAX)
     a.is_kept = true
+    a.copied_shot = a.shot
 }
+
+priv fn should_sync_clipboard(a: App) -> bool { a.is_kept && (!a.marks.is_empty() || a.shot != a.copied_shot) }
 
 /// After a save or a pin, the list has that picture too, and no longer what was blacked out or cropped in it.
 priv fn keep_edited(mut a: App) needs { Running } {
-    if !a.is_kept { return }
-    if (try { output.png(output.render(a.g, a.picture, a.shot, a.marks, unit(a))?)? }) is .Ok(png) { remember(mut a, png) }
+    if !should_sync_clipboard(a) { return }
+    if (try {
+        let image = output.render(a.g, a.picture, a.shot, a.marks, unit(a))?
+        let png = output.png(image)?
+        if a.overlay.is_some() {
+            if (try os.Clipboard.copy_image(a.overlay, image, png)).is_ok() { track_clipboard(mut a, "") }
+        }
+        png
+    }) is .Ok(png) {
+        remember(mut a, png)
+    }
 }
 
 priv fn tile(s: f32) -> geo.Rect { geo.Rect { x: 0, y: 0, w: ui.px(196, s), h: ui.px(124, s) } }
@@ -42,20 +54,49 @@ priv fn recent_scale(a: App) -> f32 {
 priv fn recent_panel(a: App) -> ui.Panel {
     let s = recent_scale(a)
     let (t, gap, pad) = (tile(s), ui.px(8, s), ui.px(16, s))
+    let rect = recent_size(a.recent.len().to_i32(), s)
     let buttons: Vec<ui.Button> = []
+    if !a.recent.is_empty() {
+        let cw = ui.px(56, s)
+        let ch = ui.px(26, s)
+        buttons.push(ui.Button { action: .ClearRecent, rect: geo.Rect { x: rect.w - pad - cw, y: ui.px(11, s), w: cw, h: ch } })
+    }
+    let pill = ui.px(28, s)
+    let inset = ui.px(8, s)
+    let pgap = ui.px(4, s)
     for i in 0..a.recent.len() {
         let at = i.to_i32()
-        let rect = t.offset(pad + at % COLUMNS * (t.w + gap), ui.px(48, s) + at / COLUMNS * (t.h + gap))
-        buttons.push(ui.Button { action: .Kept { index: i }, rect })
+        let box = t.offset(pad + at % COLUMNS * (t.w + gap), ui.px(48, s) + at / COLUMNS * (t.h + gap))
+        let pin_r = geo.Rect { x: box.right() - inset - pill, y: box.bottom() - inset - pill, w: pill, h: pill }
+        let copy_r = geo.Rect { x: pin_r.x - pgap - pill, y: pin_r.y, w: pill, h: pill }
+        buttons.push(ui.Button { action: .KeptCopy { index: i }, rect: copy_r })
+        buttons.push(ui.Button { action: .KeptPin { index: i }, rect: pin_r })
+        buttons.push(ui.Button { action: .Kept { index: i }, rect: box })
     }
-    let rect = recent_size(a.recent.len().to_i32(), s)
     ui.Panel { rect, buttons, column: false }.at((a.area.w - rect.w) / 2, ui.px(RECENT_TOP, a.scale))
+}
+
+priv fn draw_copy_icon(g: os.Device, r: geo.Rect, s: f32, color: u32) needs { os.Draw } {
+    let cx = r.x + r.w / 2
+    let cy = r.y + r.h / 2
+    let w = ui.px(8, s)
+    let h = ui.px(10, s)
+    let off = ui.px(3, s)
+    let front = geo.Rect { x: cx - w / 2 + off / 2, y: cy - h / 2 + off / 2, w, h }
+    let back = front.offset(-off, -off)
+    os.Draw.outline(g, back, 1.5 * s, 1.3 * s, color, 0.72)
+    os.Draw.fill_round(g, front, 1.5 * s, ui.SURFACE, 1.0)
+    os.Draw.outline(g, front, 1.5 * s, 1.3 * s, color, 1.0)
+}
+
+priv fn tile_is_active(action: Option<ui.Action>, index: u64) -> bool {
+    action is .Some(.Kept { index: i }) | .Some(.KeptCopy { index: i }) | .Some(.KeptPin { index: i }) && i == index
 }
 
 priv fn paint_recent(a: App) needs { Running } fails { os.Failed } {
     let s = recent_scale(a)
     let r = a.panels[a.panels.len() - 1].rect
-    os.Draw.caption(a.g, ui.tip(.Recent), geo.Rect { x: r.x + ui.px(20, s), y: r.y + ui.px(8, s), w: r.w - ui.px(40, s), h: ui.px(34, s) }, 14.0 * s, 600, 0xffffff)?
+    os.Draw.caption(a.g, ui.tip(.Recent), geo.Rect { x: r.x + ui.px(20, s), y: r.y + ui.px(8, s), w: r.w - ui.px(96, s), h: ui.px(34, s) }, 14.0 * s, 600, 0xffffff)?
     if a.recent.is_empty() {
         os.Draw.label(a.g, "Screenshots you copy stay here until you quit Bloodsnap", r, 14.0 * s, 450, 0xbcbcbc)?
         return
@@ -63,9 +104,25 @@ priv fn paint_recent(a: App) needs { Running } fails { os.Failed } {
     for i in 0..a.recent.len() {
         let .Some(box) = ui.rect_of(a.panels, .Kept { index: i }) else { continue }
         os.Draw.outline(a.g, box, 5.0 * s, 1.0, 0xffffff, 0.12)
-        if i >= a.thumbs.len() || a.thumbs[i].picture == 0 { continue }
-        let whole = geo.Rect { x: 0, y: 0, w: a.thumbs[i].w, h: a.thumbs[i].h }
-        os.Draw.image(a.g, a.thumbs[i].picture, draw.rectf(geo.fit(whole.w, whole.h, box.inset(ui.px(5, s))).to_view(whole)), draw.rectf(whole), true)
+        if i < a.thumbs.len() && a.thumbs[i].picture != 0 {
+            let whole = geo.Rect { x: 0, y: 0, w: a.thumbs[i].w, h: a.thumbs[i].h }
+            os.Draw.image(a.g, a.thumbs[i].picture, draw.rectf(geo.fit(whole.w, whole.h, box.inset(ui.px(5, s))).to_view(whole)), draw.rectf(whole), true)
+        }
+        if !(tile_is_active(a.hover, i) || tile_is_active(a.focus, i)) { continue }
+        for action in [ui.Action.KeptCopy { index: i }, ui.Action.KeptPin { index: i }] {
+            let .Some(pill) = ui.rect_of(a.panels, action) else { continue }
+            let hovered = a.hover == .Some(action)
+            let rad = 7.0 * s
+            os.Draw.fill_round(a.g, pill, rad, if hovered { 0x2e2126 } else { ui.SURFACE }, if hovered { 0.94 } else { 0.84 })
+            os.Draw.outline(a.g, pill, rad, 1.0, 0xffffff, if hovered { 0.36 } else { 0.22 })
+            let color: u32 = if hovered { 0xffffff } else { 0xe6e6e6 }
+            if action is .KeptCopy { .. } {
+                draw_copy_icon(a.g, pill, s, color)
+            } else {
+                os.Draw.icon(a.g, ui.icon(.Pin), pill, 13.0 * s, color)?
+            }
+            if a.focus == .Some(action) { os.Draw.outline(a.g, pill.inset(1), rad, 2.0 * s, 0xffffff, 1.0) }
+        }
     }
 }
 
@@ -91,8 +148,43 @@ priv fn thumb(a: App, png: Vec<u8>) -> Thumb needs { Running } fails { os.Failed
     Thumb { picture: os.Gpu.picture(a.g, small)?, w, h }
 }
 
+priv fn clear_recent(mut a: App) needs { Running } {
+    a.recent = []
+    a.is_kept = false
+    for t in a.thumbs { os.Gpu.release(t.picture) }
+    a.thumbs = []
+    a.focus = .None
+    layout(mut a)
+}
+
+priv fn copy_recent(mut a: App, index: u64) needs { Running } {
+    if index >= a.recent.len() { return }
+    let png = a.recent[index].clone()
+    let copied = try {
+        let full = os.Gpu.load(a.g, png)?
+        defer os.Gpu.release(full.texture)
+        let pixels = os.Gpu.read(a.g, full.texture, full.area.w, full.area.h)?
+        os.Clipboard.copy_image(a.overlay, output.Image { pixels, w: full.area.w, h: full.area.h }, png)?
+        track_clipboard(mut a, "")
+        true
+    } catch {
+        os.Failed { what, code } => {
+            complain(a, "Could not copy: ${os.reason(what, code)}")
+            false
+        }
+    }
+    if copied { close(mut a) }
+}
+
+priv fn pin_recent(mut a: App, index: u64) needs { Running } fails { os.Failed } {
+    if index >= a.recent.len() { return }
+    reopen(mut a, index)?
+    pin(mut a)?
+}
+
 /// Opens an earlier screenshot in the editor, above the dimmed screen.
 priv fn reopen(mut a: App, index: u64) needs { Running } fails { os.Failed } {
+    if index >= a.recent.len() { return }
     let full = os.Gpu.load(a.g, a.recent[index])?
     let made = try os.Gpu.picture(a.g, full.texture)
     if made is .Err(_) { os.Gpu.release(full.texture) }
@@ -106,5 +198,6 @@ priv fn reopen(mut a: App, index: u64) needs { Running } fails { os.Failed } {
     a.is_reopened = true
     a.focus = .None
     a.mode = .Edit
+    read_reset(mut a)
     layout(mut a)
 }

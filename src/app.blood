@@ -79,7 +79,7 @@ pub struct App {
     countdown_shown: i64 = 0
     recorder: Option<record.Recorder> = .None
     border: Option<os.Surface> = .None
-    pins: Vec<os.Surface> = []
+    pins: Vec<Pin> = []
     card_until: i64 = 0
     clip: Option<clip.Clip> = .None
     grab: Option<clip.Grab> = .None
@@ -114,8 +114,10 @@ pub struct App {
     recent: Vec<Vec<u8>> = []
     /// Whether the first of them is the picture that is open now.
     is_kept: bool = false
+    copied_shot: geo.Rect = geo.Rect { x: 0, y: 0, w: 0, h: 0 }
     is_reopened: bool = false
     thumbs: Vec<Thumb> = []
+    reading_status: str = ""
     read: ReadState = ReadState {}
 }
 
@@ -149,6 +151,7 @@ pub fn open(mut a: App) needs { Running } fails { os.Failed } {
 
 pub fn close(mut a: App) needs { Running } {
     close_page(mut a)
+    read_reset(mut a)
     if a.recorder.take() is .Some(held) {
         held.abandon()
         let _ = output.remove_quiet(held.path)
@@ -209,6 +212,7 @@ priv fn release_pictures(mut a: App) needs { Running } {
 
 pub fn tick(mut a: App) -> u32 needs { Running } fails { os.Failed } {
     match a.mode {
+        .Edit => read_tick(mut a)
         .Countdown => countdown_tick(mut a)?
         .Record => record_tick(mut a)?
         .Trim => trim_tick(mut a)?
@@ -235,7 +239,7 @@ pub fn layout(mut a: App) {
         .Idle => {}
         .Pick | .Settings | .Recent => {
             if !(a.mode == .Pick && a.quick_shot) {
-                let p = ui.row([.Shot, .Record, .Settings, .Recent, .Line, .Full, .Close], s)
+                let p = ui.row([.Shot, .Record, .Line, .Full, .Recent, .Settings, .Close], s)
                 let x = (a.area.w - p.rect.w) / 2
                 a.panels.push(p.at(x + a.bar.x, ui.px(12, s) + a.bar.y))
                 if a.mode == .Pick && a.recording { add_sound(mut a) }
@@ -244,7 +248,7 @@ pub fn layout(mut a: App) {
             if a.mode == .Settings { a.panels.push(if a.page is .Some(p) { microphone_panel(a, p.list) } else { settings_panel(a) }) }
         }
         .Edit => {
-            let bottom = ui.row([.CopyText, .Pin, .Save, .Copy], s)
+            let bottom = ui.row([.Pin, .Save, .Copy], s)
             let view = a.fit.to_view(a.shot)
             let b = geo.place_bottom(bottom.rect.w, bottom.rect.h, view, a.area, gap)
             a.panels.push(bottom.at(b.x, b.y))
@@ -379,6 +383,10 @@ priv fn cancel_drag(mut a: App) {
         a.marks = was.marks
         a.down = .None
     }
+    if a.read.dragging {
+        a.read.dragging = false
+        a.down = .None
+    }
     a.guides = []
 }
 
@@ -404,7 +412,9 @@ pub fn pointer_move(mut a: App, p: geo.Point) needs { Running } {
         drag_strip(mut a, false)
     } else if is_editing(a) {
         if a.down is .Some(from) {
-            if a.grip is .Some(grip) {
+            if a.mode == .Edit && read_drag(mut a) {
+                a.dirty = true
+            } else if a.grip is .Some(grip) {
                 a.shot = big_enough(a, if is_shift(a) { geo.resize_square(a.before, grip, spot(a), a.bounds) } else { geo.resize(a.before, grip, spot(a), a.bounds) })
                 layout(mut a)
             } else if a.selecting {
@@ -430,6 +440,7 @@ pub fn pointer_move(mut a: App, p: geo.Point) needs { Running } {
                 a.hover_mark = over
                 a.dirty = true
             }
+            if a.mode == .Edit { read_hover(mut a) }
         }
     }
     os.Desktop.set_cursor(cursor(a))
@@ -496,6 +507,7 @@ priv fn cursor(a: App) -> os.Cursor {
     if a.mode == .Pick { return .Cross }
     if a.mode is .Settings | .Recent | .Card | .Countdown | .Record { return .Arrow }
     if a.moving_frame { return .Move }
+    if a.mode == .Edit && a.read.dragging { return .Text }
     if is_typing(a) && (a.selecting || is_over_draft(a)) { return .Text }
     if a.selected is .Some(idx) && idx < a.marks.len() {
         let h = if a.handle.is_some() { a.handle } else { marks.hit_handle(a.marks[idx], a.pointer, a.fit, a.area, a.scale) }
@@ -532,7 +544,17 @@ priv fn cursor(a: App) -> os.Cursor {
         .Some(.NE) | .Some(.SW) => .NeSw
         .Some(.W) | .Some(.E) => .WestEast
         .Some(.N) | .Some(.S) => .NorthSouth
-        _ => if a.tool == .Some(.Text) { .Text } else if a.tool.is_some() { .Cross } else if is_over_border(a) { .Move } else { .Arrow }
+        _ => if a.tool == .Some(.Text) {
+            .Text
+        } else if a.tool.is_some() {
+            .Cross
+        } else if is_over_border(a) {
+            .Move
+        } else if a.mode == .Edit && read_cursor(a) is .Some(c) {
+            c
+        } else {
+            .Arrow
+        }
     }
 }
 
@@ -586,12 +608,14 @@ priv fn press_down(mut a: App) needs { Running } {
     }
     if a.selected is .Some(idx) && idx < a.marks.len() {
         if marks.hit_handle(a.marks[idx], a.pointer, a.fit, a.area, a.scale) is .Some(h) {
+            read_clear_selection(mut a)
             a.handle = .Some(h)
             a.dragged = group_at(a.marks, idx)
             a.down = .Some(a.pointer)
             return
         }
         if marks.hit_body(a.marks[idx], a.pointer, a.fit, a.scale, unit(a)) {
+            read_clear_selection(mut a)
             if (a.marks[idx] is .Text { .. }) && (a.tool == .Some(.Text) || a.clicks == 2) {
                 begin_text(mut a, a.marks[idx].clone(), .Some(idx))
                 press_text(mut a)
@@ -606,6 +630,7 @@ priv fn press_down(mut a: App) needs { Running } {
     if a.tool.is_none() {
         let was_selected = a.selected.is_some()
         if a.shot.contains(spot(a)) && marks.hit_list(a.marks, a.pointer, a.fit, a.scale, unit(a)) is .Some(idx) {
+            read_clear_selection(mut a)
             a.selected = .Some(idx)
             if marks.thickness_of(a.marks[idx]) is .Some(t) { a.thickness = t }
             a.handle = .Some(.Body)
@@ -618,12 +643,22 @@ priv fn press_down(mut a: App) needs { Running } {
             a.down = .None
             return
         }
+        let grip = geo.grip_at(a.fit.to_view(a.shot), a.pointer, ui.px(9, a.scale))
+        let over_border = grip.is_none() && is_over_border(a)
+        if a.mode == .Edit && grip.is_none() && !over_border && a.shot.contains(spot(a)) {
+            if read_down(mut a) {
+                if a.read.dragging { a.down = .Some(a.pointer) }
+                return
+            }
+        }
+        read_clear_selection(mut a)
         a.down = .Some(a.pointer)
-        a.grip = geo.grip_at(a.fit.to_view(a.shot), a.pointer, ui.px(9, a.scale))
+        a.grip = grip
         a.before = a.shot
-        a.moving_frame = a.grip.is_none() && is_over_border(a)
+        a.moving_frame = over_border
         return
     }
+    read_clear_selection(mut a)
     if a.tool == .Some(.Crop) {
         a.selected = .None
         a.down = .Some(a.pointer)
@@ -698,10 +733,16 @@ priv fn let_up(mut a: App) needs { Running } fails { os.Failed } {
             }
             return
         }
-        if picked is .Some(r) { if !r.is_empty() { take(mut a, r) } }
+        if picked is .Some(r) {
+            if !r.is_empty() {
+                read_reset(mut a)
+                take(mut a, r)
+            }
+        }
         return
     }
     a.down = .None
+    if a.mode == .Edit && read_up(mut a) { return }
     if a.handle.is_some() {
         let was = std.mem.replace(mut a.dragged, [])
         let h = a.handle.take()
@@ -755,6 +796,35 @@ priv fn begin_or_request_recording(mut a: App, source: os.Source, wanted: geo.Re
     a.record_request = .Some(req)
 }
 
+priv fn right_down(mut a: App) needs { Running } {
+    if a.mode == .Card {
+        close(mut a)
+        return
+    }
+    if !is_editing(a) || is_exporting(a) { return }
+    let .Some(action) = a.hover else { return }
+    if !(action is .Blur | .Eraser | .Shapes | .Color | .Size) { return }
+    cancel_drag(mut a)
+    finish_draft(mut a)
+    a.focus = .None
+    a.nudging = false
+    if action == .Shapes {
+        if !(a.tool is .Some(t) && is_shape(t)) {
+            a.selected = .None
+            read_clear_selection(mut a)
+            a.tool = .Some(a.shape_tool)
+        }
+    } else if action is .Blur | .Eraser {
+        if a.tool != .Some(action) {
+            a.selected = .None
+            read_clear_selection(mut a)
+            a.tool = .Some(action)
+        }
+    }
+    a.popover = if a.popover == .Some(action) { .None } else { .Some(action) }
+    layout(mut a)
+}
+
 pub fn handle_input(mut a: App, e: os.Event) needs { Running } fails { os.Failed } {
     if a.mode == .Idle { return }
     match e {
@@ -766,6 +836,10 @@ pub fn handle_input(mut a: App, e: os.Event) needs { Running } fails { os.Failed
         .Up(p) => {
             pointer_move(mut a, p)
             pointer_up(mut a)?
+        }
+        .RightDown(p) => {
+            pointer_move(mut a, p)
+            right_down(mut a)
         }
         .Key { code, mods, down } => {
             let was = is_shift(a)
@@ -844,6 +918,8 @@ priv fn apply_thickness(mut a: App, val: i32) needs { Running } {
 
 pub fn take(mut a: App, r: geo.Rect) {
     a.shot = r
+    a.copied_shot = geo.Rect { x: 0, y: 0, w: 0, h: 0 }
+    a.read = ReadState {}
     a.mode = .Edit
     a.copy_soon = a.quick_shot || a.settings.copy_shot
     layout(mut a)
@@ -866,6 +942,7 @@ pub fn act(mut a: App, action: ui.Action) needs { Running } fails { os.Failed } 
             a.mode = if a.mode == .Settings { .Pick } else { .Settings }
             close_page(mut a)
             a.settings.agent_capture = settings.load(a.settings_path).agent_capture
+            a.reading_status = os.Reading.status()
             layout(mut a)
         }
         .Recent => {
@@ -873,8 +950,10 @@ pub fn act(mut a: App, action: ui.Action) needs { Running } fails { os.Failed } 
             close_page(mut a)
             layout(mut a)
         }
+        .ClearRecent => clear_recent(mut a)
         .Kept { index } => if a.mode == .Card { edit_card(mut a)? } else { reopen(mut a, index)? }
-        .Reopen => edit_card(mut a)?
+        .KeptCopy { index } => copy_recent(mut a, index)
+        .KeptPin { index } => pin_recent(mut a, index)?
         .Preset { .. } | .Fps { .. } | .Codec { .. } | .GifFps { .. } | .GifSize { .. } | .Hdr | .SystemSound | .SkipEffects | .Microphone | .AutoCopy | .CopyShot | .AgentCapture | .AutoUpdate | .ShowCard => change_setting(mut a, action)
         .Tab { tab } => {
             a.tab = tab
@@ -898,6 +977,7 @@ pub fn act(mut a: App, action: ui.Action) needs { Running } fails { os.Failed } 
                 let area = a.area
                 begin_or_request_recording(mut a, .Monitor(mon), area)
             } else {
+                read_reset(mut a)
                 take(mut a, a.area)
             }
         }
@@ -905,22 +985,19 @@ pub fn act(mut a: App, action: ui.Action) needs { Running } fails { os.Failed } 
         .Shapes => {
             finish_draft(mut a)
             if a.tool is .Some(t) && is_shape(t) {
-                if a.popover == .Some(.Shapes) {
-                    a.popover = .None
-                    a.tool = .None
-                } else {
-                    a.popover = .Some(.Shapes)
-                }
+                a.popover = if a.popover == .Some(.Shapes) { .None } else { .Some(.Shapes) }
             } else {
                 a.selected = .None
+                read_clear_selection(mut a)
                 a.tool = .Some(a.shape_tool)
-                a.popover = .Some(.Shapes)
+                a.popover = .None
             }
             layout(mut a)
         }
         .Box | .Oval | .Segment | .Arrow => {
             finish_draft(mut a)
             a.selected = .None
+            read_clear_selection(mut a)
             a.shape_tool = action
             a.tool = .Some(action)
             a.popover = .None
@@ -934,19 +1011,25 @@ pub fn act(mut a: App, action: ui.Action) needs { Running } fails { os.Failed } 
         }
         .Eraser | .Blur => {
             finish_draft(mut a)
-            a.selected = .None
-            let again = a.tool == .Some(action) && a.popover == .Some(action)
-            a.tool = if again { .None } else { .Some(action) }
-            a.popover = if again { .None } else { .Some(action) }
+            if a.tool == .Some(action) {
+                a.popover = if a.popover == .Some(action) { .None } else { .Some(action) }
+            } else {
+                a.selected = .None
+                read_clear_selection(mut a)
+                a.tool = .Some(action)
+                a.popover = .None
+            }
             layout(mut a)
         }
         .EraseMarks | .ErasePixels => {
             a.erases_pixels = action == .ErasePixels
+            a.tool = .Some(.Eraser)
             a.popover = .None
             layout(mut a)
         }
         .BlurSoft | .BlackOut => {
             a.blacks_out = action == .BlackOut
+            a.tool = .Some(.Blur)
             a.popover = .None
             layout(mut a)
         }
@@ -961,6 +1044,7 @@ pub fn act(mut a: App, action: ui.Action) needs { Running } fails { os.Failed } 
         .Pen | .Highlighter | .Text | .Crop => {
             finish_draft(mut a)
             a.selected = .None
+            read_clear_selection(mut a)
             a.popover = .None
             a.tool = if a.tool == .Some(action) { .None } else { .Some(action) }
             layout(mut a)
@@ -994,10 +1078,6 @@ pub fn act(mut a: App, action: ui.Action) needs { Running } fails { os.Failed } 
         .Copy => {
             finish_draft(mut a)
             if copy(mut a) { close(mut a) }
-        }
-        .CopyText => {
-            finish_draft(mut a)
-            copy_text(mut a)
         }
         .Pin => {
             finish_draft(mut a)
@@ -1078,29 +1158,6 @@ pub fn finish_quick_shot(mut a: App) needs { Running } fails { os.Failed } {
     if copy(mut a) && a.settings.show_card { open_card(mut a)? } else { close(mut a) }
 }
 
-priv fn copy_text(mut a: App) needs { Running } {
-    let text = try {
-        let image = output.render(a.g, a.picture, a.shot, a.marks, unit(a))?
-        let codes = qr.read(image)
-        if codes.is_empty() { os.Reading.text_in(image)? } else { std.text.join(codes, "\n") }
-    } catch {
-        os.Failed { what, code } => {
-            complain(a, os.reason(what, code))
-            return
-        }
-    }
-    if text.is_empty() {
-        complain(a, "There is no text or QR code to copy in this picture")
-        return
-    }
-    if os.Clipboard.copy_text(a.overlay, text) {
-        track_clipboard(mut a, "")
-        close(mut a)
-    } else {
-        complain(a, "Could not copy the text")
-    }
-}
-
 priv fn save(a: App) -> bool needs { Running } {
     try {
         let bytes = if a.hdr_still != 0 {
@@ -1166,6 +1223,9 @@ pub fn key(mut a: App, code: u32, mods: u32) needs { Running } fails { os.Failed
         } else if a.selected.is_some() {
             a.selected = .None
             layout(mut a)
+        } else if a.mode == .Edit && read_has_selection(a) {
+            read_clear_selection(mut a)
+            a.dirty = true
         } else {
             close(mut a)
         }
@@ -1191,7 +1251,15 @@ pub fn key(mut a: App, code: u32, mods: u32) needs { Running } fails { os.Failed
         }
     } else if ctrl && is_editing(a) {
         let trim = a.mode == .Trim
-        if code == 67 { act(mut a, if trim { .CopyVideo } else { .Copy })? } else if code == 83 { act(mut a, if trim { .Export } else { .Save })? } else if code == 89 || (code == 90 && mods & settings.SHIFT != 0) { act(mut a, .Redo)? } else if code == 90 { act(mut a, .Undo)? } else if code == 68 && a.down.is_none() && !is_exporting(a) {
+        if code == 67 {
+            if !trim && read_has_selection(a) {
+                let _ = read_copy_selection(mut a)
+            } else {
+                act(mut a, if trim { .CopyVideo } else { .Copy })?
+            }
+        } else if code == 65 && a.mode == .Edit && a.tool.is_none() {
+            if read_select_all(mut a) { a.dirty = true }
+        } else if code == 83 { act(mut a, if trim { .Export } else { .Save })? } else if code == 89 || (code == 90 && mods & settings.SHIFT != 0) { act(mut a, .Redo)? } else if code == 90 { act(mut a, .Undo)? } else if code == 68 && a.down.is_none() && !is_exporting(a) {
             duplicate(mut a)
             layout(mut a)
         }
@@ -1212,10 +1280,20 @@ pub fn key(mut a: App, code: u32, mods: u32) needs { Running } fails { os.Failed
             }
         } else if mods == 0 {
             if tool_of(code) is .Some(tool) {
-                if a.tool != .Some(tool) { act(mut a, tool)? }
-                if a.popover.is_some() {
+                if tool == .Blur && a.tool == .Some(.Blur) {
+                    a.blacks_out = !a.blacks_out
                     a.popover = .None
                     layout(mut a)
+                } else if tool == .Eraser && a.tool == .Some(.Eraser) {
+                    a.erases_pixels = !a.erases_pixels
+                    a.popover = .None
+                    layout(mut a)
+                } else {
+                    if a.tool != .Some(tool) { act(mut a, tool)? }
+                    if a.popover.is_some() {
+                        a.popover = .None
+                        layout(mut a)
+                    }
                 }
             }
         }
