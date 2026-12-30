@@ -1,5 +1,10 @@
 namespace app
 
+const TOAST_TIME: i64 = 12_000_000
+const SCAN_POLL_MS: u32 = 25
+const TOAST_TICK_MS: i64 = 100
+const QR_PREVIEW_MAX: u64 = 42
+
 pub struct ReadState {
     started: bool = false
     origin: geo.Point = geo.Point { x: 0, y: 0 }
@@ -9,6 +14,8 @@ pub struct ReadState {
     anchor: Option<u64> = .None
     caret: Option<u64> = .None
     dragging: bool = false
+    drag_start: geo.Point = geo.Point { x: 0, y: 0 }
+    drag_moved: bool = false
     hover_qr: Option<u64> = .None
     hover_word: Option<u64> = .None
     toast: str = ""
@@ -21,28 +28,451 @@ pub fn read_reset(mut a: App) needs { Running } {
     a.read = ReadState {}
 }
 
-pub fn read_tick(mut a: App) -> u32 needs { Running } { os.FOREVER }
+pub fn read_tick(mut a: App) -> u32 needs { Running } {
+    if a.mode != .Edit { return os.FOREVER }
+    let now = os.Clock.now()
+    if !a.read.toast.is_empty() && now >= a.read.toast_until {
+        a.read.toast = ""
+        a.read.toast_until = 0
+        a.dirty = true
+    }
+    if !a.read.started && a.picture != 0 && !a.shot.is_empty() && !a.copy_soon {
+        if a.overlay.is_some() && (a.seen.is_empty() || a.dirty) { return SCAN_POLL_MS }
+        a.read.started = true
+        a.read.origin = geo.Point { x: a.shot.x, y: a.shot.y }
+        if (try output.render(a.g, a.picture, a.shot, a.marks, unit(a))) is .Ok(image) {
+            let ox = a.read.origin.x
+            let oy = a.read.origin.y
+            let ox_f = ox.to_f32()
+            let oy_f = oy.to_f32()
+            let found = qr.read_boxes(image)
+            let shifted: Vec<qr.Found> = []
+            for f in found {
+                let corners: [draw.PointF; 4] = [
+                    draw.PointF { x: f.corners[0].x + ox_f, y: f.corners[0].y + oy_f },
+                    draw.PointF { x: f.corners[1].x + ox_f, y: f.corners[1].y + oy_f },
+                    draw.PointF { x: f.corners[2].x + ox_f, y: f.corners[2].y + oy_f },
+                    draw.PointF { x: f.corners[3].x + ox_f, y: f.corners[3].y + oy_f },
+                ]
+                shifted.push(qr.Found { text: f.text.clone(), rect: f.rect.offset(ox, oy), corners })
+            }
+            a.read.codes = shifted
+            if !a.read.codes.is_empty() { a.dirty = true }
+            if (try os.Reading.start(image)) is .Ok(.Some(s)) { a.read.scan = .Some(s) }
+        }
+    }
+    if a.read.scan.take() is .Some(s) {
+        let scan = s
+        match try os.Reading.poll(mut scan) {
+            .Ok(.Some(words)) => {
+                let ox = a.read.origin.x
+                let oy = a.read.origin.y
+                a.read.words = [os.Word { text: w.text.clone(), rect: w.rect.offset(ox, oy), line: w.line } for w in words]
+                if !a.read.words.is_empty() { a.dirty = true }
+            }
+            .Ok(.None) => {
+                a.read.scan = .Some(scan)
+                return SCAN_POLL_MS
+            }
+            .Err(_) => {}
+        }
+    }
+    if !a.read.toast.is_empty() {
+        let left = (a.read.toast_until - now) / 10_000 + 1
+        return std.num.clamp(left, 1, TOAST_TICK_MS).to_u32()
+    }
+    os.FOREVER
+}
 
-pub fn read_has_selection(a: App) -> bool { a.read.anchor.is_some() && a.read.caret.is_some() }
+priv fn is_visible_rect(a: App, r: geo.Rect) -> bool {
+    if r.is_empty() || a.shot.is_empty() { return false }
+    if geo.intersect(r, a.shot).is_empty() { return false }
+    let center = geo.Point { x: r.x + r.w / 2, y: r.y + r.h / 2 }
+    if !a.shot.contains(center) { return false }
+    let area = r.w.to_i64() * r.h.to_i64()
+    for m in a.marks {
+        if m is .Blur { rect, solid } && solid {
+            if rect.contains(center) { return false }
+            let hit = geo.intersect(r, rect)
+            if !hit.is_empty() && hit.w.to_i64() * hit.h.to_i64() * 2 >= area { return false }
+        }
+    }
+    true
+}
+
+priv fn over_frame(a: App) -> bool {
+    geo.grip_at(a.fit.to_view(a.shot), a.pointer, ui.px(9, a.scale)).is_some() || is_over_border(a)
+}
+
+priv fn hit_qr(a: App, p: geo.Point) -> Option<u64> {
+    if !a.shot.contains(p) { return .None }
+    for i in 0..a.read.codes.len() {
+        let r = a.read.codes[i].rect
+        if is_visible_rect(a, r) && r.contains(p) { return .Some(i) }
+    }
+    .None
+}
+
+priv fn hit_word(a: App, p: geo.Point) -> Option<u64> {
+    if !a.shot.contains(p) { return .None }
+    for i in 0..a.read.words.len() {
+        let r = a.read.words[i].rect
+        if is_visible_rect(a, r) && r.contains(p) { return .Some(i) }
+    }
+    .None
+}
+
+priv fn nearest_word(a: App, p: geo.Point) -> Option<u64> {
+    if hit_word(a, p) is .Some(i) { return .Some(i) }
+    let best: Option<u64> = .None
+    let best_dy: i64 = std.i64.MAX
+    let best_dx: i64 = std.i64.MAX
+    let best_mid: i64 = std.i64.MAX
+    for i in 0..a.read.words.len() {
+        let r = a.read.words[i].rect
+        if !is_visible_rect(a, r) { continue }
+        let dy: i64 = (if p.y < r.y { r.y - p.y } else if p.y >= r.bottom() { p.y - r.bottom() + 1 } else { 0 }).to_i64()
+        let dx: i64 = (if p.x < r.x { r.x - p.x } else if p.x >= r.right() { p.x - r.right() + 1 } else { 0 }).to_i64()
+        let mid: i64 = (p.x - (r.x + r.w / 2)).abs().to_i64() + (p.y - (r.y + r.h / 2)).abs().to_i64()
+        let better = dy < best_dy || (dy == best_dy && (dx < best_dx || (dx == best_dx && mid < best_mid)))
+        if better {
+            best = .Some(i)
+            best_dy = dy
+            best_dx = dx
+            best_mid = mid
+        }
+    }
+    best
+}
+
+priv fn selected_range(a: App) -> Option<(u64, u64)> {
+    let (.Some(anchor), .Some(caret)) = (a.read.anchor, a.read.caret) else { return .None }
+    if a.read.words.is_empty() { return .None }
+    let last = a.read.words.len() - 1
+    let lo = std.num.min(std.num.min(anchor, caret), last)
+    let hi = std.num.min(std.num.max(anchor, caret), last)
+    .Some((lo, hi))
+}
+
+priv fn selected_text(a: App) -> str {
+    let .Some((lo, hi)) = selected_range(a) else { return "" }
+    let picked: Vec<os.Word> = []
+    for i in lo..=hi {
+        if is_visible_rect(a, a.read.words[i].rect) { picked.push(a.read.words[i].clone()) }
+    }
+    os.join_words(picked)
+}
+
+priv fn selection_toast_anchor(a: App) -> geo.Point {
+    let .Some((lo, hi)) = selected_range(a) else { return a.pointer }
+    let found = false
+    let min_x: i32 = 0
+    let min_y: i32 = 0
+    let max_x: i32 = 0
+    let max_y: i32 = 0
+    for i in lo..=hi {
+        let r = a.read.words[i].rect
+        if !is_visible_rect(a, r) { continue }
+        if !found {
+            min_x = r.x
+            min_y = r.y
+            max_x = r.right()
+            max_y = r.bottom()
+            found = true
+        } else {
+            min_x = std.num.min(min_x, r.x)
+            min_y = std.num.min(min_y, r.y)
+            max_x = std.num.max(max_x, r.right())
+            max_y = std.num.max(max_y, r.bottom())
+        }
+    }
+    if !found { return a.pointer }
+    let c = a.fit.to_view_point(geo.rect_center(geo.Rect { x: min_x, y: min_y, w: max_x - min_x, h: max_y - min_y }))
+    geo.Point { x: c.x.round().to_i32(), y: c.y.round().to_i32() }
+}
+
+pub fn read_has_selection(a: App) -> bool {
+    let .Some((lo, hi)) = selected_range(a) else { return false }
+    for i in lo..=hi {
+        if is_visible_rect(a, a.read.words[i].rect) { return true }
+    }
+    false
+}
 
 pub fn read_clear_selection(mut a: App) {
     a.read.anchor = .None
     a.read.caret = .None
     a.read.dragging = false
+    a.read.drag_moved = false
 }
 
-pub fn read_select_all(mut a: App) -> bool { false }
+pub fn read_select_all(mut a: App) -> bool {
+    if a.mode != .Edit { return false }
+    let first: Option<u64> = .None
+    let last: Option<u64> = .None
+    for i in 0..a.read.words.len() {
+        if is_visible_rect(a, a.read.words[i].rect) {
+            if first.is_none() { first = .Some(i) }
+            last = .Some(i)
+        }
+    }
+    let (.Some(lo), .Some(hi)) = (first, last) else { return false }
+    a.read.anchor = .Some(lo)
+    a.read.caret = .Some(hi)
+    a.read.dragging = false
+    a.read.drag_moved = false
+    a.dirty = true
+    true
+}
 
-pub fn read_copy_selection(mut a: App) -> bool needs { Running } { false }
+pub fn read_copy_selection(mut a: App) -> bool needs { Running } {
+    let text = selected_text(a)
+    if text.is_empty() { return false }
+    if !os.Clipboard.copy_text(a.overlay, text) { return false }
+    track_clipboard(mut a, "")
+    a.read.toast = "Copied"
+    a.read.toast_at = selection_toast_anchor(a)
+    a.read.toast_until = os.Clock.now() + TOAST_TIME
+    a.dirty = true
+    true
+}
 
-pub fn read_cursor(a: App) -> Option<os.Cursor> { .None }
+pub fn read_cursor(a: App) -> Option<os.Cursor> {
+    if a.mode != .Edit || a.tool.is_some() || is_typing(a) { return .None }
+    if a.read.dragging { return .Some(.Text) }
+    if a.selected.is_some() || a.hover_mark.is_some() || ui.covers(a.panels, a.pointer) || over_frame(a) { return .None }
+    let p = spot(a)
+    if hit_qr(a, p).is_some() { return .Some(.Hand) }
+    if hit_word(a, p).is_some() { return .Some(.Text) }
+    .None
+}
 
-pub fn read_hover(mut a: App) {}
+pub fn read_hover(mut a: App) {
+    let next_qr: Option<u64> = .None
+    let next_word: Option<u64> = .None
+    if a.mode == .Edit && a.tool.is_none() && !is_typing(a) && a.down.is_none() && !a.read.dragging &&
+        !ui.covers(a.panels, a.pointer) && a.hover_mark.is_none() && a.selected.is_none() && !over_frame(a) {
+        let p = spot(a)
+        next_qr = hit_qr(a, p)
+        if next_qr.is_none() { next_word = hit_word(a, p) }
+    }
+    if next_qr != a.read.hover_qr {
+        a.read.hover_qr = next_qr
+        a.dirty = true
+    }
+    a.read.hover_word = next_word
+}
 
-pub fn read_down(mut a: App) -> bool needs { Running } { false }
+pub fn read_down(mut a: App) -> bool needs { Running } {
+    if a.mode != .Edit || a.tool.is_some() || is_typing(a) { return false }
+    let p = spot(a)
+    if hit_qr(a, p) is .Some(i) {
+        read_clear_selection(mut a)
+        let text = a.read.codes[i].text.clone()
+        if os.Clipboard.copy_text(a.overlay, text) {
+            track_clipboard(mut a, "")
+            let c = a.fit.to_view_point(geo.rect_center(a.read.codes[i].rect))
+            a.read.toast = "Copied"
+            a.read.toast_at = geo.Point { x: c.x.round().to_i32(), y: c.y.round().to_i32() }
+            a.read.toast_until = os.Clock.now() + TOAST_TIME
+            a.dirty = true
+        }
+        return true
+    }
+    if hit_word(a, p) is .Some(i) {
+        if a.clicks == 3 {
+            let line = a.read.words[i].line
+            let lo = i
+            let hi = i
+            for k in 0..a.read.words.len() {
+                if a.read.words[k].line == line && is_visible_rect(a, a.read.words[k].rect) {
+                    if k < lo { lo = k }
+                    if k > hi { hi = k }
+                }
+            }
+            a.read.anchor = .Some(lo)
+            a.read.caret = .Some(hi)
+            a.read.dragging = false
+            a.read.drag_moved = false
+            a.dirty = true
+            return true
+        }
+        if a.clicks == 2 {
+            a.read.anchor = .Some(i)
+            a.read.caret = .Some(i)
+            a.read.dragging = false
+            a.read.drag_moved = false
+            a.dirty = true
+            return true
+        }
+        a.read.anchor = .Some(i)
+        a.read.caret = .Some(i)
+        a.read.dragging = true
+        a.read.drag_start = a.pointer
+        a.read.drag_moved = false
+        a.dirty = true
+        return true
+    }
+    if read_has_selection(a) {
+        read_clear_selection(mut a)
+        a.dirty = true
+    }
+    false
+}
 
-pub fn read_drag(mut a: App) -> bool { false }
+pub fn read_drag(mut a: App) -> bool {
+    if !a.read.dragging { return false }
+    if a.mode != .Edit || a.tool.is_some() {
+        a.read.dragging = false
+        return false
+    }
+    if is_drag(a, a.read.drag_start) { a.read.drag_moved = true }
+    if nearest_word(a, spot(a)) is .Some(j) {
+        if a.read.caret != .Some(j) {
+            a.read.caret = .Some(j)
+            a.read.drag_moved = true
+            a.dirty = true
+        } else if a.read.drag_moved {
+            a.dirty = true
+        }
+    }
+    true
+}
 
-pub fn read_up(mut a: App) -> bool { false }
+pub fn read_up(mut a: App) -> bool {
+    if !a.read.dragging { return false }
+    a.read.dragging = false
+    if !a.read.drag_moved {
+        a.read.anchor = .None
+        a.read.caret = .None
+    }
+    a.read.drag_moved = false
+    a.dirty = true
+    true
+}
 
-pub fn read_paint(a: App) needs { Running } fails { os.Failed } {}
+priv fn truncate_preview(text: str, max_chars: u64) -> str {
+    let clean = ""
+    let keep = ""
+    let count: u64 = 0
+    let limit = if max_chars > 3 { max_chars - 3 } else { max_chars }
+    for c in text.chars() {
+        let ch: u32 = if c == '\n' || c == '\r' || c == '\t' { 32 } else { c }
+        if ch < 32 || ch == 127 { continue }
+        let s = std.text.from_scalar(ch)
+        if count < limit { keep.push(s) }
+        if count < max_chars { clean.push(s) }
+        count += 1
+        if count > max_chars { break }
+    }
+    if count > max_chars { "${keep}..." } else { clean }
+}
+
+priv fn step_toward(a: draw.PointF, b: draw.PointF, dist: f32) -> draw.PointF {
+    let dx = b.x - a.x
+    let dy = b.y - a.y
+    let len = (dx * dx + dy * dy).sqrt()
+    if len < 0.001 { return a }
+    let t = std.num.min(dist, len * 0.4) / len
+    draw.PointF { x: a.x + dx * t, y: a.y + dy * t }
+}
+
+priv fn paint_qr_brackets(a: App, code: qr.Found, hovered: bool) needs { Running } {
+    let s = a.scale
+    let v: [draw.PointF; 4] = [
+        a.fit.to_view_point(code.corners[0]),
+        a.fit.to_view_point(code.corners[1]),
+        a.fit.to_view_point(code.corners[2]),
+        a.fit.to_view_point(code.corners[3]),
+    ]
+    if hovered {
+        let vr = a.fit.to_view(geo.intersect(code.rect, a.shot))
+        if !vr.is_empty() { os.Draw.fill_round(a.g, vr, 4.0 * s, a.g.accent, 0.10) }
+    }
+    let w = (if hovered { 2.5 } else { 2.0 }) * s
+    let alpha: f32 = if hovered { 1.0 } else { 0.85 }
+    for k in 0u64..4 {
+        let c = v[k]
+        let prev = v[(k + 3) % 4]
+        let next = v[(k + 1) % 4]
+        let d1 = ((prev.x - c.x) * (prev.x - c.x) + (prev.y - c.y) * (prev.y - c.y)).sqrt()
+        let d2 = ((next.x - c.x) * (next.x - c.x) + (next.y - c.y) * (next.y - c.y)).sqrt()
+        let arm = std.num.clamp(std.num.min(d1, d2) * 0.22, 6.0 * s, 18.0 * s)
+        let p1 = step_toward(c, prev, arm)
+        let p2 = step_toward(c, next, arm)
+        os.Draw.line(a.g, c, p1, w + 2.0 * s, 0x000000, 0.35)
+        os.Draw.line(a.g, c, p2, w + 2.0 * s, 0x000000, 0.35)
+        os.Draw.line(a.g, c, p1, w, a.g.accent, alpha)
+        os.Draw.line(a.g, c, p2, w, a.g.accent, alpha)
+    }
+}
+
+priv fn paint_qr_pill(a: App, code: qr.Found) needs { Running } fails { os.Failed } {
+    let s = a.scale
+    let preview = truncate_preview(code.text, QR_PREVIEW_MAX)
+    let label = if preview.is_empty() { "Click to copy" } else { "$preview  ·  Click to copy" }
+    let w = os.Draw.measure(a.g, label, 12.5 * s, 600)?.x.ceil().to_i32() + ui.px(18, s)
+    let h = ui.px(26, s)
+    let gap = ui.px(8, s)
+    let vr = a.fit.to_view(geo.intersect(code.rect, a.shot))
+    let lo_x = a.area.x + gap
+    let hi_x = std.num.max(a.area.right() - gap - w, lo_x)
+    let x = std.num.clamp(vr.x + (vr.w - w) / 2, lo_x, hi_x)
+    let below = vr.bottom() + gap
+    let above = vr.y - gap - h
+    let lo_y = a.area.y + gap
+    let hi_y = std.num.max(a.area.bottom() - gap - h, lo_y)
+    let y = if below + h + gap <= a.area.bottom() {
+        below
+    } else if above >= lo_y {
+        above
+    } else {
+        std.num.clamp(below, lo_y, hi_y)
+    }
+    chip(a, geo.Rect { x, y, w, h }, label)?
+}
+
+priv fn paint_toast(a: App) needs { Running } fails { os.Failed } {
+    if a.read.toast.is_empty() { return }
+    let s = a.scale
+    let w = os.Draw.measure(a.g, a.read.toast, 12.5 * s, 600)?.x.ceil().to_i32() + ui.px(20, s)
+    let h = ui.px(26, s)
+    let gap = ui.px(8, s)
+    let lo_x = a.area.x + gap
+    let hi_x = std.num.max(a.area.right() - gap - w, lo_x)
+    let lo_y = a.area.y + gap
+    let hi_y = std.num.max(a.area.bottom() - gap - h, lo_y)
+    let x = std.num.clamp(a.read.toast_at.x - w / 2, lo_x, hi_x)
+    let y = std.num.clamp(a.read.toast_at.y - h / 2, lo_y, hi_y)
+    chip(a, geo.Rect { x, y, w, h }, a.read.toast)?
+}
+
+pub fn read_paint(a: App) needs { Running } fails { os.Failed } {
+    if a.mode != .Edit { return }
+    let shot_view = a.fit.to_view(a.shot)
+    if selected_range(a) is .Some((lo, hi)) && (!a.read.dragging || a.read.drag_moved) && !shot_view.is_empty() {
+        os.Draw.clip(a.g, shot_view)
+        for i in lo..=hi {
+            let r = a.read.words[i].rect
+            if !is_visible_rect(a, r) { continue }
+            let vr = a.fit.to_view(geo.intersect(r, a.shot))
+            if !vr.is_empty() { os.Draw.fill_round(a.g, vr, 3.0 * a.scale, a.g.accent, 0.34) }
+        }
+        os.Draw.unclip(a.g)
+    }
+    let show_qr = a.tool.is_none() && !is_typing(a) && a.draft.is_none() && a.handle.is_none() && a.grip.is_none() && !a.moving_frame
+    if show_qr && !a.read.codes.is_empty() && !shot_view.is_empty() {
+        os.Draw.clip(a.g, shot_view)
+        for i in 0..a.read.codes.len() {
+            let code = a.read.codes[i]
+            if !is_visible_rect(a, code.rect) { continue }
+            paint_qr_brackets(a, code, a.read.hover_qr == .Some(i))
+        }
+        os.Draw.unclip(a.g)
+        if a.read.toast.is_empty() && a.read.hover_qr is .Some(i) && i < a.read.codes.len() {
+            let code = a.read.codes[i]
+            if is_visible_rect(a, code.rect) { paint_qr_pill(a, code)? }
+        }
+    }
+    paint_toast(a)?
+}
