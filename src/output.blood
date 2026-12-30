@@ -218,11 +218,32 @@ pub fn remove_quiet(path: str) -> bool needs { std.sys.Fs } {
     }
 }
 
-/// Streams a file without pulling in `std.sys.Fs.copy_file_with` (~16 KB).
+/// Reads at most `max_bytes` from `path` without pulling in `std.sys.Fs.read_regular_bounded`.
+pub fn read_bounded(path: str, max_bytes: u64) -> Option<Vec<u8>> needs { std.sys.Fs } {
+    let fd = (try std.sys.Fs.open(path, .Read)).ok() ?? return .None
+    let buf = std.bytes.Bytes.new()
+    let ok = true
+    while true {
+        match try std.sys.Fs.read_some(fd, mut buf) {
+            .Ok(0) => break
+            .Ok(_) => if buf.len() > max_bytes {
+                ok = false
+                break
+            }
+            .Err(_) => {
+                ok = false
+                break
+            }
+        }
+    }
+    std.sys.Fs.close_quiet(move fd)
+    if ok { .Some(buf.into_vec()) } else { .None }
+}
+
+/// Streams a file to a new destination without pulling in `std.sys.Fs.copy_file_with` (~16 KB).
 pub fn copy_file(from: str, to: str) needs { std.sys.Fs } fails { std.sys.IoError } {
-    if from == to { return }
     let src = std.sys.Fs.open(from, .Read)?
-    let out = match move (try std.sys.Fs.open(to, .Truncate)) {
+    let out = match move (try std.sys.Fs.open(to, .CreateNew)) {
         .Ok(fd) => fd
         .Err(e) => {
             std.sys.Fs.close_quiet(move src)

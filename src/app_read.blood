@@ -53,7 +53,7 @@ pub fn read_tick(mut a: App) -> u32 needs { Running } {
         a.read.started = true
         a.read.origin = geo.Point { x: a.shot.x, y: a.shot.y }
         a.read.scanned = a.shot
-        if (try output.render(a.g, a.picture, a.shot, a.marks, unit(a))) is .Ok(image) {
+        if (try output.render(a.g, a.picture, a.shot, [], unit(a))) is .Ok(image) {
             let ox = a.read.origin.x
             let oy = a.read.origin.y
             let ox_f = ox.to_f32()

@@ -157,7 +157,7 @@ pub service Draw {
 
 pub service Overlay {
     fn open(g: Device, area: geo.Rect, click_through: bool) -> Surface fails { Failed }
-    /// A surface that the person can drag around, and close with `Event.Unpin`. It gives no other events.
+    /// A surface that the person can drag around, hover (`PinMove`/`PinLeave`), and close (`Unpin`/`PinDown`).
     fn pin(g: Device, area: geo.Rect) -> Surface fails { Failed }
     fn close(s: Surface)
     fn begin(s: Surface, g: Device) fails { Failed }
