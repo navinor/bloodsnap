@@ -249,13 +249,8 @@ pub fn pixels(n: u64) -> i32 { std.num.min(n, PIXELS_MAX).to_i32() }
 
 pub fn pointer_at(d: XDisplay) -> geo.Point needs { X } { pointer_over(d).0 }
 
-/// XWayland keeps the last place after the pointer leaves the X windows, but then names no window below it.
-pub fn pointer_on_pane(d: XDisplay) -> geo.Point needs { X } {
-    let (at, window) = pointer_over(d)
-    if window == 0 { geo.Point { x: -1, y: -1 } } else { at }
-}
-
-priv fn pointer_over(d: XDisplay) -> (geo.Point, u64) needs { X } {
+/// The pointer and the window below it.
+pub fn pointer_over(d: XDisplay) -> (geo.Point, u64) needs { X } {
     let root: u64 = 0
     let child: u64 = 0
     let x: i32 = 0

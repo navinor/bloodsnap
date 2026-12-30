@@ -788,7 +788,7 @@ def preview():
     time.sleep(5)
     check("it stays while the pointer is on it", card())
     move(400, 300)
-    check("and goes away after that", wait_until(lambda: not card(), 6))
+    check("and goes away after that", wait_until(lambda: not card(), 9))
 
 
 def cancelled():

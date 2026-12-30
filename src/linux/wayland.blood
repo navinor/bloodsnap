@@ -348,6 +348,19 @@ pub fn find_pointer() -> geo.Point needs { Running } {
     at
 }
 
+const REST: i64 = 20_000_000
+
+/// XWayland can keep the last place on the preview after the pointer left it, so a pointer that rests there is looked up.
+pub fn pointer_near_card() -> geo.Point needs { Running } {
+    let s = Memory.get()
+    let (at, window) = pointer_over(s.x)
+    if at == s.rest.from && window == s.rest.window && ticks() - s.rest.at < REST { return at }
+    let looks = pane_of(window).is_some() && at == s.rest.from && window == s.rest.window
+    s.rest = Pull { window, from: at, at: ticks() }
+    Memory.set(s)
+    if looks { find_pointer() } else { at }
+}
+
 /// GNOME gives the keyboard only to windows it manages, and hides a message behind the overlay unless it belongs to it. `X.map_raised` comes next.
 pub fn let_manage(p: Pane) needs { Running } {
     let d = Memory.get().x

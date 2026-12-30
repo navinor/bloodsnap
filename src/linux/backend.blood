@@ -110,7 +110,7 @@ pub layer os.Screen.Linux: os.Screen needs { Capturing, Bus, std.sys.Fs } {
     fn pointer() -> geo.Point {
         let s = Memory.get()
         if !s.wayland || front_pane(s) != 0 { return pointer_at(s.x) }
-        for p in s.shown { if p.window != 0 && !p.pinned { return pointer_on_pane(s.x) } }
+        for p in s.shown { if p.window != 0 && !p.pinned { return pointer_near_card() } }
         find_pointer()
     }
     fn monitor_at(p: geo.Point) -> os.Monitor { os.Monitor { handle: monitor_at(p), area: nearest_monitor(p) } }
