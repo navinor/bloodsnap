@@ -165,6 +165,7 @@ pub const KEY_RELEASE: i32 = 3
 pub const BUTTON_PRESS: i32 = 4
 pub const BUTTON_RELEASE: i32 = 5
 pub const MOTION: i32 = 6
+pub const LEAVE_NOTIFY: i32 = 8
 pub const EXPOSE: i32 = 12
 pub const PROPERTY: i32 = 28
 pub const SELECTION_CLEAR: i32 = 29

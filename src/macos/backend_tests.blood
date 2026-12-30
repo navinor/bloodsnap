@@ -573,9 +573,51 @@ test "a PNG loads with the same pixels, and its text is read line by line" {
             let pixels = os.Gpu.read(g, picture, 640, 200)?
             let back = os.Gpu.load(g, os.Clipboard.encode_png(pixels, 640, 200, false)?)?
             assert back.area == geo.Rect { x: 0, y: 0, w: 640, h: 200 } && os.Gpu.read(g, back.texture, 640, 200)? == pixels
-            assert os.Reading.text_in(output.Image { pixels, w: 640, h: 200 })? == "Pinned above windows\nSecond line"
+            assert os.Reading.text_in(output.Image { pixels: pixels.clone(), w: 640, h: 200 })? == "Pinned above windows\nSecond line"
+            let words = os.Reading.words_in(output.Image { pixels: pixels.clone(), w: 640, h: 200 })?
+            assert os.join_words(words) == "Pinned above windows\nSecond line"
+            if os.Reading.start(output.Image { pixels, w: 640, h: 200 })? is .Some(scan) {
+                let got: Option<Vec<os.Word>> = .None
+                let until = os.Clock.now() + 100_000_000
+                while os.Clock.now() < until {
+                    if os.Reading.poll(mut scan)? is .Some(list) {
+                        got = .Some(list)
+                        break
+                    }
+                    os.Clock.sleep(10)
+                }
+                assert got is .Some(list) && os.join_words(list) == "Pinned above windows\nSecond line"
+            }
             for handle in [picture, back.texture] { os.Gpu.release(handle) }
             os.Gpu.close(g)
         }
     }
+}
+
+test "Vision coordinates flip to top-left pixels and word spans count UTF-16 code units" {
+    assert vision_rect(Rect { at: Point { x: 0.1, y: 0.5 }, size: Size { w: 0.2, h: 0.25 } }, 640, 200) == geo.Rect { x: 64, y: 50, w: 128, h: 50 }
+    assert vision_rect(Rect { at: Point { x: 0.0, y: 0.0 }, size: Size { w: 0.5, h: 0.2 } }, 100, 100) == geo.Rect { x: 0, y: 80, w: 50, h: 20 }
+    assert vision_rect(Rect { at: Point { x: -0.1, y: 0.9 }, size: Size { w: 1.5, h: 0.3 } }, 100, 100) == geo.Rect { x: 0, y: 0, w: 100, h: 10 }
+    let spans = word_spans("  café  😀 ok ")
+    assert spans.len() == 3
+    assert spans[0].0 == "café" && spans[0].1.at == 2 && spans[0].1.n == 4
+    assert spans[1].0 == "😀" && spans[1].1.at == 8 && spans[1].1.n == 2
+    assert spans[2].0 == "ok" && spans[2].1.at == 11 && spans[2].1.n == 2
+    assert word_spans("   \t ").is_empty()
+}
+
+test "macOS async OCR word buffer round-trips words and ignores truncated tails" {
+    let words: Vec<os.Word> = [
+        os.Word { text: "Pinned", rect: geo.Rect { x: 10, y: 20, w: 80, h: 24 }, line: 0 },
+        os.Word { text: "café 😀", rect: geo.Rect { x: 100, y: 20, w: 90, h: 24 }, line: 0 },
+        os.Word { text: "Line2", rect: geo.Rect { x: 10, y: 60, w: 70, h: 24 }, line: 1 },
+    ]
+    let encoded = encode_words(words)
+    let back = decode_words(encoded)
+    assert back.len() == 3
+    assert back[0].text == "Pinned" && back[0].rect == geo.Rect { x: 10, y: 20, w: 80, h: 24 } && back[0].line == 0
+    assert back[1].text == "café 😀" && back[1].rect == geo.Rect { x: 100, y: 20, w: 90, h: 24 } && back[1].line == 0
+    assert back[2].text == "Line2" && back[2].rect == geo.Rect { x: 10, y: 60, w: 70, h: 24 } && back[2].line == 1
+    assert decode_words([]).is_empty()
+    assert decode_words(encoded.slice(0, encoded.len() - 2)).len() == 2
 }

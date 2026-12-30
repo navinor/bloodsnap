@@ -9,6 +9,7 @@ const MAP_FROM: i32 = -3
 const BROKEN_PIPE: i32 = 13
 const IGNORE: u64 = 1
 const LEFT: i32 = 1
+const RIGHT: i32 = 3
 const REPEAT_WITHIN: i64 = 10_000_000
 const IDLE_AFTER: i32 = 5000
 const ANY_LENGTH: i32 = -1
@@ -41,7 +42,11 @@ priv fn take_event(e: XEvent) needs { Eventful } {
     }
     match e.kind() {
         MOTION => Memory.push(.Move { at })
-        BUTTON_PRESS => if high(e.words[10]) == LEFT { Memory.push(.Down { at }) }
+        BUTTON_PRESS => {
+            let button = high(e.words[10])
+            if button == LEFT { Memory.push(.Down { at }) }
+            else if button == RIGHT { Memory.push(.RightDown { at }) }
+        }
         BUTTON_RELEASE => if high(e.words[10]) == LEFT { Memory.push(.Up { at }) }
         KEY_PRESS | KEY_RELEASE => key_event(e, window)
         EXPOSE => if pane_of(window) is .Some(p) { put_pane(p) }
@@ -171,6 +176,7 @@ priv fn asked(word: str) -> Option<os.Event> {
         "--copy" | "--capture" => .Some(.Shortcut { quick: word == "--copy", keys: settings.Shortcut { mods: 0, key: 0 } })
         "--screenshot" => .Some(.Tray { command: .Capture })
         "--record" => .Some(.Tray { command: .Record })
+        "--recent" => .Some(.Tray { command: .Recent })
         "--settings" => .Some(.Tray { command: .Settings })
         "--quit" => .Some(.Quit)
         _ => .None
@@ -181,6 +187,7 @@ test "custom capture shortcuts skip the launcher menu delay" {
     assert asked("--capture") is .Some(.Shortcut { quick: false, .. })
     assert asked("--copy") is .Some(.Shortcut { quick: true, .. })
     assert asked("--screenshot") is .Some(.Tray { command: .Capture })
+    assert asked("--recent") is .Some(.Tray { command: .Recent })
 }
 
 /// Older custom shortcuts use the launcher's `--screenshot` and must still stop a recording.
