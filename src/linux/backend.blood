@@ -301,7 +301,7 @@ pub layer os.Reading.Linux: os.Reading needs { Processes, Painting, PngCallbacks
     }
 
     fn start(image: output.Image) -> Option<os.Scan> fails { os.Failed } {
-        if image.w <= 0 || image.h <= 0 || image.pixels.is_empty() { return .None }
+        if image.w <= 0 || image.h <= 0 || image.pixels.is_empty() || !has_program("tesseract") { return .None }
         let fd = png_file(png_from(image.pixels, image.w, image.h)?)?
         let .Ok(reader) = (try start_process(["tesseract", "/proc/${std.os.current_pid()}/fd/$fd", "stdout", "tsv"], .Listen)) else {
             shut(fd)

@@ -295,7 +295,7 @@ priv fn translate(e: Id) -> Option<os.Event> needs { Desk } {
                 let s = Session.scale(id(w))
                 let pw = (Session.frame(id(w)).size.w * s).round().to_i32()
                 let close_zone = (32.0 * s).round().to_i32()
-                if at.x >= pw - close_zone && at.y <= close_zone { return .Some(.PinDown { window: w, at }) }
+                if at.x >= pw - close_zone && at.y <= close_zone { return .Some(.Unpin { window: w }) }
                 if Session.clicks(e) == 2 { return .Some(.Unpin { window: w }) }
                 Session.drag(id(w), e.raw())
                 return .None

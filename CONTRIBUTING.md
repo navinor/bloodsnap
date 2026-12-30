@@ -177,7 +177,7 @@ A borderless window that stays above everything, isn't in the taskbar, and has p
 | Operation | Contract |
 |---|---|
 | `open(g, area, click_through) -> Surface` | `area` is in screen coordinates and must be covered exactly, panels and docks included. With `click_through`, input goes to whatever is below. |
-| `pin(g, area) -> Surface` | A surface that the person can drag to another place, below the overlay but above other apps. A double-click on it sends `Event.Unpin`. It sends nothing else. |
+| `pin(g, area) -> Surface` | A surface that the person can drag to another place, below the overlay but above other apps. A double-click or top-right close click sends `Event.Unpin` (or `Event.PinDown`), and pointer hover sends `Event.PinMove` / `Event.PinLeave`. |
 | `close(s)` | |
 | `begin(s, g)`, `end(s, g, wait, parts)` | Draws a frame. `begin` must leave the pixels of an earlier frame in place, because shared code draws only what changed since then. `parts` are the areas that differ from that frame. With `wait`, `end` waits for the screen's refresh, which paces the fade-in. |
 | `age() -> u64` | How many frames ago `begin` finds the surface as it was drawn: 1 with one buffer, 2 with two that take turns. The default body returns 2. |
@@ -288,12 +288,12 @@ If `open` fails, the recording goes on without that sound.
 
 #### Events
 
-- `Move`, `Down`, `Up`: the left button and the pointer, relative to the overlay under it, in physical pixels. Keep sending them while the button is held outside the overlay.
+- `Move`, `Down`, `Up`, `RightDown`: pointer and mouse button events, relative to the overlay under it, in physical pixels. Keep sending `Move`/`Up` while the left button is held outside the overlay.
 - `Key { code, mods, down }`: `code` is a Windows virtual-key number, on every system. The app uses Shift 16, Esc 27, Tab 9, Enter 13, Space 32, Delete 46, End 35, Home 36, the arrows 37 to 40, and letters, and `settings.key_name` has all keys a shortcut can use. Pressing and letting go of Shift must each send an event, so that a drag can follow it. `mods` combines `settings.CTRL`, `ALT` and `SHIFT`. On macOS, Command is `CTRL`, Option is `ALT`, and the Control key is `CONTROL`. Shared code shows them as `Cmd+`, `Option+` and `Control+`. Send repeats while a key is held.
 - `Typed { unit }`: text from the keyboard layout, as a Unicode scalar value. Backspace is 8. It comes after its `Key`.
 - `Shortcut { quick, keys }`: a global shortcut. `quick` is true for `quick_key`. Holding the keys sends it once.
-- `Tray { command }`: a click in the menu. Double-clicking the icon sends `Capture`, except on macOS, where one click opens the menu and no double-click is expected.
-- `Unpin { window }`: a double-click on a pinned surface. `window` is the handle that `os.Surface.is` compares.
+- `Tray { command }`: a click in the menu (`Capture`, `Record`, `Recent`, `Settings`, `RestartAsAdmin`, `Update`). Double-clicking the icon sends `Capture`, except on macOS, where one click opens the menu and no double-click is expected.
+- `Unpin { window }`, `PinMove { window, at }`, `PinLeave { window }`, `PinDown { window, at }`: hover and close events for a pinned surface. `window` is the handle that `os.Surface.is` compares.
 - `Quit`: the app must end.
 
 ### Clipboard

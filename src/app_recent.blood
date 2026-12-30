@@ -17,15 +17,18 @@ priv fn remember(mut a: App, move png: Vec<u8>) {
     a.copied_shot = a.shot
 }
 
-priv fn should_sync_clipboard(a: App) -> bool { a.is_kept && (!a.marks.is_empty() || a.shot != a.copied_shot) }
+priv fn is_modified(a: App) -> bool { !a.marks.is_empty() || a.shot != a.copied_shot }
+
+priv fn should_sync_clipboard(a: App) -> bool { a.is_kept && a.clipboard_has_shot && is_modified(a) }
 
 /// After a save or a pin, the list has that picture too, and no longer what was blacked out or cropped in it.
 priv fn keep_edited(mut a: App) needs { Running } {
-    if !should_sync_clipboard(a) { return }
+    if !a.is_kept || !is_modified(a) { return }
+    let sync = should_sync_clipboard(a)
     if (try {
         let image = output.render(a.g, a.picture, a.shot, a.marks, unit(a))?
         let png = output.png(image)?
-        if a.overlay.is_some() {
+        if sync && a.overlay.is_some() {
             if (try os.Clipboard.copy_image(a.overlay, image, png)).is_ok() { track_clipboard(mut a, "") }
         }
         png
@@ -151,6 +154,7 @@ priv fn thumb(a: App, png: Vec<u8>) -> Thumb needs { Running } fails { os.Failed
 priv fn clear_recent(mut a: App) needs { Running } {
     a.recent = []
     a.is_kept = false
+    a.clipboard_has_shot = false
     for t in a.thumbs { os.Gpu.release(t.picture) }
     a.thumbs = []
     a.focus = .None

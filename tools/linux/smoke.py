@@ -276,8 +276,14 @@ def preview():
         clear_clipboard()
         keys("ctrl+Print")
         drag(80, 150, 520, 230)
-        time.sleep(2.5)
-        keys("ctrl+a")
+        before_sel = crop(shot("24-before-ocr"), 80, 150, 440, 80, "ocr-before")
+        deadline = time.time() + 8
+        while time.time() < deadline:
+            keys("ctrl+a")
+            time.sleep(0.35)
+            after_sel = crop(shot("24-after-ocr"), 80, 150, 440, 80, "ocr-after")
+            if difference(before_sel, after_sel) > 20:
+                break
         keys("ctrl+c")
         wait_until(lambda: "UTF8_STRING" in targets(), 5)
         said = clipboard("UTF8_STRING").decode(errors="replace")

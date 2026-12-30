@@ -190,8 +190,11 @@ priv fn paint_pin(g: os.Device, p: Pin) needs { Running } fails { os.Failed } {
 pub fn pin_move(mut a: App, window: u64, at: geo.Point) needs { Running } fails { os.Failed } {
     for i in 0..a.pins.len() {
         if a.pins[i].surface.is(window) {
+            let live_scale = os.Overlay.scale(a.pins[i].surface)
+            let scale_changed = live_scale > 0.0 && live_scale != a.pins[i].scale
+            if scale_changed { a.pins[i].scale = live_scale }
             let over = pin_close_hit(a.pins[i], at)
-            if !a.pins[i].hovered || a.pins[i].over_close != over {
+            if scale_changed || !a.pins[i].hovered || a.pins[i].over_close != over {
                 a.pins[i].hovered = true
                 a.pins[i].over_close = over
                 paint_pin(a.g, a.pins[i])?

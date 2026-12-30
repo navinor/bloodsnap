@@ -112,7 +112,7 @@ test "Recent shows Clear and hover Copy/Pin pills when non-empty, and Clear empt
     }
 }
 
-test "smart clipboard sync only runs when already copied and modified by marks or crop" {
+test "smart clipboard sync only runs when the clipboard still holds this shot and it was modified" {
     let r = geo.Rect { x: 10, y: 20, w: 300, h: 200 }
     let a = App { g: os.Device { accent: 0 }, shot: r }
     a.marks = [.Blur { rect: r, solid: true }]
@@ -120,12 +120,19 @@ test "smart clipboard sync only runs when already copied and modified by marks o
 
     a.marks = []
     remember(mut a, [1u8])
+    a.clipboard_has_shot = true
     assert a.is_kept && a.copied_shot == r
     assert !should_sync_clipboard(a)
 
     a.marks = [.Blur { rect: r, solid: true }]
     assert should_sync_clipboard(a)
 
+    // After copying text or a QR code, Save/Pin keeps updating Recent without overwriting that text.
+    a.clipboard_has_shot = false
+    assert !should_sync_clipboard(a)
+    assert a.is_kept && is_modified(a)
+
+    a.clipboard_has_shot = true
     a.marks = []
     a.shot = geo.Rect { x: 10, y: 20, w: 200, h: 150 }
     assert should_sync_clipboard(a)

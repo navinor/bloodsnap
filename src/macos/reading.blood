@@ -246,10 +246,11 @@ pub layer os.Reading.MacOs: os.Reading needs { Saving, Seeing, Samples, Blocks }
         let r = std.ffi.Ptr.from_raw<u64>(state)
         Samples.lock(state)
         let done = r.read_at(R_DONE) != 0
+        let out_ptr: u64 = if done { r.read_at(R_OUT_PTR) } else { 0 }
+        let out_len: u64 = if done { r.read_at(R_OUT_LEN) } else { 0 }
+        if done { std.ffi.MutPtr.from_raw<u64>(state).write_at(R_CANCELLED, 1) }
         Samples.unlock(state)
         if !done { return .None }
-        let out_ptr = r.read_at(R_OUT_PTR)
-        let out_len = r.read_at(R_OUT_LEN)
         let words: Vec<os.Word> = if out_ptr != 0 && out_len > 0 {
             let raw = Vec.filled<u8>(out_len, 0)
             let _ = Runtime.copy_out(mut raw, out_ptr, out_len)
@@ -267,8 +268,9 @@ pub layer os.Reading.MacOs: os.Reading needs { Saving, Seeing, Samples, Blocks }
         if state == 0 { return }
         let r = std.ffi.Ptr.from_raw<u64>(state)
         Samples.lock(state)
+        let already = r.read_at(R_CANCELLED) != 0
         std.ffi.MutPtr.from_raw<u64>(state).write_at(R_CANCELLED, 1)
-        let done = r.read_at(R_DONE) != 0
+        let done = !already && r.read_at(R_DONE) != 0
         Samples.unlock(state)
         if done { free_scan_state(state) }
     }

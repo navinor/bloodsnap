@@ -1,6 +1,7 @@
 namespace app
 
 const TOAST_TIME: i64 = 12_000_000
+const HINT_TIME: i64 = 30_000_000
 const SCAN_POLL_MS: u32 = 25
 const TOAST_TICK_MS: i64 = 100
 const QR_PREVIEW_MAX: u64 = 42
@@ -8,6 +9,7 @@ const QR_PREVIEW_MAX: u64 = 42
 pub struct ReadState {
     started: bool = false
     origin: geo.Point = geo.Point { x: 0, y: 0 }
+    scanned: geo.Rect = geo.Rect { x: 0, y: 0, w: 0, h: 0 }
     scan: Option<os.Scan> = .None
     words: Vec<os.Word> = []
     codes: Vec<qr.Found> = []
@@ -36,10 +38,21 @@ pub fn read_tick(mut a: App) -> u32 needs { Running } {
         a.read.toast_until = 0
         a.dirty = true
     }
+    if a.read.started && a.down.is_none() && a.grip.is_none() && !a.moving_frame && !a.shot.is_empty() && geo.intersect(a.shot, a.read.scanned) != a.shot {
+        if a.read.scan.take() is .Some(s) { os.Reading.cancel(s) }
+        a.read.started = false
+        a.read.scanned = geo.Rect { x: 0, y: 0, w: 0, h: 0 }
+        a.read.words = []
+        a.read.codes = []
+        a.read.hover_qr = .None
+        a.read.hover_word = .None
+        read_clear_selection(mut a)
+    }
     if !a.read.started && a.picture != 0 && !a.shot.is_empty() && !a.copy_soon {
         if a.overlay.is_some() && (a.seen.is_empty() || a.dirty) { return SCAN_POLL_MS }
         a.read.started = true
         a.read.origin = geo.Point { x: a.shot.x, y: a.shot.y }
+        a.read.scanned = a.shot
         if (try output.render(a.g, a.picture, a.shot, a.marks, unit(a))) is .Ok(image) {
             let ox = a.read.origin.x
             let oy = a.read.origin.y
@@ -97,13 +110,8 @@ priv fn is_visible_rect(a: App, r: geo.Rect) -> bool {
     if geo.intersect(r, a.shot).is_empty() { return false }
     let center = geo.Point { x: r.x + r.w / 2, y: r.y + r.h / 2 }
     if !a.shot.contains(center) { return false }
-    let area = r.w.to_i64() * r.h.to_i64()
     for m in a.marks {
-        if m is .Blur { rect, solid } && solid {
-            if rect.contains(center) { return false }
-            let hit = geo.intersect(r, rect)
-            if !hit.is_empty() && hit.w.to_i64() * hit.h.to_i64() * 2 >= area { return false }
-        }
+        if m is .Blur { rect, solid } && solid && !geo.intersect(r, rect).is_empty() { return false }
     }
     true
 }
@@ -214,7 +222,7 @@ pub fn read_clear_selection(mut a: App) {
     a.read.drag_moved = false
 }
 
-pub fn read_select_all(mut a: App) -> bool {
+pub fn read_select_all(mut a: App) -> bool needs { Running } {
     if a.mode != .Edit { return false }
     let first: Option<u64> = .None
     let last: Option<u64> = .None
@@ -224,7 +232,19 @@ pub fn read_select_all(mut a: App) -> bool {
             last = .Some(i)
         }
     }
-    let (.Some(lo), .Some(hi)) = (first, last) else { return false }
+    let (.Some(lo), .Some(hi)) = (first, last) else {
+        if a.read.started && a.read.scan.is_none() {
+            if a.reading_status.is_empty() { a.reading_status = os.Reading.status() }
+            if !a.reading_status.is_empty() {
+                let v = a.fit.to_view(a.shot)
+                a.read.toast = a.reading_status.clone()
+                a.read.toast_at = geo.Point { x: v.x + v.w / 2, y: v.bottom() - ui.px(24, a.scale) }
+                a.read.toast_until = os.Clock.now() + HINT_TIME
+                a.dirty = true
+            }
+        }
+        return false
+    }
     a.read.anchor = .Some(lo)
     a.read.caret = .Some(hi)
     a.read.dragging = false
@@ -237,6 +257,7 @@ pub fn read_copy_selection(mut a: App) -> bool needs { Running } {
     let text = selected_text(a)
     if text.is_empty() { return false }
     if !os.Clipboard.copy_text(a.overlay, text) { return false }
+    a.clipboard_has_shot = false
     track_clipboard(mut a, "")
     a.read.toast = "Copied"
     a.read.toast_at = selection_toast_anchor(a)
@@ -278,6 +299,7 @@ pub fn read_down(mut a: App) -> bool needs { Running } {
         read_clear_selection(mut a)
         let text = a.read.codes[i].text.clone()
         if os.Clipboard.copy_text(a.overlay, text) {
+            a.clipboard_has_shot = false
             track_clipboard(mut a, "")
             let c = a.fit.to_view_point(geo.rect_center(a.read.codes[i].rect))
             a.read.toast = "Copied"

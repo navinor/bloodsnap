@@ -76,7 +76,7 @@ tccutil reset Microphone $id
 launch_wait
 drive key 19 cmd shift
 drive await
-drive click 570 34
+drive click 641 34
 drive click 418 93
 drive click 330 342
 sleep 2
