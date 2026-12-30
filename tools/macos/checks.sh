@@ -78,13 +78,13 @@ recorded() {
   within "$1: seconds that are not in the video" "$(echo "$ended - $paused - $start - $length" | bc)" -0.3 1.5
   within "$1: seconds without a new picture" "$still" 0 "${5:-3}"
 }
-# Plays a steady tone until it is killed. In a sound that fades, a recording of two seconds can miss the loud part.
+# Plays a steady 60-second tone. In a sound that fades, a recording of two seconds can miss the loud part.
 play_tone() {
   python3 -c 'import math, struct, sys, wave
 f = wave.open(sys.argv[1], "wb")
 f.setparams((1, 2, 44100, 0, "NONE", None))
-f.writeframes(b"".join(struct.pack("<h", round(12000 * math.sin(math.tau * i / 100))) for i in range(100)) * 4410)' "$out/tone.wav"
-  while true; do afplay "$out/tone.wav"; done
+f.writeframes(b"".join(struct.pack("<h", round(12000 * math.sin(math.tau * i / 100))) for i in range(100)) * 26460)' "$out/tone.wav"
+  exec afplay "$out/tone.wav"
 }
 copied() { drive board "$out/none.png" | sed -n 's/^files: \["\(.*\)"\]$/\1/p'; }
 

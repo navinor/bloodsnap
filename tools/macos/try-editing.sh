@@ -72,7 +72,7 @@ drive await
 drive click 570 34
 step 5-settings
 drive click 418 93
-drive click 512 302
+drive click 512 342
 step 5-microphones
 drive click 432 218
 step 5-another-microphone
@@ -132,7 +132,8 @@ drive key 48 shift; drive key 48 shift; drive key 48 shift; drive key 48 shift; 
 drive drag 400 260 600 420
 step 9-trimmed
 drive click 843 538
-wait_for 24 bash -c 'ls "$1"/*.mp4 >/dev/null 2>&1' _ "$HOME/Movies/Screen Recordings"
+# The index, moov, comes last. Without it the app is still writing the file.
+wait_for 48 bash -c 'LC_ALL=C grep -qa moov "$1"/*.mp4 2>/dev/null' _ "$HOME/Movies/Screen Recordings"
 sleep 0.5
 for file in "$HOME/Movies/Screen Recordings"/*.mp4; do cp "$file" "$out/export.mp4"; done
 film "the trimmed clip" "$out/export.mp4" 400x300 "$(echo "$whole * 0.55" | bc)" "$(echo "$whole * 0.9" | bc)"

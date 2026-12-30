@@ -25,6 +25,7 @@ priv fn rows(a: App) -> Vec<Row> {
             Row { name: "Frame rate", actions: [.Fps { value: 30 }, .Fps { value: 60 }, .Fps { value: 120 }] },
             Row { name: "Codec", actions: [.Codec { codec: .H264 }, .Codec { codec: .Hevc }] },
             Row { actions: [.SystemSound] },
+            Row { actions: [.SkipEffects] },
             Row { actions: [.MicrophonePage] },
             Row { actions: [.AutoCopy] },
         ]
@@ -100,6 +101,7 @@ pub fn change_setting(mut a: App, action: ui.Action) needs { Running } {
         .GifSize { max_dim } => v.gif_max_dim = max_dim
         .Hdr => v.hdr = !v.hdr
         .SystemSound | .Sound => v.system_sound = !v.system_sound
+        .SkipEffects => v.skip_effects = !v.skip_effects
         .Microphone | .Mic => v.microphone = !v.microphone
         .Device { index } => v.microphone_id = if index == 0 { "" } else { (a.page ?? return).list[index - 1].id.clone() }
         .AutoCopy => v.copy_video = !v.copy_video

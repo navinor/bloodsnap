@@ -8,7 +8,7 @@ test "settings handle CRLF, ignore bad values and never enable the mic by accide
     assert v.gif_fps == 15
     assert v.gif_max_dim == 1280
     assert !v.hdr
-    assert v.system_sound
+    assert v.system_sound && v.skip_effects
     assert !v.microphone
     assert v.copy_video
     assert v.copy_shot
@@ -27,6 +27,7 @@ test "all recording choices survive saving and reopening" {
             gif_max_dim: 0,
             hdr: true,
             system_sound: false,
+            skip_effects: false,
             microphone: true,
             microphone_id: "{0.0.1.00000000}.{a=b c}",
             microphone_volume: 150,

@@ -35,6 +35,7 @@ cat > "$app/Contents/Info.plist" <<EOF
   <key>LSUIElement</key><true/>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSMicrophoneUsageDescription</key><string>Bloodsnap adds your microphone to screen recordings when you turn it on.</string>
+  <key>NSAudioCaptureUsageDescription</key><string>Bloodsnap records system audio directly before virtual equalizers and audio effects.</string>
 </dict>
 </plist>
 EOF

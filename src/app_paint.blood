@@ -154,6 +154,7 @@ priv fn active(a: App) -> Vec<ui.Action> {
         if a.listening is .Some(l) { on.push(l) }
         if v.hdr { on.push(.Hdr) }
         if v.system_sound { on.push(.SystemSound) }
+        if v.skip_effects { on.push(.SkipEffects) }
         if v.microphone { on.push(.Microphone) }
         if v.copy_video { on.push(.AutoCopy) }
         if v.copy_shot { on.push(.CopyShot) }

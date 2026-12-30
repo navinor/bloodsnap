@@ -22,7 +22,7 @@ priv fn event_name(stop: str) -> Vec<u16> { wide("Local\\$stop") }
 
 pub fn spawn(spec_path: str, stop: str) -> Child needs { Api } fails { os.Failed } {
     let exe = current_exe()?
-    let stop_event = Api.create_event(0, 0, 0, event_name(stop))
+    let stop_event = Api.create_event(0, 0, 0, .Some(event_name(stop)))
     if stop_event == 0 {
         fail os.Failed { what: "recording stop event", code: Api.last_error().to_i32() }
     }

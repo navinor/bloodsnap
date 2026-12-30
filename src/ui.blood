@@ -50,6 +50,7 @@ pub enum Action {
     GifSize { max_dim: i32 }
     Hdr
     SystemSound
+    SkipEffects
     Microphone
     CopyVideo
     CopyGif
@@ -135,6 +136,7 @@ pub fn label(a: Action) -> str {
         }
         .Hdr => "Capture HDR screens in HDR"
         .SystemSound => "Record system audio"
+        .SkipEffects => "Bypass processing"
         .Microphone => "Start with microphone on"
         .CopyVideo => "Copy MP4"
         .CopyGif => "Copy GIF"
@@ -372,7 +374,7 @@ priv fn button(g: os.Device, b: Button, column: bool, look: Look) needs { os.Dra
                 os.Draw.icon(g, icon(.Close), mark, 9.0 * s, color)?
             }
         }
-        .Hdr | .SystemSound | .Microphone | .CopyShot | .AutoCopy | .AgentCapture => {
+        .Hdr | .SystemSound | .SkipEffects | .Microphone | .CopyShot | .AutoCopy | .AgentCapture => {
             if hover { os.Draw.fill_round(g, r, radius, 0xffffff, 0.06) }
             let text = geo.Rect { x: r.x + px(10, s), w: r.w - px(70, s), ..r }
             os.Draw.caption(g, label(b.action), text, 14.0 * s, 450, 0xffffff)?

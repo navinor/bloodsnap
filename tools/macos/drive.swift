@@ -236,6 +236,33 @@ case "movie":
     let code = CMFormatDescriptionGetMediaSubType(track.formatDescriptions[0] as! CMFormatDescription)
     let codec = String(bytes: [24, 16, 8, 0].map { UInt8((code >> $0) & 255) }, encoding: .ascii)!
     print("\(Int(track.naturalSize.width))x\(Int(track.naturalSize.height)) \(track.timeRange.duration.seconds) \(frames) \(different) \(peak) \(codec) \(max(still, track.timeRange.duration.seconds - changed)) \(place(places.first, 0)) \(place(places.last, end))")
+case "gaps":
+    let asset = AVURLAsset(url: URL(fileURLWithPath: args[1]))
+    guard let track = asset.tracks(withMediaType: .audio).first else { print(-1); exit(0) }
+    let reader = try! AVAssetReader(asset: asset)
+    let out = AVAssetReaderTrackOutput(track: track, outputSettings: [AVFormatIDKey: kAudioFormatLinearPCM, AVLinearPCMBitDepthKey: 16, AVLinearPCMIsFloatKey: false, AVNumberOfChannelsKey: 1, AVSampleRateKey: 48000])
+    reader.add(out)
+    reader.startReading()
+    var samples: [Int16] = []
+    while let sample = out.copyNextSampleBuffer() {
+        guard let block = CMSampleBufferGetDataBuffer(sample) else { continue }
+        var values = [Int16](repeating: 0, count: CMBlockBufferGetDataLength(block) / 2)
+        CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: values.count * 2, destination: &values)
+        samples.append(contentsOf: values)
+    }
+    if reader.status != .completed { exit(1) }
+    let trim = 9600
+    var missing = 0, run = 0
+    if samples.count > trim * 2 {
+        for v in samples[trim..<(samples.count - trim)] {
+            if abs(Int(v)) < 700 { run += 1 } else {
+                if run >= 8 { missing += run }
+                run = 0
+            }
+        }
+        if run >= 8 { missing += run }
+    }
+    print(missing * 1000 / 48000)
 case "await":
     let start = Date()
     while Date().timeIntervalSince(start) < 15 {

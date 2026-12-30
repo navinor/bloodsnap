@@ -13,7 +13,7 @@ try {
         Set-Content -LiteralPath ".build\$program.rc" -Value $own -Encoding ascii
         & $rc /no-preprocess /fo ".build\$program.res" ".build\$program.rc"
         if ($LASTEXITCODE -ne 0) { throw "Compiling the resources of $program failed" }
-        $env:_LINK_ = "/FORCE:MULTIPLERES .build\$program.res delayimp.lib /DELAYLOAD:MFPlat.DLL /DELAYLOAD:MFReadWrite.dll"
+        $env:_LINK_ = "/FORCE:MULTIPLERES .build\$program.res delayimp.lib /DELAYLOAD:MFPlat.DLL /DELAYLOAD:MFReadWrite.dll /DELAYLOAD:MMDevAPI.dll"
         if ($program -eq 'bloodsnap') { $env:_LINK_ += ' /SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup' }
         blood build "$program.main" --release --opt z --lto full -o "$program.exe"
         if ($LASTEXITCODE -ne 0) { throw "Building $program failed" }

@@ -662,6 +662,49 @@ def sound():
     apart = [min((b - f for b in beeps), key=abs) for f in flashes[1:-1]] if beeps else [9]
     check("and in step with the picture", len(apart) >= 2 and max(map(abs, apart)) < 0.15, [f"{a * 1000:.0f} ms" for a in apart])
 
+    # Real PipeWire filter-chain (-30 dB) at 30 fps: verifies node.virtual / node.link-group filtering and ring buffering.
+    keys("Escape")
+    time.sleep(0.5)
+    sh("pkill", "-x", "bloodsnap")
+    wait_until(lambda: processes() == 0)
+    fc_dir = HOME / ".config/pipewire/filter-chain.conf.d"
+    fc_dir.mkdir(parents=True, exist_ok=True)
+    (fc_dir / "eq.conf").write_text(
+        'context.modules = [{ name = libpipewire-module-filter-chain args = {\n'
+        '  node.description = "EQ" media.name = "EQ"\n'
+        '  filter.graph = { nodes = [{ type = builtin name = cut label = bq_highshelf control = { "Freq" = 20.0 "Q" = 0.7 "Gain" = -30.0 } }] }\n'
+        '  audio.channels = 2 audio.position = [ FL FR ]\n'
+        '  capture.props = { node.name = "eq_sink" media.class = Audio/Sink }\n'
+        '  playback.props = { node.name = "eq_out" node.passive = true target.object = "speakers" }\n'
+        '} }]\n'
+    )
+    fc = subprocess.Popen(["pipewire", "-c", "filter-chain.conf"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    tone = HOME / "tone.wav"
+    sh("ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=1000:r=48000:d=8", "-af", "volume=4", tone)
+    time.sleep(1.5)
+    player = subprocess.Popen(["env", "SDL_AUDIODRIVER=pulse", "PULSE_SINK=eq_sink", "ffplay", "-loglevel", "error", "-nodisp", "-loop", "0", str(tone)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    time.sleep(1.5)
+    settings = HOME / ".local/share/Bloodsnap/settings.ini"
+    settings.parent.mkdir(parents=True, exist_ok=True)
+    levels = []
+    for skip in ("off", "on"):
+        settings.write_text(f"fps=30\nskip_effects={skip}\n")
+        start_quietly()
+        record_region()
+        time.sleep(6)
+        again("--copy")
+        check(f"filter-chain ({skip}) stops", trimming())
+        v = sorted(videos(), key=lambda p: p.stat().st_mtime)[-1]
+        raw = subprocess.run(["ffmpeg", "-loglevel", "error", "-i", v, "-ss", "0.5", "-t", "1.5", "-ac", "1", "-ar", "8000", "-f", "u8", "-"], capture_output=True).stdout
+        levels.append(max((abs(b - 128) for b in raw), default=0))
+        keys("Escape")
+        time.sleep(0.5)
+        sh("pkill", "-x", "bloodsnap")
+        wait_until(lambda: processes() == 0)
+    player.kill()
+    fc.kill()
+    check("PipeWire bypass skips the filter chain without doubling", levels[0] < 15 and 40 < levels[1] < 90, f"off={levels[0]}, on={levels[1]}")
+
 
 def region():
     """A region is recorded out of the stream of its screen."""

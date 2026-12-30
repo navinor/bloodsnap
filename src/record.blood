@@ -21,6 +21,7 @@ pub struct Recorder {
     microphone_id: str = ""
     microphone_volume: i32 = 100
     sound_on: bool = true
+    skip_effects: bool = true
     fps: i64 = video.FPS
     hdr: bool = false
 }
@@ -65,13 +66,13 @@ pub fn start(g: os.Device, source: os.Source, wanted: geo.Rect, path: str, prefs
     let writer = os.Video.create(g, path, area.w, area.h, actual_prefs)?
     errdefer os.Video.abandon(writer)
     let thumb_buf = os.Gpu.texture(g, clip.THUMB_W * THUMB_SLOTS, clip.THUMB_H)?
-    let system: Option<os.Input> = if prefs.system_sound { (try os.Audio.open(.Speakers)).ok() } else { .None }
+    let system: Option<os.Input> = if prefs.system_sound { (try os.Audio.open(.Speakers { skip_effects: prefs.skip_effects })).ok() } else { .None }
     let mic: Option<os.Input> = if prefs.microphone { (try os.Audio.open(chosen(prefs.microphone_id))).ok() } else { .None }
     let fps = writer.fps
     let hdr = session.hdr
     Recorder {
         session, source, area, writer, path: path.clone(), thumb_buf, system,
-        sound_on: prefs.system_sound, microphone: mic, microphone_id: prefs.microphone_id.clone(), microphone_volume: prefs.microphone_volume, fps, hdr,
+        sound_on: prefs.system_sound, skip_effects: prefs.skip_effects, microphone: mic, microphone_id: prefs.microphone_id.clone(), microphone_volume: prefs.microphone_volume, fps, hdr,
     }
 }
 
@@ -87,7 +88,7 @@ pub fn Recorder.warmup(mut r: Recorder, g: os.Device) needs { Recording } fails 
     if r.system is .Some(i) {
         let input = i
         let heard = os.Audio.drain(mut input, mut r.mixer, 0, false)
-        r.system = if heard { .Some(input) } else { reopen(input, .Speakers) }
+        r.system = if heard { .Some(input) } else { reopen(input, .Speakers { skip_effects: r.skip_effects }) }
     }
     hear_microphone(mut r, false)
 }
@@ -117,7 +118,7 @@ pub fn Recorder.step(mut r: Recorder, g: os.Device) needs { Recording } fails { 
     if r.system is .Some(i) {
         let input = i
         let heard = os.Audio.drain(mut input, mut r.mixer, r.clock.origin, live && r.sound_on)
-        r.system = if heard { .Some(input) } else { reopen(input, .Speakers) }
+        r.system = if heard { .Some(input) } else { reopen(input, .Speakers { skip_effects: r.skip_effects }) }
     }
     hear_microphone(mut r, live)
     if !live { return }

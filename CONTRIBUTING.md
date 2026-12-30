@@ -248,7 +248,7 @@ Plays a clip with sound in the trim window.
 
 | Operation | Contract |
 |---|---|
-| `open(from) -> Input` | `.Speakers` is what the speakers play. `.Microphone` has an id from `microphones`, or an empty text for the system's own choice. |
+| `open(from) -> Input` | `.Speakers` is what the speakers play. With `skip_effects`, it comes before equalizers and effects: Windows uses WASAPI process loopback, Linux uses native PipeWire direct app-stream tapping (falling back to PulseAudio virtual-sink routing when PipeWire does not handle audio), and macOS uses a Core Audio device-scoped process tap when the default output is a virtual device. `.Microphone` has an id from `microphones`, or an empty text for the system's own choice. |
 | `microphones() -> Vec<Microphone>` | Every connected microphone. `id` stays the same after a restart, and `name` is what the system shows people. |
 | `is_asking(i) -> bool` | True while the system asks the person whether we may use the microphone. The default body returns false. |
 | `open_output() -> Output` | The speakers, for sound that plays at once. |

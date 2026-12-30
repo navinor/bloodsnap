@@ -24,10 +24,83 @@ pub extern service Wasapi {
     @indirect fn named(f: u64, me: u64, @ptr id: [u16], mut out: u64) -> i32
     @indirect fn property(f: u64, me: u64, key: PropertyKey, mut out: Property) -> i32
     @indirect fn initialize(f: u64, me: u64, share: u32, flags: u32, length: i64, period: i64, format: WaveFormat, session: u64) -> i32
+    fn activate_later(@ptr path: [u16], id: com.Guid, params: Property, waiter: u64, mut job: u64) -> i32 = "ActivateAudioInterfaceAsync"
+    @indirect fn activated(f: u64, me: u64, mut code: i32, mut made: u64) -> i32
     @indirect fn packet(f: u64, me: u64, mut data: u64, mut frames: u32, mut flags: u32, mut position: u64, mut clock: u64) -> i32
 }
 
-pub bundle Listening = { com.Windows, Wasapi }
+pub extern service Waiter {
+    @c_symbol("bloodsnap_waiter_query")
+    fn query() -> std.ffi.CFn<fn(u64, u64, u64) -> i32>
+    @c_symbol("bloodsnap_waiter_add")
+    fn add() -> std.ffi.CFn<fn(u64) -> u32>
+    @c_symbol("bloodsnap_waiter_release")
+    fn release() -> std.ffi.CFn<fn(u64) -> u32>
+    @c_symbol("bloodsnap_waiter_done")
+    fn done() -> std.ffi.CFn<fn(u64, u64) -> i32>
+}
+
+pub bundle Listening = { com.Windows, Wasapi, Waiter }
+
+pub fn is_waiter_iid(lo: u64, hi: u64) -> bool {
+    // IUnknown, IAgileObject and IActivateAudioInterfaceCompletionHandler
+    lo == 0 && hi == 0x4600_0000_0000_00c0 ||
+        lo == 0x49e0_e9cc_94ea_2b94 && hi == 0x905b_8fca_64ee_ffc0 ||
+        lo == 0x444a_9862_41d9_49ab && hi == 0xeba5_4d33_61c2_f680
+}
+
+priv fn add_waiter_ref(me: u64) -> u32 needs { std.Unsafe, win.Api } {
+    win.Api.lock_srw(me + 72)
+    let n = std.ffi.Ptr.from_raw<u64>(me).read_at(8) + 1
+    std.ffi.MutPtr.from_raw<u64>(me).write_at(8, n)
+    win.Api.unlock_srw(me + 72)
+    n.to_u32()
+}
+
+priv fn drop_waiter_ref(me: u64) -> u32 needs { std.Unsafe, win.Api } {
+    win.Api.lock_srw(me + 72)
+    let n = std.ffi.Ptr.from_raw<u64>(me).read_at(8) - 1
+    std.ffi.MutPtr.from_raw<u64>(me).write_at(8, n)
+    win.Api.unlock_srw(me + 72)
+    if n == 0 {
+        let _ = win.Api.close_handle(std.ffi.Ptr.from_raw<u64>(me).read_at(5))
+        let _ = win.Api.global_free(me)
+    }
+    n.to_u32()
+}
+
+@target(os = "windows")
+@c_fn("bloodsnap_waiter_query")
+pub fn waiter_query(me: u64, id: u64, out: u64) -> i32 {
+    provide { std.Unsafe, win.Api } {
+        let words = std.ffi.Ptr.from_raw<u64>(id)
+        let known = is_waiter_iid(words.read(), words.read_at(1))
+        if known { let _ = add_waiter_ref(me) }
+        std.ffi.MutPtr.from_raw<u64>(out).write(if known { me } else { 0 })
+        if known { 0 } else { -2147467262 }
+    }
+}
+
+@target(os = "windows")
+@c_fn("bloodsnap_waiter_add")
+pub fn waiter_add(me: u64) -> u32 {
+    provide { std.Unsafe, win.Api } { add_waiter_ref(me) }
+}
+
+@target(os = "windows")
+@c_fn("bloodsnap_waiter_release")
+pub fn waiter_release(me: u64) -> u32 {
+    provide { std.Unsafe, win.Api } { drop_waiter_ref(me) }
+}
+
+@target(os = "windows")
+@c_fn("bloodsnap_waiter_done")
+pub fn waiter_done(me: u64, job: u64) -> i32 {
+    provide { std.Unsafe, win.Api } {
+        let _ = win.Api.set_event(std.ffi.Ptr.from_raw<u64>(me).read_at(5))
+        0
+    }
+}
 
 const SHARED_CONVERT: u32 = 0x88000000
 const LOOPBACK: u32 = 0x20000
@@ -35,6 +108,10 @@ const SILENT: u32 = 2
 const MICROPHONES: u64 = 1
 const CLIENT: com.Guid = com.Guid { a: 0x1cb9ad4c, b: 0xdbfa, c: 0x4c32, d: [0xb1, 0x78, 0xc2, 0xf5, 0x68, 0xa7, 0x03, 0xb2] }
 const CONNECTED: u64 = 1
+const PROCESS_LOOPBACK: u64 = 1
+const ALL_BUT_THAT_PROCESS: u64 = 1
+const BLOB: u64 = 65
+const ACTIVATION_MS: u32 = 3000
 const WIDE_TEXT: u64 = 31
 const FRIENDLY_NAME: PropertyKey = PropertyKey { group: com.Guid { a: 0xa45c254e, b: 0xdf1c, c: 0x4efd, d: [0x80, 0x20, 0x67, 0xd1, 0x46, 0xa8, 0x50, 0xe0] }, id: 14 }
 const TIMESTAMP_ERROR: u32 = 4
@@ -78,23 +155,59 @@ priv fn name_of(device: u64) -> str needs { Listening } {
     win.read_wide(name.text)
 }
 
+/// Refcounted handler so late callbacks after a timeout cannot use freed memory or a closed event handle.
+priv fn apps_client() -> u64 needs { Listening } fails { os.Failed } {
+    let done = win.Api.create_event(0, 0, 0, .None)
+    if done == 0 { fail os.Failed { what: "sound client", code: 0 } }
+    let waiter = win.Api.global_alloc(0x40, 80)
+    if waiter == 0 {
+        let _ = win.Api.close_handle(done)
+        fail os.Failed { what: "sound client", code: 0 }
+    }
+    let words = std.ffi.MutPtr.from_raw<u64>(waiter)
+    words.write_at(0, waiter + 8)
+    words.write_at(1, Waiter.query().raw())
+    words.write_at(2, Waiter.add().raw())
+    words.write_at(3, Waiter.release().raw())
+    words.write_at(4, Waiter.done().raw())
+    words.write_at(5, done)
+    words.write_at(6, PROCESS_LOOPBACK | std.os.current_pid().to_u64() << 32)
+    words.write_at(7, ALL_BUT_THAT_PROCESS)
+    words.write_at(8, 1)
+    defer { let _ = drop_waiter_ref(waiter) }
+    let job: u64 = 0
+    com.ok(Wasapi.activate_later(win.wide("VAD\\Process_Loopback"), CLIENT, Property { kind: BLOB, text: 12, more: waiter + 48 }, waiter, mut job), "sound client")?
+    defer com.release(job)
+    let waited = win.Api.wait_object(done, ACTIVATION_MS)
+    if waited != 0 { fail os.Failed { what: "sound client", code: waited.to_i32() } }
+    let code: i32 = 0
+    let made: u64 = 0
+    com.ok(Wasapi.activated(com.method(job, 3), job, mut code, mut made), "sound client")?
+    defer com.release(made)
+    com.ok(code, "sound client")?
+    com.query(made, CLIENT, "sound client")?
+}
+
 pub fn open(from: os.Ear) -> Input needs { Listening } fails { os.Failed } {
-    let devices = all_devices()?
-    defer com.release(devices)
-    let device: u64 = 0
-    com.ok(match from {
-        .Speakers => com.Call.o2(com.method(devices, 4), devices, 0, 0, mut device)
-        .Microphone { id } => if id.is_empty() {
-            com.Call.o2(com.method(devices, 4), devices, MICROPHONES, 0, mut device)
-        } else {
-            Wasapi.named(com.method(devices, 5), devices, win.wide(id), mut device)
-        }
-    }, "sound device")?
-    defer com.release(device)
-    let client: u64 = 0
-    com.ok(Wasapi.activate(com.method(device, 3), device, CLIENT, 1, 0, mut client), "sound client")?
+    let client = if from is .Speakers { skip_effects: true } { apps_client()? } else {
+        let devices = all_devices()?
+        defer com.release(devices)
+        let device: u64 = 0
+        com.ok(match from {
+            .Speakers { .. } => com.Call.o2(com.method(devices, 4), devices, 0, 0, mut device)
+            .Microphone { id } => if id.is_empty() {
+                com.Call.o2(com.method(devices, 4), devices, MICROPHONES, 0, mut device)
+            } else {
+                Wasapi.named(com.method(devices, 5), devices, win.wide(id), mut device)
+            }
+        }, "sound device")?
+        defer com.release(device)
+        let client: u64 = 0
+        com.ok(Wasapi.activate(com.method(device, 3), device, CLIENT, 1, 0, mut client), "sound client")?
+        client
+    }
     errdefer com.release(client)
-    let flags = if from is .Speakers { SHARED_CONVERT | LOOPBACK } else { SHARED_CONVERT }
+    let flags = if from is .Speakers { .. } { SHARED_CONVERT | LOOPBACK } else { SHARED_CONVERT }
     com.ok(Wasapi.initialize(com.method(client, 3), client, 0, flags, 5_000_000, 0, WaveFormat {}, 0), "sound format")?
     let capture: u64 = 0
     com.ok(com.Call.g0(com.method(client, 14), client, com.guid(0xc8adbd64, 0xe71e, 0x48a0, [0xa4, 0xde, 0x18, 0x5c, 0x39, 0x5c, 0xd3, 0x17]), mut capture), "sound capture")?
