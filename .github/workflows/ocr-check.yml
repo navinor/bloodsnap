@@ -21,7 +21,7 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
-      - run: python -m pip install -q numpy opencv-python-headless ninja
+      - run: python -m pip install -q numpy opencv-python-headless ninja flatbuffers
       - name: Cache the engine
         id: engine
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
