@@ -63,7 +63,7 @@ priv fn handle(mut a: app.App, mut child: Option<worker.Child>, mut u: update.Up
 @derive(Copy, Eq)
 priv enum Next { Go, Quit, Restart }
 
-priv fn turn(mut a: app.App, mut child: Option<worker.Child>, mut u: update.Updates) -> Next needs { app.Running, update.Online } fails { os.Failed, std.sys.IoError } {
+priv fn turn(mut a: app.App, mut child: Option<worker.Child>, mut qr_job: Option<qr.Job>, mut u: update.Updates) -> Next needs { app.Running, update.Online, std.sys.Threads } fails { os.Failed, std.sys.IoError } {
     collect_if_done(mut a, mut child)
     while os.Desktop.next_event(a.mode == .Idle && child.is_none()) is .Some(e) {
         if !handle(mut a, mut child, mut u, e)? { return .Quit }
@@ -74,6 +74,10 @@ priv fn turn(mut a: app.App, mut child: Option<worker.Child>, mut u: update.Upda
     collect_if_done(mut a, mut child)
     if a.mode == .Idle && child.is_none() && a.pins.is_empty() && u.step(mut a) { return .Restart }
     let wait = app.tick(mut a)?
+    let next_job = app.read_step_qr(mut a, move qr_job.take())
+    if std.mem.replace(mut qr_job, move next_job) is .Some(old) { let _ = old.finish() }
+    let qr_wait = if qr_job.is_some() { app.SCAN_POLL_MS } else { os.FOREVER }
+    let edit_wait = std.num.min(wait, qr_wait)
     if a.copy_soon {
         a.copy_soon = false
         if a.quick_shot {
@@ -84,17 +88,23 @@ priv fn turn(mut a: app.App, mut child: Option<worker.Child>, mut u: update.Upda
         }
     } else if a.dirty && a.mode != .Idle {
         app.paint(mut a)?
-    } else if a.page.is_some() || a.mode == .Card || (a.mode == .Edit && wait != os.FOREVER) {
-        os.Desktop.wait(wait)
+    } else if a.page.is_some() || a.mode == .Card || (a.mode == .Edit && edit_wait != os.FOREVER) {
+        os.Desktop.wait(edit_wait)
     } else if a.mode == .Idle {
-        if child is .Some(c) { os.Desktop.rest(a.g, .Some(c.process), os.FOREVER) } else { os.Desktop.rest(a.g, .None, if a.pins.is_empty() { u.wait() } else { os.FOREVER }) }
+        if qr_wait != os.FOREVER {
+            os.Desktop.wait(qr_wait)
+        } else if child is .Some(c) {
+            os.Desktop.rest(a.g, .Some(c.process), os.FOREVER)
+        } else {
+            os.Desktop.rest(a.g, .None, if a.pins.is_empty() { u.wait() } else { os.FOREVER })
+        }
     } else {
-        os.Desktop.wait(os.FOREVER)
+        os.Desktop.wait(qr_wait)
     }
     .Go
 }
 
-priv fn run() needs { app.Running, update.Online } fails { os.Failed } {
+priv fn run() needs { app.Running, update.Online, std.sys.Threads } fails { os.Failed } {
     if worker.session_arg() is .Some(spec_path) {
         let _ = os.Desktop.start(true)?
         worker.run_session(spec_path)?
@@ -107,11 +117,12 @@ priv fn run() needs { app.Running, update.Online } fails { os.Failed } {
     let g = os.Gpu.open()?
     let a = app.App { g, settings: settings.load(settings_path), settings_path, clipboard_file, tray: os.Desktop.open_tray(instance)? }
     let child: Option<worker.Child> = .None
+    let qr_job: Option<qr.Job> = .None
     app.start_shortcuts(mut a, std.sys.Env.var("XDG_CURRENT_DESKTOP") ?? "")
     let u = update.start()
     let next: Next = .Go
     while next == .Go {
-        try { next = turn(mut a, mut child, mut u)? } catch {
+        try { next = turn(mut a, mut child, mut qr_job, mut u)? } catch {
             os.Failed { what, code } => {
                 app.close(mut a)
                 app.complain(a, os.reason(what, code))
@@ -131,13 +142,14 @@ priv fn run() needs { app.Running, update.Online } fails { os.Failed } {
         worker.apply_outcome(mut a, c.collect())
     }
     app.close(mut a)
+    if move qr_job is .Some(j) { let _ = j.finish() }
     app.unpin_all(mut a)
     let _ = output.cleanup_other_temp(a.clipboard_file)
     os.Desktop.close_tray(a.tray)
     u.close(next == .Restart)
 }
 
-priv fn launch() -> u8 needs { app.Running, update.Online } {
+priv fn launch() -> u8 needs { app.Running, update.Online, std.sys.Threads } {
     if update.helper_main() is .Some(code) { return code }
     try { run()?; 0 } catch {
         os.Failed { what, code } => {
@@ -154,7 +166,7 @@ priv fn is_called_bsnap() -> bool needs { std.sys.Env } {
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, std.Unsafe } {
+    provide { std.sys.Host, std.sys.Threads.Live, std.Unsafe } {
         if !(std.os.target() is .Windows) && is_called_bsnap() { return bsnap.main() }
         match std.os.target() {
             .Windows => provide { win.Backend } { launch() }

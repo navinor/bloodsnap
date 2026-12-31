@@ -4,7 +4,7 @@ const TOAST_TIME: i64 = 12_000_000
 const HINT_TIME: i64 = 30_000_000
 /// How long the pointer rests on the picture before its text is read. Whoever only draws or copies never waits for it.
 const REST_TIME: i64 = 3_000_000
-const SCAN_POLL_MS: u32 = 25
+pub const SCAN_POLL_MS: u32 = 25
 const TOAST_TICK_MS: i64 = 100
 const QR_PREVIEW_MAX: u64 = 42
 
@@ -17,6 +17,8 @@ pub struct ReadState {
     origin: geo.Point = geo.Point { x: 0, y: 0 }
     scanned: geo.Rect = geo.Rect { x: 0, y: 0, w: 0, h: 0 }
     scan: Option<os.Scan> = .None
+    qr_pending: Option<qr.Gray> = .None
+    qr_active: bool = false
     words: Vec<os.Word> = []
     codes: Vec<qr.Found> = []
     anchor: Option<u64> = .None
@@ -65,6 +67,8 @@ pub fn read_tick(mut a: App) -> u32 needs { Running } {
     if a.read.started && a.down.is_none() && a.grip.is_none() && !a.moving_frame && !a.shot.is_empty() && geo.intersect(a.shot, a.read.scanned) != a.shot {
         if a.read.scan.take() is .Some(s) { os.Reading.cancel(s) }
         a.read.started = false
+        a.read.qr_pending = .None
+        a.read.qr_active = false
         a.read.scanned = geo.Rect { x: 0, y: 0, w: 0, h: 0 }
         a.read.words = []
         a.read.codes = []
@@ -79,28 +83,8 @@ pub fn read_tick(mut a: App) -> u32 needs { Running } {
         a.read.origin = geo.Point { x: a.shot.x, y: a.shot.y }
         a.read.scanned = a.shot
         if (try output.render(a.g, a.picture, a.shot, [], unit(a))) is .Ok(image) {
-            let ox = a.read.origin.x
-            let oy = a.read.origin.y
-            let ox_f = ox.to_f32()
-            let oy_f = oy.to_f32()
-            let found = qr.read_boxes(image)
-            let shifted: Vec<qr.Found> = []
-            for f in found {
-                let corners: [draw.PointF; 4] = [
-                    draw.PointF { x: f.corners[0].x + ox_f, y: f.corners[0].y + oy_f },
-                    draw.PointF { x: f.corners[1].x + ox_f, y: f.corners[1].y + oy_f },
-                    draw.PointF { x: f.corners[2].x + ox_f, y: f.corners[2].y + oy_f },
-                    draw.PointF { x: f.corners[3].x + ox_f, y: f.corners[3].y + oy_f },
-                ]
-                shifted.push(qr.Found { text: f.text.clone(), rect: f.rect.offset(ox, oy), corners })
-            }
-            a.read.codes = shifted
-            if !a.read.codes.is_empty() {
-                read_hover(mut a)
-                os.Desktop.set_cursor(cursor(a))
-                a.dirty = true
-            }
             if (try os.Reading.start(image)) is .Ok(.Some(s)) { a.read.scan = .Some(s) }
+            a.read.qr_pending = .Some(qr.to_gray(image))
         }
     }
     if a.read.scan.take() is .Some(s) {
@@ -116,22 +100,61 @@ pub fn read_tick(mut a: App) -> u32 needs { Running } {
                     a.dirty = true
                 }
             }
-            .Ok(.None) => {
-                a.read.scan = .Some(scan)
-                return SCAN_POLL_MS
-            }
+            .Ok(.None) => a.read.scan = .Some(scan)
             .Err(_) => {}
         }
     }
-    if a.read.select_all && a.read.started {
+    if a.read.select_all && a.read.started && a.read.scan.is_none() {
         a.read.select_all = false
         let _ = read_select_all(mut a)
     }
+    let next = if a.read.scan.is_some() || a.read.qr_active {
+        SCAN_POLL_MS
+    } else if wait == 0 {
+        os.FOREVER
+    } else {
+        wait
+    }
     if !a.read.toast.is_empty() {
         let left = (a.read.toast_until - now) / 10_000 + 1
-        return std.num.min(std.num.clamp(left, 1, TOAST_TICK_MS).to_u32(), wait)
+        return std.num.min(std.num.clamp(left, 1, TOAST_TICK_MS).to_u32(), next)
     }
-    if wait == 0 { os.FOREVER } else { wait }
+    next
+}
+
+priv fn read_finish_qr(mut a: App, move found: Vec<qr.Found>) needs { Running } {
+    if !a.read.qr_active || a.mode != .Edit { return }
+    a.read.qr_active = false
+    let ox = a.read.origin.x
+    let oy = a.read.origin.y
+    let ox_f = ox.to_f32()
+    let oy_f = oy.to_f32()
+    for f in mut found {
+        f.rect = f.rect.offset(ox, oy)
+        for c in mut f.corners { c = draw.PointF { x: c.x + ox_f, y: c.y + oy_f } }
+    }
+    a.read.codes = found
+    if !a.read.codes.is_empty() {
+        read_hover(mut a)
+        os.Desktop.set_cursor(cursor(a))
+        a.dirty = true
+    }
+}
+
+pub fn read_step_qr(mut a: App, move job: Option<qr.Job>) -> Option<qr.Job> needs { Running, std.sys.Threads } {
+    if move job is .Some(j) {
+        if !j.is_done() { return .Some(j) }
+        read_finish_qr(mut a, move j.finish())
+    }
+    if a.mode == .Edit {
+        if a.read.qr_pending.take() is .Some(g) {
+            if qr.Job.start(move g) is .Some(started) {
+                a.read.qr_active = true
+                return .Some(started)
+            }
+        }
+    }
+    .None
 }
 
 priv fn is_visible_rect(a: App, r: geo.Rect) -> bool {

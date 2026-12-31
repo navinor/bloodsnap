@@ -20,21 +20,56 @@ const FORMAT_MASK: u32 = 0x5412
 /// A decoded QR code and its location in the picture.
 pub struct Found { text: str, rect: geo.Rect, corners: [draw.PointF; 4] }
 
-/// What the QR codes in a picture say, with their bounding boxes. Only the kanji mode and micro codes are missing.
-pub fn read_boxes(image: output.Image) -> Vec<Found> {
-    if image.w <= 0 || image.h <= 0 || image.pixels.len() < (image.w * image.h).to_u64() * 4 { return [] }
-    let gray = Vec.with_capacity<u8>((image.w * image.h).to_u64())
-    let p = image.pixels.view_of()
-    for i in 0..(image.w * image.h).to_u64() { gray.push(((p[i * 4].to_u32() * 29 + p[i * 4 + 1].to_u32() * 150 + p[i * 4 + 2].to_u32() * 77) >> 8).to_u8()) }
-    for _ in 0u64..2 {
+pub struct Gray { pixels: Vec<u8>, w: i32, h: i32 }
+
+pub linear struct Job { thread: std.sys.Thread<Vec<Found>> }
+
+pub fn Job.start(move g: Gray) -> Option<Job> needs { std.sys.Threads } {
+    if g.pixels.is_empty() { return .None }
+    let spawned = std.sys.Thread.spawn(move g) { move g => read_gray(move g) }
+    match move spawned {
+        .Ok(thread) => .Some(Job { thread })
+        .Err(_) => .None
+    }
+}
+
+pub fn Job.is_done(j: Job) -> bool { std.sys.Thread.is_finished(j.thread) }
+
+pub fn Job.finish(move j: Job) -> Vec<Found> {
+    let Job { thread } = move j
+    std.sys.Thread.join(move thread)
+}
+
+@overflow(wrap)
+pub fn to_gray(image: output.Image) -> Gray {
+    if image.w <= 0 || image.h <= 0 { return Gray { pixels: [], w: 0, h: 0 } }
+    let n = image.w.to_u64() * image.h.to_u64()
+    if image.pixels.len() < n * 4 { return Gray { pixels: [], w: 0, h: 0 } }
+    let gray = Vec.with_capacity<u8>(n)
+    let p = image.pixels.view_of()[0..n * 4]
+    for i in 0..n {
+        let k = i * 4
+        gray.push(((p[k].to_u32() * 29 + p[k + 1].to_u32() * 150 + p[k + 2].to_u32() * 77) >> 8).to_u8())
+    }
+    Gray { pixels: gray, w: image.w, h: image.h }
+}
+
+/// What the QR codes in a grayscale picture say, with their bounding boxes. Only the kanji mode and micro codes are missing.
+priv fn read_gray(move g: Gray) -> Vec<Found> {
+    let Gray { pixels: gray, w, h } = move g
+    if w <= 0 || h <= 0 || gray.len() < w.to_u64() * h.to_u64() { return [] }
+    for invert in 0u64..2 {
         for local in [false, true] {
-            let found = read_tones(Tones { dark: if local { near_dark(gray, image.w, image.h) } else { all_dark(gray) }, w: image.w, h: image.h })
+            let found = read_tones(Tones { dark: if local { near_dark(gray, w, h) } else { all_dark(gray) }, w, h })
             if !found.is_empty() { return found }
         }
-        for v in mut gray { v = 255 - v }
+        if invert == 0 { for v in mut gray { v = 255 - v } }
     }
     []
 }
+
+/// What the QR codes in a picture say, with their bounding boxes.
+priv fn read_boxes(image: output.Image) -> Vec<Found> { read_gray(move to_gray(image)) }
 
 /// Splits at the level that keeps both halves most even in themselves (Otsu's method).
 priv fn all_dark(gray: Vec<u8>) -> Vec<u8> {

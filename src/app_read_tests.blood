@@ -410,3 +410,59 @@ test "read_paint draws visible selection, QR brackets, hover pill, and toast, an
         }
     }
 }
+
+@tag("windows")
+test "QR results arrive in a later tick with shot offset, and abandoned searches never show" {
+    provide { std.sys.Host, std.sys.Threads.Live, std.Unsafe } {
+        provide { win.Backend } {
+            provide { std.sys.MemFs, MockState.Live, os.Clock.Mock, os.Clipboard.Mock, os.Reading.Mock, os.Desktop.Mock, os.Gpu.Mock, os.Draw.Mock } {
+                let area = geo.Rect { x: 0, y: 0, w: 400, h: 300 }
+                let a = App { g: os.Device { accent: 0x4cc2ff }, mode: .Edit, picture: 2, area, bounds: area, shot: geo.Rect { x: 40, y: 60, w: 120, h: 80 } }
+                a.pointer = geo.Point { x: 100, y: 100 }
+                let _ = read_tick(mut a)
+                MockState.set_now(100_000_000 + REST_TIME)
+                assert read_tick(mut a) == SCAN_POLL_MS && a.read.codes.is_empty() && a.read.qr_pending.take().is_some()
+                a.read.qr_active = true
+
+                // OCR finishes first while QR is still running: read_tick keeps polling.
+                assert read_tick(mut a) == SCAN_POLL_MS && a.read.scan.is_none() && a.read.words.len() == 2
+
+                let raw = qr.Found {
+                    text: "https://example.com",
+                    rect: geo.Rect { x: 10, y: 20, w: 30, h: 30 },
+                    corners: [
+                        draw.PointF { x: 10.0, y: 20.0 }, draw.PointF { x: 40.0, y: 20.0 },
+                        draw.PointF { x: 40.0, y: 50.0 }, draw.PointF { x: 10.0, y: 50.0 },
+                    ],
+                }
+                a.dirty = false
+                read_finish_qr(mut a, move [raw.clone()])
+                assert a.dirty && !a.read.qr_active && read_tick(mut a) == os.FOREVER
+                assert a.read.codes.len() == 1 && a.read.codes[0].rect == geo.Rect { x: 50, y: 80, w: 30, h: 30 }
+                assert a.read.codes[0].corners[0] == draw.PointF { x: 50.0, y: 80.0 } && a.read.codes[0].corners[2] == draw.PointF { x: 80.0, y: 110.0 }
+
+                // Expanding the frame abandons any in-flight search; once done, its result is dropped and a new search starts.
+                let job = qr.Job.start(move qr.Gray { pixels: Vec.filled<u8>(64, 255), w: 8, h: 8 })
+                assert job.is_some()
+                a.read.qr_active = true
+                a.shot = geo.Rect { x: 20, y: 60, w: 180, h: 100 }
+                let _ = read_tick(mut a)
+                assert !a.read.qr_active && a.read.qr_pending.is_some()
+                read_finish_qr(mut a, move [raw.clone()])
+                assert a.read.codes.is_empty()
+                while job is .Some(j) && !j.is_done() {}
+                let next_job = read_step_qr(mut a, move job)
+                assert next_job.is_some() && a.read.qr_active && a.read.qr_pending.is_none()
+                if move next_job is .Some(j) { let _ = j.finish() }
+                read_finish_qr(mut a, move [raw.clone()])
+                assert a.read.codes.len() == 1 && a.read.codes[0].rect == geo.Rect { x: 30, y: 80, w: 30, h: 30 }
+
+                // Resetting during a search also discards its late result.
+                a.read.qr_active = true
+                read_reset(mut a)
+                read_finish_qr(mut a, move [raw])
+                assert a.read.codes.is_empty()
+            }
+        }
+    }
+}

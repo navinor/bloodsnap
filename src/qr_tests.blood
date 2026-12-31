@@ -177,3 +177,14 @@ test "read_boxes locates two side-by-side codes with disjoint bounding boxes" {
     }
     assert saw_link && saw_greeting
 }
+
+test "Job reads a QR code on a background thread" {
+    provide { std.sys.Threads.Live } {
+        let img = drawn(LINK, 4.0, 0.0, false, 0.0)
+        let want = read_boxes(img)
+        let .Some(job) = Job.start(move to_gray(img)) else { assert false; return }
+        let got = job.finish()
+        assert got.len() == want.len() && got[0].text == want[0].text && got[0].rect == want[0].rect
+        for k in 0u64..4 { assert got[0].corners[k] == want[0].corners[k] }
+    }
+}

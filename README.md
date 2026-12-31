@@ -12,7 +12,7 @@
   <a href="#install">Install</a> · <a href="#use">Use</a> · <a href="#command-line">Command line</a> · <a href="#settings">Settings</a> · <a href="#how-it-works">How it works</a> · <a href="#build">Build</a>
 </p>
 
-A ~850 KB native screenshot and screen-recording app with zero Electron or runtime bloat, written in [Blood](https://github.com/anomalyco/blood).
+An under-1 MB native screenshot and screen-recording app with zero Electron or runtime bloat, written in [Blood](https://github.com/anomalyco/blood).
 
 On Windows, Bloodsnap freezes your screen within 1 to 6 ms of the hotkey, so menus and tooltips stay where they were when you pressed the key. Press **Print Screen** (`PrtSc`) to drag straight to your clipboard, or **Ctrl+PrtSc** to annotate or record.
 
@@ -22,7 +22,7 @@ On Windows, Bloodsnap freezes your screen within 1 to 6 ms of the hotkey, so men
 
 ### Why Bloodsnap
 
-- **Instant capture, tiny footprint.** Single ~850 KB native executable that trims to under 1 MB of idle RAM on Windows after five idle seconds, releases GPU memory, and runs recording and trimming in a separate worker process that exits when the clip closes. Idle RAM is about 10 MB on Linux and 14 MB on macOS.
+- **Instant capture, tiny footprint.** Single native executable under 1 MB that trims its idle RAM below 1 MB on Windows after five idle seconds, releases GPU memory, and runs recording and trimming in a separate worker process that exits when the clip closes. Idle RAM is about 10 MB on Linux and 14 MB on macOS.
 - **Two-speed workflow.** `PrtSc` copies a region, and `Alt+PrtSc` the whole screen, to your clipboard with no toolbar and no files written to disk, then shows a small preview to edit, save, or pin it. `Ctrl+PrtSc` opens the full capture bar for markup or recording.
 - **4K 120 fps recording and built-in clip editor.** Hardware-accelerated H.264/HEVC MP4 and GIF recording on Windows. Toggle system audio and microphone right under Record, then trim, crop, or draw on your clip before saving or copying.
 - **Pin, reuse, and read screenshots.** Keep one above your other windows, open any of the last 16 again, or copy the text or QR code in it.

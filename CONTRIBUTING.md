@@ -314,6 +314,11 @@ If `open` fails, the recording goes on without that sound.
 | Operation | Contract |
 |---|---|
 | `text_in(image) -> str` | The text in an `output.Image`, one line of the picture per line, or an empty text. It never leaves the computer. If something has to be installed first, fail and say what. |
+| `words_in(image) -> Vec<Word>` | Word bounding boxes in `image`, relative to its top-left corner. |
+| `start(image) -> Option<Scan>` | Starts reading words without waiting. Returns `.None` if unavailable or synchronous only. |
+| `poll(mut s) -> Option<Vec<Word>>` | Returns `.Some(words)` once `s` finishes, or `.None` while still running. |
+| `cancel(s)` | Releases a scan early if the editor closes. |
+| `status() -> str` | Empty if text recognition is ready, or a short status note for Settings. |
 
 ### Worker
 
