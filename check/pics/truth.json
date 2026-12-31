@@ -1,2025 +1,2047 @@
 {
  "en-00": {
   "lines": [
-   "E349: No identifier under cursor",
-   "E227: Mapping already exists for %s",
-   "'readonly' option is set for \"%s\".",
-   "pair of fonts to be used, for multibyte editing",
-   "E1320: Using an Object as a Number",
-   "[CONVERSION ERROR in line %ld]",
-   "E336: Menu path must lead to a sub-menu"
+   "E152: Cannot open %s for writing",
+   "E725: Calling dict function without Dictionary: %s",
+   "E818: sha256 test failed",
+   "E138: Can't write viminfo file %s!"
   ],
-  "angle": 0,
-  "size": 11,
-  "font": "Times New Roman",
-  "by": "drawn"
+  "angle": -17,
+  "size": 13,
+  "font": "Georgia italic",
+  "by": "tilted"
  },
  "en-01": {
   "lines": [
-   "whether the buffer shows up in the buffer list",
-   "E1403: Type alias \"%s\" cannot be used as a value",
-   "Wrong COMPOUNDWORDMAX value in %s line %d: %s",
-   "E1532: Cannot modify a tuple"
+   "W18: Invalid character in group name",
+   "pre-vimrc command line",
+   "E1331: public must be followed by \"var\" or \"static\" or \"final\" or \"const\"",
+   "All Files (*.*) *.*",
+   "MS-Windows 32-bit GUI/console version",
+   "Hit end of paragraph",
+   "Ignoring long line in tags file"
+  ],
+  "angle": 0,
+  "size": 14,
+  "font": "Segoe UI bold",
+  "by": "browser"
+ },
+ "en-02": {
+  "lines": [
+   "E474: Invalid argument",
+   "list of items that control the format of :hardcopy output",
+   "Vim macro files (*.vim) *.vim",
+   "Add a new database"
+  ],
+  "angle": 31,
+  "size": 13,
+  "font": "Segoe UI",
+  "by": "tilted"
+ },
+ "en-03": {
+  "lines": [
+   "E1416: Enum cannot extend a class or enum",
+   "E842: No line number to use for \"<slnum>\"",
+   "how to handle case when searching in tags files:",
+   "E1513: Cannot switch buffer. 'winfixbuf' is enabled",
+   "E270: Unexpected redo"
+  ],
+  "angle": 0,
+  "size": 15,
+  "font": "Palatino Linotype",
+  "by": "browser"
+ },
+ "en-04": {
+  "lines": [
+   "terminal that requires extra redrawing",
+   "Sorry, no suggestions",
+   "E763: Word characters differ between spell files",
+   "E981: Command not allowed in rvim",
+   "E1140: :for argument must be a sequence of lists or tuples",
+   "2nd user exrc file: \""
+  ],
+  "angle": 31,
+  "size": 14,
+  "font": "Trebuchet MS",
+  "by": "tilted"
+ },
+ "en-05": {
+  "lines": [
+   "E703: Using a Funcref as a Number",
+   "E494: Use w or w>>",
+   "don't quit the editor until the file is successfully written!",
+   "E521: Number required after ="
+  ],
+  "angle": 0,
+  "size": 12,
+  "font": "Corbel",
+  "by": "browser"
+ },
+ "en-06": {
+  "lines": [
+   "E526: Missing number after <%s>",
+   "E1348: Variable \"%s\" of interface \"%s\" is not implemented",
+   "E901: gethostbyname() in channel_open()",
+   "E1344: Cannot initialize a variable in an interface",
+   "E911: Using a Job as a Float",
+   "E137: Viminfo file is not writable: %s",
+   "E1181: Cannot use an underscore here"
+  ],
+  "angle": 6,
+  "size": 12,
+  "font": "Palatino Linotype",
+  "by": "tilted"
+ },
+ "en-07": {
+  "lines": [
+   "E498: No :source file name to substitute for \"<sfile>\"",
+   "--No lines in buffer--",
+   "E73: Tag stack empty",
+   "invalid buffer number",
+   "custom tab pages line",
+   "with Photon GUI."
+  ],
+  "angle": 0,
+  "size": 15,
+  "font": "Corbel",
+  "by": "browser"
+ },
+ "en-08": {
+  "lines": [
+   "E934: Cannot jump to a buffer that does not have a name",
+   "Cannot source a directory: \"%s\"",
+   "E1189: Cannot use :legacy with this command: %s",
+   "E12: Command not allowed from exrc/vimrc in current dir or tag search",
+   "E1209: Invalid value for a line number: \"%s\"",
+   "E558: Terminal entry not found in terminfo"
+  ],
+  "angle": 0,
+  "size": 15,
+  "font": "Palatino Linotype",
+  "by": "drawn"
+ },
+ "en-09": {
+  "lines": [
+   "E889: Number required",
+   "E840: Completion function deleted text",
+   "E529: Cannot set 'term' to empty string",
+   "E1569: Cannot use listener_add in a listener callback",
+   "options for using diff mode",
+   "E445: Other window contains changes"
+  ],
+  "angle": 0,
+  "size": 18,
+  "font": "Corbel",
+  "by": "browser"
+ },
+ "en-10": {
+  "lines": [
+   "key that precedes Vim commands in a terminal window",
+   "-c <command> Execute <command> after loading the first file",
+   "E189: \"%s\" exists (add ! to override)",
+   "E703: Using a Funcref as a Number",
+   "E404: Illegal arguments: %s",
+   "use binary searching in tags files",
+   "E1261: Cannot import .vim without using \"as\"",
+   "E1217: Channel or Job required for argument %d"
+  ],
+  "angle": 0,
+  "size": 15,
+  "font": "Verdana bold",
+  "by": "drawn"
+ },
+ "en-11": {
+  "lines": [
+   "E1167: Argument name shadows existing variable: %s",
+   "E515: No buffers were unloaded",
+   "restoring X11 display %s",
+   "E1342: Interface can only be defined in Vim9 script",
+   "(2) An edit session for this file crashed.",
+   "E104: Escape not allowed in digraph",
+   "Timeout to use when polling for data to read or write in wayland"
   ],
   "angle": 0,
   "size": 20,
   "font": "Verdana",
   "by": "browser"
  },
- "en-02": {
+ "en-12": {
   "lines": [
-   "E406: Empty argument: %s",
-   "E1061: Cannot find function %s",
-   "E300: Swap file already exists (symlink attack?)",
-   "Spelling suggestion (^S^N^P)",
-   "E790: undojoin is not allowed after undo",
-   "E900: maxdepth must be non-negative number",
-   "E260: Missing name after ->"
+   "internal error: failed to add item to list",
+   "W21: Required python version 3.x not supported, ignoring file: %s",
+   "Open File dialog",
+   "show (partial) command keys in location given by 'showcmdloc'",
+   "E924: Current window was closed",
+   "expression used to display the text of a closed fold"
   ],
   "angle": 0,
-  "size": 28,
-  "font": "Georgia",
+  "size": 13,
+  "font": "Times New Roman",
   "by": "drawn"
  },
- "en-03": {
+ "en-13": {
   "lines": [
-   "-V[N][fname] Be verbose [level N] [log messages to fname]",
-   "E163: There is only one file to edit",
-   "# Last Substitute String:",
-   "E663: At end of changelist",
-   "E601: :try nesting too deep",
-   "maximum depth of mapping",
-   "unknown vimOption",
-   "be careful not to end up with two different instances of the same"
+   "name of a keyboard mapping",
+   "--- Local option values ---",
+   "E993: Window %d is not a popup window",
+   "E40: Can't open errorfile %s",
+   "E744: NetBeans does not allow changes in read-only files",
+   "override 'ignorecase' when pattern has upper case characters",
+   "E47: Error while reading errorfile"
   ],
   "angle": 0,
-  "size": 20,
-  "font": "Verdana bold",
+  "size": 14,
+  "font": "Palatino Linotype",
   "by": "browser"
  },
- "en-04": {
+ "en-14": {
   "lines": [
-   "2nd user vimrc file: \"",
-   "E417: Missing argument: %s",
-   "E138: Can't write viminfo file %s!",
-   "E205: Patchmode: can't save original file",
-   "perform shaping of Arabic characters",
-   "auto-removing autocommand: %s <buffer=%d>",
-   "E762: Character in FOL, LOW or UPP is out of range",
-   "E194: No alternate file name to substitute for '#'"
+   "E259: No matches found for cscope query %s of %s",
+   "E535: Illegal character after <%c>",
+   "E886: Can't rename viminfo file to %s!",
+   "(2) An edit session for this file crashed.",
+   "Edit with existing Vim -",
+   "Vim: Warning: Input is not from a terminal",
+   "E353: Nothing in register %s",
+   "Too many \"+command\", \"-c command\" or \"--cmd command\" arguments"
   ],
-  "angle": 0,
-  "size": 24,
-  "font": "Segoe UI",
-  "by": "drawn"
+  "angle": -3,
+  "size": 18,
+  "font": "Georgia",
+  "by": "tilted"
  },
- "en-05": {
+ "en-15": {
   "lines": [
-   "syntax, highlighting and spelling",
-   "columns to highlight",
-   "modifyOtherKeys detected: %s",
-   "E437: Terminal capability \"cm\" required",
-   "E1058: Function nesting too deep",
-   "Warning: Cannot find word list \"%s_%s.spl\" or \"%s_ascii.spl\"",
-   "E1291: Invalid argument: %ld"
+   "E71: Invalid character after %s%%",
+   "E783: Duplicate char in MAP entry",
+   "E1310: Cannot change menus while listing",
+   "messages and info",
+   "E874: (NFA regexp) Could not pop the stack!",
+   "E1161: Cannot json encode a %s",
+   "number of spaces a <Tab> in the text stands for",
+   "type :help Kuwasha<Enter> for information"
   ],
   "angle": 0,
   "size": 11,
   "font": "Times New Roman",
   "by": "browser"
  },
- "en-06": {
+ "de-00": {
   "lines": [
-   "show info in the window title",
-   "--- Autocommands ---",
-   "E1067: Separator mismatch: %s",
-   "Enter same key again:",
-   "E288: Input method doesn't support any style",
-   "E109: Missing ':' after '?'",
-   "E693: Class or class typealias required for argument %d",
-   "initial height of the help window"
-  ],
-  "angle": -17,
-  "size": 16,
-  "font": "Times New Roman",
-  "by": "tilted"
- },
- "en-07": {
-  "lines": [
-   "XSMP ICE connection watch failed",
-   "???LINES MISSING",
-   "E478: Don't panic!",
-   "-Z Restricted mode (like \"rvim\")",
-   "E355: Unknown option: %s"
+   "Ort, an dem die (teilweisen) Befehlstasten für 'showcmd' angezeigt werden sollen",
+   "E1049: Element nicht exportiert in Script: %s",
+   "E41: Speicher erschöpft!",
+   "interner Fehler: unbekannter Optionstyp",
+   "E698: Variable ist zu tief verschachtelt für eine Kopie",
+   "E1013: Argument %d: Typendiskrepanz, erwartete %s erhielt jedoch %s in %s",
+   "E518: Unbekannte Option",
+   "E1292: Befehlszeilenfenster ist bereits geöffnet"
   ],
   "angle": 0,
-  "size": 20,
+  "size": 18,
+  "font": "Georgia italic",
+  "by": "drawn"
+ },
+ "de-01": {
+  "lines": [
+   "konnte Optionswert nicht erhalten",
+   "E1337: Klassen Variable \"%s\" nicht in Klasse gefunden \"%s\"",
+   "zu verwendede Spaltenanzahl für die Zeilennummerierung",
+   "E1299: Fenster während Suche nach tags unerwarted geschlossen"
+  ],
+  "angle": 0,
+  "size": 11,
+  "font": "Corbel",
+  "by": "browser"
+ },
+ "de-02": {
+  "lines": [
+   "E50: Zu viele \\z(",
+   "initiale Größe des Hilfefensters",
+   "E1143: Leerer Ausdruck: \"%s\"",
+   "definiert für welche Befehle eine Faltung geöffnet wird",
+   "%ld Zeilen zum Einrücken...",
+   "Lese nicht Undo-Datei, Besitzer unterscheidet sich: %s",
+   "E760: Kein Wortanzahl in %s"
+  ],
+  "angle": 0,
+  "size": 14,
+  "font": "Times New Roman",
+  "by": "drawn"
+ },
+ "de-03": {
+  "lines": [
+   "E1081: Kann Variable nicht entfernen %s",
+   "E979: Blobindex außerhalb des Bereichs: %ld",
+   "Shell sh kann nicht ausführt werden",
+   "mit X11-Motif GUI.",
+   "Nachricht geben, wenn eine cscope-Datenbank hinzugefügt wird",
+   "W10: Achtung: Ändern einer schreibgeschützten Datei",
+   "%ld %s; %s #%ld %s"
+  ],
+  "angle": 0,
+  "size": 15,
   "font": "Trebuchet MS",
   "by": "browser"
  },
- "en-08": {
+ "de-04": {
   "lines": [
-   "E1384: Class method \"%s\" accessible only inside class \"%s\"",
-   "to recover the changes (see \":help recovery\").",
-   "E233: Cannot open display",
-   "E309: Unable to read block 1 from %s",
-   "Need encryption key for \"%s\"",
-   "use two spaces after '.' when joining a line",
-   "-D Debugging mode"
+   "Tippe :help sponsor<Enter> für mehr Informationen",
+   "E393: \"group[t]here\" ist an dieser Stelle ungültig",
+   "E958: Job bereits beendet",
+   "E1177: For Schleife auf %s nicht unterstützt"
   ],
   "angle": 0,
-  "size": 13,
+  "size": 18,
+  "font": "Constantia",
+  "by": "drawn"
+ },
+ "de-05": {
+  "lines": [
+   "Befehls-Server Name kann nicht registriert werden",
+   "E331: Menüpunkte können nicht direkt zum Menü-Balken hinzugefügt werden",
+   "E771: Altes Rechtschreibwörterbuch, benötigt Aktualisierung",
+   "Groß-/Kleinbuchstaben ignorieren bei der Suche",
+   "E1237: Kein solch benutzerdefinierter Befehl im aktuellen Buffer: %s"
+  ],
+  "angle": 0,
+  "size": 28,
+  "font": "Georgia italic",
+  "by": "browser"
+ },
+ "de-06": {
+  "lines": [
+   "??? von hier bis ???ENDE könnten Zeilen eingefügt oder gelöscht sein",
+   "E708: [:] muss am Schluss kommen",
+   "zu verwendendes Programm für \"gq\" Befehl",
+   "E872: (NFA Regexp) Zu viele '('",
+   "Konnte Schlüssel '%s' zu Dictionary nicht hinzufügen",
+   "E1436: Interface kann nur innerhalbe eines Scripts verwendet werden",
+   "E1183: Kann einen Bereich nicht mit einem Zuweisungsoperator %s nutzen"
+  ],
+  "angle": 0,
+  "size": 24,
+  "font": "Palatino Linotype",
+  "by": "drawn"
+ },
+ "de-07": {
+  "lines": [
+   "Ausdruck der zum Drucken der PostScriptdatei für :hardcopy genutzt wird",
+   "E711: Listenwert hat nicht genügend Einträge",
+   "E264: Python: Fehler bei der Initialisierung von I/O Objekten",
+   "wenn gesetzt, nutzt kein IM, überstimmt folgende IM Optionen",
+   "Gewünschte Nummer und <Enter> eingeben (abbrechen mit q oder <Enter>):",
+   "E1279: Fehlende '}': %s",
+   "E773: Symlink Schleife für \"%s\""
+  ],
+  "angle": 0,
+  "size": 18,
+  "font": "Verdana bold",
+  "by": "browser"
+ },
+ "de-08": {
+  "lines": [
+   "Suche inkludierte Datei %s",
+   "Make aufrufen und zu Fehler springen (Quickfix)",
+   "Zeile=%ld id=%d%s Name=%s Priorität=%d",
+   "??? Zeilen können fehlen"
+  ],
+  "angle": 0,
+  "size": 12,
   "font": "Segoe UI",
   "by": "drawn"
  },
- "en-09": {
+ "de-09": {
   "lines": [
-   "E319: Sorry, the command is not available in this version",
-   "E1077: Missing argument type for %s",
-   "--remote <files> Edit <files> in a Vim server if possible",
-   "expected int(), long() or something supporting coercing to long(), but got %s",
-   "# Jumplist (newest first):"
+   "Geben Sie bitte den Schlüssel ein:",
+   "Suche nach \"%s\" in \"%s\"",
+   "[nicht verwendbar mit dieser Vim-Version]",
+   "E521: Zahl benötigt nach =",
+   "Erstellen des Socket-Verzeichnisses fehlgeschlagen: %s",
+   "E723: Fehlendes Ende des Dictionary '}': %s",
+   "-display <display> Starte Vim auf <display>"
+  ],
+  "angle": 0,
+  "size": 11,
+  "font": "Corbel",
+  "by": "browser"
+ },
+ "de-10": {
+  "lines": [
+   "E153: %s kann nicht zum Lesen geöffnet werden",
+   "E675: Keine Standardschriftart angegeben für Multi-Byte Ausdruck.",
+   "ob ein Popup-Menü bei der Verfollständigen im Einfüge-Modus genutzt wird",
+   "Änderungen wurde gemacht und nicht in die Datei zurück geschrieben",
+   "E143: Autokommandos löschten unerwartet neuen Buffer %s",
+   "Anzahl an Zentelsekunden um zugehörige Klammer anzuzeigen",
+   "Wiederherstellen des Wayland Displays %s",
+   "(global oder lokal zum Buffer)"
+  ],
+  "angle": 0,
+  "size": 16,
+  "font": "Georgia italic",
+  "by": "drawn"
+ },
+ "de-11": {
+  "lines": [
+   "Falscher CHECKCOMPOUNDPATTERN-Wert in %s Zeile %d: %s",
+   "E954: 24-bit Farben werden in dieser Umgebung nicht unterstützt",
+   "E45: Die Option 'readonly' ist gesetzt (erzwinge mit !)",
+   "Tastenkombination zum Umschalten des Paste Modus"
+  ],
+  "angle": 0,
+  "size": 13,
+  "font": "Verdana bold",
+  "by": "browser"
+ },
+ "de-12": {
+  "lines": [
+   "erlaube Timeouts von Mappings",
+   "Muster, das angibt für welche Dateien kein Backup erstellt wird",
+   "Verzögerung in ms, bevor das Menü nach der Eingabe erscheint",
+   "das Fenster mit dem Mauszeiger wird mit der Maus gescrollt"
+  ],
+  "angle": 0,
+  "size": 14,
+  "font": "Verdana bold",
+  "by": "drawn"
+ },
+ "de-13": {
+  "lines": [
+   "-m Modifikationen (Schreiben von Dateien) sind nicht erlaubt",
+   "E365: Druck der PostScript-Datei schlug fehl",
+   "E233: Display kann nicht geöffnet werden",
+   "E415: Unerwartetes Gleichheitszeichen: %s",
+   "E227: Mapping für %s existiert bereits",
+   "Rand von rechts an dem eine Zeile umbrochen wird"
+  ],
+  "angle": 0,
+  "size": 13,
+  "font": "Verdana bold",
+  "by": "browser"
+ },
+ "de-14": {
+  "lines": [
+   "Alle Dateien (*) *",
+   "Mode-freier Betrieb, getippter Text wird eingefügt",
+   "verwende die Ballon-eval Funktion im Terminal",
+   "maximale Anzahl an Änderungen, die rückgängig gemacht werden können",
+   "minimale gleichzeitig zu scrollende Zeilenanzahl",
+   "E229: GUI kann nicht gestartet werden",
+   "E79: Kann die Platzhalter nicht erweitern"
+  ],
+  "angle": 38,
+  "size": 11,
+  "font": "Georgia italic",
+  "by": "tilted"
+ },
+ "de-15": {
+  "lines": [
+   "E1121: Kann Dictionarywert nicht ändern",
+   "Ungültiger Wert von FLAG in %s Zeile %d: %s",
+   "zu verwendede Spaltenanzahl für die Zeilennummerierung",
+   "Ausdruck um eine \"include\" Zeile zu einem Dateinamen umzuwandeln"
+  ],
+  "angle": 0,
+  "size": 24,
+  "font": "Corbel",
+  "by": "browser"
+ },
+ "fr-00": {
+  "lines": [
+   "E755: Région invalide dans %s",
+   "Lecture du fichier orthographique \"%s\"",
+   "E86: Le tampon %ld n'existe pas",
+   "E120: <SID> utilisé en dehors d'un script : %s",
+   "E801: ID déjà pris : %d",
+   "E1013: Argument %d : type inconsistant, attendu %s mais reçu %s",
+   "E405: '=' manquant : %s",
+   "Vim : Erreur lors de la lecture de l'entrée, sortie..."
+  ],
+  "angle": 0,
+  "size": 12,
+  "font": "Verdana bold",
+  "by": "drawn"
+ },
+ "fr-01": {
+  "lines": [
+   "Si c'est le cas, utilisez \":recover\" ou \"vim -r",
+   "E446: Aucun nom de fichier sous le curseur",
+   "E492: Commande inconnue",
+   "E809: #< n'est pas disponible sans la fonctionnalité +eval",
+   "(2) Une session d'édition de ce fichier a planté."
+  ],
+  "angle": 0,
+  "size": 13,
+  "font": "Constantia",
+  "by": "browser"
+ },
+ "fr-02": {
+  "lines": [
+   "nom de la bibliothèque dynamique MzScheme",
+   "Impossible d'initialiser sys.path_hook qui n'est pas un liste",
+   "Arguments reconnus par gvim (version GTK+) :",
+   "-C Compatible avec Vi : 'compatible'"
+  ],
+  "angle": -38,
+  "size": 11,
+  "font": "Georgia italic",
+  "by": "tilted"
+ },
+ "fr-03": {
+  "lines": [
+   "E317: mauvais id de pointeur de bloc 3",
+   "%ld lignes filtrées",
+   "-V[N][<fichier>] Mode verbeux [niveau N] [dans <fichier>]",
+   "E321: Impossible de recharger \"%s\"",
+   "E486: Motif introuvable : %s",
+   "TOTAL NOMBRE MATCH PLUS LENT MOYEN NOM MOTIF"
+  ],
+  "angle": 0,
+  "size": 24,
+  "font": "Georgia",
+  "by": "browser"
+ },
+ "fr-04": {
+  "lines": [
+   "E941: serveur déjà démarré",
+   "La taille de la pile s'accroît",
+   "E587: :break sans :while ou :for",
+   "-display <display> Lancer Vim sur ce <display> (également : --display)"
+  ],
+  "angle": 17,
+  "size": 18,
+  "font": "Segoe UI",
+  "by": "tilted"
+ },
+ "fr-05": {
+  "lines": [
+   "erreur interne : imp.find_module a retourné un tuple contenant NULL",
+   "E586: :continue sans :while ou :for",
+   "Valeur de COMPOUNDSYLMAX erronée dans %s ligne %d : %s",
+   "Exception terminée : %s",
+   "Tous les fichiers (*.*) *.*",
+   "E134: La destination est dans la plage d'origine"
+  ],
+  "angle": 0,
+  "size": 13,
+  "font": "Segoe UI bold",
+  "by": "browser"
+ },
+ "fr-06": {
+  "lines": [
+   "# pid nom de la base de données chemin",
+   "Aucun élément de syntaxe défini pour ce tampon",
+   "E935: numéro de submatch invalide : %d",
+   "E791: Entrée du descripteur de clavier (keymap) vide",
+   "E689: Seul une Liste, un Dictionnaire ou un Blob peut être indexé",
+   "E555: En bas de la pile des marqueurs",
+   "E583: Il ne peut y avoir qu'un seul :else",
+   "Type nom Contenu"
+  ],
+  "angle": 38,
+  "size": 24,
+  "font": "Corbel",
+  "by": "tilted"
+ },
+ "fr-07": {
+  "lines": [
+   "E996: Impossible de verrouiller une option",
+   "Écriture du fichier orthographique %s...",
+   "--- Fichiers inclus",
+   "netbeans n'est pas supporté avec cette interface graphique"
+  ],
+  "angle": 0,
+  "size": 28,
+  "font": "Georgia",
+  "by": "browser"
+ },
+ "fr-08": {
+  "lines": [
+   "Version interface graphique/console MS-Windows 64 bits",
+   "E50: Trop de \\z(",
+   "E15: Expression invalide : %s",
+   "E123: Fonction non définie : %s",
+   "E113: Option inconnue : %s",
+   "E690: \"in\" manquant après :for",
+   "Valeur de FLAG invalide dans %s ligne %d : %s",
+   "E614: vim_SelFile : impossible de revenir dans le répertoire courant"
+  ],
+  "angle": 0,
+  "size": 20,
+  "font": "Georgia italic",
+  "by": "drawn"
+ },
+ "fr-09": {
+  "lines": [
+   "Nombre de MAP attendu dans %s ligne %d",
+   "E330: Le chemin de menu ne doit pas conduire à un sous-menu",
+   "E926: La liste d'emplacements courante a changé",
+   "E52: Pas de correspondance pour \\z(",
+   "Rustines extra :"
+  ],
+  "angle": 0,
+  "size": 14,
+  "font": "Palatino Linotype",
+  "by": "browser"
+ },
+ "fr-10": {
+  "lines": [
+   "E821: Le fichier est chiffré avec une méthode inconnue",
+   "E186: Pas de répertoire précédent",
+   "Mot '%.*s' ajouté dans %s",
+   "+ Ouvrir à la fin du fichier"
+  ],
+  "angle": 0,
+  "size": 18,
+  "font": "Verdana",
+  "by": "drawn"
+ },
+ "fr-11": {
+  "lines": [
+   "W10: Alerte : Modification d'un fichier en lecture seule",
+   "E414: le groupe a déjà des attributs, lien de surbrillance ignoré",
+   "erreur interne : ajout d'élément à la liste a échoué",
+   "n'est pas un fichier",
+   "E956: Impossible d'utiliser le motif récursivement",
+   "-italicfont <fonte> Utiliser <fonte> pour le texte italique"
+  ],
+  "angle": 0,
+  "size": 16,
+  "font": "Segoe UI",
+  "by": "browser"
+ },
+ "fr-12": {
+  "lines": [
+   "W11: Alerte : Le fichier \"%s\" a changé depuis le début de l'édition",
+   "E415: signe égal inattendu : %s",
+   "E227: un mappage existe déjà pour %s",
+   "E824: Fichier d'annulations incompatible : %s",
+   "E1066: Impossible déclarer un registre : %s",
+   "# Historique %s (chronologie décroissante) :"
+  ],
+  "angle": 0,
+  "size": 13,
+  "font": "Verdana bold",
+  "by": "drawn"
+ },
+ "fr-13": {
+  "lines": [
+   "Impossible d'inscrire la commande de rappel : tampon/fenêtre en effacement",
+   "E788: L'édition d'un autre tampon n'est plus permise",
+   "E168: :finish utilisé en dehors d'un fichier sourcé",
+   "E354: Nom de registre invalide : '%s'",
+   "E259: aucune correspondance trouvée pour la requête cscope %s de %s",
+   "; correspond avec"
+  ],
+  "angle": 0,
+  "size": 14,
+  "font": "Georgia italic",
+  "by": "browser"
+ },
+ "fr-14": {
+  "lines": [
+   "Aucune abréviation trouvée",
+   "Source C++ (*.cpp, *.hpp) *.cpp;*.hpp",
+   "E237: La sélection de l'imprimante a échoué",
+   "E661: Désolé, aucune aide en langue '%s' pour %s",
+   "E137: L'écriture dans le fichier %s est interdite",
+   "modif ligne col fichier/texte",
+   "-register Inscrire ce gvim pour OLE",
+   "E761: Erreur de format dans le fichier d'affixe FOL, LOW et UPP"
+  ],
+  "angle": 0,
+  "size": 28,
+  "font": "Georgia italic",
+  "by": "drawn"
+ },
+ "fr-15": {
+  "lines": [
+   "E746: Le nom de la fonction %s ne correspond pas le nom du script",
+   "-dev <périph> Utiliser <périphérique> pour les E/S",
+   "E415: signe égal inattendu : %s",
+   "Aucun texte à imprimer",
+   "E624: Impossible d'ouvrir le fichier \"%s\"",
+   "E981: commande indisponibles dans rvim",
+   "E435: Marqueur introuvable, tentative pour deviner !",
+   "E580: :endif sans :if"
+  ],
+  "angle": 0,
+  "size": 14,
+  "font": "Verdana bold",
+  "by": "browser"
+ },
+ "es-00": {
+  "lines": [
+   "E728: Usando un Diccionario como \"Number\"",
+   "E1119: No se puede cambiar el elemento de la lista bloqueada",
+   "Recuperación completa. Ud. debería comprobar que todo está bien.",
+   "E363: El patrón usa más memoria que 'maxmempattern'",
+   "a: Buscar asignaciones a este símbolo",
+   "E598: El conjunto de tipos de letra no es válido",
+   "anular 'ignorecase' cuando el patrón tiene caracteres en mayúsculas",
+   "MÁS NUEVO que el archivo de intercambio!"
+  ],
+  "angle": 0,
+  "size": 13,
+  "font": "Corbel",
+  "by": "drawn"
+ },
+ "es-01": {
+  "lines": [
+   "-w <scriptout> Añadir todas las órdenes escritas al archivo <scriptout>",
+   "-O[N] Como \"-o\" pero divide las ventanas verticalmente",
+   "E514: Error de escritura (¿Sistema de archivos lleno?)",
+   "E707: El nombre de la función entran en conflicto con la variable: %s"
+  ],
+  "angle": 0,
+  "size": 28,
+  "font": "Trebuchet MS",
+  "by": "browser"
+ },
+ "es-02": {
+  "lines": [
+   "E709: [:] requiere un valor de la lista o \"blob\"",
+   "E690: Falta \"in\" después de :for",
+   "La marca no es un número en %s línea %d: %s",
+   "E855: Los comandos automáticos provocaron la cancelación del comando",
+   "no se puede modificar el diccionario fijo"
+  ],
+  "angle": 0,
+  "size": 20,
+  "font": "Constantia",
+  "by": "drawn"
+ },
+ "es-03": {
+  "lines": [
+   "E915: El búfer in_io requiere que se configure in_buf o in_name",
+   "E1163: Variable %d: tipo no coincidente, se esperaba %s pero se obtuvo %s",
+   "E74: La orden es demasiado compleja",
+   "E1121: No se puede cambiar el elemento del diccionario"
+  ],
+  "angle": 0,
+  "size": 16,
+  "font": "Verdana",
+  "by": "browser"
+ },
+ "es-04": {
+  "lines": [
+   "permitir el tiempo de espera (timeout) a la mitad de una asignación",
+   "El \"frame\" es cero",
+   "E67: \\z1 - \\z9 no se permiten aquí",
+   "E477: \"!\" no está permitido",
+   "--- Auto-órdenes ---",
+   "E251: La propiedad de registro de VIM es incorrecta. ¡Eliminada!",
+   "E217: No se pueden ejecutar las auto-órdenes para TODOS los eventos"
+  ],
+  "angle": 0,
+  "size": 15,
+  "font": "Constantia",
+  "by": "drawn"
+ },
+ "es-05": {
+  "lines": [
+   "XSMP maneja la solicitud de salvarse a sí mismo",
+   "E722: Falta una coma en el diccionario: %s",
+   "E424: Demasiados atributos de resaltado diferentes en uso",
+   "E1035: % requiere argumentos numéricos",
+   "argumento para 'shell' para ejecutar un comando"
+  ],
+  "angle": 0,
+  "size": 24,
+  "font": "Constantia",
+  "by": "browser"
+ },
+ "es-06": {
+  "lines": [
+   "ajustar el comportamiento \"breakindent\"",
+   "E1230: Cifrado: sodium_mlock() falló",
+   "los pliegues con un nivel superior a este número se cerrarán",
+   "E44: El programa \"regexp\" está corrupto",
+   "E901: getaddrinfo() en channel_open(): %s",
+   "función llamada para el operador \"g@\"",
+   "# Último %sPatrón de búsqueda:"
+  ],
+  "angle": 0,
+  "size": 14,
+  "font": "Times New Roman",
+  "by": "drawn"
+ },
+ "es-07": {
+  "lines": [
+   "El valor para \"FLAG\" no es válido en la %s línea %d: %s",
+   "Diálogo: guardar archivo",
+   "E159: Falta el número del signo",
+   "E456: No se pudo abrir el archivo \"%s\"",
+   "-foreground <color> Usa <color> para el texto normal (también: -fg)"
+  ],
+  "angle": 0,
+  "size": 13,
+  "font": "Times New Roman",
+  "by": "browser"
+ },
+ "es-08": {
+  "lines": [
+   "E496: No existe un búfer de auto-órdenes para sustituir por \"<abuf>\"",
+   "El valor para \"FLAG\" no es válido en la %s línea %d: %s",
+   "E939: Recuento positivo requerido",
+   "habilitar el ingreso de dígrafos con c1 <Retroceso> c2"
+  ],
+  "angle": 0,
+  "size": 18,
+  "font": "Corbel",
+  "by": "drawn"
+ },
+ "es-09": {
+  "lines": [
+   "Escriba un número e <Intro> (q u omisión cancela):",
+   "el índice debe ser \"int\" o \"slice\", no %s",
+   "establecer el texto del icono para esta ventana",
+   "Suplemento latino",
+   "Idioma actual %s: \"%s\"",
+   "E864: \\%#= solo puede ir seguido de 0, 1 o 2. El motor automático será utilizado",
+   "E709: [:] requiere un valor de la lista o \"blob\""
+  ],
+  "angle": 0,
+  "size": 13,
+  "font": "Palatino Linotype",
+  "by": "browser"
+ },
+ "es-10": {
+  "lines": [
+   "E469: La marca \"cscopequickfix\" %c para %c no es válida",
+   "E381: Al principio de la pila de corrección rápida",
+   "E46: No puede cambiar la variable de solo lectura \"%s\"",
+   "métodos utilizados para sugerir correcciones",
+   "ignorar mayúsculas y minúsculas al usar nombres de archivo",
+   "E1258: Sin '.' después del nombre importado: %s"
+  ],
+  "angle": 25,
+  "size": 16,
+  "font": "Palatino Linotype",
+  "by": "tilted"
+ },
+ "es-11": {
+  "lines": [
+   "E1017: Variable ya declarada: %s",
+   "Carácter de comienzo ilegal",
+   "nombre del archivo / contexto / línea",
+   "E921: Argumento de devolución de llamada no válido",
+   "c: Buscar funciones que llamen a esta función",
+   "E1125: Final requiere un valor",
+   "E1158: No se puede usar flatten() en el script de Vim9, use flattennew()",
+   "línea %ld de %ld --%d%%-- col"
+  ],
+  "angle": 0,
+  "size": 24,
+  "font": "Georgia italic",
+  "by": "browser"
+ },
+ "es-12": {
+  "lines": [
+   "--literal No expandir comodines",
+   "E402: Basura después del patrón: %s",
+   "altura de la ventana de la línea de comandos",
+   "E1129: Lanzamiento con una cadena vacía"
+  ],
+  "angle": 25,
+  "size": 15,
+  "font": "Verdana bold",
+  "by": "tilted"
+ },
+ "es-13": {
+  "lines": [
+   "-o[N] Abrir N ventanas (valor predeterminado: una por archivo)",
+   "desde la primera línea",
+   "-r Dar una lista de los archivo de intercambio y salir",
+   "E210: Error al leer \"%s\"",
+   "E1044: Exportar con argumento no válido",
+   "E1151: Falta un \"endfunction\"",
+   "métodos utilizados para sugerir correcciones",
+   "¿Guardar los cambios en \"%s\"?"
+  ],
+  "angle": 0,
+  "size": 13,
+  "font": "Verdana bold",
+  "by": "browser"
+ },
+ "es-14": {
+  "lines": [
+   "E66: No se permite \\z( aquí",
+   "E1106: Un argumento de más",
+   "E1082: Modificador de comando sin comando",
+   "E589: \"backupext\" y \"patchmode\" son iguales",
+   "i: Encontrar archivo que #incluyan este archivo",
+   "\"dark\" o \"light\"; el brillo del color de fondo",
+   "E909: No se puede indexar una variable especial",
+   "E1121: No se puede cambiar el elemento del diccionario"
+  ],
+  "angle": 0,
+  "size": 20,
+  "font": "Verdana",
+  "by": "drawn"
+ },
+ "es-15": {
+  "lines": [
+   "profundidad máxima de las llamadas a funciones",
+   "el código ASCII de la primera letra del alfabeto hebreo",
+   "COMPILACIÓN CON SÍMBOLOS DE DEPURACIÓN",
+   "E530: No se pudo cambiar \"term\" en la interfaz gráfica"
+  ],
+  "angle": 0,
+  "size": 14,
+  "font": "Constantia",
+  "by": "browser"
+ },
+ "pl-00": {
+  "lines": [
+   "Plik wymiany \"%s\" istnieje, czy go nadpisać?",
+   "Pomóż biednym dzieciom w Ugandzie!",
+   "E602: :endtry bez :try",
+   "E457: Nie można odczytać pliku zasobów PostScriptu \"%s\"",
+   "Dialog zapisywania pliku"
+  ],
+  "angle": 13,
+  "size": 24,
+  "font": "Trebuchet MS",
+  "by": "tilted"
+ },
+ "pl-01": {
+  "lines": [
+   "E754: Wspieram tylko 8 regionów",
+   "E696: Brakujący przecinek w Liście: '%s",
+   "Przykro mi, nie ma pliku pomocy \"%s\"",
+   "szukanie dobiło KOŃCA; kontynuacja od GÓRY"
   ],
   "angle": 0,
   "size": 13,
   "font": "Corbel",
   "by": "browser"
  },
- "en-10": {
-  "lines": [
-   "line=%ld id=%d%s name=%s priority=%d",
-   "E1294: Can only use text_align when column is zero",
-   "E234: Unknown fontset: %s",
-   "E372: Too many %%%c in format string"
-  ],
-  "angle": 31,
-  "size": 12,
-  "font": "Georgia",
-  "by": "tilted"
- },
- "en-11": {
-  "lines": [
-   "E37: No write since last change (add ! to override)",
-   "name of the Ruby dynamic library",
-   "E259: No matches found for cscope query %s of %s",
-   "E146: Regular expressions can't be delimited by letters",
-   "E617: Cannot be changed in the GTK GUI",
-   "behave very Vi compatible (not advisable)",
-   "E1212: Bool required for argument %d",
-   "(includes previously listed match)"
-  ],
-  "angle": 0,
-  "size": 13,
-  "font": "Verdana",
-  "by": "browser"
- },
- "en-12": {
-  "lines": [
-   "E679: Recursive loop loading syncolor.vim",
-   "E888: (NFA regexp) cannot repeat %s",
-   "not implemented yet",
-   "\" A boolean option will be toggled.",
-   "E574: Unknown register type %d",
-   "Expected REP(SAL) count in %s line %d",
-   "E945: Range too large in character class"
-  ],
-  "angle": 0,
-  "size": 13,
-  "font": "Constantia",
-  "by": "drawn"
- },
- "en-13": {
-  "lines": [
-   "internal error: not enough list items",
-   "E1369: Duplicate variable: %s",
-   "number of lines to check for modelines",
-   "E49: Invalid scroll size"
-  ],
-  "angle": 0,
-  "size": 20,
-  "font": "Georgia italic",
-  "by": "browser"
- },
- "en-14": {
-  "lines": [
-   "E434: Can't find tag pattern",
-   "E642: File %s not found in setBufferNumber",
-   "E563: stat(%s) error: %d",
-   "don't unload a buffer when no longer shown in a window",
-   "c: Find functions calling this function",
-   "by Bram Moolenaar et al."
-  ],
-  "angle": 0,
-  "size": 24,
-  "font": "Segoe UI",
-  "by": "drawn"
- },
- "en-15": {
-  "lines": [
-   "E1503: Positional argument %d out of bounds: %s",
-   "# Bar lines, copied verbatim:",
-   "invalid mark name",
-   "E29: No inserted text yet"
-  ],
-  "angle": 0,
-  "size": 24,
-  "font": "Segoe UI",
-  "by": "browser"
- },
- "de-00": {
-  "lines": [
-   "E651: Ungültiger Buffer-Bezeichner in addAnno",
-   "-s <scriptin> Lese Normal-Modus Befehle aus der Skript-Datei <scriptin>",
-   "E20: Markierung nicht gesetzt",
-   "E357: 'langmap': Passendes Zeichen fehlt für %s"
-  ],
-  "angle": -17,
-  "size": 14,
-  "font": "Constantia",
-  "by": "tilted"
- },
- "de-01": {
-  "lines": [
-   "Verwende Auslagerungsdatei \"%s\"",
-   "für CTRL-A und CTRL-X Befehle",
-   "Kann festes Dictionary nicht ändern",
-   "(nicht unterstützt)",
-   "wie 'autowrite', aber funktioniert mit mehr Befehlen"
-  ],
-  "angle": 0,
-  "size": 12,
-  "font": "Georgia",
-  "by": "browser"
- },
- "de-02": {
-  "lines": [
-   "für den Fentertitel zu verwendender Prozentsatz",
-   "Binärsuche für die Suche in Tags-Dateien verwenden",
-   "[nicht verwendbar mit dieser Vim-Version]",
-   "Lade D&atei und Optionen",
-   "E522: Nicht gefunden in 'termcap'",
-   "E329: Kein Menü \"%s\""
-  ],
-  "angle": 0,
-  "size": 24,
-  "font": "Trebuchet MS",
-  "by": "drawn"
- },
- "de-03": {
-  "lines": [
-   "E1128: } ohne { verwendet",
-   "Alle Dateien (*.*) *.*",
-   "E816: Patch-Ausgabe kann nicht gelesen werden",
-   "E307: %s sieht nicht wie eine Vim Auslagerungsdatei aus",
-   "E150: Kein Verzeichnis: %s",
-   "E904: Letztes Argument für expr/call muss eine Zahl sein"
-  ],
-  "angle": 0,
-  "size": 24,
-  "font": "Verdana bold",
-  "by": "browser"
- },
- "de-04": {
-  "lines": [
-   "maximale Anzahl an Quickfixlisten, die vorgehalten werden können",
-   "E79: Kann die Platzhalter nicht erweitern",
-   "aktuelle Breite des Fensters beibehalten",
-   "E1201: Entschlüsselung fehlgeschlagen: vorzeitiges Ende der Datei!"
-  ],
-  "angle": 38,
-  "size": 28,
-  "font": "Palatino Linotype",
-  "by": "tilted"
- },
- "de-05": {
-  "lines": [
-   "Positionierungsfehler beim Lesen der Rechtschreibdatei",
-   "E1239: Ungültiger Wert für Blob: 0x%lX",
-   "Wechsel zu Buffer %d fehlgeschlagen",
-   "Öffne Datei mit Vim in einem neuen Reiter",
-   "E324: PostScript Ausgabe-Datei kann nicht geöffnet werden"
-  ],
-  "angle": 0,
-  "size": 14,
-  "font": "Segoe UI",
-  "by": "browser"
- },
- "de-06": {
-  "lines": [
-   "maximale Tiefe eins Mappings",
-   "E1519: Tuple-Index außerhalb des Bereichs: %ld",
-   "E1345: Kein gültiger Befehl in einem Interface: %s",
-   "E407: %s ist hier nicht erlaubt",
-   "E155: Unbekanntes Zeichen: %s"
-  ],
-  "angle": 0,
-  "size": 13,
-  "font": "Verdana bold",
-  "by": "drawn"
- },
- "de-07": {
-  "lines": [
-   "-f Vordergrund: Kein \"fork\" beim Start der GUI",
-   "E192: Rekursive Verwendung von :normal zu tief",
-   "Fehler beim setzen des Pfades: sys.path ist keine Liste",
-   "Fehler beim Konvertieren der Scheme Werte nach Vim",
-   "verwendeter Ausdruck um einen Datei zu patchen",
-   "E771: Altes Rechtschreibwörterbuch, benötigt Aktualisierung"
-  ],
-  "angle": 0,
-  "size": 14,
-  "font": "Segoe UI bold",
-  "by": "browser"
- },
- "de-08": {
-  "lines": [
-   "> %d, Hex %04x, Oktal %o",
-   "Siehe :help win32-vimrun für weitere Informationen.",
-   "eine Funktion für die Tag-Suche verwenden",
-   "--serverlist Auflisten verfügbarer Vim-Server-Namen und beende",
-   "E976: Blob als Zeichenkette verwendet",
-   "E1115: \"assert_fails()\" viertes Argument muss eine Zahl sein",
-   "E914: Channel als Float verwendet"
-  ],
-  "angle": -31,
-  "size": 13,
-  "font": "Times New Roman",
-  "by": "tilted"
- },
- "de-09": {
-  "lines": [
-   "> %d, Hex %04x, Oktal %o, Digr %s",
-   "Dateiname der Haupthilfe",
-   "E1252: Zeichenkette, Liste oder Blob erforderlich für Argument %d",
-   "- lese Text von stdin",
-   "Textdateien bearbeiten",
-   "E1353: Klassenname nicht gefunden: %s",
-   "W22: Überschüssiger Text nach :endfunction: %s",
-   "E156: Name des Zeichens fehlt"
-  ],
-  "angle": 0,
-  "size": 20,
-  "font": "Georgia",
-  "by": "browser"
- },
- "de-10": {
-  "lines": [
-   "E521: Zahl benötigt nach =",
-   "E651: Ungültiger Buffer-Bezeichner in addAnno",
-   "nutzt eine temporäre Datei für Shell-Befehle anstatt einer Pipe",
-   "E18: Unerwartete Zeichen in :let",
-   "E135: *Filter*-Autokommandos dürfen den aktuellen Buffer nicht ändern",
-   "E1535: Liste oder Tuple erforderlich"
-  ],
-  "angle": 38,
-  "size": 13,
-  "font": "Verdana",
-  "by": "tilted"
- },
- "de-11": {
-  "lines": [
-   "E743: Variable ist zu tief verschachtelt zum (ent)sperren",
-   "E774: 'operatorfunc' is empty",
-   "Lesen der Undo-Datei %s abgeschlossen",
-   "letzte Zeile der Datei, gefolgt von CTRL-Z",
-   "E1412: Builtin Objektmethode \"%s\" nicht unterstützt",
-   "E479: Kein Treffer"
-  ],
-  "angle": 0,
-  "size": 16,
-  "font": "Constantia",
-  "by": "browser"
- },
- "de-12": {
-  "lines": [
-   "E1543: Die Anzahl der Quickfix-/Positionslisten darf nicht größer als 100 sein",
-   "E850: Ungültiger Register Name",
-   "E1094: import kann nur innerhalb eines Scripts verwendet werden",
-   "E822: Undo-Datei kann nicht zum Lesen geöffnet werden: %s",
-   "E1087: Kann Index nicht verwenden, wenn eine Variable deklariert wird",
-   "E881: Zeilenanzahl änderte sich unerwartet"
-  ],
-  "angle": 0,
-  "size": 24,
-  "font": "Segoe UI bold",
-  "by": "drawn"
- },
- "de-13": {
-  "lines": [
-   "Liste an zu verwendenden Schriften für die GUI",
-   "Vim: ein X11 Fehler trat auf",
-   "E684: Index der Liste außerhalb des zulässigen Bereichs: %ld",
-   "%ld %s; %s #%ld %s",
-   "zu checkende Zeilenanzahl für Modelines",
-   "Optionen für die Ausgabe von Benachrichtigungen",
-   "Nummer muss größer gleich 0 sein",
-   "eine Auslagerungsdatei für diesen Buffer nutzen"
-  ],
-  "angle": 0,
-  "size": 12,
-  "font": "Constantia",
-  "by": "browser"
- },
- "de-14": {
-  "lines": [
-   "E311: Wiederherstellung unterbrochen",
-   "E39: Nummer erwartet",
-   "E1157: Fehlender Rückgabetyp",
-   "verwendeter Ausdruck um einen Datei zu patchen",
-   "Ausdruck, der verwendet wird, um den Text einer geschlossene Faltung anzuzeigen"
-  ],
-  "angle": 0,
-  "size": 14,
-  "font": "Trebuchet MS",
-  "by": "drawn"
- },
- "de-15": {
-  "lines": [
-   "E1113: Überlappender Bereich für 0x%lx",
-   "E940: Kann Variable \"%s\" nicht sperren bzw. entsperren",
-   "E957: Ungültige Fensternummer",
-   "E1160: Kann keinen Default für variable Argument verwenden",
-   "E1157: Fehlender Rückgabetyp",
-   "E174: Befehl '%s' existiert bereits: ! zum Ersetzen hinzufügen",
-   "[von Vim Version 3.0]",
-   "E297: Fehler beim Schreiben in die Auslagerungsdatei"
-  ],
-  "angle": 0,
-  "size": 13,
-  "font": "Palatino Linotype",
-  "by": "browser"
- },
- "fr-00": {
-  "lines": [
-   "E47: Erreur lors de la lecture du fichier d'erreurs",
-   "E563: Erreur stat",
-   "--cmd <cmde> Exécuter <commande> avant de charger les fichiers vimrc",
-   "W11: Alerte : Le fichier \"%s\" a changé depuis le début de l'édition"
-  ],
-  "angle": 0,
-  "size": 15,
-  "font": "Trebuchet MS",
-  "by": "drawn"
- },
- "fr-01": {
-  "lines": [
-   "E996: Impossible de verrouiller une liste ou un dictionnaire",
-   "nom d'utilisateur :",
-   "Ligne /regions= en double ignorée dans %s ligne %ld : %s",
-   "E60: Trop de %s{...}s complexes",
-   "ligne de commande pre-vimrc",
-   "[Attention : tout n'est pas enregistré]"
-  ],
-  "angle": 0,
-  "size": 13,
-  "font": "Trebuchet MS",
-  "by": "browser"
- },
- "fr-02": {
-  "lines": [
-   "&Editer quand même",
-   "E330: Le chemin de menu ne doit pas conduire à un sous-menu",
-   "E294: Erreur de positionnement lors de la lecture du fichier d'échange",
-   "E571: Désolé, commande désactivée: la bibliothèque Tcl n'a pas pu être chargée.",
-   "[ne peut être ouvert]",
-   "iskeyword n'est pas activé",
-   "Écraser le fichier %s existant ?",
-   "Modifié la dernière fois dans"
-  ],
-  "angle": 1,
-  "size": 18,
-  "font": "Verdana bold",
-  "by": "tilted"
- },
- "fr-03": {
-  "lines": [
-   "E654: il manque un délimiteur après le motif de recherche : %s",
-   "E790: undojoin n'est pas autorisé après une annulation",
-   "E742: Impossible de modifier la valeur de %s",
-   "E229: Impossible de démarrer l'interface graphique",
-   "Formes géométriques",
-   "-d Mode diff (comme \"vimdiff\")"
-  ],
-  "angle": 0,
-  "size": 28,
-  "font": "Verdana",
-  "by": "browser"
- },
- "fr-04": {
-  "lines": [
-   "chaîne de recherche",
-   "E802: ID invalide : %d (doit être plus grand ou égal à 1)",
-   "E303: Impossible d'ouvrir fichier .swp pour \"%s\", récup. impossible",
-   "E559: La description du terminal est introuvable dans termcap",
-   "E341: Erreur interne : lalloc(0, )",
-   "Arguments reconnus par gvim (version Motif) :",
-   "E252: Nom du jeu de polices : %s",
-   "E872: (regexp NFA) Trop de '('"
-  ],
-  "angle": -38,
-  "size": 16,
-  "font": "Segoe UI",
-  "by": "tilted"
- },
- "fr-05": {
-  "lines": [
-   "synchronisation sur les commentaires de type C",
-   "attendu int() ou quelque chose qui peut être transformé en int(), mais reçu %s",
-   "Vim est un logiciel libre",
-   "E1061: Impossible de trouver la fonction : %s",
-   "curseur positionné en dehors du tampon",
-   "E99: Le tampon courant n'est pas en mode diff",
-   "Ligne /encoding= après des mots ignorée dans %s ligne %ld : %s"
-  ],
-  "angle": 0,
-  "size": 11,
-  "font": "Trebuchet MS",
-  "by": "browser"
- },
- "fr-06": {
-  "lines": [
-   "E18: Caractères inattendus avant '='",
-   "E200: Les autocommandes *ReadPre ont rendu le fichier illisible",
-   "E333: Le chemin du menu doit conduire à un élément de menu",
-   "E378: 'errorformat' ne contient aucun motif"
-  ],
-  "angle": 31,
-  "size": 20,
-  "font": "Segoe UI",
-  "by": "tilted"
- },
- "fr-07": {
-  "lines": [
-   "Arguments reconnus par gvim (version neXtaw) :",
-   "E794: Impossible de modifier une variable depuis le bac à sable : \"%s\"",
-   "--remote <fich> Éditer les <fichiers> dans un serveur Vim si possible",
-   "Éditer des fichiers texte",
-   "E317: mauvais id de pointeur de block 2",
-   "remplacer par %s (y/n/a/q/l/^E/^Y)?",
-   "E218: autocommandes trop imbriquées"
-  ],
-  "angle": 0,
-  "size": 28,
-  "font": "Georgia italic",
-  "by": "browser"
- },
- "fr-08": {
-  "lines": [
-   "E888: (regexp NFA) %s ne peut pas être répété",
-   "E490: Aucun repli trouvé",
-   "Valeur de COMPOUNDRULES erronée dans %s ligne %d : %s",
-   "E152: Impossible d'ouvrir %s en écriture",
-   "Source C++ (*.cpp, *.hpp) *.cpp;*.hpp",
-   "E738: Impossible de lister les variables de %s",
-   "E27: support du farsi a été supprimé"
-  ],
-  "angle": -3,
-  "size": 13,
-  "font": "Verdana",
-  "by": "tilted"
- },
- "fr-09": {
-  "lines": [
-   "E48: Opération interdite dans le bac à sable",
-   "E915: tampon in_io nécessite in_buf ou in_name",
-   "W10: Alerte : Modification d'un fichier en lecture seule",
-   "Vim est un logiciel libre",
-   "Ouvrir dans un onglet...",
-   "W14: Alerte : La liste des noms de fichier déborde",
-   "Point d'arrêt dans %s%s ligne %ld",
-   "E858: Eval n'a pas retourné un objet python valide"
-  ],
-  "angle": 0,
-  "size": 14,
-  "font": "Segoe UI bold",
-  "by": "browser"
- },
- "fr-10": {
-  "lines": [
-   "E171: :endif manquant",
-   "E897: Liste ou Blob requis",
-   "E376: %%%c invalide dans le préfixe de la chaîne de format",
-   "E827: Le fichier d'annulations est chiffré : %s",
-   "E191: L'argument doit être une lettre ou une (contre-)apostrophe",
-   "E820: sizeof(uint32_t) != 4",
-   "Vim quitte avec %d",
-   "E622: Impossible de forker pour cscope"
-  ],
-  "angle": 0,
-  "size": 13,
-  "font": "Verdana bold",
-  "by": "drawn"
- },
- "fr-11": {
-  "lines": [
-   "E336: Le chemin du menu doit conduire à un sous-menu",
-   "E53: Pas de correspondance pour %s%%(",
-   "fichier gvimrc utilisateur : \"",
-   "ligne de commande",
-   "E1057: :enddef manquant"
-  ],
-  "angle": 0,
-  "size": 14,
-  "font": "Trebuchet MS",
-  "by": "browser"
- },
- "fr-12": {
-  "lines": [
-   "E985: .= non supporté avec la version de script >= 2",
-   "Impossible de modifier le contexte de sécurité pour",
-   "E54: %s( ouvrante non fermée",
-   "E456: Le fichier de ressource PostScript \"%s.ps\" est introuvable",
-   "Nom de registre invalide",
-   "le shell a retourné %d"
-  ],
-  "angle": 0,
-  "size": 18,
-  "font": "Segoe UI bold",
-  "by": "drawn"
- },
- "fr-13": {
-  "lines": [
-   "???DE NOMBREUSES LIGNES MANQUENT",
-   "Vim : Alerte : La sortie ne s'effectue pas sur un terminal",
-   "E899: L'argument de %s doit être une Liste ou un Blob",
-   "E501: À la fin du fichier",
-   "E217: Impossible d'exécuter les autocommandes pour TOUS les événements (ALL)",
-   "Examen du fichier de marqueurs %s",
-   "E754: %d régions au maximum supportées",
-   "E274: espace interdite avant une parenthèse"
-  ],
-  "angle": 0,
-  "size": 13,
-  "font": "Trebuchet MS",
-  "by": "browser"
- },
- "fr-14": {
-  "lines": [
-   "E348: Aucune chaîne sous le curseur",
-   "Voulez-vous vraiment écrire dedans",
-   "--not-a-term Aucun avertissement si l'entrée/sortie n'est pas un terminal",
-   "Impossible d'exécuter"
-  ],
-  "angle": 3,
-  "size": 12,
-  "font": "Verdana bold",
-  "by": "tilted"
- },
- "fr-15": {
-  "lines": [
-   "lignes avant la ligne du haut",
-   "E1073: Nom déjà défini : %s",
-   "E1010: Type non reconnu : %s",
-   "E317: mauvais id de pointeur de bloc"
-  ],
-  "angle": 0,
-  "size": 11,
-  "font": "Segoe UI",
-  "by": "browser"
- },
- "es-00": {
-  "lines": [
-   "E108: No existe la variable: \"%s\"",
-   "E357: \"langmap\": falta carácter coincidente para %s",
-   "E11: Inválido en la ventana de la línea de órdenes: <CR> ejecuta, CTRL-C cierra",
-   "restaurando la pantalla %s",
-   "La conversión falló para la palabra en %s línea %ld: %s",
-   "argumento extendnew()",
-   "restaurando la pantalla %s"
-  ],
-  "angle": 0,
-  "size": 14,
-  "font": "Verdana",
-  "by": "drawn"
- },
- "es-01": {
-  "lines": [
-   "número mínimo de líneas para desplazarse a la vez",
-   "usar fuentes suavizadas y \"antialiased\"",
-   "no es un archivo o dispositivo en el que se pueda escribir",
-   "Editar con un Vim en ejecución -",
-   "-w <scriptout> Añadir todas las órdenes escritas al archivo <scriptout>",
-   "[no se puede usar con esta versión de Vim]"
-  ],
-  "angle": 0,
-  "size": 16,
-  "font": "Constantia",
-  "by": "browser"
- },
- "es-02": {
-  "lines": [
-   "[no se puede leer]",
-   "E1237: No existe tal comando definido por el usuario en el búfer actual: %s",
-   "E872: (NFA regexp) Demasiados '('",
-   "número máximo de líneas para usar el desplazamiento en lugar de volver a dibujar",
-   "[llamadas] total re/malloc(): %lu, total libre(): %lu",
-   "E924: Se cerró la ventana actual",
-   "E498: No hay un nombre de archivo \":source\" que sustituya a \"<sfile>\""
-  ],
-  "angle": -9,
-  "size": 16,
-  "font": "Georgia",
-  "by": "tilted"
- },
- "es-03": {
-  "lines": [
-   "E959: Formato de diferencia no válido.",
-   "nombre del directorio de inicio de Python 2",
-   "E1194: No se puede cifrar el encabezado, no hay suficiente espacio",
-   "Métodos de entrada (\"Input Methods\")",
-   "como 'wildchar' pero también se puede usar en una asignación",
-   "E425: No se pudo ir antes de la primer etiqueta coincidente",
-   "E523: No se permite aquí"
-  ],
-  "angle": 0,
-  "size": 28,
-  "font": "Verdana bold",
-  "by": "browser"
- },
- "es-04": {
-  "lines": [
-   "E1173: Texto encontrado después de %s: %s",
-   "estilo de método de entrada, 0: \"on-the-spot\", 1: \"over-the-spot\"",
-   "# Líneas, copiadas textualmente:",
-   "una nueva ventana se pone a la derecha de la actual"
-  ],
-  "angle": -1,
-  "size": 13,
-  "font": "Times New Roman",
-  "by": "tilted"
- },
- "es-05": {
-  "lines": [
-   "lista que especifica qué escribir en el archivo viminfo",
-   "--- Códigos de terminal ---",
-   "leer automáticamente un archivo cuando se modificó fuera de Vim",
-   "Ya solo una página",
-   "-display <pantalla> Ejecuta Vim en <pantalla> (también: --display)"
-  ],
-  "angle": 0,
-  "size": 16,
-  "font": "Verdana bold",
-  "by": "browser"
- },
- "es-06": {
-  "lines": [
-   "E963: Configuración de %s en valor con tipo incorrecto",
-   "E899: El argumento de %s debe ser una lista o \"blob\"",
-   "E1256: \"String\" o función requerida para el argumento %d",
-   "E220: Falta un }.",
-   "problema al cambiar de ventanas",
-   "%sviminfo: %s en la línea:",
-   "resaltar la línea de pantalla del cursor"
-  ],
-  "angle": 17,
-  "size": 15,
-  "font": "Constantia",
-  "by": "tilted"
- },
- "es-07": {
-  "lines": [
-   "E833: %s está cifrado y esta versión de Vim no admite cifrado",
-   "habilitar la lectura de .vimrc/.exrc/.gvimrc en el directorio actual",
-   "E169: Orden demasiado recursiva",
-   "tiempo en mseg para 'ttimeout'"
-  ],
-  "angle": 0,
-  "size": 18,
-  "font": "Palatino Linotype",
-  "by": "browser"
- },
- "es-08": {
-  "lines": [
-   "E472: La orden falló",
-   "E173: %d archivo más para editar",
-   "Si Ud. ya ha hecho esto, borre el archivo de intercambio \"",
-   "mostrar el búfer de derecha a izquierda"
-  ],
-  "angle": 0,
-  "size": 20,
-  "font": "Georgia",
-  "by": "drawn"
- },
- "es-09": {
-  "lines": [
-   "E768: El archivo de intercambio ya existe: %s (\":silent!\" para sobreescribir)",
-   "E511: NetBeans ya conectado",
-   "E833: %s está cifrado y esta versión de Vim no admite cifrado",
-   "la conexión del terminal es rápida",
-   "tecla utilizada para abrir la ventana de línea de comandos",
-   "E849: Demasiados grupos de resaltado y sintaxis"
-  ],
-  "angle": 0,
-  "size": 13,
-  "font": "Verdana",
-  "by": "browser"
- },
- "es-10": {
-  "lines": [
-   "no descargue un búfer cuando ya no se muestra en una ventana",
-   "E1016: No se puede declarar una variable %s: %s",
-   "expresión utilizada para obtener la sangría de una línea",
-   "E961: No hay número de línea para usar para \"<sflnum>\"",
-   "especifica caracteres imprimibles",
-   "E1137: La asignación de <Cmd> no debe incluir la tecla %s",
-   "E464: Uso ambiguo de la orden definida por el usuario: %s",
-   "E347: No se han encontrado mas archivos \"%s\" en la ruta"
-  ],
-  "angle": 0,
-  "size": 12,
-  "font": "Trebuchet MS",
-  "by": "drawn"
- },
- "es-11": {
-  "lines": [
-   "Encontrar cadena",
-   "solicitar códigos de clave de terminal cuando se detecta un xterm",
-   "Se ha usado \"CUT_BUFFER0\" en vez de una selección vacía",
-   "Opción de argumento desconocida",
-   "E834: Conflictos con el valor de 'listchars'",
-   "E1101: No se puede declarar una variable de script en una función: %s"
-  ],
-  "angle": 0,
-  "size": 13,
-  "font": "Palatino Linotype",
-  "by": "browser"
- },
- "es-12": {
-  "lines": [
-   "ignorar mayúsculas y minúsculas cuando se usa un patrón de búsqueda",
-   "E140: Use ! para escribir un búfer parcial",
-   "E1138: Usando un \"Bool\" como un \"Number\"",
-   "E1174: Cadena requerida para el argumento %d",
-   "E955: No es un búfer terminal",
-   "E1072: No se puede comparar %s con %s"
-  ],
-  "angle": 0,
-  "size": 18,
-  "font": "Verdana",
-  "by": "drawn"
- },
- "es-13": {
-  "lines": [
-   "E964: Número de columna no válido: %ld",
-   "el comando \"~\" se comporta como un operador",
-   "E166: No se pudo abrir el archivo enlazado para escribir",
-   "E579: \":if\" anidado en exceso",
-   "E242: No se puede dividir una ventana mientras se cierra otra",
-   "no se pudo agregar el elemento a la lista",
-   "Editar el archivo en una ventana nueva",
-   "no se puede establecer el atributo %s"
-  ],
-  "angle": 0,
-  "size": 14,
-  "font": "Segoe UI bold",
-  "by": "browser"
- },
- "es-14": {
-  "lines": [
-   "divididas las líneas largas en un carácter en 'breakat'",
-   "E630: %s(): Escribir mientras no está conectado",
-   "Valor equivocado de COMPOUNDMIN en %s línea %d: %s",
-   "número mínimo de columnas utilizadas para la ventana actual",
-   "Nombre de la etiqueta (\"tagname\")",
-   "ERROR DE CONVERSIÓN",
-   "no se puede(n) definir la/s línea/s"
-  ],
-  "angle": 0,
-  "size": 18,
-  "font": "Constantia",
-  "by": "drawn"
- },
- "es-15": {
-  "lines": [
-   "E108: No existe la variable: \"%s\"",
-   "número de espacios que representa un <Tab> en el texto",
-   "habilitar la lectura de .vimrc/.exrc/.gvimrc en el directorio actual",
-   "E879: (NFA regexp) Demasiados \\z(",
-   "resaltar la línea de pantalla del cursor",
-   "E500: La expresión evalúa a una cadena vacía"
-  ],
-  "angle": 0,
-  "size": 14,
-  "font": "Trebuchet MS",
-  "by": "browser"
- },
- "pl-00": {
-  "lines": [
-   "# pid nazwa bazy danych przedsionek tropu",
-   "-reverse Stosuj negatyw kolorów (również: -rv)",
-   "E839: Funkcja uzupełniania zmieniła okno",
-   "-h lub --help wyświetl Pomoc (czyli tę wiadomość) i zakończ",
-   "E483: Nie mogę pobrać nazwy pliku tymczasowego",
-   "--literal Nie rozwijaj znaków specjalnych",
-   "Skończono wczytywanie pliku undo %s",
-   "--- Zawarte pliki"
-  ],
-  "angle": -9,
-  "size": 28,
-  "font": "Georgia italic",
-  "by": "tilted"
- },
- "pl-01": {
-  "lines": [
-   "E662: Na początku listy zmian",
-   "-s <scriptin> Wczytuj komendy trybu normalnego z pliku <scriptin>",
-   "dodano %ld wierszy",
-   "nie mogę usunąć atrybutów vim.Dictionary",
-   "-E Usprawniony tryb Ex",
-   "zmień wrsz. kol tekst",
-   "E542: niezbalansowane grupy",
-   "zmienna środowiskowa"
-  ],
-  "angle": 0,
-  "size": 16,
-  "font": "Segoe UI bold",
-  "by": "browser"
- },
  "pl-02": {
   "lines": [
-   "E604: :catch za :finally",
-   "E498: brak nazwy pliku :source do postawienia pod \"<sfile>\"",
-   "W13: OSTRZEŻENIE: Plik \"%s\" został stworzony po rozpoczęciu edycji",
-   "E77: Zbyt wiele nazw plików",
-   "Nieudana przemiana z 'charconvert'",
-   "nie mogę otworzyć bufora",
-   "i: znajdź pliki włączające (#include) ten plik"
+   "numer wiersza poza zakresem",
+   "E833: %s jest zaszyfrowany a ta wersja Vima nie wspiera szyfrowania",
+   "E439: uszkodzona lista cofania",
+   "Nie określono żadnych punktów kontrolnych",
+   "E283: Żadna zakładka nie pasuje do \"%s\"",
+   "SPACE/d/j: ekran/strona/wiersz w dół, b/u/k: do góry, q: zakończ",
+   "E301: Ojej, zgubiłem plik wymiany!!!",
+   "z (klasycznym) GUI."
   ],
-  "angle": 3,
-  "size": 18,
-  "font": "Segoe UI bold",
+  "angle": 13,
+  "size": 15,
+  "font": "Georgia",
   "by": "tilted"
  },
  "pl-03": {
   "lines": [
-   "%ld wiersze przeniesione",
+   "obecnie nie zaimplementowano",
+   "Zamień wszystkie",
+   "E878: (NFA) Nie można przydzielić pamięci do przejścia przez gałęzie!",
+   "-F rozpocznij w trybie farsi",
+   "E752: Brak poprzednich podmian sprawdzania pisowni",
+   "Powtórzona nazwa pola: %s",
    "wprowadź :help version9<Enter> dla informacji o wersji",
-   "E328: Menu istnieje tylko w innym trybie",
-   "Zewnętrzne komendy nie będą wstrzymane po wykonaniu.",
-   "E440: brak wiersza cofania"
+   "# pri rodzaj znacznik"
   ],
   "angle": 0,
-  "size": 13,
-  "font": "Constantia",
+  "size": 14,
+  "font": "Verdana bold",
   "by": "browser"
  },
  "pl-04": {
   "lines": [
-   "-S <sesja> Wczytaj plik <sesja> po załadowaniu pierwszego pliku",
-   "Pokaż dokumentację dla",
-   "E791: Pusty wpis keymap",
-   "Plik wymiany \"%s\" istnieje, czy go nadpisać?",
-   "--literal Nie rozwijaj znaków specjalnych",
-   "E355: Nieznana opcja: %s"
+   "E567: brak połączenia z cscope",
+   "cs_create_connection: fdopen dla fr_fp nie powiodło się",
+   "E859: Nie powiodła się konwersja obiektu pythona do wartości Vima",
+   "Zapisz przekierowanie",
+   "początek synchronizacji",
+   "E737: Klucz już istnieje: %s",
+   "nie mogę dostać wiersza"
   ],
   "angle": 0,
-  "size": 13,
-  "font": "Georgia italic",
+  "size": 12,
+  "font": "Corbel",
   "by": "drawn"
  },
  "pl-05": {
   "lines": [
-   "E509: Nie mogę stworzyć pliku zabezpieczenia (wymuś przez !)",
-   "32 bitowa wersja na konsolę dla MS-Windows",
-   "E561: nieznany typ szukania cscope",
-   "E365: Drukowanie pliku PostScript nie powiodło się",
-   "E664: lista zmian (changelist) jest pusta",
-   "E376: Niepoprawne %%%c w prefiksie ciągu formatującego",
-   "c: znajdź funkcje wywołujące tę funkcję",
-   "E751: Nazwa pliku wynikowego nie może być nazwą regionu"
+   "E484: Nie mogę otworzyć pliku %s",
+   "Brak włączanych plików",
+   "E321: Nie można przeładować \"%s\"",
+   "E759: Nieprawidłowy format pliku sprawdzania pisowni",
+   "- dodać vim.VIM_SPECIAL_PATH do sys.path",
+   "Nie wczytuję pliku undo, inny właściciel: %s"
   ],
   "angle": 0,
-  "size": 15,
-  "font": "Segoe UI",
+  "size": 14,
+  "font": "Georgia italic",
   "by": "browser"
  },
  "pl-06": {
   "lines": [
-   "E475: Niewłaściwy argument: %s",
-   "E427: Pasuje tylko jeden znacznik",
-   "E444: Nie mogę zamknąć ostatniego okna",
-   "E461: Niedozwolona nazwa zmiennej: %s",
-   "# pri rodzaj znacznik",
-   "E248: Wysłanie komendy do programu docelowego nie powiodło się",
-   "zmienna środowiskowa",
-   "E25: GUI nie może być użyte: Nie włączono podczas kompilacji"
+   "E608: Nie można ':throw' wyjątków z prefiksem 'Vim'",
+   "E561: nieznany typ szukania cscope",
+   "dla domyślnych ustawień Vima",
+   "E665: Nie można uruchomić GUI, brak prawidłowej czcionki",
+   "E75: Zbyt długa nazwa",
+   "Nie nadpiszę plikiem undo, nie mogę odczytać: %s"
   ],
-  "angle": -25,
-  "size": 12,
-  "font": "Trebuchet MS",
+  "angle": 17,
+  "size": 14,
+  "font": "Segoe UI",
   "by": "tilted"
  },
  "pl-07": {
   "lines": [
-   "błąd wewnętrzny: przekazano referencję NULL",
-   "E363: Wzorzec używa więcej pamięci niż 'maxmempattern'",
-   "konstruktor funkcji nie akceptuje słów kluczowych jako argumentów",
-   "Pokaż klasę w hierarchii",
-   "' nieznany. Możliwe typy wbudowanych terminali:",
-   "nie jest plikiem",
-   "E844: Niewłaściwa wartość cchar"
+   "E513: Błąd zapisu, przemiana się nie powiodła (opróżnij 'fenc' aby wymusić)",
+   "E819: test Blowfisha nie powiódł się",
+   "E173: jeszcze %ld plików do edycji",
+   "E445: Inne okno zawiera zmiany"
   ],
   "angle": 0,
-  "size": 13,
-  "font": "Verdana",
+  "size": 20,
+  "font": "Segoe UI bold",
   "by": "browser"
  },
  "pl-08": {
   "lines": [
-   "E161: Nie znaleziono punktu kontrolnego: %s",
-   "Pobieraj z projektu",
-   "-A rozpocznij w trybie arabskim",
-   "E723: Brak końca w Słowniku '}': %s",
-   "E380: Na dole stosu quickfix"
+   "Nie mogę wykonać",
+   "-unregister Wyrejestruj gvima z OLE",
+   "E115: Brak cudzysłowu: %s",
+   "-R Tryb wyłącznie do odczytu (jak \"view\")",
+   "E847: Za dużo włączonych składni"
   ],
   "angle": 0,
-  "size": 11,
-  "font": "Segoe UI bold",
+  "size": 12,
+  "font": "Times New Roman",
   "by": "drawn"
  },
  "pl-09": {
   "lines": [
-   "aby użyć tego samego klucza dla pliku tekstowego i wymiany",
-   "E347: Pliku \"%s\" nie ma więcej w tropie",
-   "E129: Wymagana jest nazwa funkcji",
-   "E623: Nie mogłem stworzyć procesu cscope",
-   "błąd wewnętrzny: nieznany typ opcji"
+   "E853: Powtórzona nazwa argumentu: %s",
+   "wprowadź :help cp-default<Enter> dla informacji to tym",
+   "E499: Pusta nazwa pliku dla '%' lub '#', działa tylko z \":p:h\"",
+   "Vim jest open source i rozprowadzany darmowo",
+   "E624: Nie mogę otworzyć pliku \"%s\"",
+   "E334: Nie znaleziono menu: %s",
+   "E829: Błąd zapisu w pliku undo: %s",
+   "E353: Pusty rejestr %s"
   ],
   "angle": 0,
   "size": 20,
-  "font": "Times New Roman",
+  "font": "Palatino Linotype",
   "by": "browser"
  },
  "pl-10": {
   "lines": [
-   "2-gi plik vimrc użytkownika: \"",
-   "E846: Kod klucza nie jest ustawiony",
-   "E661: Przykro mi, brak '%s' pomocy dla %s",
-   "E59: niedozwolony znak po %s@",
-   "Z powrotem na pierwotnym",
-   "E102: Nie mogę znaleźć bufora \"%s\"",
-   "nie mogę skopiować, mimo to kasuję"
+   "wyrzucono %d buforów",
+   "COMPOUNDSYLMAX użyty bez SYLLABLE",
+   "E737: Klucz już istnieje: %s",
+   "%ld wiersze --%d%%--",
+   "E215: Niedopuszczalny znak po *: %s"
   ],
-  "angle": 9,
-  "size": 18,
+  "angle": 0,
+  "size": 13,
   "font": "Verdana bold",
-  "by": "tilted"
+  "by": "drawn"
  },
  "pl-11": {
   "lines": [
-   "Dopasuj wielkość liter",
-   "E613: Nieznana czcionka drukarki: %s",
-   "E236: Czcionka \"%s\" nie ma stałej szerokości znaków",
-   "E469: nieprawidłowa flaga cscopequickfix %c dla %c",
-   "argument remove()"
+   "E36: Brak miejsca",
+   "nie powiodło się dodanie elementu do listy",
+   "E742: Nie mogę zmienić wartości %s",
+   "Niedopuszczalna nazwa pliku",
+   "Argumenty rozpoznawane przez gvim (wersja neXtaw):",
+   "Znajdź &następne",
+   "???LICZNIK WIERSZY NIEZGODNY",
+   "E394: Nie znalazłem elementów regionu dla %s"
   ],
   "angle": 0,
-  "size": 28,
-  "font": "Segoe UI",
+  "size": 13,
+  "font": "Constantia",
   "by": "browser"
  },
  "pl-12": {
   "lines": [
-   "nie powiodła się zmiana katalogu",
-   "E332: Separator nie może być częścią tropu menu",
-   "E358: 'langmap': Dodatkowe znaki po średniku: %s",
-   "E102: Nie mogę znaleźć bufora \"%s\"",
-   "E348: Brak ciągu pod kursorem"
+   "E791: Pusty wpis keymap",
+   "--role <role> Ustaw unikatową rolę do identyfikacji głównego okna",
+   "E851: Nie mogłem stworzyć nowego procesu dla GUI",
+   "E97: Nie mogę stworzyć różnic",
+   "Czytam plik afiksów %s...",
+   "-borderwidth <szer> Użyj ramki o grubości <szer> (również: -bw)",
+   "E440: brak wiersza cofania"
   ],
   "angle": 0,
-  "size": 12,
-  "font": "Constantia",
+  "size": 18,
+  "font": "Georgia italic",
   "by": "drawn"
  },
  "pl-13": {
   "lines": [
-   "KOMPILACJA DEBUG",
-   "aby użyć tego samego klucza dla pliku tekstowego i wymiany",
-   "Pokaż źródło dla",
-   "Zabij połączenie",
-   "# Wartość 'encoding' w czasie zapisu tego pliku",
-   "Nie można uzyskać kontekstu bezpieczeństwa dla",
-   "E172: Tylko pojedyncza nazwa pliku dozwolona"
+   "E152: Nie mogę otworzyć %s do zapisu",
+   "czekałem na bytes() lub str(), a dostałem %s",
+   "lista jest zablokowana",
+   "E98: Nie mogę wczytać wyjścia różnicy"
   ],
   "angle": 0,
-  "size": 11,
+  "size": 15,
   "font": "Georgia italic",
   "by": "browser"
  },
  "pl-14": {
   "lines": [
-   "-unregister Wyrejestruj gvima z OLE",
-   "E846: Kod klucza nie jest ustawiony",
-   "%sviminfo: %s w wierszu:",
-   "Śmiecie po argumencie opcji",
-   "E573: Użyto niewłaściwego id serwera: %s",
-   "Klucze nie pasują do siebie!",
-   "E440: brak wiersza cofania",
-   "Opiekun komunikatów: Mikołaj Machowski <mikmach@wp.pl>"
+   "E482: Nie mogę stworzyć pliku %s",
+   "E559: Nie ma opisu takiego terminala w termcap",
+   "E596: Niedozwolona czcionka/ki",
+   "Powtórzona nazwa pola: %s",
+   "E141: Brak nazwy pliku dla bufora %ld",
+   "Zapisuję plik sugestii %s..."
   ],
-  "angle": 17,
-  "size": 16,
-  "font": "Georgia",
-  "by": "tilted"
+  "angle": 0,
+  "size": 18,
+  "font": "Times New Roman",
+  "by": "drawn"
  },
  "pl-15": {
   "lines": [
-   "E387: Wzorzec pasuje w bieżącym wierszu",
-   "W16: OSTRZEŻENIE: Tryb pliku \"%s\" zmienił się od czasu rozpoczęcia edycji",
-   "Powtórzony wyraz w %s wierszu %d: %s",
-   "E683: Brak nazwy pliku lub niewłaściwa ścieżka"
+   "argument remove()",
+   "Odczytuję plik wyrazów %s...",
+   "E109: Brak ':' po '?'",
+   "E75: Zbyt długa nazwa",
+   "# Ostatni podstawiany ciąg:",
+   "E478: Nie panikuj!",
+   "d: znajdź funkcje wywoływane przez tę funkcję"
   ],
   "angle": 0,
-  "size": 14,
-  "font": "Trebuchet MS",
+  "size": 20,
+  "font": "Verdana",
   "by": "browser"
  },
  "zh-00": {
   "lines": [
-   "E869: (NFA regexp) 未知的操作符 '\\@%c'",
-   "抱歉，只有 %ld 条建议",
-   "警告: 此文件自读入后已发生变动！！！",
-   "MzScheme 线程的轮询间隔（以毫秒为单位）"
+   "E466: :winpos 需要两个数字参数",
+   "E442: 不能同时进行 topleft 和 botright 分割",
+   "E1356: \"super\" 后面必须跟一个点",
+   "E235: 未知的字体: %s",
+   "恢复完毕。请确定一切正常。",
+   "没有定义断点",
+   "E497: 没有用于替换 \"<amatch>\" 的自动命令匹配名"
   ],
-  "angle": 9,
-  "size": 13,
-  "font": "Microsoft YaHei",
+  "angle": 6,
+  "size": 14,
+  "font": "STXihei",
   "by": "tilted"
  },
  "zh-01": {
   "lines": [
-   "E144: :z 不接受非数字的参数",
-   "弹出菜单的最大高度",
-   "W19: 删除仍在使用中的自动命令组",
-   "E1065: 命令不能被缩短：%s",
-   "E324: 无法打开 PostScript 输出文件"
+   "以只读方式打开(&O)",
+   "<%s>%s%s %d, 十六进制 %02x, 八进制 %03o",
+   "E1059: 冒号前不允许有空白：%s",
+   "E431: Tag 文件 \"%s\" 格式错误"
   ],
   "angle": 0,
-  "size": 28,
-  "font": "SimSun",
+  "size": 12,
+  "font": "STXihei",
   "by": "browser"
  },
  "zh-02": {
   "lines": [
-   "E67: 此处不允许 \\z1 等",
-   "任何窗口的最小行数",
-   "E1395: 使用了一个空类",
-   "E1022: 需要类型或初始化"
+   "E1512: 字段 \"%s\" 的字符宽度错误",
+   "E1124: \"%s\" 不能在老式 Vim 脚本中使用",
+   "E1541: 值太大，Unicode 码点最大值是 U+10FFFF",
+   "E488: 多余的尾部字符：%s",
+   "MS-Windows 64 位控制台版本",
+   "E468: 只有 custom 补全才允许参数",
+   "E1561: 重复的类型变量名：%s"
   ],
   "angle": 0,
-  "size": 13,
-  "font": "Microsoft YaHei",
+  "size": 12,
+  "font": "STXihei",
   "by": "drawn"
  },
  "zh-03": {
   "lines": [
-   "E1330: 变量声明中使用了无效的类型：%s",
-   "xchacha20v2: 使用自定义算法 \"%d\" 进行密钥派生。",
-   "E1380: 接口中不支持受保护的方法",
-   "无法为 %2$s 获取安全上下文 %1$s。删之！",
-   "E1555: 为泛型函数 '%s' 指定了空类型列表"
+   "E95: 已有缓冲区使用该名称",
+   "E461: 无效的变量名: %s",
+   "E807: printf() 预期浮点数参数",
+   "E443: 有其它分割窗口时不能旋转",
+   "E33: 没有前一个替换正则表达式",
+   "%s 同时出现 SQL 和 SOFO 行",
+   "对每一行显示行号"
   ],
   "angle": 0,
-  "size": 28,
-  "font": "STXihei",
+  "size": 14,
+  "font": "Microsoft YaHei",
   "by": "browser"
  },
  "zh-04": {
   "lines": [
-   "如果非零，为 <Tab> 插入的空格数",
-   "E683: 缺少文件名或模式无效",
-   "E162: 缓冲区 \"%s\" 已修改但尚未保存",
-   "路径设置失败：sys.path 不是列表",
-   "E582: :elseif 缺少对应的 :if",
-   "E551: 无效的部分"
+   "E1347: 无效的接口：%s",
+   "可存储于历史记录中的快速修复列表最大数量",
+   "%s 第 %ld 行，太多区域: %s",
+   "E611: 将特殊值作整数使用",
+   "在 Vim 之外修改了文件时，自动读取文件",
+   "E1301: 参数 %d 需要字符串、数字、列表、元组或 Blob"
   ],
-  "angle": 0,
-  "size": 28,
-  "font": "STXihei",
-  "by": "drawn"
+  "angle": -17,
+  "size": 11,
+  "font": "Microsoft YaHei Light",
+  "by": "tilted"
  },
  "zh-05": {
   "lines": [
-   "编辑文本文件",
-   ": 发送失败。尝试本地执行",
-   "弹出菜单的最大高度",
-   "-H 以 Hebrew 模式启动",
-   "# 条形线条，逐字复制:",
-   "E1380: 接口中不支持受保护的方法",
-   "E1002: 语法错误于 %s"
+   "E276: 不能将函数用作方法：%s",
+   "E496: 没有用于替换 \"<abuf>\" 的自动命令缓冲区号",
+   "E374: 格式化字符串里少了 ]",
+   "执行外部命令"
   ],
   "angle": 0,
-  "size": 28,
+  "size": 14,
   "font": "Microsoft YaHei Light",
   "by": "browser"
  },
  "zh-06": {
   "lines": [
-   "用单个 Vim 编辑(&V)",
-   "E596: 无效的字体",
-   "在每个窗口下方显示光标的位置",
-   "在文件正确写入前请勿退出编辑器！",
-   "E475: 参数 %s 的值无效",
-   "E37: 已修改但尚未保存 (可用 ! 强制执行)",
-   "用于给文件打补丁的表达式"
+   "\":make\" 和 \":grep\" 输出的编码",
+   "没有要打印的文字",
+   "使用交换文件 \"%s\"",
+   "粘贴模式，按本义插入输入的文本",
+   "E1133: 无法扩充 null 字典"
   ],
   "angle": 0,
-  "size": 13,
-  "font": "Microsoft YaHei Light",
+  "size": 12,
+  "font": "STXihei",
   "by": "drawn"
  },
  "zh-07": {
   "lines": [
-   "覆盖文件前先写入备份文件",
-   "E455: 写入 PostScript 输出文件出错",
-   "E1351: \"implements\" 后有重复的接口：%s",
-   "E1552: 类型变量名必须以大写字母开头：%s"
+   "用于外部命令的 shell 程序的名称",
+   "E464: 不确定的用户自定义命令：%s",
+   "第四用户 vimrc 文件: \"",
+   "E1189: 不能将 :legacy 用于此命令：%s",
+   "何时从右到左编辑命令行",
+   "E603: :catch 缺少对应的 :try",
+   "同步开始于第一行"
   ],
   "angle": 0,
-  "size": 14,
-  "font": "SimSun",
+  "size": 16,
+  "font": "Microsoft YaHei",
   "by": "browser"
  },
  "zh-08": {
   "lines": [
-   "E180: 无效的补全类型: %s",
-   "已捕获异常: %s",
-   "E802: 无效的 ID：%d（必须大于等于 1）",
-   "E724: 变量嵌套过深无法显示",
-   "E1133: 无法扩充 null 字典"
+   "E985: 脚本版本 >= 2 不支持 .=",
+   "E719: 不能对字典切片",
+   "E1253: 参数 %d 需要字符串、列表、元组或 Blob",
+   "E275: 不能向已卸载的缓冲区添加文本属性",
+   "E1050: 范围前需要有冒号：%s",
+   "已使用 'opendevice' 选项禁用写入到设备",
+   "E1504: 位置参数 %d 的类型使用不一致：%s/%s"
   ],
   "angle": 0,
-  "size": 28,
-  "font": "Microsoft YaHei",
+  "size": 18,
+  "font": "SimSun",
   "by": "drawn"
  },
  "zh-09": {
   "lines": [
-   "终端-已结束",
-   "E1096: 在没有返回类型的函数中返回值",
-   "E925: 当前 quickfix 列表已改变",
-   "水平滚动的最小列数"
+   "E355: 未知的选项: %s",
+   "E1566: 连接到 socket %s 失败：%s",
+   "E531: 请用 \":gui\" 启动图形界面",
+   "重置所有连接",
+   "Python 2 动态库的名字"
   ],
   "angle": 0,
-  "size": 14,
-  "font": "Microsoft YaHei Light",
+  "size": 11,
+  "font": "STXihei",
   "by": "browser"
  },
  "zh-10": {
   "lines": [
-   "E455: 写入 PostScript 输出文件出错",
-   "E734: %s= 的变量类型不正确",
-   "E29: 没有插入过文字",
-   "E165: 无法切换，已是最后一个文件"
+   "激活 X 输入方法的键",
+   "E968: 至少需要 'id' 或 'type'",
+   "剪贴板方法已切换为 '%s'。",
+   "soundfolding 后的单词数: %ld",
+   "Vim - 字体选择器",
+   "指定补全时使用的斜杠/反斜杠",
+   "E1564: Socket 名称不能包含斜杠，除非它是路径",
+   "E1240: 得到的文本过长"
   ],
   "angle": 0,
   "size": 13,
-  "font": "Microsoft YaHei Light",
+  "font": "Microsoft YaHei",
   "by": "drawn"
  },
  "zh-11": {
   "lines": [
-   "E1313: 不允许添加或移除条目 (%s)",
-   "用于文件搜索的目录名称列表",
-   "E359: 不支持设定屏幕模式",
-   "E756: 拼写检查不可能",
-   "E871: (NFA regexp) 不能多个跟多个"
+   "拼写文件中定位错误",
+   "\" 布尔选项将被切换。",
+   "E1177: 不支持对 %s 进行 for 循环",
+   "E546: 无效的模式"
   ],
   "angle": 0,
-  "size": 14,
-  "font": "STXihei",
+  "size": 20,
+  "font": "Microsoft YaHei Light",
   "by": "browser"
  },
  "zh-12": {
   "lines": [
-   "E1286: 无法设置超时：%s",
-   "E961: 没有用于替换 \"<sflnum>\" 的行号",
-   "\"no\", \"yes\" 或 \"menu\"; 如何使用 ALT 键",
-   "E1119: 无法更改锁定的列表项",
-   "如果你更改密码后保存了此文本文件，请按回车键",
-   "Perl 动态库的名字",
-   "E1036: %c 需要整数或浮点数参数"
+   "无法获取选项值",
+   "E88: 无法切换，已是第一个缓冲区",
+   "E370: 无法加载库 %s",
+   "E1527: 元组中缺少逗号：%s"
   ],
-  "angle": 13,
-  "size": 14,
-  "font": "Microsoft YaHei",
-  "by": "tilted"
+  "angle": 0,
+  "size": 28,
+  "font": "STXihei",
+  "by": "drawn"
  },
  "zh-13": {
   "lines": [
-   "E716: 字典中不存在键：\"%s\"",
-   "E535: <%c> 后面有无效的字符",
-   "无效的属性：%s",
-   "E20: 没有设定标记",
-   "E759: 拼写文件格式错误",
-   "E85: 没有可列出的缓冲区",
-   "E722: Dictionary 中缺少逗号: %s"
+   "创建进程失败: 请检查 gvim 是否在路径中！",
+   "E1509: 读写扩展属性时发生错误",
+   "'hlsearch' 和 :match 高亮的超时时间（以毫秒计）",
+   "-Z 限制模式 (同 \"rvim\")",
+   "E626: 无法获取 cscope 数据库信息"
   ],
   "angle": 0,
-  "size": 11,
-  "font": "SimSun",
+  "size": 16,
+  "font": "Microsoft YaHei",
   "by": "browser"
  },
  "zh-14": {
   "lines": [
-   "显示匹配部分键入的搜索命令",
-   "%s 第 %d 行，在连续的附加块中出现不同的组合标志: %s",
-   "终端使用的字符编码",
-   "E1219: 参数 %d 需要浮点数或整数",
-   "E971: 属性类型 %s 不存在"
+   "无法为 %2$s 获取安全上下文 %1$s。删之！",
+   "E1042: 导出只能在 vim9script 中使用",
+   "E842: 没有用于替换 \"<slnum>\" 的行号",
+   "帧级别最高：%d",
+   "\":make\" 和 \":grep\" 输出的编码",
+   "抱歉，此命令不可用: 无法加载 Perl 库。",
+   "E98: 无法读取 diff 的输出"
   ],
   "angle": 0,
   "size": 28,
-  "font": "SimSun",
+  "font": "Microsoft YaHei Light",
   "by": "drawn"
  },
  "zh-15": {
   "lines": [
-   "同步开始于第一行",
-   "E1118: 无法更改锁定的列表",
-   "E85: 没有可列出的缓冲区",
-   "\"g@\" 操作符调用的函数",
-   "E581: :else 缺少对应的 :if",
-   "E66: 此处不允许 \\z("
+   "E148: :global 缺少正则表达式",
+   "E720: Dictionary 中缺少冒号: %s",
+   "E175: 没有指定属性",
+   "对这个缓冲区使用交换文件",
+   "E1384: 类方法 \"%s\" 仅在类 \"%s\" 内部可访问",
+   "E456: 找不到 PostScript 资源文件 \"%s.ps\"",
+   "'ttimeout' 的时间（以毫秒计）",
+   "-g 使用图形界面 (同 \"gvim\")"
   ],
   "angle": 0,
-  "size": 14,
-  "font": "Microsoft YaHei Light",
+  "size": 13,
+  "font": "STXihei",
   "by": "browser"
  },
  "ja-00": {
   "lines": [
-   "遅延後置子が多過ぎます",
-   "E1188: コマンドラインウィンドウから端末を開くことはできません",
-   "E424: 多くの異なるハイライト属性が使われ過ぎています",
-   "E551: 不正な構文要素です",
-   "affix ファイル %s を読込み中...",
-   "E719: 辞書型はスライスできません",
-   "E447: pathには \"%s\" というファイルがありません"
+   "E1287: タイムアウトハンドラをセットできません: %s",
+   "E410: 無効な :syntax のサブコマンドです: %s",
+   "復活させる(&R)",
+   "E117: 未知の関数です: %s",
+   "%s が %s を返しました",
+   "インクルードされたファイルをスキャン中: %s",
+   "E801: ID は既に利用中です: %d",
+   "E1052: オプションは宣言できません: %s"
   ],
   "angle": 0,
-  "size": 12,
-  "font": "MS Gothic",
+  "size": 16,
+  "font": "Yu Gothic bold",
   "by": "drawn"
  },
  "ja-01": {
   "lines": [
-   "E175: 属性は定義されていません",
-   "E1234: legacy は後ろにコマンドが必要です",
-   "印刷ジョブを送信しました。",
-   "E1553: 総称関数の型の後にカンマがありません: %s"
+   "-O[N] -oと同じだが垂直分割",
+   "接続を終了する",
+   "E661: 残念ですが '%s' のヘルプが %s にはありません",
+   "[新規ディレクトリ]",
+   "E1353: クラス名が見つかりません: %s",
+   "E1403: 型エイリアス \"%s\" を値として使うことはできません",
+   "次の名前でスワップファイルを見つけました \"",
+   "E215: * の後に不正な文字がありました: %s"
   ],
   "angle": 0,
-  "size": 24,
+  "size": 28,
   "font": "Yu Gothic bold",
   "by": "browser"
  },
  "ja-02": {
   "lines": [
-   "E561: 未知のcscope検索型です",
-   "E1181: ここではアンダースコアは使えません",
-   "ANCHOR_BUF_SIZE が小さ過ぎます。",
-   "E652: getAnno に無効なバッファ識別子があります",
-   "E1047: import 内に文法エラーがあります: %s",
-   "E1131: null blob には追加できません",
-   "E1127: ドットの後に名前がありません",
-   "E79: ワイルドカードを展開できません"
+   "E1174: 引数 %d には文字列が必要です",
+   "E10: \\ の後は / か ? か & でなければなりません",
+   "'ttimeout' の時間 (ミリ秒)",
+   "変更されたバッファを離れる際に自動的にファイルに書込む"
   ],
   "angle": 0,
-  "size": 18,
-  "font": "Yu Gothic bold",
+  "size": 20,
+  "font": "Yu Gothic",
   "by": "drawn"
  },
  "ja-03": {
   "lines": [
-   "'makeprg' コマンド用のエラーファイルの名前",
-   "E583: 複数の :else があります",
-   "パターンのクエリーを追加",
-   "%s の %ld 行目、範囲指定が多過ぎます: %s",
-   "E722: 辞書型にコンマがありません: %s",
-   "外部コマンドの実行",
-   "E938: JSONに重複キーがあります: \"%s\""
+   "補完に salsh/backslash のどちらを使うか指定",
+   "E1545: quickfixのリスト(スタック)が利用できません",
+   "E1371: abstract の後ろに \"def\" が必要です",
+   "とにかく編集する(&E)",
+   "タグファイル %s を検索中",
+   "X display のチェックに失敗しました",
+   "E461: 不正な変数名です: %s",
+   "+ ファイルの最後からはじめる"
+  ],
+  "angle": 0,
+  "size": 11,
+  "font": "MS Gothic",
+  "by": "browser"
+ },
+ "ja-04": {
+  "lines": [
+   "8.3 形式のファイル名を使う",
+   "-o[N] N 個ウィンドウを開く(省略値: ファイルにつき1個)",
+   "-t タグ タグが定義されたところから編集する",
+   "クリップボードの方式を '%s' へ切り替えました。",
+   "\" \"set\" 行で <Enter> を打つとそれが実行されます。",
+   "E294: スワップファイル読込み時にシークエラーです",
+   "バージョン情報は :help version9<Enter>"
+  ],
+  "angle": 0,
+  "size": 28,
+  "font": "MS Gothic",
+  "by": "drawn"
+ },
+ "ja-05": {
+  "lines": [
+   "E1291: 無効な引数です: %ld",
+   "E687: ターゲットがリスト型内の要素よりも少ないです",
+   "E474: 無効な引数です",
+   "E383: 無効な検索文字列です: %s",
+   "E1267: 関数名は大文字で始まらなければなりません: %s",
+   "E365: PostScriptファイルの印刷に失敗しました",
+   "入出力エラー",
+   "新しいウィンドウは現在のものの下に置かれる"
   ],
   "angle": 0,
   "size": 24,
   "font": "MS Gothic",
   "by": "browser"
  },
- "ja-04": {
+ "ja-06": {
   "lines": [
-   "Vi互換モードで動作中",
-   "E164: 最初のファイルより前には行けません",
-   "標準入力から読込み中...",
-   "すべてのファイル (*) *",
-   "C言語の int 型としては値が大き過ぎます",
-   "E1275: ->(expr) には文字列または関数が必要です",
-   "アンドゥ対象がありません",
-   "CTRL-F と CTRL-B でスクロールする行数"
+   "E552: 数値が必要です",
+   "低い優先度を持つ拡張子のリスト",
+   "ファイル読込ダイアログ",
+   "E603: :try のない :catch があります",
+   "E617: GTK GUIでは変更できません",
+   "MS-Windows ARM64 コンソール 版",
+   "(自動)インデントの各段階に使われる空白の数",
+   "警告: 原本ファイルが失われたか変更されました"
   ],
   "angle": 3,
   "size": 14,
-  "font": "Yu Gothic bold",
+  "font": "MS Gothic",
   "by": "tilted"
  },
- "ja-05": {
+ "ja-07": {
   "lines": [
-   "E830: アンドゥ番号 %ld は見つかりません",
-   "-M テキストの編集を行なえないようにする",
-   "E76: [ が多過ぎます",
-   "E945: 文字クラスの範囲が大きすぎます",
-   "E488: 余分な文字が後ろにあります: %s"
+   "E1509: 拡張属性の読込みまたは書込みでエラーが起きました",
+   "E1362: 非nullオブジェクトは使えません",
+   "E1373: 抽象メソッド \"%s\" は実装されていません",
+   "E258: クライアントへ送ることができません",
+   "# ファイル内マークの履歴 (新しいものから古いもの):",
+   "E885: 変更できない sign です: %s",
+   "行を挿入できません"
   ],
   "angle": 0,
   "size": 15,
   "font": "Yu Gothic",
   "by": "browser"
  },
- "ja-06": {
-  "lines": [
-   "E1306: ループの入れ子が深過ぎます",
-   "--- オプション ---",
-   "> %d, 16進数 %08x, 8進数 %o, ダイグラフ %s",
-   "E801: ID は既に利用中です: %d",
-   "E1259: インポート名の後に名前がありません: %s"
-  ],
-  "angle": 0,
-  "size": 16,
-  "font": "MS Gothic",
-  "by": "drawn"
- },
- "ja-07": {
-  "lines": [
-   "E1215: ダイグラフは1文字でなければなりません: %s",
-   "章を分けるための nroff マクロの名前",
-   "ディスクに掃き出すか",
-   "レジスタ補完 (^N^P)",
-   "カーソル行のテキストを conceal 表示するモード"
-  ],
-  "angle": 0,
-  "size": 16,
-  "font": "Yu Gothic bold",
-  "by": "browser"
- },
  "ja-08": {
   "lines": [
-   "E288: インプットメソッドはどんなスタイルもサポートしません",
-   "NetBeansバッファの一部を書き出すことはできません",
-   "旧ファイル群",
-   "E230: \"%s\"から読込むことができません",
-   "もしくはファイルが損傷しています。",
-   "E483: 一時ファイルの名前を取得できません"
+   "E25: GUIは使用不可能です: コンパイル時に無効にされています",
+   "低い優先度を持つ拡張子のリスト",
+   "E477: ! は許可されていません",
+   "E176: 引数の数が無効です",
+   "E816: patchの出力を読込めません",
+   "E555: タグスタックの末尾です",
+   "E1313: 要素を追加・削除することは許されません (%s)",
+   "E103: バッファ \"%s\" は差分モードではありません"
   ],
-  "angle": 0,
-  "size": 16,
+  "angle": -3,
+  "size": 14,
   "font": "MS Gothic",
-  "by": "drawn"
+  "by": "tilted"
  },
  "ja-09": {
   "lines": [
-   "E149: 残念ですが %s にはヘルプがありません",
-   "E558: terminfoに端末エントリを見つけられません",
-   "E889: 数値が必要です",
-   "E61:%s* が入れ子になっています",
-   "E881: 予期せず行カウントが変わりました",
-   "このウィンドウは他の同調ウィンドウと一緒にスクロールする",
-   "Vim: エラー: NetBeansからgvimをスタートできません"
+   "E1027: return 文がありません",
+   "E129: 関数名が要求されます",
+   "E1004: '%s' の前後にスペースが必要です (\"%s\")",
+   "E1275: ->(expr) には文字列または関数が必要です",
+   "E740: 関数の引数が多過ぎます: %s"
   ],
   "angle": 0,
-  "size": 28,
-  "font": "Yu Gothic",
+  "size": 24,
+  "font": "MS Gothic",
   "by": "browser"
  },
  "ja-10": {
   "lines": [
-   "E151: マッチはありません: %s",
-   "詳細は :help win32-vimrun を参照してください。",
-   "E964: 無効な列番号です: %ld",
-   "W13: 警告: ファイル \"%s\" は編集開始後に作成されました",
-   "E1122: 変数がロックされています: %s",
-   "受け付ける言語のリスト",
-   "E1413: 組み込みクラスメソッドはサポートされていません",
-   "ファイルの検索に用いられるディレクトリ名のリスト"
+   "識別子に使われる文字を指定",
+   "E340: 内部エラー; 再現できる場合はバグ報告をお願いします",
+   "E1522: タプルを文字列として扱っています",
+   "アンドゥファイルとして読込めないので上書きしません: %s",
+   "E1210: 引数 %d には数値が必要です",
+   "E82: バッファを1つも作成できないので、終了します..."
   ],
-  "angle": 9,
+  "angle": -9,
   "size": 15,
   "font": "Yu Gothic",
   "by": "tilted"
  },
  "ja-11": {
   "lines": [
-   "E900: maxdepth は非負数でなければなりません",
-   "E628: ! または / がありません: %s",
-   "ポップアップの境界のスタイル",
-   "E724: 表示するには変数の入れ子が深過ぎます",
-   "E103: バッファ \"%s\" は差分モードではありません",
-   "E639: setTitle に無効なバッファ識別子があります"
+   "E816: patchの出力を読込めません",
+   "範囲外の行番号です",
+   "E1123: 引数の前にコンマがありません: %s",
+   "(非サポート)",
+   "E1226: 引数 %d にはリストまたはBlobが必要です",
+   "E574: 未知のレジスタ型 %d です",
+   "印刷ジョブを送信しました。",
+   "E702: ソートの比較関数が失敗しました"
   ],
   "angle": 0,
-  "size": 13,
-  "font": "Yu Gothic",
+  "size": 24,
+  "font": "Yu Gothic bold",
   "by": "browser"
  },
  "ja-12": {
   "lines": [
-   "E23: 副ファイルはありません",
-   "\":grep\" コマンドに使われるプログラム",
-   "このウィンドウは他の同調ウィンドウと一緒にスクロールする",
-   "リストのコンストラクタはキーワード引数を受け付けません",
-   "%d 個 (%d 個中) のファイルを編集しました",
-   "編集引数が多過ぎます",
-   "リストと \"what\" 引数の両方を指定することはできません",
-   "スペルファイルを逆読込み中"
+   "ディレクトリ *.nothing",
+   "Kitty キーボードプロトコル: %s",
+   "E758: スペルファイルが切取られているようです",
+   "E1161: %s を json エンコードできません",
+   "E723: 辞書型の最後に '}' がありません: %s",
+   "E124: '(' がありません: %s"
   ],
   "angle": 0,
-  "size": 11,
-  "font": "MS Gothic",
+  "size": 13,
+  "font": "Yu Gothic bold",
   "by": "drawn"
  },
  "ja-13": {
   "lines": [
-   "Vimでタブページを使って編集する (&T)",
-   "E791: 空のキーマップエントリ",
-   "印刷しました: %s",
-   "%s により未決定状態が生じました",
-   "E349: カーソルの位置には識別子がありません",
-   "E687: ターゲットがリスト型内の要素よりも少ないです",
-   "E1122: 変数がロックされています: %s",
-   "E738: %s の値を一覧表示できません"
+   "E1202: '%s' の後にスペースは許されません: %s",
+   "gvimによって解釈される引数(GTK+バージョン):",
+   "[最終行が不完全]",
+   "E1365: \"new\" メソッドでは戻り値の型は使用できません",
+   "グローバルな値の無いオプション %s の設定解除はできません",
+   "E1005: 引数の型が多過ぎます",
+   "E698: コピーを取るには変数の入れ子が深過ぎます",
+   "E1357: クラスメソッドの外で \"super\" が使われました"
   ],
   "angle": 0,
-  "size": 28,
-  "font": "MS Gothic",
+  "size": 24,
+  "font": "Yu Gothic",
   "by": "browser"
  },
  "ja-14": {
   "lines": [
-   "E395: この場所では引数containsは許可されていません",
-   "E1536: タプルが必要です",
-   "'showmatch' で対応を表示する時間 (0.1秒単位)",
-   "E733: :endwhile を :for と組み合わせています",
-   "暗号キーが必要です: \"%s\"",
-   "E1090: 引数 %s に対して代入できません",
-   "番号と<Enter>を入力してください (q か空でキャンセル):"
+   "Vimでタブページを使って編集する (&T)",
+   "E1280: 単語内に不正な文字があります",
+   "端末バッファ内のシェルの pwd に変更する",
+   "xtermを検出したときに端末のキーコードを要求する"
   ],
-  "angle": 0,
-  "size": 16,
-  "font": "Yu Gothic",
-  "by": "drawn"
+  "angle": 6,
+  "size": 20,
+  "font": "MS Gothic",
+  "by": "tilted"
  },
  "ja-15": {
   "lines": [
-   "E683: ファイル名が無いか無効なパターンです",
-   "隠しオプション",
-   "E865: (NFA) 期待より早く正規表現の終端に到達しました",
-   "E305: %s にはスワップファイルが見つかりません",
-   "E962: 無効な操作です: '%s'",
-   "短縮入力は見つかりませんでした"
+   "アンドゥファイルではないので上書きしません: %s",
+   "W19: 使用中の augroup を消そうとしています",
+   "diffアンカーの位置一覧",
+   "CJK記号及び句読点",
+   "E421: カラー名や番号を認識できません: %s",
+   "E840: 補完関数がテキストを削除しました",
+   "E208: \"%s\" を書込み中のエラーです",
+   "ブレークポイント \"%s%s\" 行 %ld"
   ],
   "angle": 0,
-  "size": 12,
-  "font": "Yu Gothic bold",
+  "size": 11,
+  "font": "MS Gothic",
   "by": "browser"
  },
  "code-00": {
   "lines": [
-   "if arg:",
-   "@property",
-   "dd.report_full_closure()",
-   "if 'O' in flags:",
-   "\"\"\"execlpe(file, *args, env)",
-   "self._file.write(line.replace(b'\\n', linesep))"
+   "else:",
+   "raise ValueError(\"DocTestFinder.find: __test__ values \"",
+   ">>> ExtendedContext.shift(Decimal('123456789'), Decimal('-2'))",
+   "module = self.readline()[:-1].decode(\"utf-8\")",
+   "For more information, see PEPs 646 and 692.",
+   ">>> log = []",
+   "return _dec_from_triple(self._sign, '0', 0)",
+   "if self.path:"
   ],
   "angle": 0,
-  "size": 13,
-  "font": "Consolas bold",
+  "size": 11,
+  "font": "Consolas",
   "by": "drawn"
  },
  "code-01": {
   "lines": [
-   "def decorator(wrapper):",
-   "return self     # I'm immutable; therefore I am my own clone",
-   "end = len(s)",
-   "if not self._nframes:",
-   "source = arg.iteritems()",
-   "print(\"<H3>Shell Environment:</H3>\")",
-   "__methods = None",
-   "\"DEFAULT_BUFFER_SIZE\", \"text_encoding\", \"IncrementalNewlineDecoder\"]"
+   "class SupportsInt(Protocol):",
+   "readline.set_completer(self.complete)",
+   "successor_select = self.successor._select_from",
+   "#  * Note that native container types, e.g. `tuple`, `list`, use",
+   "False",
+   "file_read = file.read"
   ],
   "angle": 0,
-  "size": 14,
-  "font": "Consolas bold",
+  "size": 12,
+  "font": "Courier New bold",
   "by": "browser"
  },
  "code-02": {
   "lines": [
-   "handler = getattr(self, \"begin_\" + element, None)",
-   "'stdname', 'calls', 'time', and 'cumulative').  It takes either an",
-   "else:",
-   "return _normal_dist_inv_cdf(p, self._mu, self._sigma)"
+   "if add_help:",
+   "\"\"\"",
+   "x = _rank(x, start=start)",
+   "return super().__repr__()",
+   "allow_interspersed_args : bool = true"
   ],
-  "angle": 0,
+  "angle": -9,
   "size": 13,
-  "font": "Cascadia Mono",
-  "by": "drawn"
+  "font": "Courier New",
+  "by": "tilted"
  },
  "code-03": {
   "lines": [
-   "for i2, j2, k2 in matching_blocks:",
-   "\"\"\"Converts message to a bytestring and passes it to sendmail.",
-   "self.stats = {}",
-   "elif isinstance(message, MHMessage):"
+   "common_dirs: subdirectories in both dir1 and dir2.",
+   "object = object.f_code",
+   "\"\"\"",
+   "self.right = b",
+   "REPORT_ONLY_FIRST_FAILURE",
+   "This is obscure, of use mostly in tests:  if `module` is False, or"
   ],
   "angle": 0,
-  "size": 24,
-  "font": "Cascadia Mono",
+  "size": 16,
+  "font": "Courier New",
   "by": "browser"
  },
  "code-04": {
   "lines": [
-   "if isinstance(message, BabylMessage):",
+   "metavar='filename.py',",
+   "file.seek(offset + total_sent)",
+   "# 2.4.4 and 2.5.",
+   "NaN (and signals if one is sNaN).  Also rounds.",
    "\"\"\"",
-   "raise KeyError(key) from None",
-   "return float(other) + float(self)",
-   "def add(self, message):"
+   "IDENTCHARS = string.ascii_letters + string.digits + '_'",
+   "path = ''",
+   "class abort(error): pass        # Service errors - close and retry"
   ],
-  "angle": -13,
-  "size": 24,
-  "font": "Consolas",
-  "by": "tilted"
+  "angle": 0,
+  "size": 14,
+  "font": "Cascadia Mono",
+  "by": "drawn"
  },
  "code-05": {
   "lines": [
-   "return self[key]",
-   "file.writelines() since both the inputs and outputs have trailing",
-   "_add(\"HAVE_FDOPENDIR\",  \"listdir\")",
-   "cmd = \"%s 2>/dev/null >'%s'\" % (commandstring, fp.name)",
-   "covariance          Sample covariance for two variables.",
-   "This method may raise the following exceptions:",
-   "source_address=None, context=None):"
-  ],
-  "angle": 0,
-  "size": 13,
-  "font": "Courier New bold",
-  "by": "browser"
- },
- "code-06": {
-  "lines": [
-   "def peek(self, n):",
-   "from_line = self._file.readline().replace(linesep, b'').decode('ascii')",
-   "bhi = len(b)",
-   "r\"\"\"",
-   "_add(\"HAVE_FCHMODAT\",   \"chmod\")",
-   "defined.)",
-   "except OSError as e:"
-  ],
-  "angle": 0,
-  "size": 15,
-  "font": "Lucida Console",
-  "by": "drawn"
- },
- "code-07": {
-  "lines": [
-   "# of this specific call, and the contribution to cc",
-   "raise ValueError(\"n must be > 0: %r\" % (n,))",
-   "(self._file_length, cur_len))",
-   "If no builddate is found give a value that will satisfy pep425 related queries",
-   "except:",
-   "Hostname to send for this command defaults to the FQDN of the local",
-   "else:"
-  ],
-  "angle": 0,
-  "size": 24,
-  "font": "Consolas",
-  "by": "browser"
- },
- "code-08": {
-  "lines": [
-   "# provide SDKs.  If the SDK is not present, it is assumed",
-   "# Based upon an algorithm published in: Fisher, N.I.,",
-   "for m in sorted(sums):",
-   "# We don't check for \"step != 1\" because it hasn't been"
-  ],
-  "angle": 0,
-  "size": 16,
-  "font": "Consolas bold",
-  "by": "drawn"
- },
- "code-09": {
-  "lines": [
-   "def _get_module_code(self, fullname):",
-   "# Issue #13590:",
-   "#       i_count = i_count + 1",
-   "if self._skipkeys:",
-   "None, these arguments are taken from the headers of the Message as",
-   "if st.name == name]",
-   "r\"[\\x00\\x01\\x02\\x03\\x04\\x05\\x06\\x07\\x08\\x0b\\x0c\\x0e\\x0f\""
-  ],
-  "angle": 0,
-  "size": 13,
-  "font": "Consolas bold",
-  "by": "browser"
- },
- "code-10": {
-  "lines": [
-   "for i, lineno in linestarts:",
-   "return _ProxyFile._read(self, size, read_method)",
-   "self._safe_repr(oldvalue, expr)))",
-   "\"\"\"execvp(file, args)",
-   "# Normalize a path, e.g. A//B, A/./B and A/foo/../B all become A\\B.",
-   "def helo(self, name=''):",
-   "return [a for a in Stats.sort_arg_dict_default if a.startswith(text)]"
-  ],
-  "angle": 0,
-  "size": 16,
-  "font": "Lucida Console",
-  "by": "drawn"
- },
- "code-11": {
-  "lines": [
-   "# comparisons with an infinity or nan should behave in",
-   "timings[fn] = 0, 0, 0, 0, {}",
-   "def _get_module_info(self, fullname):",
-   "def _prune_breaks(self, filename, lineno):",
-   "raise"
-  ],
-  "angle": 0,
-  "size": 15,
-  "font": "Cascadia Mono",
-  "by": "browser"
- },
- "code-12": {
-  "lines": [
-   "def find_longest_match(self, alo=0, ahi=None, blo=0, bhi=None):",
-   "finally:",
-   "\"\"\"Set a new breakpoint for filename:lineno.",
-   "_sync_close(tmp_file)",
-   "- server response code (e.g. '250', or such, if all goes well)"
-  ],
-  "angle": 0,
-  "size": 16,
-  "font": "Consolas",
-  "by": "drawn"
- },
- "code-13": {
-  "lines": [
-   "The 50th percentile (median) is the 536th person out of the 1071",
-   "\"\"\"",
-   "result.append(entry[1:])",
-   "result = splitdrive(p)",
-   "self._pending = False       # No changes require rewriting the file."
-  ],
-  "angle": 0,
-  "size": 13,
-  "font": "Lucida Console",
-  "by": "browser"
- },
- "code-14": {
-  "lines": [
-   "subdirs: a dictionary of dircmp instances (or MyDirCmp instances if this",
-   "by direct access to members of Profile class, or by reading in a dictionary",
-   "def __init__(self, profile=None):",
-   "caller_frame.f_trace = self.trace_dispatch",
-   "\"\"\"Return a recreated instance of self.",
-   "yield '%s %s' % (tag, x[i])"
-  ],
-  "angle": 0,
-  "size": 18,
-  "font": "Lucida Console",
-  "by": "drawn"
- },
- "code-15": {
-  "lines": [
-   "if challenge is None or self._auth_challenge_count < 2:",
-   "\"\"\"",
-   "todate = '\\t{}'.format(tofiledate) if tofiledate else ''",
-   "def lexists(path):",
-   "print(\"<H3>Form Contents:</H3>\")",
-   "command that resumes execution.",
-   "self.maxset = maxset"
-  ],
-  "angle": 0,
-  "size": 15,
-  "font": "Cascadia Mono",
-  "by": "browser"
- },
- "terminal-00": {
-  "lines": [
-   "$ python -m spinners --jobs=61 ./site-packages/pip/_internal/cli/spinners.py",
-   "collections/abc.py:741:7: warning: unused `abc`",
-   "$ python -m __init__ --jobs=16 ./__phello__/__init__.py",
-   "lib2to3/fixes/fix_funcattrs.py:152:64: warning: unused `fix_funcattrs`",
-   "fractions.py:93:30: warning: unused `fractions`",
-   "-rw-r--r-- 1 root root    1993 Mar 20 07:41 dynoption.py",
-   "-rw-r--r-- 1 root root   10962 Mar 22 13:23 code.py",
-   "[9961.494] sharedctypes: 0x6de6a8e6 ok (917 ms)"
-  ],
-  "angle": 0,
-  "size": 13,
-  "font": "Courier New bold",
-  "by": "drawn"
- },
- "terminal-01": {
-  "lines": [
-   "configparser.py:194:70: warning: unused `configparser`",
-   "-rw-r--r-- 1 root root    5060 Mar 20 20:45 windows_utils.py",
-   "$ python -m _bootstrap_external --jobs=58 ./importlib/_bootstrap_external.py",
-   "[6423.771] textview: 0xa91d6bda ok (248 ms)",
-   "$ python -m iso8859_15 --jobs=59 ./encodings/iso8859_15.py",
-   "asyncio/log.py:860:41: warning: unused `log`",
-   "-rw-r--r-- 1 root root    6137 Mar  1 15:24 pty.py",
-   "-rw-r--r-- 1 root root  127125 Mar 19 05:44 inspect.py"
-  ],
-  "angle": 0,
-  "size": 11,
-  "font": "Courier New bold",
-  "by": "browser"
- },
- "terminal-02": {
-  "lines": [
-   "[4977.265] taskgroups: 0xe3b7955c ok (333 ms)",
-   "[1380.519] _compression: 0x1c5811c0 ok (377 ms)",
-   "-rw-r--r-- 1 root root   10962 Mar 22 13:23 code.py",
-   "[969.804] forkserver: 0x2d636a44 ok (862 ms)",
-   "-rw-r--r-- 1 root root   28757 Mar 26 17:34 __init__.py",
-   "$ python -m iterators --jobs=9 ./email/iterators.py"
-  ],
-  "angle": -9,
-  "size": 16,
-  "font": "Consolas",
-  "by": "tilted"
- },
- "terminal-03": {
-  "lines": [
-   "_weakrefset.py:620:8: warning: unused `_weakrefset`",
-   "$ python -m mac_cyrillic --jobs=1 ./encodings/mac_cyrillic.py",
-   "-rw-r--r-- 1 root root   10381 Mar 25 21:38 filecmp.py",
-   "-rw-r--r-- 1 root root   37362 Mar 14 17:06 tasks.py",
-   "-rw-r--r-- 1 root root  227283 Mar  9 23:34 _pydecimal.py",
-   "-rw-r--r-- 1 root root   14147 Mar  1 02:36 parser.py"
-  ],
-  "angle": 0,
-  "size": 13,
-  "font": "Courier New bold",
-  "by": "browser"
- },
- "terminal-04": {
-  "lines": [
-   "[2264.636] parser: 0x4f731e69 ok (916 ms)",
-   "importlib/metadata/_adapters.py:315:7: warning: unused `_adapters`",
-   "$ python -m big5 --jobs=10 ./encodings/big5.py",
-   "re/__init__.py:744:58: warning: unused `__init__`",
-   "$ python -m cp864 --jobs=39 ./encodings/cp864.py",
-   "asyncio/coroutines.py:445:8: warning: unused `coroutines`",
-   "[7567.443] fix_sys_exc: 0xee171305 ok (894 ms)"
-  ],
-  "angle": 0,
-  "size": 12,
-  "font": "Consolas",
-  "by": "drawn"
- },
- "terminal-05": {
-  "lines": [
-   "site-packages/pip/_internal/cli/progress_bars.py:439:30: warning: unused `progress_bars`",
-   "$ python -m trsock --jobs=20 ./asyncio/trsock.py",
-   "$ python -m cp861 --jobs=41 ./encodings/cp861.py",
-   "-rw-r--r-- 1 root root   13277 Mar  1 10:50 lzma.py",
-   "argparse.py:336:33: warning: unused `argparse`",
-   "[6342.407] __init__: 0x718ef4ce ok (74 ms)"
-  ],
-  "angle": 0,
-  "size": 13,
-  "font": "Courier New bold",
-  "by": "browser"
- },
- "terminal-06": {
-  "lines": [
-   "-rw-r--r-- 1 root root    3093 Mar 20 19:15 pathbrowser.py",
-   "site-packages/pip/_internal/cli/progress_bars.py:439:30: warning: unused `progress_bars`",
-   "$ python -m mailcap --jobs=50 ./mailcap.py",
-   "[2742.580] __main__: 0x3e3b5072 ok (770 ms)",
-   "importlib/metadata/_collections.py:314:24: warning: unused `_collections`",
-   "$ python -m unicode_escape --jobs=32 ./encodings/unicode_escape.py"
-  ],
-  "angle": 0,
-  "size": 18,
-  "font": "Lucida Console",
-  "by": "drawn"
- },
- "terminal-07": {
-  "lines": [
-   "[3027.750] _py_abc: 0xe49a74e4 ok (49 ms)",
-   "-rw-r--r-- 1 root root   92087 Mar 17 23:39 _pydatetime.py",
-   "ctypes/macholib/framework.py:303:13: warning: unused `framework`",
-   "fractions.py:93:30: warning: unused `fractions`"
-  ],
-  "angle": 0,
-  "size": 13,
-  "font": "Lucida Console",
-  "by": "browser"
- },
- "terminal-08": {
-  "lines": [
-   "-rw-r--r-- 1 root root    7353 Mar  2 00:57 autocompletion.py",
-   "[9443.351] managers: 0x647c9746 ok (256 ms)",
-   "$ python -m iso2022_jp_2 --jobs=21 ./encodings/iso2022_jp_2.py",
-   "-rw-r--r-- 1 root root   37362 Mar 14 17:06 tasks.py",
-   "[4250.707] __init__: 0xf3d63e2b ok (700 ms)"
-  ],
-  "angle": 0,
-  "size": 16,
-  "font": "Consolas",
-  "by": "drawn"
- },
- "terminal-09": {
-  "lines": [
-   "site-packages/pip/_internal/cli/main_parser.py:376:36: warning: unused `main_parser`",
-   "lib2to3/btm_utils.py:32:58: warning: unused `btm_utils`",
-   "-rw-r--r-- 1 root root    9290 Mar 11 23:38 macosx.py",
-   "$ python -m cp1258 --jobs=10 ./encodings/cp1258.py"
-  ],
-  "angle": 0,
-  "size": 28,
-  "font": "Consolas",
-  "by": "browser"
- },
- "terminal-10": {
-  "lines": [
-   "-rw-r--r-- 1 root root    8621 Mar 23 13:42 sources.py",
-   "encodings/base64_codec.py:396:39: warning: unused `base64_codec`",
-   "[195.124] shift_jis_2004: 0x3d56ef7e ok (861 ms)",
-   "-rw-r--r-- 1 root root   30227 Mar  8 10:52 dis.py",
-   "configparser.py:194:70: warning: unused `configparser`",
-   "idlelib/debugger_r.py:399:40: warning: unused `debugger_r`"
-  ],
-  "angle": -6,
-  "size": 14,
-  "font": "Consolas",
-  "by": "tilted"
- },
- "terminal-11": {
-  "lines": [
-   "-rw-r--r-- 1 root root   29289 Mar  5 00:32 pstats.py",
-   "-rw-r--r-- 1 root root    3868 Mar 28 10:57 uninstall.py",
-   "-rw-r--r-- 1 root root   27507 Mar  7 22:17 refactor.py",
-   "$ python -m base --jobs=10 ./site-packages/pip/_internal/locations/base.py"
-  ],
-  "angle": 0,
-  "size": 13,
-  "font": "Lucida Console",
-  "by": "browser"
- },
- "terminal-12": {
-  "lines": [
-   "-rw-r--r-- 1 root root   92087 Mar 17 23:39 _pydatetime.py",
-   "[1670.699] simple: 0xfc6bdf27 ok (109 ms)",
-   "contextlib.py:579:60: warning: unused `contextlib`",
-   "-rw-r--r-- 1 root root    1305 Mar 19 15:39 pygram.py"
-  ],
-  "angle": -9,
-  "size": 18,
-  "font": "Courier New bold",
-  "by": "tilted"
- },
- "terminal-13": {
-  "lines": [
-   "-rw-r--r-- 1 root root   32760 Mar  6 11:33 pool.py",
-   "$ python -m cp1125 --jobs=52 ./encodings/cp1125.py",
-   "$ python -m difflib --jobs=39 ./difflib.py",
-   "-rw-r--r-- 1 root root    7521 Mar  6 01:46 grep.py"
+   "return module is inspect.getmodule(object)",
+   "msg = \"unknown encoding for {!r}: {}\".format(filename,",
+   "if sent < len(data):",
+   "was shutdown at the other end.",
+   "# skip leading zeros"
   ],
   "angle": 0,
   "size": 14,
   "font": "Courier New",
   "by": "browser"
  },
- "terminal-14": {
+ "code-06": {
   "lines": [
-   "-rw-r--r-- 1 root root    1305 Mar 19 15:39 pygram.py",
-   "[6233.162] fix_getcwdu: 0xc19f14ca ok (872 ms)",
-   "-rw-r--r-- 1 root root    1429 Mar 11 03:23 wheel.py",
-   "$ python -m graphlib --jobs=49 ./graphlib.py",
-   "$ python -m __init__ --jobs=57 ./json/__init__.py",
-   "colorsys.py:436:15: warning: unused `colorsys`",
-   "[8278.970] fix_except: 0x41a0df08 ok (912 ms)",
-   "[1380.519] _compression: 0x1c5811c0 ok (377 ms)"
+   "# blank line, unless the DONT_ACCEPT_BLANKLINE flag is used.",
+   "'ContextManager',",
+   "# to. This makes the compatibility story a bit more sane because the",
+   "if self.proto < 5:",
+   "comparison may also be customized by passing a subclass of",
+   "torot = int(other)",
+   "self._putcmd(line)",
+   "return \"+Zero\""
+  ],
+  "angle": 0,
+  "size": 18,
+  "font": "Courier New",
+  "by": "drawn"
+ },
+ "code-07": {
+  "lines": [
+   "if _is_union_type(cls):",
+   ">>> thread.start()",
+   "seen_default = False",
+   "with open(filename, \"wb\") as fp:",
+   "return other"
+  ],
+  "angle": 0,
+  "size": 28,
+  "font": "Consolas",
+  "by": "browser"
+ },
+ "code-08": {
+  "lines": [
+   "The cut points are linearly interpolated between data points.",
+   "def _batch_appends(self, items):",
+   "# failure will show up again when trying to compile an extension",
+   "if total_sent > 0 and hasattr(file, 'seek'):",
+   "_node = None",
+   "return False",
+   "raise",
+   "# Find, parse, and run all tests in the given module."
+  ],
+  "angle": -3,
+  "size": 18,
+  "font": "Courier New bold",
+  "by": "tilted"
+ },
+ "code-09": {
+  "lines": [
+   "if adj >= 1:",
+   "args = self.stack.pop()",
+   "adjusted exponent of the result would be smaller (more negative) than",
+   "except OSError as e:",
+   "# Released to the public domain, by Tim Peters, 15 April 1998.",
+   "@classmethod",
+   "# Now update the cache dictionary.",
+   "yield path, dirnames, filenames"
+  ],
+  "angle": 0,
+  "size": 24,
+  "font": "Cascadia Mono",
+  "by": "browser"
+ },
+ "code-10": {
+  "lines": [
+   "below capture the distinctions between text vs. binary, which is",
+   "such as a security violation.",
+   "return f\"environ({{{formatted_items}}})\"",
+   "containing name/value pairs parsed from the configured",
+   "Annotated, (self.__origin__,) + self.__metadata__",
+   "Currently called from distutils.sysconfig",
+   "line = line.rstrip()"
+  ],
+  "angle": -13,
+  "size": 11,
+  "font": "Consolas",
+  "by": "tilted"
+ },
+ "code-11": {
+  "lines": [
+   "sig = str(len(args))",
+   "if param.default is not param.empty:",
+   "self._exp = value[2]",
+   "is incompatible with previous versions.",
+   "retval = self._shortcmd('STAT')"
   ],
   "angle": 0,
   "size": 11,
-  "font": "Consolas",
+  "font": "Courier New",
+  "by": "browser"
+ },
+ "code-12": {
+  "lines": [
+   "distributed between 30 and 40.  For that, we use median_grouped().",
+   "# Formerly, we sorted() the kwds before looping.  The new way is *much*",
+   "\" permissions must restrict access to only\"",
+   "from gettext import gettext, ngettext",
+   "-Normal",
+   "if offset:",
+   "def min_mag(self, other, context=None):",
+   "except OSError as err:"
+  ],
+  "angle": 0,
+  "size": 28,
+  "font": "Lucida Console",
   "by": "drawn"
  },
- "terminal-15": {
+ "code-13": {
   "lines": [
-   "encodings/cp1257.py:525:36: warning: unused `cp1257`",
-   "-rw-r--r-- 1 root root   30404 Mar 21 11:18 ntpath.py",
-   "$ python -m __init__ --jobs=4 ./concurrent/__init__.py",
-   "-rw-r--r-- 1 root root   13376 Mar  9 23:34 iso8859_4.py",
-   "json/tool.py:763:32: warning: unused `tool`",
-   "[2883.641] queue: 0x3acfc3f0 ok (567 ms)"
+   "2 + 2",
+   "'Generic',",
+   "exp_max = [context.Emax, context.Etop()][context.clamp]",
+   "non-blocking and no bytes could be written None is returned.",
+   "def _make_substitution(self, args, new_arg_by_param):",
+   "def load_memoize(self):"
+  ],
+  "angle": 0,
+  "size": 28,
+  "font": "Courier New bold",
+  "by": "browser"
+ },
+ "code-14": {
+  "lines": [
+   "def symlink_to(self, target, target_is_directory=False):",
+   "\"count\",",
+   "BINSTRING      = b'T'   # push string; counted binary string argument",
+   "(typ, [data]) = <instance>.getquota(root)",
+   "def __enter__(self):",
+   "# Ouch!  This assert triggers if the last line of the source",
+   "PEP 647 (User-Defined Type Guards)."
+  ],
+  "angle": 0,
+  "size": 14,
+  "font": "Cascadia Mono",
+  "by": "drawn"
+ },
+ "code-15": {
+  "lines": [
+   "def as_tuple(self):",
+   "######################################################################",
+   "class _WildcardSelector(_Selector):",
+   "'Container',",
+   "b'\\xff\\x00'",
+   "if hints is None:",
+   "# where needed (e.g. .family property of a socket object).",
+   "lname = '.'.join(test.name.split('.')[-1:])"
+  ],
+  "angle": 0,
+  "size": 14,
+  "font": "Courier New bold",
+  "by": "browser"
+ },
+ "terminal-00": {
+  "lines": [
+   "[62.888] fix_imports2: 0x6d5897b2 ok (799 ms)",
+   "-rw-r--r-- 1 root root   13277 Mar  7 06:27 lzma.py",
+   "encodings/iso2022_jp_ext.py:53:79: warning: unused `iso2022_jp_ext`",
+   "$ python -m iso8859_10 --jobs=55 ./encodings/iso8859_10.py",
+   "$ python -m has_key --jobs=62 ./curses/has_key.py",
+   "[4976.203] __main__: 0x674b7556 ok (76 ms)",
+   "lib2to3/fixes/fix_basestring.py:283:41: warning: unused `fix_basestring`"
+  ],
+  "angle": 0,
+  "size": 13,
+  "font": "Lucida Console",
+  "by": "drawn"
+ },
+ "terminal-01": {
+  "lines": [
+   "encodings/cp437.py:459:31: warning: unused `cp437`",
+   "-rw-r--r-- 1 root root   16071 Mar 26 05:03 utils.py",
+   "os.py:621:77: warning: unused `os`",
+   "$ python -m cp864 --jobs=16 ./encodings/cp864.py",
+   "-rw-r--r-- 1 root root    1590 Mar 13 06:11 _meta.py"
+  ],
+  "angle": 0,
+  "size": 16,
+  "font": "Lucida Console",
+  "by": "browser"
+ },
+ "terminal-02": {
+  "lines": [
+   "$ python -m spinners --jobs=8 ./site-packages/pip/_internal/cli/spinners.py",
+   "$ python -m log --jobs=36 ./asyncio/log.py",
+   "$ python -m cmd --jobs=8 ./cmd.py",
+   "$ python -m server --jobs=21 ./http/server.py",
+   "$ python -m __init__ --jobs=33 ./importlib/metadata/__init__.py",
+   "-rw-r--r-- 1 root root    2029 Mar 13 19:06 popen_spawn_posix.py",
+   "encodings/undefined.py:594:11: warning: unused `undefined`",
+   "$ python -m wheel --jobs=53 ./site-packages/pip/_internal/commands/wheel.py"
+  ],
+  "angle": 0,
+  "size": 13,
+  "font": "Consolas bold",
+  "by": "drawn"
+ },
+ "terminal-03": {
+  "lines": [
+   "$ python -m base --jobs=48 ./site-packages/pip/_internal/distributions/base.py",
+   "$ python -m punycode --jobs=26 ./encodings/punycode.py",
+   "-rw-r--r-- 1 root root    7852 Mar 23 04:59 searchbase.py",
+   "-rw-r--r-- 1 root root    7521 Mar 22 02:31 grep.py",
+   "$ python -m cache --jobs=24 ./site-packages/pip/_internal/commands/cache.py",
+   "-rw-r--r-- 1 root root    7521 Mar 22 02:31 grep.py"
+  ],
+  "angle": 0,
+  "size": 11,
+  "font": "Courier New bold",
+  "by": "browser"
+ },
+ "terminal-04": {
+  "lines": [
+   "$ python -m gb18030 --jobs=44 ./encodings/gb18030.py",
+   "$ python -m base --jobs=49 ./email/mime/base.py",
+   "asyncio/transports.py:128:71: warning: unused `transports`",
+   "lib2to3/main.py:869:56: warning: unused `main`",
+   "-rw-r--r-- 1 root root    6556 Mar  6 00:34 cProfile.py"
+  ],
+  "angle": 1,
+  "size": 14,
+  "font": "Cascadia Mono",
+  "by": "tilted"
+ },
+ "terminal-05": {
+  "lines": [
+   "-rw-r--r-- 1 root root    8869 Mar  1 19:29 base_subprocess.py",
+   "$ python -m contentmanager --jobs=48 ./email/contentmanager.py",
+   "idlelib/runscript.py:764:49: warning: unused `runscript`",
+   "-rw-r--r-- 1 root root    5987 Mar  5 19:36 lock.py",
+   "$ python -m filecmp --jobs=31 ./filecmp.py",
+   "[7060.307] btm_utils: 0xdbdd3206 ok (601 ms)",
+   "[251.942] fix_raw_input: 0x18cabde3 ok (710 ms)",
+   "-rw-r--r-- 1 root root   12466 Mar 24 20:31 cp1255.py"
+  ],
+  "angle": 0,
+  "size": 14,
+  "font": "Courier New bold",
+  "by": "browser"
+ },
+ "terminal-06": {
+  "lines": [
+   "[2601.038] __init__: 0xfdb72227 ok (133 ms)",
+   "$ python -m cp864 --jobs=16 ./encodings/cp864.py",
+   "_pydecimal.py:77:19: warning: unused `_pydecimal`",
+   "-rw-r--r-- 1 root root  111685 Mar  5 04:19 _header_value_parser.py"
+  ],
+  "angle": 0,
+  "size": 13,
+  "font": "Lucida Console",
+  "by": "drawn"
+ },
+ "terminal-07": {
+  "lines": [
+   "[5075.940] __init__: 0x66caf52d ok (938 ms)",
+   "-rw-r--r-- 1 root root    1474 Mar 20 01:23 statusbar.py",
+   "$ python -m cmd --jobs=8 ./cmd.py",
+   "-rw-r--r-- 1 root root    1039 Mar 21 16:57 shift_jis.py",
+   "$ python -m mac_iceland --jobs=2 ./encodings/mac_iceland.py",
+   "-rw-r--r-- 1 root root   38403 Mar 28 00:57 config.py",
+   "-rw-r--r-- 1 root root   13353 Mar 22 11:24 shlex.py",
+   "[710.886] protocols: 0xe711a1ac ok (975 ms)"
   ],
   "angle": 0,
   "size": 24,
   "font": "Lucida Console",
+  "by": "browser"
+ },
+ "terminal-08": {
+  "lines": [
+   "-rw-r--r-- 1 root root    1583 Mar 10 20:16 __init__.py",
+   "collections/abc.py:689:4: warning: unused `abc`",
+   "site-packages/pip/_internal/distributions/sdist.py:600:37: warning: unused `sdist`",
+   "-rw-r--r-- 1 root root    3216 Mar 16 03:32 autoexpand.py",
+   "lib2to3/fixes/fix_exitfunc.py:809:24: warning: unused `fix_exitfunc`"
+  ],
+  "angle": 0,
+  "size": 11,
+  "font": "Courier New",
+  "by": "drawn"
+ },
+ "terminal-09": {
+  "lines": [
+   "$ python -m doctest --jobs=54 ./doctest.py",
+   "asyncio/tasks.py:487:5: warning: unused `tasks`",
+   "-rw-r--r-- 1 root root    1429 Mar 25 23:59 wheel.py",
+   "-rw-r--r-- 1 root root   34252 Mar 15 08:04 cp863.py",
+   "ctypes/_aix.py:322:54: warning: unused `_aix`"
+  ],
+  "angle": 0,
+  "size": 13,
+  "font": "Courier New",
+  "by": "browser"
+ },
+ "terminal-10": {
+  "lines": [
+   "-rw-r--r-- 1 root root   11626 Mar 27 00:59 heap.py",
+   "$ python -m abc --jobs=3 ./importlib/abc.py",
+   "[647.941] gnu: 0xb5aa876d ok (399 ms)",
+   "$ python -m pickletools --jobs=25 ./pickletools.py",
+   "netrc.py:266:11: warning: unused `netrc`",
+   "idlelib/hyperparser.py:260:5: warning: unused `hyperparser`",
+   "re/__init__.py:564:41: warning: unused `__init__`"
+  ],
+  "angle": 0,
+  "size": 20,
+  "font": "Lucida Console",
+  "by": "drawn"
+ },
+ "terminal-11": {
+  "lines": [
+   "-rw-r--r-- 1 root root    4368 Mar 10 12:43 main_parser.py",
+   "-rw-r--r-- 1 root root   10965 Mar 13 06:16 operator.py",
+   "_compression.py:371:44: warning: unused `_compression`",
+   "[8162.805] fix_future: 0x17c7a3a9 ok (598 ms)",
+   "$ python -m literals --jobs=52 ./lib2to3/pgen2/literals.py",
+   "[433.847] _common: 0x037377d1 ok (180 ms)",
+   "-rw-r--r-- 1 root root    1413 Mar 24 17:23 constants.py",
+   "site-packages/pip/_internal/build_env/base.py:882:19: warning: unused `base`"
+  ],
+  "angle": 0,
+  "size": 28,
+  "font": "Consolas",
+  "by": "browser"
+ },
+ "terminal-12": {
+  "lines": [
+   "$ python -m base --jobs=49 ./email/mime/base.py",
+   "-rw-r--r-- 1 root root    8367 Mar  9 03:39 fix_urllib.py",
+   "$ python -m bz2 --jobs=47 ./bz2.py",
+   "[3373.372] unix_events: 0xe31be637 ok (817 ms)",
+   "[2357.722] fractions: 0x75f9bace ok (294 ms)"
+  ],
+  "angle": 13,
+  "size": 15,
+  "font": "Courier New",
+  "by": "tilted"
+ },
+ "terminal-13": {
+  "lines": [
+   "-rw-r--r-- 1 root root   36467 Mar  5 21:07 mac_arabic.py",
+   "[7960.951] random: 0x39ae456d ok (658 ms)",
+   "-rw-r--r-- 1 root root   20991 Mar 10 09:32 debugger.py",
+   "[3854.932] nntplib: 0x0396eba1 ok (318 ms)"
+  ],
+  "angle": 0,
+  "size": 16,
+  "font": "Courier New",
+  "by": "browser"
+ },
+ "terminal-14": {
+  "lines": [
+   "pipes.py:527:50: warning: unused `pipes`",
+   "inspect.py:876:48: warning: unused `inspect`",
+   "multiprocessing/util.py:787:27: warning: unused `util`",
+   "[647.941] gnu: 0xb5aa876d ok (399 ms)",
+   "[6841.142] contextlib: 0xf101177d ok (444 ms)",
+   "_compression.py:371:44: warning: unused `_compression`",
+   "encodings/utf_8.py:88:7: warning: unused `utf_8`",
+   "-rw-r--r-- 1 root root    1248 Mar 18 12:09 ascii.py"
+  ],
+  "angle": 0,
+  "size": 18,
+  "font": "Lucida Console",
+  "by": "drawn"
+ },
+ "terminal-15": {
+  "lines": [
+   "$ python -m codecontext --jobs=1 ./idlelib/codecontext.py",
+   "$ python -m errors --jobs=51 ./email/errors.py",
+   "-rw-r--r-- 1 root root   34252 Mar 15 08:04 cp863.py",
+   "[3854.932] nntplib: 0x0396eba1 ok (318 ms)",
+   "-rw-r--r-- 1 root root    1619 Mar 21 03:44 multipart.py",
+   "ctypes/_aix.py:322:54: warning: unused `_aix`"
+  ],
+  "angle": 0,
+  "size": 15,
+  "font": "Courier New",
   "by": "browser"
  }
 }
