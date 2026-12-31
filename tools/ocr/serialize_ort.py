@@ -6,7 +6,9 @@ Usage:
 Uses:
   OrtGetApiBase -> GetApi(23) -> CreateEnv + CreateSessionOptions
   + SetSessionGraphOptimizationLevel(99) + SetOptimizedModelFilePath(out)
-  + AddSessionConfigEntry("session.save_model_format", "ORT") + CreateSession(in)
+  + AddSessionConfigEntry("session.save_model_format", "ORT")
+  + AddSessionConfigEntry("optimization.disable_specified_optimizers", "NchwcTransformer")
+  + CreateSession(in)
 """
 from __future__ import annotations
 
@@ -81,6 +83,11 @@ def serialize_onnx_to_ort(dll_path: Path, src_onnx: Path, dst_ort: Path, opt_lev
         check(fn_set_threads(opts, threads), "SetIntraOpNumThreads")
         check(fn_set_opt_lvl(opts, opt_level), "SetSessionGraphOptimizationLevel")
         check(fn_add_cfg(opts, b"session.save_model_format", b"ORT"), "AddSessionConfigEntry(save_model_format=ORT)")
+        # NchwcTransformer bakes host SIMD block size (8 on AVX2, 16 on AVX-512) into saved weights.
+        check(
+            fn_add_cfg(opts, b"optimization.disable_specified_optimizers", b"NchwcTransformer"),
+            "AddSessionConfigEntry(disable NchwcTransformer)",
+        )
         check(fn_set_opt_path(opts, str(dst_ort.resolve())), "SetOptimizedModelFilePath")
         check(fn_create_sess(env, str(src_onnx.resolve()), opts, ctypes.byref(sess)), f"CreateSession({src_onnx.name})")
     finally:
