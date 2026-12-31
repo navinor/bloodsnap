@@ -273,5 +273,5 @@ pub layer os.Worker.Linux: os.Worker needs { Eventful, std.sys.Env, std.sys.Fs, 
 pub bundle Backend = {
     C, Spawn, X, XCallbacks, Shm, Shape, Composite, Cairo, PngCallbacks, Dbus, Pipe, Pulse, PulseCallbacks, PwAudio, PwCallbacks, Memory.Live,
     os.Clock.Linux, os.Gpu.Linux, os.Draw.Linux, os.Overlay.Linux, os.Screen.Linux, os.Video.Linux,
-    os.Playback.Linux, os.Audio.Linux, os.Desktop.Linux, os.Clipboard.Linux, os.Worker.Linux,
+    os.Playback.Linux, os.Audio.Linux, os.Desktop.Linux, os.Clipboard.Linux, os.Worker.Linux, std.sys.Threads.Live,
 }

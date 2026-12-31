@@ -109,7 +109,7 @@ pub struct App {
     update: str = ""
 }
 
-pub bundle Running = { os.Backend, std.sys.Fs }
+pub bundle Running = { os.Backend, std.sys.Fs, std.sys.Threads }
 
 const TOOLS: [ui.Action; 13] = [.Select, .Pen, .Highlighter, .Eraser, .Shapes, .Text, .Blur, .Crop, .Line, .Color, .Size, .Undo, .Redo]
 
