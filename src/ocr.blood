@@ -106,6 +106,29 @@ pub fn strips(h: i32, core: i32, margin: i32) -> Vec<Strip> {
     } for i in 0..n]
 }
 
+priv fn push_strips(mut out: Vec<Strip>, lo: i32, hi: i32, h: i32, core: i32, margin: i32) {
+    let span = hi - lo
+    if span <= 0 { return }
+    let n = std.num.max((span + core / 2) / core, 1)
+    for i in 0..n {
+        let (top, bottom) = (lo + span * i / n, lo + span * (i + 1) / n)
+        out.push(Strip { from: std.num.max(top - margin, 0), to: std.num.min(bottom + margin, h), top, bottom })
+    }
+}
+
+/// Starts with a tight `first_core` strip around `y`, then tiles the rest in `core` strips with `margin` overlap.
+pub fn strips_around(h: i32, y: i32, first_core: i32, core: i32, margin: i32) -> Vec<Strip> {
+    if h < core + core / 2 { return [Strip { from: 0, to: h, top: 0, bottom: h }] }
+    let p_top = std.num.clamp(y - first_core / 2, 0, h - first_core)
+    let p_bottom = p_top + first_core
+    if p_top < margin { p_top = 0 }
+    if h - p_bottom < margin { p_bottom = h }
+    let out: Vec<Strip> = [Strip { from: std.num.max(p_top - margin, 0), to: std.num.min(p_bottom + margin, h), top: p_top, bottom: p_bottom }]
+    push_strips(mut out, 0, p_top, h, core, margin)
+    push_strips(mut out, p_bottom, h, h, core, margin)
+    out
+}
+
 @derive(Copy)
 struct Pt { x: f32, y: f32 }
 

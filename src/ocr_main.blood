@@ -1,8 +1,9 @@
 namespace ocr
 
 /// Rows of the scaled picture that the finding model sees at once, and how many more it sees around them.
+const FIRST_CORE: i32 = 96
 const CORE: i32 = 256
-const MARGIN: i32 = 64
+const MARGIN: i32 = 32
 /// A longer line is read in pieces, because the answer takes 9 KB for each pixel of its length.
 const PIECE: i32 = 800
 
@@ -145,8 +146,8 @@ priv fn all_lines(r: Reader, image: output.Image, pointer: i32, side: i32, whole
     let scale = std.num.min(std.num.min((budget / area_px).sqrt(), 1.0), 3200.0 / std.num.max(image.w, image.h).to_f32())
     let w = std.num.max(((image.w.to_f32() * scale).to_i32() + 16) / 32 * 32, 32)
     let h = (image.h.to_f32() * scale).to_i32()
-    let parts = if whole { strips(h, h, 0) } else { strips(h, CORE, MARGIN) }
     let at = pointer.to_f32()
+    let parts = if whole { strips(h, h, 0) } else { strips_around(h, (at * scale).to_i32(), FIRST_CORE, CORE, MARGIN) }
     parts.sort_by { a, b => distance(Area.upright(0.0, a.top.to_f32(), 0.0, a.bottom.to_f32()), at * scale).cmp(distance(Area.upright(0.0, b.top.to_f32(), 0.0, b.bottom.to_f32()), at * scale)) }
     let out: Vec<Line> = []
     let (finding, reading) = (0u64, 0u64)
