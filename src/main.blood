@@ -76,7 +76,7 @@ priv fn turn(mut a: app.App, mut child: Option<worker.Child>, mut u: update.Upda
         }
     } else if a.dirty && a.mode != .Idle {
         app.paint(mut a)?
-    } else if a.page.is_some() {
+    } else if a.page.is_some() || app.is_exporting(a) {
         os.Desktop.wait(wait)
     } else if a.mode == .Idle {
         if child is .Some(c) { os.Desktop.rest(a.g, .Some(c.process), os.FOREVER) } else { os.Desktop.rest(a.g, .None, u.wait()) }
