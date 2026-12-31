@@ -1,0 +1,60 @@
+name: OCR check
+on:
+  push:
+    branches: [ocr-unix]
+permissions:
+  contents: read
+jobs:
+  read:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, library: libonnxruntime.so }
+          - { os: macos-15, library: libonnxruntime.dylib }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -q numpy opencv-python-headless ninja
+      - name: Cache the engine
+        id: engine
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: engine
+          key: ocr-engine-${{ matrix.os }}-${{ hashFiles('tools/ocr/*.patch', 'tools/ocr/*.config', 'tools/ocr/build_minimal_ort.py') }}
+      - name: Build the engine
+        if: steps.engine.outputs.cache-hit != 'true'
+        run: |
+          python tools/ocr/build_minimal_ort.py --work-dir "$RUNNER_TEMP/ort" --config Release --no-lto --jobs 4 > build.log 2>&1 || { grep -nE 'error|Error|FAILED' build.log | head -40; tail -40 build.log; exit 1; }
+          tail -2 build.log
+          mkdir engine && cp -L "$RUNNER_TEMP/ort/build-min-basic-msr/Release/${{ matrix.library }}" engine/onnxruntime.dll
+      - name: Libraries
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends clang lld libx11-dev libx11-xcb-dev libxext-dev libxrandr-dev libxfixes-dev libxcomposite-dev libxi-dev libcairo2-dev libpango1.0-dev libdbus-1-dev > /dev/null
+      - name: Blood
+        run: |
+          v=$(sed -n 's/.*toolchain: "\([0-9.]*\)".*/\1/p' package.blood)
+          curl -fsSL "https://raw.githubusercontent.com/anomalyco/blood/v$v/tools/install/install.sh" -o "$RUNNER_TEMP/install.sh"
+          sh "$RUNNER_TEMP/install.sh" --version "$v"
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+          echo "BLOOD_DB=$HOME/blood-store" >> "$GITHUB_ENV"
+      - run: blood build ocr.main --release --opt 3 -o bloodocr
+      - name: Speed
+        run: |
+          strip -x engine/onnxruntime.dll -o check/kit/onnxruntime.dll || cp engine/onnxruntime.dll check/kit/
+          [ "$RUNNER_OS" != macOS ] || codesign -f -s - check/kit/onnxruntime.dll
+          ls -l check/kit bloodocr; gzip -9c check/kit/onnxruntime.dll | wc -c
+          python check/time.py
+      - name: Hidden pictures
+        run: python check/holdout.py check/pics small=./bloodocr,check/kit
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: wrong-${{ matrix.os }}
+          path: check/pics/wrong.json
+          retention-days: 3
