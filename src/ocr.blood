@@ -284,10 +284,22 @@ pub fn areas(map: [f32], w: i32, h: i32) -> Vec<Area> {
 pub fn best(column: [f32]) -> (u64, f32) {
     if column[0] > 0.5 { return (0, column[0]) }
     let top = std.simd.f32x8.splat(0.0)
+    let limit = (column.len() / 8) * 8
     let i: u64 = 0
-    while i + 8 <= column.len() {
-        top = std.simd.f32x8.max(top, std.simd.f32x8.load_slice(column, i))
-        i += 8
+    while i < limit {
+        let block_end = std.num.min(i + 256, limit)
+        let block = std.simd.f32x8.splat(0.0)
+        let j = i
+        while j < block_end {
+            block = std.simd.f32x8.max(block, std.simd.f32x8.load_slice(column, j))
+            j += 8
+        }
+        let m = std.simd.f32x8.reduce_max(block)
+        if m > 0.5 {
+            for k in i..block_end { if column[k] == m { return (k, m) } }
+        }
+        top = std.simd.f32x8.max(top, block)
+        i = block_end
     }
     let most = std.simd.f32x8.reduce_max(top)
     while i < column.len() {

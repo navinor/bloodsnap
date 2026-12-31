@@ -88,10 +88,34 @@ priv fn decode(r: Reader, data: Vec<f32>, padded: i32, area: Area, line: u32) ->
     let a = r.engine.ask(r.reader, data, LINE_H, padded)?
     defer r.engine.drop(a)
     let (columns, size) = (a.shape[1].to_u64(), a.shape[2].to_u64())
-    let one = Vec.filled<f32>(size, 0.0)
-    let picks: Vec<(u64, f32)> = []
+    let one: Vec<f32> = []
+    let picks = Vec.with_capacity<(u64, f32)>(columns)
+    let ascii_end = std.num.min(96u64, size)
     for i in 0..columns {
-        let _ = onnx.Runtime.copy(mut one, a.data + i * size * 4, size * 4)
+        let row = a.data + i * size * 4
+        let p = std.ffi.Ptr.from_raw<f32>(row)
+        let p0 = p.read_at(0)
+        if p0 > 0.5 {
+            picks.push((0, p0))
+            continue
+        }
+        let ps = p.read_at(size - 1)
+        if ps > 0.5 {
+            picks.push((size - 1, ps))
+            continue
+        }
+        let hit = false
+        for k in 1u64..ascii_end {
+            let v = p.read_at(k)
+            if v > 0.5 {
+                picks.push((k, v))
+                hit = true
+                break
+            }
+        }
+        if hit { continue }
+        if one.is_empty() { one = Vec.filled<f32>(size, 0.0) }
+        let _ = onnx.Runtime.copy(mut one, row, size * 4)
         picks.push(best(one))
     }
     words(picks, r.names, area, line)
