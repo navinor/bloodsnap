@@ -9,7 +9,7 @@ NHWC propagation through QLinearConcat/QLinearGelu/QLinearQuickGelu, and fused S
 Typical two-step build:
   1. Build serializer DLL (for converting v2 .onnx -> .ort):
      python build_minimal_ort.py --work-dir <DIR> --name full-rel --config Release --minimal none --ops-config ocr_ops_serializer.config
-  2. Build shipping minimal DLL (~2.90 MB raw / ~1.19 MB zip9):
+  2. Build shipping minimal DLL (~2.75 MB raw / ~1.13 MB zip9):
      python build_minimal_ort.py --work-dir <DIR> --name min-basic-msr --config MinSizeRel --minimal basic --ops-config ocr_ops_v2.config
 """
 from __future__ import annotations
