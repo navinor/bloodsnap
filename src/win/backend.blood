@@ -3,7 +3,7 @@ namespace win
 pub bundle Backend = {
     Api, Thunks, com.Call, gpu.D3, draw.D2, capture.Rt, output.Wic, reading.Ocr, video.Mf, convert.Vp, audio.Wasapi, audio.Waiter, player.Engine, player.Listener,
     os.Clock.Windows, os.Gpu.Windows, os.Draw.Windows, os.Overlay.Windows, os.Screen.Windows, os.Video.Windows,
-    os.Playback.Windows, os.Audio.Windows, os.Desktop.Windows, os.Clipboard.Windows, os.Reading.Windows, os.Worker.Windows,
+    os.Playback.Windows, os.Audio.Windows, os.Desktop.Windows, os.Clipboard.Windows, os.Reading.Windows, os.Worker.Windows, std.sys.Threads.Live,
 }
 
 const HIDDEN_FROM_CAPTURE: u32 = 0x11

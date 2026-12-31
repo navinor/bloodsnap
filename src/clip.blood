@@ -78,14 +78,18 @@ pub fn open_recorded(g: os.Device, path: str, w: i32, h: i32, count: i64, fps: i
     }
 }
 
-pub fn Clip.close(mut c: Clip) needs { Clipping } {
-    if c.job is .Some(j) {
+pub fn Clip.stop(mut c: Clip) needs { Clipping } {
+    if c.job.take() is .Some(j) {
         if j.cut != 0 { os.Video.abandon_cut(j.cut) } else {
             os.Video.abandon(j.writer)
             j.close()
         }
     }
     if c.gif_job.take() is .Some(j) { j.close() }
+}
+
+pub fn Clip.close(mut c: Clip) needs { Clipping } {
+    c.stop()
     os.Playback.close(c.player)
     os.Gpu.release(c.strip_picture)
     os.Gpu.release(c.strip)
@@ -235,6 +239,18 @@ pub fn GifPacing.tail(p: GifPacing, end: i64) -> Option<u16> {
     .Some(gif_delay_ns(std.num.max(end - p.pending_time, 10_000_000 / p.target_fps)))
 }
 
+/// A picture of a GIF that only has to be compressed.
+pub struct Picture { pixels: Vec<u8>, delay: u16 }
+
+struct Encoding { writer: gif.Writer, picture: Picture }
+
+priv fn Encoding.run(move e: Encoding) -> gif.Writer {
+    let Encoding { writer, picture } = move e
+    let w = writer
+    w.frame_exact(picture.pixels, picture.delay)
+    w
+}
+
 pub struct GifJob {
     reader: os.Reader
     texture: u64
@@ -257,6 +273,7 @@ pub struct GifJob {
     last_sampled: i64 = -1
     writer: Option<gif.Writer> = .None
     pending_pixels: Vec<u8> = []
+    ready: Option<Picture> = .None
     accepted: i64 = 0
     done: i64 = 0
     sampling: bool = true
@@ -369,14 +386,43 @@ priv fn GifJob.finish(mut j: GifJob) -> Vec<u8> needs { Clipping } fails { os.Fa
     }
 }
 
-pub fn GifJob.step(mut j: GifJob, g: os.Device) -> bool needs { Clipping } fails { os.Failed } {
+pub fn GifJob.step(mut j: GifJob, g: os.Device) -> bool needs { Clipping, std.sys.Threads } fails { os.Failed } {
     if j.sampling { return j.sample_step(g)? }
+    let over = if j.ready.is_some() { j.encode_ahead(g)? } else { j.decode(g)? }
+    if over { j.data = j.finish()? }
+    over
+}
+
+/// Compresses the ready picture on another thread while this one makes the next.
+priv fn GifJob.encode_ahead(mut j: GifJob, g: os.Device) -> bool needs { Clipping, std.sys.Threads } fails { os.Failed } {
+    let .Some(picture) = j.ready.take() else { return false }
+    let .Some(writer) = j.writer.take() else { return false }
+    let spawned = std.sys.Thread.spawn(move Encoding { writer, picture }) { move e => Encoding.run(move e) }
+    match move spawned {
+        .Ok(thread) => {
+            let over = try j.decode_picture(g)
+            j.writer = .Some(std.sys.Thread.join(move thread))
+            over?
+        }
+        .Err(e) => {
+            j.writer = .Some(Encoding.run(move e.arg))
+            false
+        }
+    }
+}
+
+priv fn GifJob.decode_picture(mut j: GifJob, g: os.Device) -> bool needs { Clipping } fails { os.Failed } {
+    while j.ready.is_none() { if j.decode(g)? { return true } }
+    false
+}
+
+/// Takes the next frame of the video. True once the range is over.
+priv fn GifJob.decode(mut j: GifJob, g: os.Device) -> bool needs { Clipping } fails { os.Failed } {
     let next = os.Video.next_frame(j.reader)?
     if next is .Some(f) {
         let n = (f.time * j.fps + 5_000_000) / 10_000_000
         if n >= j.range.end {
             os.Video.release_frame(f)
-            j.data = j.finish()?
             return true
         }
         defer os.Video.release_frame(f)
@@ -384,7 +430,7 @@ pub fn GifJob.step(mut j: GifJob, g: os.Device) -> bool needs { Clipping } fails
             j.done = std.num.max(j.done, n - j.range.start + 1)
             let turn = j.pacing.arrive(f.time)
             if turn.keep {
-                if turn.emit { j.emit(turn.delay) }
+                if turn.emit { j.ready = .Some(Picture { pixels: std.mem.replace(mut j.pending_pixels, []), delay: turn.delay }) }
                 os.Video.show(j.reader, f, g, j.texture)?
                 j.pending_pixels = j.pixels(g)?
                 j.accepted += 1
@@ -392,11 +438,10 @@ pub fn GifJob.step(mut j: GifJob, g: os.Device) -> bool needs { Clipping } fails
         }
         return false
     }
-    j.data = j.finish()?
     true
 }
 
-pub fn Clip.gif_step(mut c: Clip, g: os.Device) -> bool needs { Clipping } fails { os.Failed } {
+pub fn Clip.gif_step(mut c: Clip, g: os.Device) -> bool needs { Clipping, std.sys.Threads } fails { os.Failed } {
     let .Some(held) = c.gif_job.take() else { return true }
     let j = held
     let failed: Option<os.Failed> = .None
@@ -419,7 +464,7 @@ pub fn Clip.gif_step(mut c: Clip, g: os.Device) -> bool needs { Clipping } fails
     false
 }
 
-pub fn make_gif(g: os.Device, path: str, range: Range, fps: i64, crop: geo.Rect, list: Vec<marks.Mark>, unit: f32, prefs: settings.Values, is_stopped: () -> bool) -> Vec<u8> needs { Clipping } fails { os.Failed } {
+pub fn make_gif(g: os.Device, path: str, range: Range, fps: i64, crop: geo.Rect, list: Vec<marks.Mark>, unit: f32, prefs: settings.Values, is_stopped: () -> bool) -> Vec<u8> needs { Clipping, std.sys.Threads } fails { os.Failed } {
     let j = begin_gif(g, path, range, fps, crop, list, unit, prefs)?
     let done = false
     while !done {

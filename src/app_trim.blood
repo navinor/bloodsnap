@@ -41,159 +41,168 @@ priv fn clip_room(a: App) -> geo.Rect {
 }
 
 pub fn trim_buttons(a: App) -> Vec<ui.Action> {
+    if is_exporting(a) { return [.Progress, .Close] }
     [if a.playing { .Pause } else { .Play }, .Strip, .Time, .Line, .CopyVideo, .CopyGif, .Gif, .Export, .Close]
 }
 
 pub fn copy_video(mut a: App) needs { Running } {
     let .Some(c) = a.clip else { return }
-    let whole = c.range.start == 0 && c.range.end == c.range.count
-    if whole && a.marks.is_empty() && a.shot == a.bounds {
-        let path = c.path.clone()
-        if os.Clipboard.copy_file(a.overlay, path) {
-            let pinned = if path == a.temp_clip { path } else { "" }
-            track_clipboard(mut a, pinned)
-            close(mut a)
-        } else {
-            complain(a, "Could not copy the video file")
-        }
+    if !is_untouched(a, c) {
+        export(mut a, true, "mp4")
         return
     }
-    export(mut a, true)
+    let path = c.path.clone()
+    if !os.Clipboard.copy_file(a.overlay, path) {
+        complain(a, "Could not copy the video file")
+        return
+    }
+    let pinned = if path == a.temp_clip { path } else { "" }
+    track_clipboard(mut a, pinned)
+    show_task(mut a, "MP4 copied", 100)
+    close(mut a)
 }
 
-priv fn export_path(a: App, c: clip.Clip, temp_only: bool, kind: str) -> str needs { Running } fails { os.Failed, std.sys.IoError } {
-    if temp_only { return output.temp_path("Recording", kind)? }
+pub fn save_video(mut a: App) needs { Running } {
+    let .Some(c) = a.clip else { return }
+    if !is_untouched(a, c) {
+        export(mut a, false, "mp4")
+        return
+    }
+    let path = c.path.clone()
+    a.export_temp = false
+    show_task(mut a, "Saving MP4", 0)
+    a.out = ""
+    let why = try {
+        a.out = output.new_path(true)?
+        output.copy_file(path, a.out)?
+        ""
+    } catch {
+        os.Failed { what, code } => "Could not save the video: ${os.reason(what, code)}"
+        std.sys.IoError { path, .. } => "Could not write $path"
+    }
+    if why.is_empty() { finish_export(mut a) } else { stop_export(mut a, why) }
+}
+
+priv fn is_untouched(a: App, c: clip.Clip) -> bool {
+    c.range.start == 0 && c.range.end == c.range.count && a.marks.is_empty() && a.shot == a.bounds
+}
+
+priv fn export_path(a: App, c: clip.Clip, kind: str) -> str needs { Running } fails { os.Failed, std.sys.IoError } {
+    if a.export_temp { return output.temp_path("Recording", kind)? }
     if kind == "gif" { return output.new_gif_path()? }
     if a.temp_clip.is_empty() { return output.free_name("${c.path[..c.path.len() - 4]} edited", "mp4")? }
     output.new_path(true)?
 }
 
-priv fn deliver(mut a: App, out: str, temp: bool, failed: str) -> bool needs { Running } {
-    if os.Clipboard.copy_file(a.overlay, out) {
-        if temp { track_clipboard(mut a, out) } else { track_clipboard(mut a, "") }
-        if !temp { os.Desktop.reveal(out) }
-        true
-    } else {
-        if temp { let _ = output.remove_quiet(out) }
-        complain(a, failed)
-        if !temp { os.Desktop.reveal(out) }
-        false
-    }
+/// Paints at once, because what comes next can keep the window busy for a moment.
+priv fn show_task(mut a: App, task: str, progress: i64) needs { Running } {
+    a.task = task.clone()
+    a.progress = progress
+    layout(mut a)
+    let _ = try paint(mut a)
 }
 
-pub fn export_gif(mut a: App, temp_only: bool) needs { Running } {
+pub fn export(mut a: App, temp_only: bool, kind: str) needs { Running } {
+    let .Some(shown) = a.clip else { return }
+    os.Playback.pause(shown.player)
+    a.playing = false
+    a.export_temp = temp_only
+    a.out = ""
+    let_go(mut a)
+    show_task(mut a, "${if temp_only { "Copying" } else { "Saving" }} ${if kind == "gif" { "GIF" } else { "MP4" }}", 0)
     let .Some(held) = a.clip.take() else { return }
     let c = held
-    os.Playback.pause(c.player)
-    a.playing = false
-    let out = try { export_path(a, c, temp_only, "gif")? } catch {
-        os.Failed { what, code } => {
-            complain(a, "Could not create the GIF: ${os.reason(what, code)}")
-            ""
+    let shot = geo.even(a.shot)
+    let why = try {
+        a.out = export_path(a, c, kind)?
+        if kind == "gif" {
+            c.gif_job = .Some(clip.begin_gif(a.g, c.path, c.range, c.fps, shot, a.marks, unit(a), a.settings)?)
+        } else {
+            c.job = .Some(clip.begin_export_configured(a.g, c.path, a.out, c.range, shot, a.settings, a.marks)?)
         }
-        std.sys.IoError { .. } => {
-            complain(a, "Could not create the GIF")
-            ""
-        }
+        ""
+    } catch {
+        os.Failed { what, code } => "Could not create the ${if kind == "gif" { "GIF" } else { "video" }}: ${os.reason(what, code)}"
+        std.sys.IoError { path, .. } => "Could not write $path"
     }
-    if out.is_empty() {
-        a.clip = .Some(c)
-        layout(mut a)
-        return
-    }
-    let job = match try clip.begin_gif(a.g, c.path, c.range, c.fps, geo.even(a.shot), a.marks.clone(), unit(a), a.settings) {
-        .Ok(j) => j
-        .Err(e) => {
-            a.clip = .Some(c)
-            layout(mut a)
-            complain(a, "Could not create the GIF: ${os.reason(e.what, e.code)}")
-            return
-        }
-    }
-    c.gif_job = .Some(job)
-    c.gif_bytes = []
-    a.out = out
-    a.export_temp = temp_only
-    let_go(mut a)
     a.clip = .Some(c)
-    layout(mut a)
+    if !why.is_empty() { stop_export(mut a, why) }
 }
 
-priv fn trim_tick(mut a: App) -> u32 needs { Running } fails { os.Failed } {
+/// Goes back to trimming without the unfinished file.
+priv fn stop_export(mut a: App, why: str) needs { Running } {
+    if a.clip.take() is .Some(held) {
+        let c = held
+        c.stop()
+        a.clip = .Some(c)
+    }
+    let _ = output.remove_quiet(a.out)
+    show_task(mut a, "", 0)
+    if !why.is_empty() { complain(a, why) }
+}
+
+priv fn finish_export(mut a: App) needs { Running } {
+    let out = a.out.clone()
+    let temp = a.export_temp
+    let is_gif = out.ends_with(".gif")
+    let copied = os.Clipboard.copy_file(a.overlay, out)
+    if !copied && temp {
+        stop_export(mut a, "Could not copy the ${if is_gif { "GIF" } else { "video" }} to the clipboard")
+        return
+    }
+    if copied {
+        let pinned = if temp { out } else { "" }
+        track_clipboard(mut a, pinned)
+    }
+    if is_gif && !temp {
+        a.saved_gif = true
+        show_task(mut a, "", 0)
+    } else {
+        show_task(mut a, "${if is_gif { "GIF" } else { "MP4" }} ${if temp { "copied" } else { "saved" }}", 100)
+    }
+    if !temp { os.Desktop.reveal(out) }
+    if !copied { complain(a, "The file is saved, but could not be copied to the clipboard") }
+    if is_exporting(a) { close(mut a) }
+}
+
+priv fn export_tick(mut a: App) needs { Running } {
+    let .Some(held) = a.clip.take() else { return }
+    let c = held
+    let until = os.Clock.now() + 100_000
+    let done = false
+    let why = ""
+    while !done && why.is_empty() && os.Clock.now() < until {
+        try {
+            done = if c.gif_job.is_some() { c.gif_step(a.g)? } else { c.export_step(a.g, unit(a))? }
+        } catch {
+            os.Failed { what, code } => why = "Could not create the ${if a.out.ends_with(".gif") { "GIF" } else { "video" }}: ${os.reason(what, code)}"
+        }
+    }
+    let progress = c.progress()
+    let bytes = std.mem.replace(mut c.gif_bytes, [])
+    a.clip = .Some(c)
+    if done && !bytes.is_empty() {
+        try { std.sys.Fs.write(a.out, bytes)? } catch {
+            std.sys.IoError { path, .. } => why = "Could not write $path"
+        }
+    }
+    if !why.is_empty() {
+        stop_export(mut a, why)
+    } else if done {
+        finish_export(mut a)
+    } else if progress != a.progress {
+        a.progress = progress
+        a.dirty = true
+    }
+}
+
+priv fn trim_tick(mut a: App) -> u32 needs { Running } {
+    if is_exporting(a) {
+        export_tick(mut a)
+        return 0
+    }
     let .Some(held) = a.clip.take() else { return 0 }
     let c = held
-    if c.gif_job.is_some() {
-        let until = os.Clock.now() + 100_000
-        let done = false
-        let failed: Option<os.Failed> = .None
-        while !done && failed.is_none() && os.Clock.now() < until {
-            try { done = c.gif_step(a.g)? } catch {
-                os.Failed { what, code } => failed = .Some(os.Failed { what: what.clone(), code })
-            }
-        }
-        a.time = "${c.progress()}%"
-        a.dirty = true
-        let bytes = std.mem.replace(mut c.gif_bytes, [])
-        let out = a.out.clone()
-        a.clip = .Some(c)
-        if failed is .Some(e) {
-            a.export_temp = false
-            complain(a, "Could not create the GIF: ${os.reason(e.what, e.code)}")
-            layout(mut a)
-            return 0
-        }
-        if done {
-            let written = try {
-                std.sys.Fs.write(out, bytes)?
-                true
-            } catch {
-                std.sys.IoError { .. } => false
-            }
-            if !written {
-                a.export_temp = false
-                complain(a, "Could not create the GIF")
-                layout(mut a)
-                return 0
-            }
-            if a.export_temp {
-                if deliver(mut a, out, true, "Could not copy the GIF to the clipboard") {
-                    close(mut a)
-                } else {
-                    a.export_temp = false
-                    layout(mut a)
-                }
-            } else {
-                let _ = deliver(mut a, out, false, "GIF created, but could not copy it to the clipboard")
-                a.export_temp = false
-                layout(mut a)
-            }
-        }
-        return 0
-    }
-    if c.job.is_some() {
-        let until = os.Clock.now() + 100_000
-        let done = false
-        let failed: Option<os.Failed> = .None
-        while !done && failed.is_none() && os.Clock.now() < until {
-            try { done = c.export_step(a.g, unit(a))? } catch {
-                os.Failed { what, code } => failed = .Some(os.Failed { what: what.clone(), code })
-            }
-        }
-        a.time = "${c.progress()}%"
-        a.dirty = true
-        a.clip = .Some(c)
-        if failed is .Some(e) { fail os.Failed { what: e.what.clone(), code: e.code } }
-        if done {
-            let out = a.out.clone()
-            if a.export_temp {
-                let _ = deliver(mut a, out, true, "Could not copy the video file")
-            } else {
-                let _ = deliver(mut a, out, false, "Video exported, but could not copy it to the clipboard")
-            }
-            close(mut a)
-        }
-        return 0
-    }
     if os.Playback.update(c.player) { a.dirty = true }
     let at = os.Playback.frame(c.player)
     if a.playing && (at >= c.range.end || os.Playback.is_ended(c.player)) {
@@ -241,69 +250,6 @@ priv fn drag_strip(mut a: App, starting: bool) needs { Running } {
             .Seek => std.num.clamp(at, c.range.start, c.range.end - 1)
         })
     }
-    a.clip = .Some(c)
-    layout(mut a)
-}
-
-priv fn export(mut a: App, temp_only: bool) needs { Running } {
-    let .Some(held) = a.clip.take() else { return }
-    let c = held
-    let whole = c.range.start == 0 && c.range.end == c.range.count
-    if !temp_only && whole && a.marks.is_empty() && a.shot == a.bounds {
-        let saved = try {
-            let dest = output.new_path(true)?
-            output.copy_file(c.path, dest)?
-            dest
-        } catch {
-            os.Failed { what, code } => {
-                a.clip = .Some(c)
-                complain(a, "Could not save the video: ${os.reason(what, code)}")
-                return
-            }
-            std.sys.IoError { path, .. } => {
-                a.clip = .Some(c)
-                complain(a, "Could not write $path")
-                return
-            }
-        }
-        let _ = deliver(mut a, saved, false, "Could not copy the video file")
-        a.clip = .Some(c)
-        close(mut a)
-        return
-    }
-    os.Playback.pause(c.player)
-    a.playing = false
-    a.export_temp = temp_only
-    let out = try {
-        export_path(a, c, temp_only, "mp4")?
-    } catch {
-        os.Failed { what, code } => {
-            a.export_temp = false
-            a.clip = .Some(c)
-            layout(mut a)
-            complain(a, "Could not export the video: ${os.reason(what, code)}")
-            return
-        }
-        std.sys.IoError { path, .. } => {
-            a.export_temp = false
-            a.clip = .Some(c)
-            layout(mut a)
-            complain(a, "Could not write $path")
-            return
-        }
-    }
-    a.out = out
-    match try clip.begin_export_configured(a.g, c.path, a.out, c.range, geo.even(a.shot), a.settings, a.marks) {
-        .Ok(j) => c.job = .Some(j)
-        .Err(e) => {
-            a.export_temp = false
-            a.clip = .Some(c)
-            layout(mut a)
-            complain(a, "Could not export the video: ${os.reason(e.what, e.code)}")
-            return
-        }
-    }
-    let_go(mut a)
     a.clip = .Some(c)
     layout(mut a)
 }

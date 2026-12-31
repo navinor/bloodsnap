@@ -71,7 +71,7 @@ pub fn scene(a: App, fade: f32) needs { Running } fails { os.Failed } {
         let look = ui.Look {
             active: active(a), off: off(a), hover: a.hover, focus: a.focus, ink: a.ink, time: a.time.clone(), scale: a.scale,
             thickness: a.thickness, idle: idle(a),
-            shape_tool: a.shape_tool, erases_pixels: a.erases_pixels, blacks_out: a.blacks_out,
+            shape_tool: a.shape_tool, erases_pixels: a.erases_pixels, blacks_out: a.blacks_out, task: a.task.clone(), progress: a.progress,
         }
         for p in a.panels { ui.draw(a.g, p, look)? }
         if a.read.offer { paint_offer(a)? }
@@ -178,6 +178,7 @@ priv fn active(a: App) -> Vec<ui.Action> {
     out.push(if a.erases_pixels { .ErasePixels } else { .EraseMarks })
     out.push(if a.blacks_out { .BlackOut } else { .BlurSoft })
     if a.draft is .Some(.Text { look, .. }) { out.push(.Look(look)) } else if selected_mark(a) is .Some(.Text { look, .. }) { out.push(.Look(look)) }
+    if a.saved_gif { out.push(.Gif) }
     if a.tool.is_none() { out.push(.Select) }
     if a.tool is .Some(t) {
         out.push(t)
@@ -275,7 +276,7 @@ priv fn paint_edit(a: App, keep_shot: bool) needs { Running } fails { os.Failed 
     os.Draw.place(g, 1.0, 0.0, 0.0)
     let view = a.fit.to_view(r)
     os.Draw.outline(g, view, 0.0, (2.0 * a.scale).round(), g.accent, 1.0)
-    if a.selected.is_none() && a.tool is .None | .Some(.Crop) {
+    if a.selected.is_none() && !is_exporting(a) && a.tool is .None | .Some(.Crop) {
         for grip in geo.grips(view) {
             os.Draw.dot(g, draw.center(grip.1), 6.0 * a.scale, ui.SURFACE, 1.0)
             os.Draw.dot(g, draw.center(grip.1), 4.0 * a.scale, g.accent, 1.0)

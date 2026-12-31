@@ -77,6 +77,7 @@ pub enum Action {
     Device { index: u64 }
     Volume
     Listen
+    Progress
 }
 
 @derive(Copy)
@@ -97,6 +98,8 @@ pub struct Look {
     shape_tool: Action = .Box
     erases_pixels: bool = false
     blacks_out: bool = false
+    task: str = ""
+    progress: i64 = 0
 }
 
 pub const INKS: [u32; 6] = [0xff5140, 0xffb900, 0x3fd07f, 0x4cc2ff, 0xffffff, 0x111111]
@@ -236,6 +239,7 @@ priv fn width(a: Action) -> i32 {
         .Time => 62
         .Strip => 320
         .Pin => 68
+        .Progress => 791
         .Line => 9
         .Ink(_) => 32
         _ => 38
@@ -295,7 +299,7 @@ pub fn Panel.at(move p: Panel, x: i32, y: i32) -> Panel {
 pub fn hit(panels: Vec<Panel>, p: geo.Point) -> Option<Action> {
     for panel in panels {
         for b in panel.buttons {
-            if b.rect.contains(p) && !(b.action is .Line | .Time) { return .Some(b.action) }
+            if b.rect.contains(p) && !(b.action is .Line | .Time | .Progress) { return .Some(b.action) }
         }
     }
     .None
@@ -316,7 +320,7 @@ pub fn next_focus(panels: Vec<Panel>, now: Option<Action>, back: bool) -> Option
     let order: Vec<Action> = []
     for panel in panels {
         for b in panel.buttons {
-            if !(b.action is .Line | .Time | .Strip) { order.push(b.action) }
+            if !(b.action is .Line | .Time | .Strip | .Progress) { order.push(b.action) }
         }
     }
     let n = order.len()
@@ -412,6 +416,18 @@ priv fn button(g: os.Device, b: Button, column: bool, look: Look) needs { os.Dra
             return
         }
         .Strip => return
+        .Progress => {
+            let text = geo.Rect { x: r.x + px(10, s), y: r.y, w: r.w - px(20, s), h: r.h - px(8, s) }
+            os.Draw.caption(g, look.task, text, 14.0 * s, 600, 0xffffff)?
+            let share = "${look.progress}%"
+            let w = os.Draw.measure(g, share, 14.0 * s, 600)?.x.ceil().to_i32()
+            os.Draw.caption(g, share, geo.Rect { x: text.right() - w, w, ..text }, 14.0 * s, 600, 0xffffff)?
+            let y = (r.bottom() - px(6, s)).to_f32()
+            let from = draw.PointF { x: text.x.to_f32(), y }
+            os.Draw.line(g, from, draw.PointF { x: text.right().to_f32(), y }, 4.0 * s, 0xffffff, 0.2)
+            os.Draw.line(g, from, draw.PointF { x: from.x + text.w.to_f32() * look.progress.to_f32() / 100.0, y }, 4.0 * s, g.accent, 1.0)
+            return
+        }
         .Tab { .. } => {
             if active || hover { os.Draw.fill_round(g, r, radius, 0xffffff, if active { 0.08 } else { 0.06 }) }
             os.Draw.label(g, label(b.action), r, 14.0 * s, 600, if active || hover { 0xffffff } else { 0xbcbcbc })?
@@ -486,7 +502,8 @@ priv fn button(g: os.Device, b: Button, column: bool, look: Look) needs { os.Dra
         }
         .CopyVideo | .CopyGif | .Gif => {
             os.Draw.fill_round(g, r, radius, 0xffffff, if hover { 0.14 } else { 0.08 })
-            os.Draw.label(g, label(b.action), r, 13.0 * s, 600, if hover { 0xffffff } else { 0xe8e8e8 })?
+            os.Draw.label(g, if active { "GIF saved" } else { label(b.action) }, r, 13.0 * s, 600, if hover { 0xffffff } else { 0xe8e8e8 })?
+            if active { active_bar(g, r, column, s) }
         }
         .Shapes | .Box | .Oval | .Segment | .Size | .Select | .Eraser | .EraseMarks | .ErasePixels | .Blur | .BlackOut | .Look(_) => {
             if active { os.Draw.fill_round(g, r, radius, 0xffffff, 0.08) } else if hover { os.Draw.fill_round(g, r, radius, 0xffffff, 0.06) }
