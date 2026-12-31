@@ -38,7 +38,7 @@ priv fn handle(mut a: app.App, mut child: Option<worker.Child>, mut u: update.Up
             if child.is_some() { return true }
             app.dismiss_card(mut a)
             if command == .Update {
-                u.click()
+                u.click(a)
                 return true
             }
             if command == .RestartAsAdmin { return !os.Desktop.restart_as_admin(mut a.tray, a.settings)? }

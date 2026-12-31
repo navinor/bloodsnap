@@ -63,10 +63,36 @@ test "the list keeps a screenshot as it was saved or pinned, not as it was captu
     }
 }
 
+@tag("windows")
+test "blacking out a reopened screenshot replaces the original in the list" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { win.Backend, Upload } {
+            let _ = com.Call.ro_init(0)
+            let a = staged(os.Gpu.open()?, noise(400, 300), 400, 300)?
+            a.recent = [[1u8], output.png(output.render(a.g, a.picture, a.area, [], 1.0)?)?, [2u8]]
+            reopen(mut a, 1)?
+            a.marks = [.Blur { rect: a.shot, solid: true }]
+            keep_edited(mut a)
+            assert a.recent.len() == 3 && a.recent[1] == [1u8] && a.recent[2] == [2u8]
+            let kept = output.decode_png(a.recent[0])?
+            for i in 0u64..400 * 300 { assert kept.pixels[i * 4] == 0 && kept.pixels[i * 4 + 1] == 0 && kept.pixels[i * 4 + 2] == 0 }
+        }
+    }
+}
+
+test "large screenshots push out older ones, but the newest always stays" {
+    let a = App { g: os.Device { accent: 0 }, recent: [[1u8], [2u8]] }
+    remember(mut a, Vec.filled<u8>(RECENT_BYTES - 1, 0))
+    assert a.recent.len() == 2 && a.recent[1] == [1u8]
+    a.kept = .None
+    remember(mut a, Vec.filled<u8>(RECENT_BYTES + 1, 0))
+    assert a.recent.len() == 1 && a.recent[0].len() == RECENT_BYTES + 1
+}
+
 test "copying one capture again replaces its older copy, and the oldest captures go" {
     let a = App { g: os.Device { accent: 0 } }
     for n in 0u64..RECENT_MAX + 2 {
-        a.is_kept = false
+        a.kept = .None
         remember(mut a, [n.to_u8()])
     }
     remember(mut a, [99])
@@ -95,7 +121,7 @@ test "Recent shows Clear and hover Copy/Pin pills when non-empty, and Clear empt
             assert ui.rect_of(a.panels, .ClearRecent).is_none()
 
             a.recent = [[1u8], [2u8]]
-            a.is_kept = true
+            a.kept = .Some(0)
             layout(mut a)
             assert ui.rect_of(a.panels, .ClearRecent).is_some()
             let .Some(copy_r) = ui.rect_of(a.panels, .KeptCopy { index: 0 }) else { fail os.Failed { what: "no copy pill", code: 0 } }
@@ -106,7 +132,7 @@ test "Recent shows Clear and hover Copy/Pin pills when non-empty, and Clear empt
             assert ui.hit(a.panels, geo.Point { x: tile_r.x + tile_r.w / 2, y: tile_r.y + tile_r.h / 2 }) == .Some(.Kept { index: 0 })
 
             act(mut a, .ClearRecent)?
-            assert a.recent.is_empty() && !a.is_kept && a.thumbs.is_empty()
+            assert a.recent.is_empty() && a.kept.is_none() && a.thumbs.is_empty()
             assert ui.rect_of(a.panels, .ClearRecent).is_none()
         }
     }
@@ -121,7 +147,7 @@ test "smart clipboard sync only runs when the clipboard still holds this shot an
     a.marks = []
     remember(mut a, [1u8])
     a.clipboard_has_shot = true
-    assert a.is_kept && a.copied_shot == r
+    assert a.kept == .Some(0) && a.copied_shot == r
     assert !should_sync_clipboard(a)
 
     a.marks = [.Blur { rect: r, solid: true }]
@@ -130,7 +156,7 @@ test "smart clipboard sync only runs when the clipboard still holds this shot an
     // After copying text or a QR code, Save/Pin keeps updating Recent without overwriting that text.
     a.clipboard_has_shot = false
     assert !should_sync_clipboard(a)
-    assert a.is_kept && is_modified(a)
+    assert a.kept.is_some() && is_modified(a)
 
     a.clipboard_has_shot = true
     a.marks = []

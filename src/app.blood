@@ -112,8 +112,8 @@ pub struct App {
     update: str = ""
     /// The last copied screenshots as PNG, newest first.
     recent: Vec<Vec<u8>> = []
-    /// Whether the first of them is the picture that is open now.
-    is_kept: bool = false
+    /// Which of them is the picture that is open now.
+    kept: Option<u64> = .None
     /// Whether the system clipboard still holds this capture's image (cleared if text/QR was copied).
     clipboard_has_shot: bool = false
     copied_shot: geo.Rect = geo.Rect { x: 0, y: 0, w: 0, h: 0 }

@@ -2,12 +2,18 @@ namespace app
 
 const TOAST_TIME: i64 = 12_000_000
 const HINT_TIME: i64 = 30_000_000
+/// How long the pointer rests on the picture before its text is read. Whoever only draws or copies never waits for it.
+const REST_TIME: i64 = 3_000_000
 const SCAN_POLL_MS: u32 = 25
 const TOAST_TICK_MS: i64 = 100
 const QR_PREVIEW_MAX: u64 = 42
 
 pub struct ReadState {
     started: bool = false
+    still: geo.Point = geo.Point { x: 0, y: 0 }
+    still_since: i64 = 0
+    /// Ctrl+A was pressed before the text was there.
+    select_all: bool = false
     origin: geo.Point = geo.Point { x: 0, y: 0 }
     scanned: geo.Rect = geo.Rect { x: 0, y: 0, w: 0, h: 0 }
     scan: Option<os.Scan> = .None
@@ -30,6 +36,24 @@ pub fn read_reset(mut a: App) needs { Running } {
     a.read = ReadState {}
 }
 
+/// Whether the pointer is on the picture and could select text there.
+priv fn is_reading(a: App) -> bool {
+    a.mode == .Edit && a.tool.is_none() && !is_typing(a) && a.down.is_none() && !a.read.dragging &&
+        !ui.covers(a.panels, a.pointer) && a.hover_mark.is_none() && a.selected.is_none() && !over_frame(a)
+}
+
+/// How many milliseconds are left until the text should be read.
+priv fn read_wait(mut a: App, now: i64) -> u32 {
+    if a.read.select_all { return 0 }
+    if !is_reading(a) || !a.shot.contains(spot(a)) { return os.FOREVER }
+    if a.pointer != a.read.still {
+        a.read.still = a.pointer
+        a.read.still_since = now
+    }
+    let left = a.read.still_since + REST_TIME - now
+    if left > 0 { (left / 10_000 + 1).to_u32() } else { 0 }
+}
+
 pub fn read_tick(mut a: App) -> u32 needs { Running } {
     if a.mode != .Edit { return os.FOREVER }
     let now = os.Clock.now()
@@ -48,7 +72,8 @@ pub fn read_tick(mut a: App) -> u32 needs { Running } {
         a.read.hover_word = .None
         read_clear_selection(mut a)
     }
-    if !a.read.started && a.picture != 0 && !a.shot.is_empty() && !a.copy_soon {
+    let wait = if a.read.started || a.picture == 0 || a.shot.is_empty() || a.copy_soon { os.FOREVER } else { read_wait(mut a, now) }
+    if wait == 0 {
         if a.overlay.is_some() && (a.seen.is_empty() || a.dirty) { return SCAN_POLL_MS }
         a.read.started = true
         a.read.origin = geo.Point { x: a.shot.x, y: a.shot.y }
@@ -98,11 +123,15 @@ pub fn read_tick(mut a: App) -> u32 needs { Running } {
             .Err(_) => {}
         }
     }
+    if a.read.select_all && a.read.started {
+        a.read.select_all = false
+        let _ = read_select_all(mut a)
+    }
     if !a.read.toast.is_empty() {
         let left = (a.read.toast_until - now) / 10_000 + 1
-        return std.num.clamp(left, 1, TOAST_TICK_MS).to_u32()
+        return std.num.min(std.num.clamp(left, 1, TOAST_TICK_MS).to_u32(), wait)
     }
-    os.FOREVER
+    if wait == 0 { os.FOREVER } else { wait }
 }
 
 priv fn is_visible_rect(a: App, r: geo.Rect) -> bool {
@@ -220,10 +249,15 @@ pub fn read_clear_selection(mut a: App) {
     a.read.caret = .None
     a.read.dragging = false
     a.read.drag_moved = false
+    a.read.select_all = false
 }
 
 pub fn read_select_all(mut a: App) -> bool needs { Running } {
     if a.mode != .Edit { return false }
+    if !a.read.started || a.read.scan.is_some() {
+        a.read.select_all = true
+        return false
+    }
     let first: Option<u64> = .None
     let last: Option<u64> = .None
     for i in 0..a.read.words.len() {
@@ -233,15 +267,13 @@ pub fn read_select_all(mut a: App) -> bool needs { Running } {
         }
     }
     let (.Some(lo), .Some(hi)) = (first, last) else {
-        if a.read.started && a.read.scan.is_none() {
-            if a.reading_status.is_empty() { a.reading_status = os.Reading.status() }
-            if !a.reading_status.is_empty() {
-                let v = a.fit.to_view(a.shot)
-                a.read.toast = a.reading_status.clone()
-                a.read.toast_at = geo.Point { x: v.x + v.w / 2, y: v.bottom() - ui.px(24, a.scale) }
-                a.read.toast_until = os.Clock.now() + HINT_TIME
-                a.dirty = true
-            }
+        if a.reading_status.is_empty() { a.reading_status = os.Reading.status() }
+        if !a.reading_status.is_empty() {
+            let v = a.fit.to_view(a.shot)
+            a.read.toast = a.reading_status.clone()
+            a.read.toast_at = geo.Point { x: v.x + v.w / 2, y: v.bottom() - ui.px(24, a.scale) }
+            a.read.toast_until = os.Clock.now() + HINT_TIME
+            a.dirty = true
         }
         return false
     }
@@ -279,8 +311,7 @@ pub fn read_cursor(a: App) -> Option<os.Cursor> {
 pub fn read_hover(mut a: App) {
     let next_qr: Option<u64> = .None
     let next_word: Option<u64> = .None
-    if a.mode == .Edit && a.tool.is_none() && !is_typing(a) && a.down.is_none() && !a.read.dragging &&
-        !ui.covers(a.panels, a.pointer) && a.hover_mark.is_none() && a.selected.is_none() && !over_frame(a) {
+    if is_reading(a) {
         let p = spot(a)
         next_qr = hit_qr(a, p)
         if next_qr.is_none() { next_word = hit_word(a, p) }

@@ -801,8 +801,25 @@ test "General settings still fit on short scaled screens with an OCR status foot
     }
 }
 
+test "a thin or tiny pin is large enough for its close button and for dragging, and stays on the screen" {
+    let area = geo.Rect { x: 0, y: 0, w: 1920, h: 1080 }
+    let shots = [geo.Rect { x: 300, y: 0, w: 500, h: 3 }, geo.Rect { x: 1917, y: 400, w: 3, h: 500 }, geo.Rect { x: 0, y: 1070, w: 10, h: 10 }]
+    for scale in [1.0f32, 1.5, 2.0] {
+        for shot in shots {
+            let window = pin_area(shot, scale, area)
+            assert geo.intersect(window, area) == window && geo.intersect(window, shot) == shot
+            let p = Pin { surface: os.Surface { area: window }, texture: 0, picture: 0, view: geo.Rect { x: 0, y: 0, w: window.w, h: window.h }, image: shot, scale }
+            let button = pin_close_rect(p)
+            assert button.w == ui.px(24, scale) && button.h == button.w && geo.intersect(button, p.view) == button
+            assert !pin_close_hit(p, geo.Point { x: ui.px(20, scale), y: window.h / 2 })
+        }
+        let large = geo.Rect { x: 60, y: 100, w: 400, h: 300 }
+        assert pin_area(large, scale, area) == large
+    }
+}
+
 test "pin close corner matches the 32px scaled top-right hit zone" {
-    let p = Pin { surface: os.Surface { area: geo.Rect { x: 0, y: 0, w: 400, h: 300 } }, texture: 0, picture: 0, view: geo.Rect { x: 0, y: 0, w: 400, h: 300 }, scale: 1.0 }
+    let p = Pin { surface: os.Surface { area: geo.Rect { x: 0, y: 0, w: 400, h: 300 } }, texture: 0, picture: 0, view: geo.Rect { x: 0, y: 0, w: 400, h: 300 }, image: geo.Rect { x: 0, y: 0, w: 400, h: 300 }, scale: 1.0 }
     assert pin_close_rect(p) == geo.Rect { x: 370, y: 6, w: 24, h: 24 }
     assert pin_close_hit(p, geo.Point { x: 370, y: 10 })
     assert pin_close_hit(p, geo.Point { x: 399, y: 0 })

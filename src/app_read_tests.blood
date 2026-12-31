@@ -323,7 +323,7 @@ test "double-click word, triple-click line, QR click copy, and copy selection ke
 }
 
 @tag("windows")
-test "read_tick starts async OCR, offsets words by shot origin, and read_reset cancels an active scan" {
+test "read_tick starts async OCR once the pointer rests on the picture, offsets words by shot origin, and read_reset cancels an active scan" {
     provide { std.sys.Host, std.Unsafe } {
         provide { win.Backend } {
             provide { std.sys.MemFs, MockState.Live, os.Clock.Mock, os.Clipboard.Mock, os.Reading.Mock, os.Desktop.Mock, os.Gpu.Mock, os.Draw.Mock } {
@@ -331,6 +331,16 @@ test "read_tick starts async OCR, offsets words by shot origin, and read_reset c
                 let shot = geo.Rect { x: 40, y: 60, w: 120, h: 80 }
                 let a = App { g: os.Device { accent: 0x4cc2ff }, mode: .Edit, picture: 2, area, bounds: area, shot }
 
+                assert read_tick(mut a) == os.FOREVER && !a.read.started
+                a.pointer = geo.Point { x: 100, y: 100 }
+                assert read_tick(mut a) > 0 && !a.read.started
+                MockState.set_now(REST_TIME - 1)
+                a.pointer = geo.Point { x: 101, y: 100 }
+                assert read_tick(mut a) > 0 && !a.read.started
+                MockState.set_now(2 * REST_TIME)
+                a.tool = .Some(.Pen)
+                assert read_tick(mut a) == os.FOREVER && !a.read.started
+                a.tool = .None
                 assert read_tick(mut a) == 25
                 assert a.read.started && a.read.origin == geo.Point { x: 40, y: 60 } && a.read.scan.is_some()
 
@@ -349,6 +359,22 @@ test "read_tick starts async OCR, offsets words by shot origin, and read_reset c
                 a.read.scan = .Some(os.Scan {})
                 read_reset(mut a)
                 assert MockState.cancelled() == 1 && !a.read.started && a.read.words.is_empty()
+            }
+        }
+    }
+}
+
+@tag("windows")
+test "Ctrl+A before the text is read starts the reading and then selects all" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { win.Backend } {
+            provide { std.sys.MemFs, MockState.Live, os.Clock.Mock, os.Clipboard.Mock, os.Reading.Mock, os.Desktop.Mock, os.Gpu.Mock, os.Draw.Mock } {
+                let area = geo.Rect { x: 0, y: 0, w: 400, h: 300 }
+                let a = App { g: os.Device { accent: 0x4cc2ff }, mode: .Edit, picture: 2, area, bounds: area, shot: geo.Rect { x: 40, y: 60, w: 120, h: 80 } }
+                assert !read_select_all(mut a)
+                assert read_tick(mut a) == 25 && !read_has_selection(a)
+                let _ = read_tick(mut a)
+                assert selected_text(a) == "Live Text"
             }
         }
     }
