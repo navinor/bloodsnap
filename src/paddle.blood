@@ -2,10 +2,10 @@ namespace paddle
 
 /// Bloodsnap starts itself with this to download the reader.
 const GET: str = "--get-reader"
-/// The folder with the reader: its program, the engine and the models. `tools/ocr` makes it. A new one needs a new name, a new hash and a new release.
+/// The folder with the reader: its program, the engine and the models. `tools/ocr` makes it. A new one needs a new name, address and hash.
 const NAME: str = "paddleocr-1"
-const URL: str = "https://github.com/navinor/bloodsnap/releases/download/paddleocr-1/paddleocr-1-win64.zip"
-const HASH: str = "54ce5054ec7a85dfcc2a56202402d5b4064c3fc233ff6273f69de63465015d727740c35bc61f5bd26c767e311e30d2115c0cf228e8f20f05130bd24485fa353b"
+const URL: str = "https://github.com/navinor/bloodsnap/releases/download/v1.3.0/paddleocr-1-win64.zip"
+const HASH: str = "92b2087133b48e40aadadf4cc1185680d69a0a0f512bf2734992fd59ace58516ead528dfe201e6061ac645522aaf5664e60b5495734d96c06cd33751a55000ba"
 
 /// A picture that another process reads, so that the engine, the models and their memory are gone once it ends.
 pub struct Scan { child: os.Child, file: str }
