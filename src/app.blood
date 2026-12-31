@@ -511,6 +511,7 @@ priv fn cursor(a: App) -> os.Cursor {
 }
 
 pub fn pointer_down(mut a: App) needs { Running } {
+    a.saved_gif = false
     press_down(mut a)
     if is_editing(a) { layout(mut a) }
 }
