@@ -31,6 +31,9 @@ pub struct Strip { from: i32, to: i32, top: i32, bottom: i32 }
 @derive(Copy)
 struct Mix { a: u64, b: u64, part: f32 }
 
+@derive(Copy)
+struct Mix4 { i0: u64, i1: u64, i2: u64, i3: u64, w0: f32, w1: f32, w2: f32, w3: f32 }
+
 /// Which two pixels each new pixel lies between.
 priv fn mixes(from: i32, n: i32, to: i32) -> Vec<Mix> {
     let step = n.to_f32() / to.to_f32()
@@ -41,6 +44,69 @@ priv fn mixes(from: i32, n: i32, to: i32) -> Vec<Mix> {
         let a = std.num.clamp(low.to_i32(), 0, n - 1)
         let b = std.num.clamp(low.to_i32() + 1, 0, n - 1)
         out.push(Mix { a: (from + a).to_u64(), b: (from + b).to_u64(), part: at - low })
+    }
+    out
+}
+
+priv fn mixes4(from: i32, n: i32, to: i32) -> Vec<Mix4> {
+    let a = -0.75f32
+    let step = n.to_f32() / to.to_f32()
+    let out = Vec.with_capacity<Mix4>(to.to_u64())
+    for i in 0..to {
+        let at = (i.to_f32() + 0.5) * step - 0.5
+        let low = at.floor()
+        let base = low.to_i32()
+        let t = at - low
+        let u = 1.0 - t
+        let w0 = a * t * u * u
+        let w1 = ((a + 2.0) * t - (a + 3.0)) * t * t + 1.0
+        let w2 = ((a + 2.0) * u - (a + 3.0)) * u * u + 1.0
+        let w3 = a * u * t * t
+        out.push(Mix4 {
+            i0: (from + std.num.clamp(base - 1, 0, n - 1)).to_u64(),
+            i1: (from + std.num.clamp(base, 0, n - 1)).to_u64(),
+            i2: (from + std.num.clamp(base + 1, 0, n - 1)).to_u64(),
+            i3: (from + std.num.clamp(base + 2, 0, n - 1)).to_u64(),
+            w0, w1, w2, w3,
+        })
+    }
+    out
+}
+
+/// Separable bicubic (`a = -0.75`) upsampling of `from` into `[3, h, padded]`, preserving thin strokes.
+@overflow(wrap)
+pub fn planes_cubic(image: output.Image, from: geo.Rect, w: i32, h: i32, padded: i32) -> Vec<f32> {
+    let (stride, size) = (image.w.to_u64() * 4, padded.to_u64() * h.to_u64())
+    let (src_h, dst_w) = (from.h.to_u64(), w.to_u64())
+    let tmp = Vec.filled<f32>(src_h * dst_w * 3, 0.0)
+    let across = mixes4(from.x, from.w, w)
+    let down = mixes4(0, from.h, h)
+    let p = image.pixels.view_of()
+    for sy in 0..src_h {
+        let row = (from.y.to_u64() + sy) * stride
+        let dst = sy * dst_w * 3
+        for x in 0..dst_w {
+            let m = across[x]
+            let (o0, o1, o2, o3) = (row + m.i0 * 4, row + m.i1 * 4, row + m.i2 * 4, row + m.i3 * 4)
+            let base = dst + x * 3
+            for c in 0u64..3 {
+                tmp[base + c] = p[o0 + c].to_f32() * m.w0 + p[o1 + c].to_f32() * m.w1 + p[o2 + c].to_f32() * m.w2 + p[o3 + c].to_f32() * m.w3
+            }
+        }
+    }
+    let out = Vec.filled<f32>(size * 3, 0.0)
+    let row_stride = dst_w * 3
+    for y in 0..h.to_u64() {
+        let d = down[y]
+        let (r0, r1, r2, r3) = (d.i0 * row_stride, d.i1 * row_stride, d.i2 * row_stride, d.i3 * row_stride)
+        let dy = y * padded.to_u64()
+        for x in 0..dst_w {
+            let x3 = x * 3
+            for c in 0u64..3 {
+                let v = tmp[r0 + x3 + c] * d.w0 + tmp[r1 + x3 + c] * d.w1 + tmp[r2 + x3 + c] * d.w2 + tmp[r3 + x3 + c] * d.w3
+                out[c * size + dy + x] = std.num.clamp(v / 127.5 - 1.0, -1.0, 1.0)
+            }
+        }
     }
     out
 }
@@ -182,7 +248,7 @@ priv fn min_box(pts: Vec<Pt>, w: i32, h: i32) -> Area {
         }
     }
     let (bw, bh) = (bxu - bmu, bxv - bmv)
-    if bw < bh {
+    if bw * 1.5 < bh {
         let (ux, uy) = (-buy, bux)
         let (nmu, nxu, nmv, nxv) = (bmv, bxv, -bxu, -bmu)
         bux = ux
@@ -298,6 +364,43 @@ pub fn areas(map: [f32], w: i32, h: i32) -> Vec<Area> {
             let more = across * tall * GROW / (2.0 * (across + tall))
             out.push(Area.upright(std.num.max(x0.to_f32() - more, 0.0), std.num.max(y0.to_f32() - more, 0.0), std.num.min(x1.to_f32() + more, w.to_f32()), std.num.min(y1.to_f32() + more, h.to_f32())))
         }
+    }
+    merge_lines(move out)
+}
+
+priv fn merge_lines(move boxes: Vec<Area>) -> Vec<Area> {
+    if boxes.len() <= 1 { return boxes }
+    let up: Vec<Area> = []
+    let out: Vec<Area> = []
+    for b in boxes {
+        if b.is_upright() { up.push(b) } else { out.push(b) }
+    }
+    up.sort_by { a, b => a.x.cmp(b.x) }
+    let used = Vec.filled<bool>(up.len(), false)
+    for i in 0..up.len() {
+        if used[i] { continue }
+        let cur = up[i]
+        let merged = true
+        while merged {
+            merged = false
+            for j in i + 1..up.len() {
+                if used[j] { continue }
+                let b = up[j]
+                let (ah, bh) = (cur.bottom - cur.y, b.bottom - b.y)
+                let (lo_h, hi_h) = (std.num.min(ah, bh), std.num.max(ah, bh))
+                if hi_h > lo_h * 1.65 { continue }
+                let ov = std.num.min(cur.bottom, b.bottom) - std.num.max(cur.y, b.y)
+                if ov < lo_h * 0.5 { continue }
+                let gap = b.x - cur.right
+                let avg_h = (ah + bh) * 0.5
+                if gap <= avg_h * 1.8 {
+                    cur = Area.upright(std.num.min(cur.x, b.x), std.num.min(cur.y, b.y), std.num.max(cur.right, b.right), std.num.max(cur.bottom, b.bottom))
+                    used[j] = true
+                    merged = true
+                }
+            }
+        }
+        out.push(cur)
     }
     out
 }

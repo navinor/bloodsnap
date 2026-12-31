@@ -151,7 +151,8 @@ priv fn decode(r: Reader, data: Vec<f32>, padded: i32, area: Area, line: u32, sh
 priv fn read_piece(r: Reader, image: output.Image, from: geo.Rect, line: u32, shrink: bool) -> (Vec<os.Word>, f32) needs { onnx.Runtime } fails { os.Failed } {
     let w = (LINE_H.to_f32() * from.w.to_f32() / from.h.to_f32()).ceil().to_i32()
     let padded = std.num.max(w + 16, 128)
-    decode(r, planes(image, from, w, LINE_H, padded), padded, Area.upright(from.x.to_f32(), from.y.to_f32(), from.right().to_f32(), from.bottom().to_f32()), line, shrink)?
+    let data = if from.h < LINE_H { planes_cubic(image, from, w, LINE_H, padded) } else { planes(image, from, w, LINE_H, padded) }
+    decode(r, data, padded, Area.upright(from.x.to_f32(), from.y.to_f32(), from.right().to_f32(), from.bottom().to_f32()), line, shrink)?
 }
 
 priv fn read_rotated(r: Reader, image: output.Image, area: Area, line: u32, shrink: bool) -> (Vec<os.Word>, f32) needs { onnx.Runtime } fails { os.Failed } {
