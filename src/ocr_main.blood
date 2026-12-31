@@ -4,7 +4,7 @@ namespace ocr
 const CORE: i32 = 256
 const MARGIN: i32 = 64
 /// A longer line is read in pieces, because the answer takes 9 KB for each pixel of its length.
-const PIECE: i32 = 1200
+const PIECE: i32 = 800
 
 struct Reader { engine: onnx.Engine, finder: u64, reader: u64, names: Vec<str> }
 
