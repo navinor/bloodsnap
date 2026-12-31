@@ -19,6 +19,8 @@ HOME = Path.home()
 SCREEN = (1280, 800, 0, 0)
 REMOTE, CAST, DISPLAYS = (f"org.gnome.Mutter.{name}" for name in ("RemoteDesktop", "ScreenCast", "DisplayConfig"))
 KEYS = {"ctrl": 0xFFE3, "shift": 0xFFE1, "alt": 0xFFE9, "Escape": 0xFF1B, "Return": 0xFF0D, "Tab": 0xFF09, "F4": 0xFFC1, "Print": 0xFF61}
+# The button of the question that GNOME asks about our shortcuts.
+ADD = (843, 280)
 CUSTOM_KEYS = "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/"
 results, app = [], None
 bus = dbus.SessionBus()
@@ -378,7 +380,7 @@ def start_with_key():
     time.sleep(1.5)
     has_key = asks_for_shortcuts()
     if has_key:
-        click(843, 308)
+        click(*ADD)
         time.sleep(1)
     else:
         keys("Return")
@@ -817,7 +819,7 @@ def cold():
     keys("Escape")
     check("the question about shortcuts comes after it", wait_until(asks_for_shortcuts))
     time.sleep(1.5)
-    click(843, 308)
+    click(*ADD)
     check("and Add closes it", wait_until(lambda: not asks_for_shortcuts()) and not windows(), windows())
     quit_app()
     start("--copy")
@@ -1027,7 +1029,7 @@ def portal():
     check("GNOME asks for the shortcuts", wait_until(asks_for_shortcuts))
     time.sleep(1.5)
     shot("asked")
-    click(843, 280)
+    click(*ADD)
     check("Add closes the question", wait_until(lambda: not asks_for_shortcuts()) and not windows(), windows())
     click(700, 560)
     takes_pictures("ctrl+shift+Print", "ctrl+Print", "alt+shift+Print")

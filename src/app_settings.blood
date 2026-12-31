@@ -73,7 +73,7 @@ pub fn settings_panel(a: App) -> ui.Panel {
         x += ui.px(tab_w + 2, s)
     }
     for i in 0..list.len() {
-        let left = ui.px(if list[i].name.is_empty() { 10 } else { 140 }, s)
+        let left = ui.px(if list[i].name.is_empty() { 10 } else { 160 }, s)
         let right = ui.px(if list[i].name.is_empty() { 10 } else { 20 }, s)
         push_segment(mut buttons, list[i].actions, geo.Rect { x: left, y: first + row * i.to_i32(), w: w - left - right, h: row - row / 5 }, ui.px(4, s))
     }
