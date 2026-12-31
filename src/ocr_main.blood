@@ -18,7 +18,7 @@ priv fn number(args: Vec<str>, name: str, usual: i32) -> i32 {
 
 priv fn ms(from: u64) -> str { "${(std.perf.now_ns() - from) / 10_000}".clone() }
 
-priv fn find(r: Reader, image: output.Image, s: Strip, scale: f32, w: i32, total_h: i32) -> (Vec<Area>, bool) needs { onnx.Uses } fails { os.Failed } {
+priv fn find(r: Reader, image: output.Image, s: Strip, scale: f32, w: i32, total_h: i32) -> (Vec<Area>, bool) needs { onnx.Runtime } fails { os.Failed } {
     let y = (s.from.to_f32() / scale).to_i32()
     let bottom = std.num.min((s.to.to_f32() / scale).round().to_i32(), image.h)
     let h = std.num.max((s.to - s.from + 16) / 32 * 32, 32)
@@ -52,7 +52,7 @@ priv fn find(r: Reader, image: output.Image, s: Strip, scale: f32, w: i32, total
     (out, clipped)
 }
 
-priv fn read(r: Reader, image: output.Image, area: Area, line: u32, shrink: bool) -> Vec<os.Word> needs { onnx.Uses } fails { os.Failed } {
+priv fn read(r: Reader, image: output.Image, area: Area, line: u32, shrink: bool) -> Vec<os.Word> needs { onnx.Runtime } fails { os.Failed } {
     if !area.is_upright() {
         let (first, score) = read_rotated(r, image, area, line, false)?
         if area.uy.abs() > 0.7 && (first.is_empty() || score < 0.85) {
@@ -95,7 +95,7 @@ priv fn read(r: Reader, image: output.Image, area: Area, line: u32, shrink: bool
     out
 }
 
-priv fn decode(r: Reader, data: Vec<f32>, padded: i32, area: Area, line: u32, shrink: bool) -> (Vec<os.Word>, f32) needs { onnx.Uses } fails { os.Failed } {
+priv fn decode(r: Reader, data: Vec<f32>, padded: i32, area: Area, line: u32, shrink: bool) -> (Vec<os.Word>, f32) needs { onnx.Runtime } fails { os.Failed } {
     if r.reader.n_out >= 2 {
         let (a0, a1) = r.engine.ask_pair(r.reader, data, LINE_H, padded, shrink)?
         defer {
@@ -104,36 +104,38 @@ priv fn decode(r: Reader, data: Vec<f32>, padded: i32, area: Area, line: u32, sh
         }
         let (ids, scores) = if a0.kind == onnx.INT64 { (a0, a1) } else { (a1, a0) }
         let columns = ids.shape[1].to_u64()
+        let id_buf = Vec.filled<i64>(columns, 0)
+        let sc_buf = Vec.filled<f32>(columns, 0.0)
+        let _ = onnx.Runtime.copy_i64(mut id_buf, ids.data, columns * 8)
+        let _ = onnx.Runtime.copy(mut sc_buf, scores.data, columns * 4)
         let picks = Vec.with_capacity<(u64, f32)>(columns)
-        let pid = std.ffi.Ptr.from_raw<i64>(ids.data)
-        let psc = std.ffi.Ptr.from_raw<f32>(scores.data)
-        for i in 0..columns { picks.push((pid.read_at(i).to_u64(), psc.read_at(i))) }
+        for i in 0..columns { picks.push((id_buf[i].to_u64(), sc_buf[i])) }
         return words(picks, r.names, area, line)
     }
     let a = r.engine.ask(r.reader, data, LINE_H, padded, shrink)?
     defer r.engine.drop(a)
     let (columns, size) = (a.shape[1].to_u64(), a.shape[2].to_u64())
     let one: Vec<f32> = []
-    let picks = Vec.with_capacity<(u64, f32)>(columns)
     let ascii_end = std.num.min(96u64, size)
+    let head = Vec.filled<f32>(ascii_end, 0.0)
+    let tail: Vec<f32> = [0.0]
+    let picks = Vec.with_capacity<(u64, f32)>(columns)
     for i in 0..columns {
         let row = a.data + i * size * 4
-        let p = std.ffi.Ptr.from_raw<f32>(row)
-        let p0 = p.read_at(0)
-        if p0 > 0.5 {
-            picks.push((0, p0))
+        let _ = onnx.Runtime.copy(mut head, row, ascii_end * 4)
+        if head[0] > 0.5 {
+            picks.push((0, head[0]))
             continue
         }
-        let ps = p.read_at(size - 1)
-        if ps > 0.5 {
-            picks.push((size - 1, ps))
+        let _ = onnx.Runtime.copy(mut tail, row + (size - 1) * 4, 4)
+        if tail[0] > 0.5 {
+            picks.push((size - 1, tail[0]))
             continue
         }
         let hit = false
         for k in 1u64..ascii_end {
-            let v = p.read_at(k)
-            if v > 0.5 {
-                picks.push((k, v))
+            if head[k] > 0.5 {
+                picks.push((k, head[k]))
                 hit = true
                 break
             }
@@ -146,13 +148,13 @@ priv fn decode(r: Reader, data: Vec<f32>, padded: i32, area: Area, line: u32, sh
     words(picks, r.names, area, line)
 }
 
-priv fn read_piece(r: Reader, image: output.Image, from: geo.Rect, line: u32, shrink: bool) -> (Vec<os.Word>, f32) needs { onnx.Uses } fails { os.Failed } {
+priv fn read_piece(r: Reader, image: output.Image, from: geo.Rect, line: u32, shrink: bool) -> (Vec<os.Word>, f32) needs { onnx.Runtime } fails { os.Failed } {
     let w = (LINE_H.to_f32() * from.w.to_f32() / from.h.to_f32()).ceil().to_i32()
     let padded = std.num.max(w + 16, 128)
     decode(r, planes(image, from, w, LINE_H, padded), padded, Area.upright(from.x.to_f32(), from.y.to_f32(), from.right().to_f32(), from.bottom().to_f32()), line, shrink)?
 }
 
-priv fn read_rotated(r: Reader, image: output.Image, area: Area, line: u32, shrink: bool) -> (Vec<os.Word>, f32) needs { onnx.Uses } fails { os.Failed } {
+priv fn read_rotated(r: Reader, image: output.Image, area: Area, line: u32, shrink: bool) -> (Vec<os.Word>, f32) needs { onnx.Runtime } fails { os.Failed } {
     if area.w < 4.0 || area.h < 4.0 { return ([], 0.0) }
     let w = std.num.min((LINE_H.to_f32() * area.w / area.h).ceil().to_i32(), PIECE)
     let padded = std.num.max(w + 16, 128)
@@ -161,8 +163,68 @@ priv fn read_rotated(r: Reader, image: output.Image, area: Area, line: u32, shri
 
 priv fn distance(a: Area, y: f32) -> f32 { std.num.max(std.num.max(a.y - y, y - a.bottom), 0.0) }
 
+priv fn read_worker(r: Reader, image: output.Image, found: Vec<Area>, start_i: u64, n: u64, next: std.sync.Atomic<u64>) -> std.Result<Vec<(u64, Vec<os.Word>)>, os.Failed> needs { onnx.Runtime } {
+    try {
+        let local: Vec<(u64, Vec<os.Word>)> = []
+        while true {
+            let k = next.fetch_add(1, std.sync.Ordering.Relaxed)
+            if k >= n { break }
+            let list = read(r, image, found[start_i + k], 0, false)?
+            local.push((k, list))
+        }
+        local
+    }
+}
+
+priv fn read_parallel(r: Reader, image: output.Image, found: Vec<Area>, start_i: u64, end_i: u64, workers: u64, mut out: Vec<Line>) needs { onnx.Runtime, std.tasks.Tasks } fails { os.Failed } {
+    let n = end_i - start_i
+    let next = std.sync.Atomic.new<u64>(0)
+    let chunks = std.tasks.run_workers(workers) { _ => read_worker(r, image, found, start_i, n, next) }
+    let slots = Vec.with_capacity<Vec<os.Word>>(n)
+    for _ in 0..n { slots.push([]) }
+    for chunk in chunks {
+        for item in chunk.clone()? { slots[item.0] = item.1.clone() }
+    }
+    for k in 0..n {
+        if slots[k].is_empty() { continue }
+        let line_id = out.len().to_u32()
+        for wi in 0..slots[k].len() { slots[k][wi].line = line_id }
+        out.push(Line { area: found[start_i + k], words: std.mem.take(mut slots[k]) })
+    }
+}
+
+priv fn read_strip(r: Reader, image: output.Image, found: Vec<Area>, more_strips: bool, threads: i32, mut out: Vec<Line>, mut first: bool, start: u64, mut said: str) -> u64 needs { onnx.Runtime, std.tasks.Tasks } fails { os.Failed } {
+    let reading: u64 = 0
+    let idx: u64 = 0
+    while !first && idx < found.len() {
+        let t = std.perf.now_ns()
+        let list = read(r, image, found[idx], out.len().to_u32(), more_strips && idx + 1 == found.len())?
+        reading += std.perf.now_ns() - t
+        if !list.is_empty() {
+            first = true
+            said.push(" first ${ms(start)}")
+            out.push(Line { area: found[idx], words: list })
+        }
+        idx += 1
+    }
+    if idx >= found.len() { return reading }
+    let t = std.perf.now_ns()
+    let tail_shrink = if more_strips { 1u64 } else { 0u64 }
+    let par_end = found.len() - tail_shrink
+    if threads >= 4 && par_end > idx + 3 {
+        read_parallel(r, image, found, idx, par_end, 2, mut out)?
+        idx = par_end
+    }
+    while idx < found.len() {
+        let list = read(r, image, found[idx], out.len().to_u32(), more_strips && idx + 1 == found.len())?
+        if !list.is_empty() { out.push(Line { area: found[idx], words: list }) }
+        idx += 1
+    }
+    reading + (std.perf.now_ns() - t)
+}
+
 /// Reads the strip with the pointer first, then the others from near to far. `first` is the time until the line at the pointer was there.
-priv fn all_lines(r: Reader, image: output.Image, pointer: i32, side: i32, whole: bool, mut said: str) -> Vec<Line> needs { onnx.Uses } fails { os.Failed } {
+priv fn all_lines(r: Reader, image: output.Image, pointer: i32, side: i32, whole: bool, threads: i32, mut said: str) -> Vec<Line> needs { onnx.Runtime, std.tasks.Tasks } fails { os.Failed } {
     let start = std.perf.now_ns()
     let cpu_start = onnx.cpu_100ns()
     let budget = side.to_f32() * (side.to_f32() * 9.0 / 16.0)
@@ -185,34 +247,12 @@ priv fn all_lines(r: Reader, image: output.Image, pointer: i32, side: i32, whole
             finding += std.perf.now_ns() - t
             out.clear()
             all_found.sort_by { a, b => distance(a, at).cmp(distance(b, at)) }
-            for area in all_found {
-                let tr = std.perf.now_ns()
-                let list = read(r, image, area, out.len().to_u32(), false)?
-                reading += std.perf.now_ns() - tr
-                if list.is_empty() { continue }
-                if !first {
-                    first = true
-                    said.push(" first ${ms(start)}")
-                }
-                out.push(Line { area, words: list })
-            }
+            reading += read_strip(r, image, all_found, false, threads, mut out, mut first, start, mut said)?
             break
         }
         finding += std.perf.now_ns() - t
         found.sort_by { a, b => distance(a, at).cmp(distance(b, at)) }
-        let more_strips = si + 1 < parts.len()
-        for fi in 0..found.len() {
-            let area = found[fi]
-            let t = std.perf.now_ns()
-            let list = read(r, image, area, out.len().to_u32(), more_strips && fi + 1 == found.len())?
-            reading += std.perf.now_ns() - t
-            if list.is_empty() { continue }
-            if !first {
-                first = true
-                said.push(" first ${ms(start)}")
-            }
-            out.push(Line { area, words: list })
-        }
+        reading += read_strip(r, image, found, si + 1 < parts.len(), threads, mut out, mut first, start, mut said)?
     }
     let cpu = (onnx.cpu_100ns() - cpu_start) / 100
     said.push(" find ${finding / 10_000} read ${reading / 10_000} all ${ms(start)} cpu ${cpu} strips ${parts.len()}")
@@ -226,7 +266,7 @@ priv fn model_path(dir: str, stem: str) -> str needs { std.sys.Fs } {
 
 /// Usage: FOLDER PICTURE WIDTH HEIGHT POINTER_Y [side=1280] [threads=4] [times=1] [whole] [arena]. The picture is bare BGRA. Times are in hundredths of a millisecond.
 pub fn main() -> u8 {
-    provide { std.sys.Host, std.Unsafe } {
+    provide { std.sys.Host, std.Unsafe, std.tasks.PoolTasks } {
         provide { onnx.Runtime, win.Api } {
             try {
                 let args = std.os.args()
@@ -237,7 +277,8 @@ pub fn main() -> u8 {
                 let said = "TIME picture ${ms(start)}"
                 let (threads, arena) = (number(args, "threads=", 4), args.contains("arena"))
                 let t = std.perf.now_ns()
-                let engine = onnx.open("${args[0]}\\onnxruntime.dll", threads)?
+                let pool_threads = if threads >= 4 { threads - 1 } else { threads }
+                let engine = onnx.open("${args[0]}\\onnxruntime.dll", pool_threads)?
                 said.push(" engine ${ms(t)}")
                 let t = std.perf.now_ns()
                 let finder = engine.model(model_path(args[0], "PP-OCRv6_det_small"), arena)?
@@ -249,7 +290,7 @@ pub fn main() -> u8 {
                 let lines: Vec<Line> = []
                 for _ in 0..number(args, "times=", 1) {
                     said.push("TIME")
-                    lines = all_lines(r, image, std.num.parse_i32(args[4]) ?? 0, number(args, "side=", 1280), args.contains("whole"), mut said)?
+                    lines = all_lines(r, image, std.num.parse_i32(args[4]) ?? 0, number(args, "side=", 1280), args.contains("whole"), threads, mut said)?
                     said.push("\n")
                 }
                 for l in lines {
