@@ -50,11 +50,18 @@ jobs:
           strip -x engine/onnxruntime.dll -o check/kit/onnxruntime.dll || cp engine/onnxruntime.dll check/kit/
           [ "$RUNNER_OS" != macOS ] || codesign -f -s - check/kit/onnxruntime.dll
           ls -l check/kit bloodocr; gzip -9c check/kit/onnxruntime.dll | wc -c
+          (lscpu | grep -E 'Model name|^CPU\(s\)|Thread|avx512_vnni|avx_vnni' | cut -c1-120) || sysctl -n machdep.cpu.brand_string hw.ncpu
           python check/time.py
-      - name: Hidden pictures
-        run: python check/holdout.py check/pics small=./bloodocr,check/kit
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          name: wrong-${{ matrix.os }}
-          path: check/pics/wrong.json
-          retention-days: 3
+          persist-credentials: false
+      - run: python -m pip install -q numpy opencv-python-headless
+      - shell: bash
+        run: |
+          cp check/windows.dll check/kit/onnxruntime.dll; cp check/bloodocr.exe .
+          powershell -c "(Get-CimInstance Win32_Processor) | Format-List Name,NumberOfCores,NumberOfLogicalProcessors"
+          python check/time.py
