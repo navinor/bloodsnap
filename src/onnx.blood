@@ -5,6 +5,8 @@ pub extern service Runtime {
     fn load(@ptr path: [u16]) -> u64 = "LoadLibraryW"
     fn find(dll: u64, name: std.ffi.CStr) -> u64 = "GetProcAddress"
     fn copy(@ptr mut to: [f32], from: u64, bytes: u64) -> u64 = "memcpy"
+    fn this_process() -> u64 = "GetCurrentProcess"
+    fn process_times(h: u64, mut c: u64, mut e: u64, mut k: u64, mut u: u64) -> i32 = "GetProcessTimes"
     @indirect fn base(f: u64) -> u64
     @indirect fn table(f: u64, version: u32) -> u64
     @indirect fn text(f: u64, status: u64) -> u64
@@ -135,3 +137,9 @@ pub fn Engine.ask(e: Engine, model: u64, data: Vec<f32>, h: i32, w: i32) -> Answ
 pub fn Engine.drop(e: Engine, a: Answer) needs { Uses } { Runtime.release(e.at(DROP_VALUE), a.value) }
 
 pub fn Engine.forget(e: Engine, model: u64) needs { Uses } { Runtime.release(e.at(DROP_SESSION), model) }
+
+pub fn cpu_100ns() -> u64 needs { Runtime } {
+    let (c, e, k, u) = (0u64, 0u64, 0u64, 0u64)
+    let _ = Runtime.process_times(Runtime.this_process(), mut c, mut e, mut k, mut u)
+    k + u
+}
