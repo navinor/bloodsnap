@@ -7,7 +7,7 @@ const MARGIN: i32 = 32
 /// A longer line is read in pieces, because the answer takes 9 KB for each pixel of its length.
 const PIECE: i32 = 800
 
-struct Reader { engine: onnx.Engine, finder: u64, reader: u64, names: Vec<str> }
+struct Reader { engine: onnx.Engine, finder: onnx.Model, reader: onnx.Model, names: Vec<str> }
 
 struct Line { area: Area, words: Vec<os.Word> }
 
@@ -86,6 +86,20 @@ priv fn read(r: Reader, image: output.Image, area: Area, line: u32) -> Vec<os.Wo
 }
 
 priv fn decode(r: Reader, data: Vec<f32>, padded: i32, area: Area, line: u32) -> (Vec<os.Word>, f32) needs { onnx.Uses } fails { os.Failed } {
+    if r.reader.n_out >= 2 {
+        let (a0, a1) = r.engine.ask_pair(r.reader, data, LINE_H, padded)?
+        defer {
+            r.engine.drop(a0)
+            r.engine.drop(a1)
+        }
+        let (ids, scores) = if a0.kind == onnx.INT64 { (a0, a1) } else { (a1, a0) }
+        let columns = ids.shape[1].to_u64()
+        let picks = Vec.with_capacity<(u64, f32)>(columns)
+        let pid = std.ffi.Ptr.from_raw<i64>(ids.data)
+        let psc = std.ffi.Ptr.from_raw<f32>(scores.data)
+        for i in 0..columns { picks.push((pid.read_at(i).to_u64(), psc.read_at(i))) }
+        return words(picks, r.names, area, line)
+    }
     let a = r.engine.ask(r.reader, data, LINE_H, padded)?
     defer r.engine.drop(a)
     let (columns, size) = (a.shape[1].to_u64(), a.shape[2].to_u64())
@@ -192,6 +206,11 @@ priv fn all_lines(r: Reader, image: output.Image, pointer: i32, side: i32, whole
     out
 }
 
+priv fn model_path(dir: str, stem: str) -> str needs { std.sys.Fs } {
+    let ort = "$dir\\$stem.ort"
+    if std.sys.Fs.exists(ort) ?? false { ort } else { "$dir\\$stem.onnx" }
+}
+
 /// Usage: FOLDER PICTURE WIDTH HEIGHT POINTER_Y [side=1280] [threads=4] [times=1] [whole] [arena]. The picture is bare BGRA. Times are in hundredths of a millisecond.
 pub fn main() -> u8 {
     provide { std.sys.Host, std.Unsafe } {
@@ -208,10 +227,10 @@ pub fn main() -> u8 {
                 let engine = onnx.open("${args[0]}\\onnxruntime.dll")?
                 said.push(" engine ${ms(t)}")
                 let t = std.perf.now_ns()
-                let finder = engine.model("${args[0]}\\PP-OCRv6_det_small.onnx", threads, arena)?
+                let finder = engine.model(model_path(args[0], "PP-OCRv6_det_small"), threads, arena)?
                 said.push(" finder ${ms(t)}")
                 let t = std.perf.now_ns()
-                let reader = engine.model("${args[0]}\\PP-OCRv6_rec_small.onnx", threads, arena)?
+                let reader = engine.model(model_path(args[0], "PP-OCRv6_rec_small"), threads, arena)?
                 let r = Reader { engine, finder, reader, names: engine.about(reader, c"character")?.split("\n") }
                 said.push(" reader ${ms(t)} names ${r.names.len()}\n")
                 let lines: Vec<Line> = []
