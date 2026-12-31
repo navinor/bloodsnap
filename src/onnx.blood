@@ -14,6 +14,7 @@ pub extern service Runtime {
     @indirect fn session(f: u64, env: u64, @ptr path: [u16], options: u64, mut out: u64) -> u64
     @indirect fn make(f: u64, mut out: u64) -> u64
     @indirect fn number(f: u64, me: u64, n: i32) -> u64
+    @indirect fn config(f: u64, me: u64, key: std.ffi.CStr, value: std.ffi.CStr) -> u64
     @indirect fn turn(f: u64, me: u64) -> u64
     @indirect fn part(f: u64, me: u64, mut out: u64) -> u64
     @indirect fn elem(f: u64, me: u64, mut out: i32) -> u64
@@ -41,6 +42,7 @@ const OPTIONS: u64 = 10
 const NO_ARENA: u64 = 19
 const OUTPUT_COUNT: u64 = 31
 const OUTPUT_NAME: u64 = 37
+const RUN_OPTIONS: u64 = 39
 const TENSOR: u64 = 49
 const DATA: u64 = 51
 const ELEM_TYPE: u64 = 60
@@ -64,9 +66,10 @@ const TP_OPTIONS: u64 = 121
 const DROP_TP_OPTIONS: u64 = 122
 const GLOBAL_INTRA: u64 = 147
 const GLOBAL_INTER: u64 = 148
+const RUN_CONFIG: u64 = 165
 
 @derive(Copy)
-pub struct Engine { table: u64, env: u64, memory: u64 }
+pub struct Engine { table: u64, env: u64, memory: u64, shrink: u64 }
 
 @derive(Copy)
 pub struct Model { handle: u64, outputs: [u64; 2], n_out: u64 }
@@ -99,7 +102,7 @@ pub fn open(path: str, threads: i32) -> Engine needs { Uses } fails { os.Failed 
     let dll = Runtime.load(win.wide(path))
     let start = if dll == 0 { 0 } else { Runtime.find(dll, c"OrtGetApiBase") }
     if start == 0 { fail os.Failed { what: "text recognition engine", code: 0 } }
-    let e = Engine { table: Runtime.table(std.ffi.Ptr.from_raw<u64>(Runtime.base(start)).read(), VERSION), env: 0, memory: 0 }
+    let e = Engine { table: Runtime.table(std.ffi.Ptr.from_raw<u64>(Runtime.base(start)).read(), VERSION), env: 0, memory: 0, shrink: 0 }
     if e.table == 0 { fail os.Failed { what: "text recognition engine is too old", code: 0 } }
     let tp: u64 = 0
     e.ok(Runtime.make(e.at(TP_OPTIONS), mut tp), "engine")?
@@ -108,6 +111,8 @@ pub fn open(path: str, threads: i32) -> Engine needs { Uses } fails { os.Failed 
     e.ok(Runtime.number(e.at(GLOBAL_INTER), tp, 1), "engine")?
     e.ok(Runtime.env_global(e.at(ENV_GLOBAL), 3, c"bloodsnap", tp, mut e.env), "engine")?
     e.ok(Runtime.memory(e.at(MEMORY), 1, 0, mut e.memory), "engine")?
+    e.ok(Runtime.make(e.at(RUN_OPTIONS), mut e.shrink), "engine")?
+    e.ok(Runtime.config(e.at(RUN_CONFIG), e.shrink, c"memory.enable_memory_arena_shrinkage", c"cpu:0"), "engine")?
     e
 }
 
@@ -162,22 +167,24 @@ priv fn Engine.answer(e: Engine, value: u64) -> Answer needs { Uses } fails { os
 }
 
 /// Runs a model on a tensor of [1, 3, h, w].
-pub fn Engine.ask(e: Engine, model: Model, data: Vec<f32>, h: i32, w: i32) -> Answer needs { Uses } fails { os.Failed } {
+pub fn Engine.ask(e: Engine, model: Model, data: Vec<f32>, h: i32, w: i32, shrink: bool) -> Answer needs { Uses } fails { os.Failed } {
     let input: u64 = 0
     e.ok(Runtime.tensor(e.at(TENSOR), e.memory, data, data.len() * 4, [1, 3, h.to_i64(), w.to_i64()], 4, FLOATS, mut input), "picture")?
     defer Runtime.release(e.at(DROP_VALUE), input)
     let out: Vec<u64> = [0]
-    e.ok(Runtime.run(e.at(RUN), model.handle, 0, [c"x".as_ptr()], [input], 1, [model.outputs[0]], 1, mut out), "reading")?
+    let opts = if shrink { e.shrink } else { 0 }
+    e.ok(Runtime.run(e.at(RUN), model.handle, opts, [c"x".as_ptr()], [input], 1, [model.outputs[0]], 1, mut out), "reading")?
     e.answer(out[0])?
 }
 
 /// Runs a 2-output model on a tensor of [1, 3, h, w].
-pub fn Engine.ask_pair(e: Engine, model: Model, data: Vec<f32>, h: i32, w: i32) -> (Answer, Answer) needs { Uses } fails { os.Failed } {
+pub fn Engine.ask_pair(e: Engine, model: Model, data: Vec<f32>, h: i32, w: i32, shrink: bool) -> (Answer, Answer) needs { Uses } fails { os.Failed } {
     let input: u64 = 0
     e.ok(Runtime.tensor(e.at(TENSOR), e.memory, data, data.len() * 4, [1, 3, h.to_i64(), w.to_i64()], 4, FLOATS, mut input), "picture")?
     defer Runtime.release(e.at(DROP_VALUE), input)
     let out: Vec<u64> = [0, 0]
-    e.ok(Runtime.run(e.at(RUN), model.handle, 0, [c"x".as_ptr()], [input], 1, [model.outputs[0], model.outputs[1]], 2, mut out), "reading")?
+    let opts = if shrink { e.shrink } else { 0 }
+    e.ok(Runtime.run(e.at(RUN), model.handle, opts, [c"x".as_ptr()], [input], 1, [model.outputs[0], model.outputs[1]], 2, mut out), "reading")?
     let a0 = e.answer(out[0])?
     errdefer e.drop(a0)
     let a1 = e.answer(out[1])?

@@ -22,7 +22,7 @@ priv fn find(r: Reader, image: output.Image, s: Strip, scale: f32, w: i32, total
     let y = (s.from.to_f32() / scale).to_i32()
     let bottom = std.num.min((s.to.to_f32() / scale).round().to_i32(), image.h)
     let h = std.num.max((s.to - s.from + 16) / 32 * 32, 32)
-    let a = r.engine.ask(r.finder, planes(image, geo.Rect { x: 0, y, w: image.w, h: bottom - y }, w, h, w), h, w)?
+    let a = r.engine.ask(r.finder, planes(image, geo.Rect { x: 0, y, w: image.w, h: bottom - y }, w, h, w), h, w, false)?
     defer r.engine.drop(a)
     let map = Vec.filled<f32>((w * h).to_u64(), 0.0)
     let _ = onnx.Runtime.copy(mut map, a.data, (w * h).to_u64() * 4)
@@ -52,11 +52,11 @@ priv fn find(r: Reader, image: output.Image, s: Strip, scale: f32, w: i32, total
     (out, clipped)
 }
 
-priv fn read(r: Reader, image: output.Image, area: Area, line: u32) -> Vec<os.Word> needs { onnx.Uses } fails { os.Failed } {
+priv fn read(r: Reader, image: output.Image, area: Area, line: u32, shrink: bool) -> Vec<os.Word> needs { onnx.Uses } fails { os.Failed } {
     if !area.is_upright() {
-        let (first, score) = read_rotated(r, image, area, line)?
+        let (first, score) = read_rotated(r, image, area, line, false)?
         if area.uy.abs() > 0.7 && (first.is_empty() || score < 0.85) {
-            let (other, oscore) = read_rotated(r, image, area.flipped(), line)?
+            let (other, oscore) = read_rotated(r, image, area.flipped(), line, shrink)?
             if oscore > score { return other }
         }
         return first
@@ -69,7 +69,7 @@ priv fn read(r: Reader, image: output.Image, area: Area, line: u32) -> Vec<os.Wo
     let is_gap = true
     while from.w > 0 {
         let (end, next_gap) = if from.w > most { cut(image, from, from.x + most * 2 / 3, from.x + most) } else { (from.right(), true) }
-        let (piece_words, score) = read_piece(r, image, geo.Rect { w: end - from.x, ..from }, line)?
+        let (piece_words, score) = read_piece(r, image, geo.Rect { w: end - from.x, ..from }, line, shrink && end == from.right())?
         if !piece_words.is_empty() {
             score_sum += score
             score_n += 1.0
@@ -89,15 +89,15 @@ priv fn read(r: Reader, image: output.Image, area: Area, line: u32) -> Vec<os.Wo
     }
     let avg = if score_n > 0.0 { score_sum / score_n } else { 0.0 }
     if out.is_empty() || avg < 0.72 {
-        let (flipped, fscore) = read_rotated(r, image, area.flipped(), line)?
+        let (flipped, fscore) = read_rotated(r, image, area.flipped(), line, shrink)?
         if !flipped.is_empty() && fscore > avg { return flipped }
     }
     out
 }
 
-priv fn decode(r: Reader, data: Vec<f32>, padded: i32, area: Area, line: u32) -> (Vec<os.Word>, f32) needs { onnx.Uses } fails { os.Failed } {
+priv fn decode(r: Reader, data: Vec<f32>, padded: i32, area: Area, line: u32, shrink: bool) -> (Vec<os.Word>, f32) needs { onnx.Uses } fails { os.Failed } {
     if r.reader.n_out >= 2 {
-        let (a0, a1) = r.engine.ask_pair(r.reader, data, LINE_H, padded)?
+        let (a0, a1) = r.engine.ask_pair(r.reader, data, LINE_H, padded, shrink)?
         defer {
             r.engine.drop(a0)
             r.engine.drop(a1)
@@ -110,7 +110,7 @@ priv fn decode(r: Reader, data: Vec<f32>, padded: i32, area: Area, line: u32) ->
         for i in 0..columns { picks.push((pid.read_at(i).to_u64(), psc.read_at(i))) }
         return words(picks, r.names, area, line)
     }
-    let a = r.engine.ask(r.reader, data, LINE_H, padded)?
+    let a = r.engine.ask(r.reader, data, LINE_H, padded, shrink)?
     defer r.engine.drop(a)
     let (columns, size) = (a.shape[1].to_u64(), a.shape[2].to_u64())
     let one: Vec<f32> = []
@@ -146,17 +146,17 @@ priv fn decode(r: Reader, data: Vec<f32>, padded: i32, area: Area, line: u32) ->
     words(picks, r.names, area, line)
 }
 
-priv fn read_piece(r: Reader, image: output.Image, from: geo.Rect, line: u32) -> (Vec<os.Word>, f32) needs { onnx.Uses } fails { os.Failed } {
+priv fn read_piece(r: Reader, image: output.Image, from: geo.Rect, line: u32, shrink: bool) -> (Vec<os.Word>, f32) needs { onnx.Uses } fails { os.Failed } {
     let w = (LINE_H.to_f32() * from.w.to_f32() / from.h.to_f32()).ceil().to_i32()
     let padded = std.num.max(w + 16, 128)
-    decode(r, planes(image, from, w, LINE_H, padded), padded, Area.upright(from.x.to_f32(), from.y.to_f32(), from.right().to_f32(), from.bottom().to_f32()), line)?
+    decode(r, planes(image, from, w, LINE_H, padded), padded, Area.upright(from.x.to_f32(), from.y.to_f32(), from.right().to_f32(), from.bottom().to_f32()), line, shrink)?
 }
 
-priv fn read_rotated(r: Reader, image: output.Image, area: Area, line: u32) -> (Vec<os.Word>, f32) needs { onnx.Uses } fails { os.Failed } {
+priv fn read_rotated(r: Reader, image: output.Image, area: Area, line: u32, shrink: bool) -> (Vec<os.Word>, f32) needs { onnx.Uses } fails { os.Failed } {
     if area.w < 4.0 || area.h < 4.0 { return ([], 0.0) }
     let w = std.num.min((LINE_H.to_f32() * area.w / area.h).ceil().to_i32(), PIECE)
     let padded = std.num.max(w + 16, 128)
-    decode(r, planes_rotated(image, area, w, LINE_H, padded), padded, area, line)?
+    decode(r, planes_rotated(image, area, w, LINE_H, padded), padded, area, line, shrink)?
 }
 
 priv fn distance(a: Area, y: f32) -> f32 { std.num.max(std.num.max(a.y - y, y - a.bottom), 0.0) }
@@ -176,7 +176,8 @@ priv fn all_lines(r: Reader, image: output.Image, pointer: i32, side: i32, whole
     let out: Vec<Line> = []
     let (finding, reading) = (0u64, 0u64)
     let first = false
-    for s in parts {
+    for si in 0..parts.len() {
+        let s = parts[si]
         let t = std.perf.now_ns()
         let (found, clipped) = find(r, image, s, scale, w, h)?
         if clipped && parts.len() > 1 {
@@ -186,7 +187,7 @@ priv fn all_lines(r: Reader, image: output.Image, pointer: i32, side: i32, whole
             all_found.sort_by { a, b => distance(a, at).cmp(distance(b, at)) }
             for area in all_found {
                 let tr = std.perf.now_ns()
-                let list = read(r, image, area, out.len().to_u32())?
+                let list = read(r, image, area, out.len().to_u32(), false)?
                 reading += std.perf.now_ns() - tr
                 if list.is_empty() { continue }
                 if !first {
@@ -199,9 +200,11 @@ priv fn all_lines(r: Reader, image: output.Image, pointer: i32, side: i32, whole
         }
         finding += std.perf.now_ns() - t
         found.sort_by { a, b => distance(a, at).cmp(distance(b, at)) }
-        for area in found {
+        let more_strips = si + 1 < parts.len()
+        for fi in 0..found.len() {
+            let area = found[fi]
             let t = std.perf.now_ns()
-            let list = read(r, image, area, out.len().to_u32())?
+            let list = read(r, image, area, out.len().to_u32(), more_strips && fi + 1 == found.len())?
             reading += std.perf.now_ns() - t
             if list.is_empty() { continue }
             if !first {
@@ -240,7 +243,7 @@ pub fn main() -> u8 {
                 let finder = engine.model(model_path(args[0], "PP-OCRv6_det_small"), arena)?
                 said.push(" finder ${ms(t)}")
                 let t = std.perf.now_ns()
-                let reader = engine.model(model_path(args[0], "PP-OCRv6_rec_small"), arena)?
+                let reader = engine.model(model_path(args[0], "PP-OCRv6_rec_small"), true)?
                 let r = Reader { engine, finder, reader, names: engine.about(reader, c"character")?.split("\n") }
                 said.push(" reader ${ms(t)} names ${r.names.len()}\n")
                 let lines: Vec<Line> = []
