@@ -1,0 +1,190 @@
+namespace ocr
+
+/// The height that the reading model wants each line to have.
+pub const LINE_H: i32 = 48
+/// The reading model gives one column of answers for this many pixels.
+const COLUMN_W: f32 = 8.0
+const IS_TEXT: f32 = 0.3
+const IS_BOX: f32 = 0.5
+const GROW: f32 = 1.6
+/// How far the brightness of an empty column can vary.
+const SAME: u8 = 24
+
+/// A line of text in the picture.
+@derive(Copy, Show)
+pub struct Area { x: f32, y: f32, right: f32, bottom: f32 }
+
+/// Part of the picture that the finding model sees at once. Lines whose middle is outside of `top..bottom` belong to its neighbor.
+@derive(Copy, Eq, Show)
+pub struct Strip { from: i32, to: i32, top: i32, bottom: i32 }
+
+@derive(Copy)
+struct Mix { a: u64, b: u64, part: f32 }
+
+/// Which two pixels each new pixel lies between.
+priv fn mixes(from: i32, n: i32, to: i32) -> Vec<Mix> {
+    let step = n.to_f32() / to.to_f32()
+    let out = Vec.with_capacity<Mix>(to.to_u64())
+    for i in 0..to {
+        let at = (i.to_f32() + 0.5) * step - 0.5
+        let low = at.floor()
+        let a = std.num.clamp(low.to_i32(), 0, n - 1)
+        let b = std.num.clamp(low.to_i32() + 1, 0, n - 1)
+        out.push(Mix { a: (from + a).to_u64(), b: (from + b).to_u64(), part: at - low })
+    }
+    out
+}
+
+/// `from` as the models want it: blue, green and red after each other, from -1 to 1. What is right of `w` stays 0.
+@overflow(wrap)
+pub fn planes(image: output.Image, from: geo.Rect, w: i32, h: i32, padded: i32) -> Vec<f32> {
+    let (stride, size) = (image.w.to_u64() * 4, padded.to_u64() * h.to_u64())
+    let out = Vec.filled<f32>(size * 3, 0.0)
+    let across = mixes(from.x, from.w, w)
+    let down = mixes(from.y, from.h, h)
+    let p = image.pixels.view_of()
+    for y in 0..h.to_u64() {
+        let d = down[y]
+        let (above, below) = (p[d.a * stride..(d.a + 1) * stride], p[d.b * stride..(d.b + 1) * stride])
+        for x in 0..w.to_u64() {
+            let m = across[x]
+            for c in 0u64..3 {
+                let top = above[m.a * 4 + c].to_f32() * (1.0 - m.part) + above[m.b * 4 + c].to_f32() * m.part
+                let low = below[m.a * 4 + c].to_f32() * (1.0 - m.part) + below[m.b * 4 + c].to_f32() * m.part
+                out[c * size + y * padded.to_u64() + x] = (top * (1.0 - d.part) + low * d.part) / 127.5 - 1.0
+            }
+        }
+    }
+    out
+}
+
+/// Cuts a picture of height `h` into strips of `core` rows that see `margin` more rows on each side.
+pub fn strips(h: i32, core: i32, margin: i32) -> Vec<Strip> {
+    let n = std.num.max((h + core / 2) / core, 1)
+    [Strip {
+        from: std.num.max(h * i / n - margin, 0), to: std.num.min(h * (i + 1) / n + margin, h),
+        top: h * i / n, bottom: h * (i + 1) / n,
+    } for i in 0..n]
+}
+
+/// The lines in a map of how likely each pixel is text. PaddleOCR marks only the core of a line, so each box grows again.
+@overflow(wrap)
+pub fn areas(map: [f32], w: i32, h: i32) -> Vec<Area> {
+    let (cols, rows) = (w.to_u64(), h.to_u64())
+    let mask = Vec.filled<u8>(cols * rows, 0)
+    for y in 0..rows {
+        for x in 0..cols {
+            if map[y * cols + x] <= IS_TEXT { continue }
+            for (dx, dy) in [(0u64, 0u64), (1, 0), (0, 1), (1, 1)] {
+                if x + dx < cols && y + dy < rows { mask[(y + dy) * cols + x + dx] = 1 }
+            }
+        }
+    }
+    let out: Vec<Area> = []
+    let left: Vec<u64> = []
+    for start in 0..cols * rows {
+        if mask[start] == 0 { continue }
+        mask[start] = 0
+        left.push(start)
+        let (x0, y0) = (start % cols, start / cols)
+        let (x1, y1) = (x0, y0)
+        while left.len() > 0 {
+            let at = left[left.len() - 1]
+            left.truncate(left.len() - 1)
+            let (x, y) = (at % cols, at / cols)
+            x0 = std.num.min(x0, x)
+            x1 = std.num.max(x1, x)
+            y1 = std.num.max(y1, y)
+            for ny in (if y == 0 { 0 } else { y - 1 })..std.num.min(y + 2, rows) {
+                for nx in (if x == 0 { 0 } else { x - 1 })..std.num.min(x + 2, cols) {
+                    let next = ny * cols + nx
+                    if mask[next] != 0 {
+                        mask[next] = 0
+                        left.push(next)
+                    }
+                }
+            }
+        }
+        let (across, tall) = ((x1 - x0).to_f32(), (y1 - y0).to_f32())
+        if std.num.min(across, tall) < 3.0 { continue }
+        let sum: f32 = 0.0
+        for y in y0..y1 + 1 { for x in x0..x1 + 1 { sum += map[y * cols + x] } }
+        if sum / ((across + 1.0) * (tall + 1.0)) < IS_BOX { continue }
+        let more = across * tall * GROW / (2.0 * (across + tall))
+        out.push(Area {
+            x: std.num.max(x0.to_f32() - more, 0.0), y: std.num.max(y0.to_f32() - more, 0.0),
+            right: std.num.min(x1.to_f32() + more, w.to_f32()), bottom: std.num.min(y1.to_f32() + more, h.to_f32()),
+        })
+    }
+    out
+}
+
+/// The most likely character of a column, and how likely it is. The likelihoods of a column add up to 1.
+@overflow(wrap)
+pub fn best(column: [f32]) -> (u64, f32) {
+    if column[0] > 0.5 { return (0, column[0]) }
+    let top = std.simd.f32x8.splat(0.0)
+    let i: u64 = 0
+    while i + 8 <= column.len() {
+        top = std.simd.f32x8.max(top, std.simd.f32x8.load_slice(column, i))
+        i += 8
+    }
+    let most = std.simd.f32x8.reduce_max(top)
+    while i < column.len() {
+        most = std.num.max(most, column[i])
+        i += 1
+    }
+    for k in 0..column.len() { if column[k] == most { return (k, most) } }
+    (0, 0.0)
+}
+
+/// Where to cut a long line: in the middle of the widest gap with x from `after` to `before`. False if that is no gap between words.
+@overflow(wrap)
+pub fn cut(image: output.Image, line: geo.Rect, after: i32, before: i32) -> (i32, bool) {
+    let p = image.pixels.view_of()
+    let (at, widest, run) = (before, 0i32, 0i32)
+    for x in after..before {
+        let (low, high) = (255u8, 0u8)
+        for y in line.y..line.bottom() {
+            let v = p[(y * image.w + x).to_u64() * 4 + 1]
+            low = std.num.min(low, v)
+            high = std.num.max(high, v)
+        }
+        run = if high - low < SAME { run + 1 } else { 0 }
+        if run > widest {
+            widest = run
+            at = x - run / 2
+        }
+    }
+    (at, widest * 5 > line.h)
+}
+
+/// Turns the best character of each column into words. 0 is the pause between two characters, and the last one is the space.
+pub fn words(picks: Vec<(u64, f32)>, names: Vec<str>, area: Area, line: u32) -> Vec<os.Word> {
+    let scale = (area.bottom - area.y) / LINE_H.to_f32()
+    let out: Vec<os.Word> = []
+    let (sum, n) = (0.0f32, 0.0f32)
+    let text = ""
+    let (first, last) = (0u64, 0u64)
+    let before: u64 = 0
+    for i in 0..picks.len() + 1 {
+        let id = if i < picks.len() { picks[i].0 } else { names.len() + 1 }
+        let is_new = id != 0 && id != before
+        before = id
+        if !is_new { continue }
+        if id <= names.len() {
+            sum += picks[i].1
+            n += 1.0
+            if text.is_empty() { first = i }
+            last = i
+            text.push(names[id - 1])
+            continue
+        }
+        if text.is_empty() { continue }
+        let x = (area.x + (first.to_f32() - 0.5) * COLUMN_W * scale).to_i32()
+        let right = std.num.min(area.x + (last.to_f32() + 1.5) * COLUMN_W * scale, area.right).to_i32()
+        out.push(os.Word { text: std.mem.take(mut text), rect: geo.Rect { x: std.num.max(x, area.x.to_i32()), y: area.y.to_i32(), w: right - std.num.max(x, area.x.to_i32()), h: (area.bottom - area.y).to_i32() }, line })
+    }
+    if n == 0.0 || sum / n < IS_BOX { return [] }
+    out
+}
