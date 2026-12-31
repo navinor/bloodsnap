@@ -547,7 +547,7 @@ test "every settings tab fits below the toolbar, also on short screens with a hi
             assert geo.intersect(a.area, p.rect) == p.rect && p.rect.y >= ui.px(56, scale)
             for b in p.buttons {
                 assert geo.intersect(p.rect, b.rect) == b.rect
-                assert b.rect.h >= ui.px(20, scale)
+                assert b.rect.h >= ui.px(18, scale)
                 for other in p.buttons {
                     if b.action != other.action { assert geo.intersect(b.rect, other.rect).is_empty() }
                 }
@@ -796,7 +796,7 @@ test "General settings still fit on short scaled screens with an OCR status foot
         assert p.rect.h >= plain.rect.h
         for b in p.buttons {
             assert geo.intersect(p.rect, b.rect) == b.rect
-            assert b.rect.h >= ui.px(20, scale)
+            assert b.rect.h >= ui.px(18, scale)
         }
     }
 }

@@ -70,10 +70,10 @@ priv fn key_event(e: XEvent, window: u64) needs { Eventful } {
         s.held_at = now
         Memory.set(s)
         if !is_down || repeats { return }
-        for quick in [true, false] {
-            let keys = if quick { s.quick } else { s.full }
+        for i in 0..s.keys.len() {
+            let keys = s.keys[i]
             if keys.mods == mods && sym_of(keys.key) != 0 && X.key_code(s.x.raw, sym_of(keys.key)).to_i32() == code {
-                Memory.push(.Shortcut { quick, keys })
+                Memory.push(.Shortcut { capture: settings.CAPTURES[i], keys })
                 return
             }
         }
@@ -167,13 +167,15 @@ pub fn leave_desktop() needs { Memory, Xlib } {
 }
 
 priv fn drop_shortcuts(s: State) needs { Xlib } {
-    for old in [s.quick, s.full] { if old.key != 0 { ungrab_key(s.x, mask_of(old.mods).to_u16(), sym_of(old.key)) } }
+    for old in s.keys { if old.key != 0 { ungrab_key(s.x, mask_of(old.mods).to_u16(), sym_of(old.key)) } }
 }
 
 /// What the launcher's right-click menu and the desktop's own shortcuts ask for.
 priv fn asked(word: str) -> Option<os.Event> {
     match word {
-        "--copy" | "--capture" => .Some(.Shortcut { quick: word == "--copy", keys: settings.Shortcut { mods: 0, key: 0 } })
+        "--copy" => .Some(.Shortcut { capture: .Quick, keys: settings.Shortcut { mods: 0, key: 0 } })
+        "--capture" => .Some(.Shortcut { capture: .Full, keys: settings.Shortcut { mods: 0, key: 0 } })
+        "--copy-screen" => .Some(.Shortcut { capture: .Screen, keys: settings.Shortcut { mods: 0, key: 0 } })
         "--screenshot" => .Some(.Tray { command: .Capture })
         "--record" => .Some(.Tray { command: .Record })
         "--recent" => .Some(.Tray { command: .Recent })
@@ -184,8 +186,9 @@ priv fn asked(word: str) -> Option<os.Event> {
 }
 
 test "custom capture shortcuts skip the launcher menu delay" {
-    assert asked("--capture") is .Some(.Shortcut { quick: false, .. })
-    assert asked("--copy") is .Some(.Shortcut { quick: true, .. })
+    assert asked("--capture") is .Some(.Shortcut { capture: .Full, .. })
+    assert asked("--copy") is .Some(.Shortcut { capture: .Quick, .. })
+    assert asked("--copy-screen") is .Some(.Shortcut { capture: .Screen, .. })
     assert asked("--screenshot") is .Some(.Tray { command: .Capture })
     assert asked("--recent") is .Some(.Tray { command: .Recent })
 }
@@ -194,7 +197,7 @@ test "custom capture shortcuts skip the launcher menu delay" {
 pub fn hear_other(word: str) needs { Memory, C } {
     if word == "--screenshot" {
         let _ = C.sleep(os.MENU_FADE * 1000)
-        Memory.push(.Shortcut { quick: false, keys: settings.Shortcut { mods: 0, key: 0 } })
+        Memory.push(.Shortcut { capture: .Full, keys: settings.Shortcut { mods: 0, key: 0 } })
         return
     }
     Memory.push(asked(word) ?? .Tray { command: .Capture })
@@ -238,14 +241,13 @@ pub fn start_desktop(session: bool) -> Option<u64> needs { Eventful, XCallbacks,
     .Some(app)
 }
 
-pub fn use_shortcuts(quick: settings.Shortcut, full: settings.Shortcut) -> Option<settings.Shortcut> needs { Memory, Xlib } {
+pub fn use_shortcuts(v: settings.Values) -> Vec<settings.Shortcut> needs { Memory, Xlib } {
     let s = Memory.get()
     drop_shortcuts(s)
-    s.quick = quick
-    s.full = full
+    s.keys = [v.quick_key, v.full_key, v.screen_key]
     Memory.set(s)
-    let taken: Option<settings.Shortcut> = .None
-    for k in [full, quick] { if !grab_key(s.x, mask_of(k.mods).to_u16(), sym_of(k.key)) { taken = .Some(k) } }
+    let taken: Vec<settings.Shortcut> = []
+    for k in s.keys { if !grab_key(s.x, mask_of(k.mods).to_u16(), sym_of(k.key)) { taken.push(k) } }
     taken
 }
 

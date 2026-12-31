@@ -197,7 +197,7 @@ pub layer os.Desktop.Windows: os.Desktop needs { com.Windows, Thunks } {
     fn open_tray(instance: u64) -> os.Tray fails { os.Failed } { os.Tray { win: open_tray(instance)? } }
     fn close_tray(t: os.Tray) { t.win.close() }
     fn offer(t: os.Tray, name: str) { t.win.offer(name) }
-    fn use_shortcuts(t: os.Tray, v: settings.Values) -> Option<settings.Shortcut> { t.win.use_shortcuts(v) }
+    fn use_shortcuts(t: os.Tray, v: settings.Values) -> Vec<settings.Shortcut> { t.win.use_shortcuts(v) }
     fn restart_as_admin(mut t: os.Tray, v: settings.Values) -> bool fails { os.Failed } { t.win.restart_as_admin(v)? }
     fn alert(owner: Option<os.Surface>, text: str) { let _ = Api.message_box(hwnd_of(owner), wide(text), wide("Bloodsnap"), 0x10030) }
     fn reveal(path: str) { let _ = Api.shell_open(0, wide("open"), wide("explorer.exe"), wide("/select,\"$path\""), 0, 1) }

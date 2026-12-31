@@ -9,6 +9,12 @@ pub enum Codec { H264, Hevc }
 @derive(Copy, Eq, Show)
 pub struct Shortcut { mods: u32, key: u32 }
 
+/// What a global shortcut does.
+@derive(Copy, Eq, Show)
+pub enum Capture { Quick, Full, Screen }
+
+pub const CAPTURES: [Capture; 3] = [.Quick, .Full, .Screen]
+
 @derive(Eq, Show)
 pub struct Values {
     quality: Quality = .Balanced
@@ -29,8 +35,9 @@ pub struct Values {
     agent_capture: bool = false
     auto_update: bool = true
     show_card: bool = true
-    quick_key: Shortcut = default_key(true)
-    full_key: Shortcut = default_key(false)
+    quick_key: Shortcut = default_key(.Quick)
+    full_key: Shortcut = default_key(.Full)
+    screen_key: Shortcut = default_key(.Screen)
 }
 
 pub const MAX_VOLUME: i32 = 200
@@ -41,11 +48,41 @@ pub const SHIFT: u32 = 4
 pub const CONTROL: u32 = 8
 pub const PRINT_SCREEN: u32 = 0x2c
 
-priv fn default_key(quick: bool) -> Shortcut {
+priv fn default_key(c: Capture) -> Shortcut {
     match std.os.target() {
-        .MacOs => Shortcut { mods: CTRL | SHIFT, key: if quick { 0x31 } else { 0x32 } }
-        _ => Shortcut { mods: if quick { 0 } else { CTRL }, key: PRINT_SCREEN }
+        .MacOs => Shortcut { mods: CTRL | SHIFT, key: match c { .Quick => 0x31, .Full => 0x32, .Screen => 0x30 } }
+        _ => Shortcut { mods: match c { .Quick => 0, .Full => CTRL, .Screen => ALT }, key: PRINT_SCREEN }
     }
+}
+
+pub fn capture_name(c: Capture) -> str {
+    match c {
+        .Quick => "quick copy"
+        .Full => "full capture"
+        .Screen => "whole screen"
+    }
+}
+
+pub fn Values.key_of(v: Values, c: Capture) -> Shortcut {
+    match c {
+        .Quick => v.quick_key
+        .Full => v.full_key
+        .Screen => v.screen_key
+    }
+}
+
+priv fn Values.set_key(mut v: Values, c: Capture, keys: Shortcut) {
+    match c {
+        .Quick => v.quick_key = keys
+        .Full => v.full_key = keys
+        .Screen => v.screen_key = keys
+    }
+}
+
+/// What `keys` does, if it does anything.
+pub fn Values.capture_of(v: Values, keys: Shortcut) -> Option<Capture> {
+    for c in CAPTURES { if v.key_of(c) == keys { return .Some(c) } }
+    .None
 }
 
 priv fn key_name(key: u32) -> str {
@@ -100,34 +137,36 @@ priv fn parse_shortcut(text: str) -> Option<Shortcut> {
     .None
 }
 
-/// The next key to try when the desktop uses `taken` itself, as most Linux desktops do with Print Screen.
-/// It never takes the key of the other action.
-priv fn spare_key(taken: Shortcut, quick: bool, other: Shortcut) -> Option<Shortcut> {
-    let keys: Vec<Shortcut> = if quick {
-        [Shortcut { mods: 0, key: PRINT_SCREEN }, Shortcut { mods: CTRL | SHIFT, key: PRINT_SCREEN }, Shortcut { mods: CTRL | SHIFT, key: 0x31 }]
-    } else {
-        [Shortcut { mods: CTRL, key: PRINT_SCREEN }, Shortcut { mods: CTRL | SHIFT, key: 0x32 }]
+/// The next key to try when something else uses the one of `c`, as most Linux desktops do with Print Screen.
+/// It never takes the key of another action.
+priv fn spare_key(v: Values, c: Capture) -> Option<Shortcut> {
+    let keys: Vec<Shortcut> = match c {
+        .Quick => [Shortcut { mods: 0, key: PRINT_SCREEN }, Shortcut { mods: CTRL | SHIFT, key: PRINT_SCREEN }, Shortcut { mods: CTRL | SHIFT, key: 0x31 }]
+        .Full => [Shortcut { mods: CTRL, key: PRINT_SCREEN }, Shortcut { mods: CTRL | SHIFT, key: 0x32 }]
+        .Screen => [Shortcut { mods: ALT, key: PRINT_SCREEN }, Shortcut { mods: ALT | SHIFT, key: PRINT_SCREEN }, Shortcut { mods: CTRL | SHIFT, key: 0x30 }]
     }
     let found = false
     for k in keys {
-        if found && k != other { return .Some(k) }
-        if k == taken { found = true }
+        if found && v.capture_of(k).is_none() { return .Some(k) }
+        if k == v.key_of(c) { found = true }
     }
     .None
 }
 
 /// Moves the action that uses `taken` to a spare key, if it has one.
 pub fn move_key(v: Values, taken: Shortcut) -> Option<Values> {
-    if taken == v.quick_key { return .Some(Values { quick_key: spare_key(taken, true, v.full_key)?, ..v.clone() }) }
-    .Some(Values { full_key: spare_key(taken, false, v.quick_key)?, ..v.clone() })
+    let c = v.capture_of(taken)?
+    let out = v.clone()
+    out.set_key(c, spare_key(v, c)?)
+    .Some(out)
 }
 
-pub fn with_shortcut(v: Values, quick: bool, keys: Shortcut) -> Values {
-    if quick {
-        Values { quick_key: keys, full_key: if keys == v.full_key { v.quick_key } else { v.full_key }, ..v.clone() }
-    } else {
-        Values { full_key: keys, quick_key: if keys == v.quick_key { v.full_key } else { v.quick_key }, ..v.clone() }
-    }
+/// Gives `c` the shortcut. An action that had it gets the old one of `c`.
+pub fn with_shortcut(v: Values, c: Capture, keys: Shortcut) -> Values {
+    let out = v.clone()
+    if v.capture_of(keys) is .Some(other) { out.set_key(other, v.key_of(c)) }
+    out.set_key(c, keys)
+    out
 }
 
 pub fn quality_name(q: Quality) -> str {
@@ -161,7 +200,7 @@ pub fn save(path: str, v: Values) needs { std.sys.Fs } fails { std.sys.IoError }
     text.push("microphone_id=${v.microphone_id}\nmicrophone_volume=${v.microphone_volume}\n")
     text.push("copy_video=${switch_text(v.copy_video)}\ncopy_shot=${switch_text(v.copy_shot)}\n")
     text.push("agent_capture=${switch_text(v.agent_capture)}\nauto_update=${switch_text(v.auto_update)}\nshow_card=${switch_text(v.show_card)}\n")
-    text.push("quick_key=${shortcut_name(v.quick_key)}\nfull_key=${shortcut_name(v.full_key)}\n")
+    text.push("quick_key=${shortcut_name(v.quick_key)}\nfull_key=${shortcut_name(v.full_key)}\nscreen_key=${shortcut_name(v.screen_key)}\n")
     if (try std.path.parent(normalized)) is .Ok(dir) { std.sys.Fs.make_dir_all(dir)? }
     std.sys.Fs.write(normalized, std.bytes.of_str(text))?
 }
@@ -219,6 +258,7 @@ priv fn parse(text: str) -> Values {
             "microphone_volume" => out.microphone_volume = std.num.clamp(std.num.parse_i32(value) ?? 100, 0, MAX_VOLUME)
             "quick_key" => out.quick_key = parse_shortcut(value) ?? out.quick_key
             "full_key" => out.full_key = parse_shortcut(value) ?? out.full_key
+            "screen_key" => out.screen_key = parse_shortcut(value) ?? out.screen_key
             _ => {
                 if value != "on" && value != "off" { continue }
                 let on = value == "on"
@@ -237,5 +277,7 @@ priv fn parse(text: str) -> Values {
             }
         }
     }
+    // Settings from before this shortcut existed can use its default for another action.
+    if out.capture_of(out.screen_key) != .Some(.Screen) { out.screen_key = spare_key(out, .Screen) ?? out.screen_key }
     out
 }

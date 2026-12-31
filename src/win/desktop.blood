@@ -26,8 +26,8 @@ const TPM_RETURNCMD: u32 = 0x100
 const WAIT_TIMEOUT: u32 = 258
 const ICON_ID: u64 = 101
 const IDLE_AFTER: u32 = 5000
-const QUICK_HOTKEY: u64 = 1
-const FULL_HOTKEY: u64 = 2
+/// The number of the first of `settings.CAPTURES`.
+const FIRST_HOTKEY: u64 = 1
 const NO_REPEAT: u32 = 0x4000
 
 pub fn start(session: bool) -> Option<u64> needs { com.Windows, Thunks } fails { os.Failed } {
@@ -130,15 +130,17 @@ priv fn tray_menu(hwnd: u64, idle: bool) needs { Api } {
 }
 
 priv fn drop_shortcuts(hwnd: u64) needs { Api } {
-    let _ = Api.unregister_hotkey(hwnd, QUICK_HOTKEY.to_i32())
-    let _ = Api.unregister_hotkey(hwnd, FULL_HOTKEY.to_i32())
+    for i in 0..settings.CAPTURES.len() { let _ = Api.unregister_hotkey(hwnd, (FIRST_HOTKEY + i).to_i32()) }
 }
 
-pub fn Tray.use_shortcuts(t: Tray, v: settings.Values) -> Option<settings.Shortcut> needs { Api } {
+pub fn Tray.use_shortcuts(t: Tray, v: settings.Values) -> Vec<settings.Shortcut> needs { Api } {
     drop_shortcuts(t.hwnd)
-    let quick = Api.register_hotkey(t.hwnd, QUICK_HOTKEY.to_i32(), v.quick_key.mods | NO_REPEAT, v.quick_key.key) != 0
-    let full = Api.register_hotkey(t.hwnd, FULL_HOTKEY.to_i32(), v.full_key.mods | NO_REPEAT, v.full_key.key) != 0
-    if !quick { .Some(v.quick_key) } else if !full { .Some(v.full_key) } else { .None }
+    let taken: Vec<settings.Shortcut> = []
+    for i in 0..settings.CAPTURES.len() {
+        let keys = v.key_of(settings.CAPTURES[i])
+        if Api.register_hotkey(t.hwnd, (FIRST_HOTKEY + i).to_i32(), keys.mods | NO_REPEAT, keys.key) == 0 { taken.push(keys) }
+    }
+    taken
 }
 
 // Windows hides shortcuts without Ctrl or Alt from normal apps while an administrator window is in front.
@@ -219,7 +221,7 @@ priv fn event_of(m: Msg, idle: bool) -> Option<os.Event> needs { Api, Thunks } {
 
 priv fn shortcut(m: Msg) -> os.Event {
     let keys = settings.Shortcut { mods: (m.lparam & 7).to_u32(), key: ((m.lparam >> 16) & 0xffff).to_u32() }
-    .Shortcut { quick: m.wparam == QUICK_HOTKEY, keys }
+    .Shortcut { capture: settings.CAPTURES[m.wparam - FIRST_HOTKEY], keys }
 }
 
 priv fn held_mods() -> u32 needs { Api } {

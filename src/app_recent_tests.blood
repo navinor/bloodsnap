@@ -80,15 +80,6 @@ test "blacking out a reopened screenshot replaces the original in the list" {
     }
 }
 
-test "large screenshots push out older ones, but the newest always stays" {
-    let a = App { g: os.Device { accent: 0 }, recent: [[1u8], [2u8]] }
-    remember(mut a, Vec.filled<u8>(RECENT_BYTES - 1, 0))
-    assert a.recent.len() == 2 && a.recent[1] == [1u8]
-    a.kept = .None
-    remember(mut a, Vec.filled<u8>(RECENT_BYTES + 1, 0))
-    assert a.recent.len() == 1 && a.recent[0].len() == RECENT_BYTES + 1
-}
-
 test "copying one capture again replaces its older copy, and the oldest captures go" {
     let a = App { g: os.Device { accent: 0 } }
     for n in 0u64..RECENT_MAX + 2 {

@@ -99,7 +99,7 @@ Tests that need Windows carry `@tag("windows")`, and so do the tests of shared c
 
 Small differences are a `match std.os.target()` in shared code, not an operation:
 
-- **Default shortcuts.** `PrtSc` and `Ctrl+PrtSc`, or `Cmd+Shift+1` and `Cmd+Shift+2` on macOS.
+- **Default shortcuts.** `PrtSc`, `Ctrl+PrtSc` and `Alt+PrtSc`, or `Cmd+Shift+1`, `Cmd+Shift+2` and `Cmd+Shift+0` on macOS.
 - **Key names.** `settings.shortcut_name`.
 - **HDR switch.** Only on Windows.
 - **Path separator.** `os.join`.
@@ -277,7 +277,7 @@ If `open` fails, the recording goes on without that sound.
 | `open_tray(instance) -> Tray` | The icon, its tooltip, and its menu: Take a screenshot, Start recording, Settings, Quit. The menu sends `Event.Tray`, and Quit sends `Event.Quit`. |
 | `close_tray(t)` | Also gives up the shortcuts and whatever keeps a second Bloodsnap from starting, because after an update the new version starts next. |
 | `offer(t, name)` | Puts an entry called `name` in the menu that sends `Command.Update`. A second call gives it a new name. |
-| `use_shortcuts(t, v) -> Option<settings.Shortcut>` | Replaces both global shortcuts with `v.quick_key` and `v.full_key`. Returns one that couldn't be registered, and `v.quick_key` if both couldn't. |
+| `use_shortcuts(t, v) -> Vec<settings.Shortcut>` | Replaces the global shortcuts with `v.key_of(c)` for each of `settings.CAPTURES`. Returns the ones that couldn't be registered. |
 | `shortcut_help() -> str` | For a desktop that keeps the global shortcuts itself: how the person changes them there. The settings then show this instead of asking for a key. The default body returns an empty text, which means Bloodsnap sets its own shortcuts. |
 | `restart_as_admin(mut t, v) -> bool` | Windows only. The default body returns false. True means the app must quit. |
 | `text_at(s, cursor)` | Called on every repaint of the editor: where the text cursor is while someone types in the text tool, or `.None`. For input methods, which show their choices next to it. The default body does nothing. |
@@ -291,7 +291,7 @@ If `open` fails, the recording goes on without that sound.
 - `Move`, `Down`, `Up`, `RightDown`: pointer and mouse button events, relative to the overlay under it, in physical pixels. Keep sending `Move`/`Up` while the left button is held outside the overlay.
 - `Key { code, mods, down }`: `code` is a Windows virtual-key number, on every system. The app uses Shift 16, Esc 27, Tab 9, Enter 13, Space 32, Delete 46, End 35, Home 36, the arrows 37 to 40, and letters, and `settings.key_name` has all keys a shortcut can use. Pressing and letting go of Shift must each send an event, so that a drag can follow it. `mods` combines `settings.CTRL`, `ALT` and `SHIFT`. On macOS, Command is `CTRL`, Option is `ALT`, and the Control key is `CONTROL`. Shared code shows them as `Cmd+`, `Option+` and `Control+`. Send repeats while a key is held.
 - `Typed { unit }`: text from the keyboard layout, as a Unicode scalar value. Backspace is 8. It comes after its `Key`.
-- `Shortcut { quick, keys }`: a global shortcut. `quick` is true for `quick_key`. Holding the keys sends it once.
+- `Shortcut { capture, keys }`: a global shortcut, and which of `settings.CAPTURES` it is for. Holding the keys sends it once.
 - `Tray { command }`: a click in the menu (`Capture`, `Record`, `Recent`, `Settings`, `RestartAsAdmin`, `Update`). Double-clicking the icon sends `Capture`, except on macOS, where one click opens the menu and no double-click is expected.
 - `Unpin { window }`, `PinMove { window, at }`, `PinLeave { window }`, `PinDown { window, at }`: hover and close events for a pinned surface. `window` is the handle that `os.Surface.is` compares.
 - `Quit`: the app must end.

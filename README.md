@@ -23,9 +23,9 @@ On Windows, Bloodsnap freezes your screen within 1 to 6 ms of the hotkey, so men
 ### Why Bloodsnap
 
 - **Instant capture, tiny footprint.** Single ~850 KB native executable that trims to under 1 MB of idle RAM on Windows after five idle seconds, releases GPU memory, and runs recording and trimming in a separate worker process that exits when the clip closes. Idle RAM is about 10 MB on Linux and 14 MB on macOS.
-- **Two-speed workflow.** `PrtSc` copies a region to your clipboard with no toolbar and no files written to disk, then shows a small preview to edit, save, or pin it. `Ctrl+PrtSc` opens the full capture bar for markup or recording.
+- **Two-speed workflow.** `PrtSc` copies a region, and `Alt+PrtSc` the whole screen, to your clipboard with no toolbar and no files written to disk, then shows a small preview to edit, save, or pin it. `Ctrl+PrtSc` opens the full capture bar for markup or recording.
 - **4K 120 fps recording and built-in clip editor.** Hardware-accelerated H.264/HEVC MP4 and GIF recording on Windows. Toggle system audio and microphone right under Record, then trim, crop, or draw on your clip before saving or copying.
-- **Pin, reuse, and read screenshots.** Keep one above your other windows, open any of the last 12 again, or copy the text or QR code in it.
+- **Pin, reuse, and read screenshots.** Keep one above your other windows, open any of the last 16 again, or copy the text or QR code in it.
 - **Live microphone mixer.** Pick any input, set gain from 0 to 200%, watch a real-time dB meter with peak hold, and monitor through headphones inside Settings.
 - **Clean folders by default.** Nothing lands in Pictures or Videos until you click Save.
 - **First-class CLI for people and agents.** [`bsnap`](#command-line) captures screens, occluded windows, and timed recordings with audio and `--json` output, gated by an opt-in switch in Settings.
@@ -70,6 +70,7 @@ Bloodsnap sits in the menu bar.
 | Key | Action |
 |---|---|
 | `Cmd+Shift+1` | Copy a region, with no toolbar |
+| `Cmd+Shift+0` | Copy the whole screen |
 | `Cmd+Shift+2` | Open the full capture bar, or stop a recording |
 | `Cmd+C`, `Cmd+S`, `Cmd+Z` | Copy, save, undo |
 
@@ -91,7 +92,7 @@ Support for Linux is **experimental**. Everything works on X11; on Wayland, GNOM
 - **Other distros (glibc 2.34+, e.g. Fedora):** Unpack the `.tar.gz` and run `bloodsnap`. Requires `libX11`, `libX11-xcb`, `libxcb`, `libXext`, `libXrandr`, `libXfixes`, `libXcomposite`, `libXi`, `cairo`, `pango`/`pangocairo`, `GLib`, `D-Bus`, `libpulse` (for sound), `ffmpeg` (for recording), `curl` (for updates), and PipeWire on Wayland.
 - **Encoding:** Uses NVIDIA NVENC, VAAPI on AMD/Intel (untested on real hardware), or CPU fallback. HEVC requires a supported GPU or `ffmpeg` with `libx265`.
 - **GNOME on Wayland:**
-  - GNOME prompts once for screenshots, once per screen for recordings (leave "Remember this selection" on), and on GNOME 48+ once for global shortcuts. Older GNOME versions need two custom keyboard shortcuts (Bloodsnap prints the commands). If your full capture shortcut uses `--screenshot`, change it to `--capture` to skip the 300 ms launcher menu delay.
+  - GNOME prompts once for screenshots, once per screen for recordings (leave "Remember this selection" on), and on GNOME 48+ once for global shortcuts. Older GNOME versions need three custom keyboard shortcuts (Bloodsnap prints the commands). If your full capture shortcut uses `--screenshot`, change it to `--capture` to skip the 300 ms launcher menu delay.
   - Whole-screen recordings (or tight regions) hide the recording bar so it stays out of the video; Bloodsnap tells you how to stop before recording starts.
   - Window click-picking is unavailable; drag a region instead. Fractional scaling (e.g. 125%) is not supported yet; use uniform 100% or 200%.
 - **Shortcuts on X11:** If your desktop already binds `PrtSc`, Bloodsnap picks a free shortcut (such as `Ctrl+Shift+PrtSc`) and tells you. To reclaim `PrtSc`, unbind it in your desktop settings first.
@@ -116,6 +117,7 @@ Bloodsnap runs in the notification area (tray). Double-click the icon to capture
 | Key | Action |
 |---|---|
 | `PrtSc` | Copy a region directly to clipboard (no toolbar) |
+| `Alt+PrtSc` | Copy the whole screen that the pointer is on |
 | `Ctrl+PrtSc` | Open the full capture bar, or stop a recording |
 | `Esc` | Finish a text, stop drawing, deselect a shape, close, cancel countdown, or cancel GIF export |
 | `Ctrl+C` | Copy screenshot or video |
@@ -130,8 +132,8 @@ Bloodsnap runs in the notification area (tray). Double-click the icon to capture
 | `Tab`, `Enter` | Move between buttons, press one |
 
 - **Screenshots:** Drag a region, click a window, or choose full screen. Mark up with pen, highlighter, shapes (rectangle, oval, line, arrow), text, blur, black-out, and crop. With the pointer at the top of the tools, select a shape or a text to move, resize, or rotate it, or drag the border of the capture to move that. Saves to `Pictures\Screenshots`.
-- **Preview:** After `PrtSc`, a small thumbnail stays in the corner for 3 seconds, or for as long as the pointer is on it. Click it to open the editor, hover for Save, Pin, and Close, or right-click to dismiss it. It never takes the focus from your app.
-- **Recent screenshots:** The clock button in the capture bar (or **Recent screenshots** in the tray menu) shows the last 12 pictures you copied, or fewer if they are very large. Click one to reopen it in the editor, hover a tile to Copy or Pin directly, or click **Clear** to wipe the list. They are kept in memory only and are gone when Bloodsnap quits. Recordings aren't in the list.
+- **Preview:** After `PrtSc` or `Alt+PrtSc`, a small thumbnail stays in the corner for 3 seconds, or for as long as the pointer is on it. Click it to open the editor, hover for Save, Pin, and Close, or right-click to dismiss it. It never takes the focus from your app.
+- **Recent screenshots:** The clock button in the capture bar (or **Recent screenshots** in the tray menu) shows the last 16 pictures you copied. Click one to reopen it in the editor, hover a tile to Copy or Pin directly, or click **Clear** to wipe the list. They are kept in memory only and are gone when Bloodsnap quits. Recordings aren't in the list.
 - **Pin:** **Pin** keeps the picture above other windows. Drag it to move it, hover for the top-right close button, or double-click it to close it. While one is open, Bloodsnap waits with updates.
 - **Select text and QR codes:** With the Select tool (`V`), rest the pointer on the screenshot for a moment, then drag over its text (or press `Ctrl+A` to select all text) and press `Ctrl+C` to copy it without leaving the editor. Double-click selects a word and triple-click selects a line. Detected QR codes show subtle corner brackets; hover to preview and click to copy. The picture never leaves your computer. Windows uses the text recognition of your languages (Settings > Time & language > Language & region). Linux needs `tesseract-ocr`.
 - **Blur or black out:** Press `B` again, click the active blur button, or right-click it to switch between blur and black-out. Use black-out for passwords and anything else that must stay hidden, because large text can still be readable through a blur.
@@ -184,7 +186,7 @@ Run `bsnap --help` for the complete reference (targets, sound flags, GIFs, outpu
 Open Settings from the gear button or the tray menu. Highlights follow your OS accent color.
 
 - **General:** Shortcuts, automatic copying of screenshots, HDR, access for agents, automatic [updates](#updates), and the preview after a quick copy.
-  - **Shortcuts:** Click any binding and press your new key combo (choosing the other action's binding swaps them).
+  - **Shortcuts:** Click any binding and press your new key combo (choosing another action's binding swaps them).
   - **HDR (Windows):** Off by default; HDR monitors are tone-mapped to SDR unless enabled.
   - **Let agents capture screen and sound:** Off by default; unlocks [`bsnap`](#command-line).
 - **Recording:** Quality (Compact, Balanced, High), frame rate (30, 60, 120 fps), codec (H.264 or HEVC), system audio, and automatic copying of the finished MP4.

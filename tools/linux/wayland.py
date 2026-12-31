@@ -962,7 +962,7 @@ def scaled(wanted, works):
         nothing_left(film("--seconds", 1, "-o", FILM, during=asks_nothing), "scales a screen in fractions")
 
 
-def takes_pictures(quick, full, first=""):
+def takes_pictures(quick, full, whole, first=""):
     keys(quick, 0)
     check(f"the shortcut for a quick copy opens the overlay{first}", wait_until(overlay))
     time.sleep(0.5)
@@ -976,6 +976,8 @@ def takes_pictures(quick, full, first=""):
     check("and it stays for editing", overlay())
     while windows():
         keys("Escape")
+    keys(whole, 0)
+    check("the shortcut for the whole screen copies it at once", wait_until(lambda: size(pasted("whole")) == "1280x800", 5) and not windows(), windows())
 
 
 def explains_in_settings(name):
@@ -992,7 +994,7 @@ def explains_in_settings(name):
 
 
 def custom():
-    """GNOME before 48: the person adds two commands as custom shortcuts."""
+    """GNOME before 48: the person adds three commands as custom shortcuts."""
     global EXE
     allow("yes")
     folder = HOME / "Sam's apps"
@@ -1002,33 +1004,33 @@ def custom():
     check("a plain start explains the shortcuts", wait_until(message))
     time.sleep(0.5)
     shot("start")
-    commands = said(rb"Quick copy:   ([^\n]*--copy)\nFull capture:   ([^\n]*--capture)").groups()
+    commands = said(rb"Quick copy:   ([^\n]*--copy)\nFull capture:   ([^\n]*--capture)\nWhole screen:   ([^\n]*--copy-screen)").groups()
     keys("Return")
     quit_app()
     schema = "org.gnome.settings-daemon.plugins.media-keys"
-    for name, binding, command in (("copy", "<Control><Shift>Print", commands[0]), ("screenshot", "<Control>Print", commands[1])):
+    for name, binding, command in (("copy", "<Control><Shift>Print", commands[0]), ("screenshot", "<Control>Print", commands[1]), ("whole", "<Alt><Shift>Print", commands[2])):
         for field, value in (("name", name), ("command", json.dumps(command.decode())), ("binding", binding)):
             sh("gsettings", "set", f"{schema}.custom-keybinding:{CUSTOM_KEYS}{name}/", field, value)
-    sh("gsettings", "set", schema, "custom-keybindings", f"['{CUSTOM_KEYS}copy/', '{CUSTOM_KEYS}screenshot/']")
+    sh("gsettings", "set", schema, "custom-keybindings", f"['{CUSTOM_KEYS}copy/', '{CUSTOM_KEYS}screenshot/', '{CUSTOM_KEYS}whole/']")
     subprocess.Popen(["/usr/libexec/gsd-media-keys"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     time.sleep(3)
     click(700, 560)
-    takes_pictures("ctrl+shift+Print", "ctrl+Print", " and starts Bloodsnap")
+    takes_pictures("ctrl+shift+Print", "ctrl+Print", "alt+shift+Print", " and starts Bloodsnap")
     explains_in_settings("custom")
     check("one Bloodsnap runs", processes() == 1, processes())
 
 
 def portal():
-    """GNOME 48 and newer: it asks for both shortcuts once."""
+    """GNOME 48 and newer: it asks for the shortcuts once."""
     allow("yes")
     start()
     check("GNOME asks for the shortcuts", wait_until(asks_for_shortcuts))
     time.sleep(1.5)
     shot("asked")
-    click(843, 308)
+    click(843, 280)
     check("Add closes the question", wait_until(lambda: not asks_for_shortcuts()) and not windows(), windows())
     click(700, 560)
-    takes_pictures("ctrl+shift+Print", "ctrl+Print")
+    takes_pictures("ctrl+shift+Print", "ctrl+Print", "alt+shift+Print")
     explains_in_settings("portal")
     quit_app()
     start()

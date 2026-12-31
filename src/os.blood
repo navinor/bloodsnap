@@ -71,7 +71,7 @@ pub enum Event {
     RightDown { at: geo.Point }
     Key { code: u32, mods: u32, down: bool }
     Typed { unit: u32 }
-    Shortcut { quick: bool, keys: settings.Shortcut }
+    Shortcut { capture: settings.Capture, keys: settings.Shortcut }
     Tray { command: Command }
     /// The person double-clicked a pinned surface.
     Unpin { window: u64 }
@@ -263,8 +263,8 @@ pub service Desktop {
     fn close_tray(t: Tray)
     /// Puts `Command.Update` in the menu, or gives it a new name.
     fn offer(t: Tray, name: str)
-    /// Returns a shortcut that another app holds, and `v.quick_key` if both are taken: `set_shortcut` relies on that.
-    fn use_shortcuts(t: Tray, v: settings.Values) -> Option<settings.Shortcut>
+    /// Returns the shortcuts that another app holds.
+    fn use_shortcuts(t: Tray, v: settings.Values) -> Vec<settings.Shortcut>
     /// How to set the shortcuts, on systems where only the desktop can do it.
     fn shortcut_help() -> str { "" }
     fn restart_as_admin(mut t: Tray, v: settings.Values) -> bool fails { Failed } { false }

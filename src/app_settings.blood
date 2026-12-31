@@ -12,8 +12,9 @@ priv fn rows(a: App) -> Vec<Row> {
     match a.tab {
         .General => {
             let out: Vec<Row> = [
-                Row { name: "Quick copy key", actions: [shortcut(a, true)] },
-                Row { name: "Full capture key", actions: [shortcut(a, false)] },
+                Row { name: "Quick copy key", actions: [shortcut(a, .Quick)] },
+                Row { name: "Full capture key", actions: [shortcut(a, .Full)] },
+                Row { name: "Whole screen key", actions: [shortcut(a, .Screen)] },
                 Row { actions: [.CopyShot] },
             ]
             if std.os.target() is .Windows { out.push(Row { actions: [.Hdr] }) }
@@ -38,9 +39,8 @@ priv fn rows(a: App) -> Vec<Row> {
     }
 }
 
-priv fn shortcut(a: App, quick: bool) -> ui.Action {
-    let unknown = settings.Shortcut { mods: 0, key: 0 }
-    .Shortcut { quick, keys: if a.desktop_sets_keys { unknown } else if quick { a.settings.quick_key } else { a.settings.full_key } }
+priv fn shortcut(a: App, capture: settings.Capture) -> ui.Action {
+    .Shortcut { capture, keys: if a.desktop_sets_keys { settings.Shortcut { mods: 0, key: 0 } } else { a.settings.key_of(capture) } }
 }
 
 priv fn push_segment(mut buttons: Vec<ui.Button>, actions: Vec<ui.Action>, r: geo.Rect, gap: i32) {
@@ -151,23 +151,26 @@ pub fn start_shortcuts(mut a: App, desktop: str) needs { Running } {
     let v = a.settings.clone()
     let moved = ""
     let stuck = ""
-    while os.Desktop.use_shortcuts(a.tray, v) is .Some(taken) {
-        if std.os.target() is .Linux && settings.move_key(v, taken) is .Some(next) {
-            v = next
+    loop {
+        let taken = os.Desktop.use_shortcuts(a.tray, v)
+        if taken.is_empty() { break }
+        let next: Option<settings.Values> = .None
+        if std.os.target() is .Linux { for k in taken { if next.is_none() { next = settings.move_key(v, k) } } }
+        if next is .Some(other) {
+            v = other
             continue
         }
         let click = if std.os.target() is .MacOs { "Click the Bloodsnap icon in the menu bar" } else { "Right-click the Bloodsnap icon" }
-        stuck = "${settings.shortcut_name(taken)} is already used by another app. $click and open Settings to pick another shortcut."
+        stuck = "${settings.shortcut_name(taken[0])} is already used by another app. $click and open Settings to pick another shortcut."
         break
     }
     if v == a.settings {
         if !stuck.is_empty() { complain(a, stuck) }
         return
     }
-    for quick in [true, false] {
-        let old = if quick { a.settings.quick_key } else { a.settings.full_key }
-        let now = if quick { v.quick_key } else { v.full_key }
-        if old != now { moved.push("Your desktop uses ${settings.shortcut_name(old)}, so ${if quick { "quick copy" } else { "full capture" }} is now ${settings.shortcut_name(now)}.\n") }
+    for c in settings.CAPTURES {
+        let (old, now) = (a.settings.key_of(c), v.key_of(c))
+        if old != now { moved.push("Your desktop uses ${settings.shortcut_name(old)}, so ${settings.capture_name(c)} is now ${settings.shortcut_name(now)}.\n") }
     }
     let place = if desktop.contains("GNOME") { "Settings > Keyboard > View and Customize Shortcuts > Screenshots" } else { "your desktop's keyboard settings" }
     a.settings = v.clone()
@@ -176,21 +179,20 @@ pub fn start_shortcuts(mut a: App, desktop: str) needs { Running } {
 }
 
 pub fn set_shortcut(mut a: App, keys: settings.Shortcut) needs { Running } {
-    let .Some(.Shortcut { quick, .. }) = a.listening else { return }
+    let .Some(.Shortcut { capture, .. }) = a.listening else { return }
     if !settings.is_usable(keys) { return }
     a.listening = .None
     let old = a.settings.clone()
-    let v = settings.with_shortcut(old, quick, keys)
-    let other = if quick { v.full_key } else { v.quick_key }
-    // Of two taken keys, every system reports the quick one. So the new key goes there first, and the answer is about it.
-    if os.Desktop.use_shortcuts(a.tray, settings.Values { quick_key: keys, full_key: other, ..v.clone() }) == .Some(keys) {
+    let v = settings.with_shortcut(old, capture, keys)
+    let taken = os.Desktop.use_shortcuts(a.tray, v)
+    if taken.contains(keys) {
         let _ = os.Desktop.use_shortcuts(a.tray, old)
         complain(a, "${settings.shortcut_name(keys)} is already used by another app")
     } else if !store(mut a, v) {
         let _ = os.Desktop.use_shortcuts(a.tray, old)
-    } else if os.Desktop.use_shortcuts(a.tray, v) is .Some(taken) {
-        complain(a, "${settings.shortcut_name(taken)} is still used by another app. Pick another shortcut for ${if quick { "full capture" } else { "quick copy" }} too.")
+    } else if !taken.is_empty() && v.capture_of(taken[0]) is .Some(other) {
+        complain(a, "${settings.shortcut_name(taken[0])} is still used by another app. Pick another shortcut for ${settings.capture_name(other)} too.")
     }
-    if a.focus.is_some() { a.focus = .Some(.Shortcut { quick, keys: if quick { a.settings.quick_key } else { a.settings.full_key } }) }
+    if a.focus.is_some() { a.focus = .Some(shortcut(a, capture)) }
     layout(mut a)
 }

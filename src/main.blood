@@ -1,13 +1,14 @@
 namespace bloodsnap
 
-priv fn start(mut a: app.App) needs { app.Running } fails { os.Failed } {
+priv fn start(mut a: app.App, what: settings.Capture) needs { app.Running } fails { os.Failed } {
     if os.Gpu.is_lost(a.g) {
         let fresh = os.Gpu.open()?
         app.unpin_all(mut a)
         os.Gpu.close(a.g)
         a.g = fresh
     }
-    app.open(mut a)?
+    a.quick_shot = what == .Quick
+    if what == .Screen { app.copy_screen(mut a)? } else { app.open(mut a)? }
 }
 
 priv fn collect_if_done(mut a: app.App, mut child: Option<worker.Child>) needs { app.Running } {
@@ -21,14 +22,13 @@ priv fn collect_if_done(mut a: app.App, mut child: Option<worker.Child>) needs {
 priv fn handle(mut a: app.App, mut child: Option<worker.Child>, mut u: update.Updates, e: os.Event) -> bool needs { app.Running, update.Online } fails { os.Failed } {
     match e {
         .Quit => return false
-        .Shortcut { quick, keys } => {
+        .Shortcut { capture, keys } => {
             collect_if_done(mut a, mut child)
             app.dismiss_card(mut a)
             if child is .Some(c) {
                 os.Worker.stop(c.process)
             } else if a.mode == .Idle {
-                a.quick_shot = quick
-                start(mut a)?
+                start(mut a, capture)?
             } else {
                 app.set_shortcut(mut a, keys)
             }
@@ -44,7 +44,7 @@ priv fn handle(mut a: app.App, mut child: Option<worker.Child>, mut u: update.Up
             if command == .RestartAsAdmin { return !os.Desktop.restart_as_admin(mut a.tray, a.settings)? }
             if a.mode == .Idle {
                 os.Clock.sleep(os.MENU_FADE)
-                start(mut a)?
+                start(mut a, .Full)?
             }
             if command == .Record && a.mode == .Pick { app.act(mut a, .Record)? }
             if command == .Settings && a.mode == .Pick { app.act(mut a, .Settings)? }

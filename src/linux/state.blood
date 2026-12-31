@@ -15,8 +15,8 @@ pub struct State {
     shown: [Pane; 12] = [Pane {}; 12]
     pull: Pull = Pull {}
     rest: Pull = Pull {}
-    quick: settings.Shortcut = settings.Shortcut { mods: 0, key: 0 }
-    full: settings.Shortcut = settings.Shortcut { mods: 0, key: 0 }
+    /// In the order of `settings.CAPTURES`.
+    keys: [settings.Shortcut; 3] = [settings.Shortcut { mods: 0, key: 0 }; 3]
     held: i32 = 0
     held_at: i64 = 0
     cursor: os.Cursor = .Arrow

@@ -179,13 +179,13 @@ pub layer os.Desktop.Linux: os.Desktop needs { Eventful, Running, XCallbacks, st
         leave_desktop()
     }
     fn offer(t: os.Tray, name: str) { offer(name) }
-    fn use_shortcuts(t: os.Tray, v: settings.Values) -> Option<settings.Shortcut> {
+    fn use_shortcuts(t: os.Tray, v: settings.Values) -> Vec<settings.Shortcut> {
         let s = Memory.get()
-        if !s.wayland { return use_shortcuts(v.quick_key, v.full_key) }
+        if !s.wayland { return use_shortcuts(v) }
         s.own_path = heap_text(std.sys.Process.self_path() ?? "bloodsnap")
         Memory.set(s)
         bind_shortcuts(v)
-        .None
+        []
     }
     fn shortcut_help() -> str { if Memory.get().wayland { shortcut_help() } else { "" } }
     fn alert(owner: Option<os.Surface>, text: str) { alert(text) }

@@ -229,6 +229,12 @@ def preview():
     """The preview after a quick copy, a pinned screenshot, the list of recent ones, and text from a picture."""
     before = shot("00-desktop")
     card = lambda: ours(228, 178)
+    whole = lambda: ours(248, 166)
+    keys("alt+Print")
+    check("Alt+Print Screen copies the whole screen at once", wait_until(whole, 3) and not viewable(), whole())
+    shot("20-whole-screen")
+    copy = clipboard_png("20-whole-copy")
+    check("with nothing of Bloodsnap in it", difference(before, copy) == 0, size(copy))
 
     def copy_quickly():
         keys("Print")

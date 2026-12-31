@@ -128,6 +128,20 @@ pub bundle Running = { os.Backend, std.sys.Fs }
 const TOOLS: [ui.Action; 13] = [.Select, .Pen, .Highlighter, .Eraser, .Shapes, .Text, .Blur, .Crop, .Line, .Color, .Size, .Undo, .Redo]
 
 pub fn open(mut a: App) needs { Running } fails { os.Failed } {
+    freeze(mut a)?
+    layout(mut a)
+    paint(mut a)?
+    if a.overlay is .Some(s) { os.Overlay.show(s) }
+}
+
+/// Copies the screen with the pointer at once, so nothing of Bloodsnap covers it first.
+pub fn copy_screen(mut a: App) needs { Running } fails { os.Failed } {
+    freeze(mut a)?
+    a.shot = a.area
+    finish_quick_shot(mut a)?
+}
+
+priv fn freeze(mut a: App) needs { Running } fails { os.Failed } {
     let p = os.Screen.pointer()
     let monitor = os.Screen.monitor_at(p)
     a.monitor = monitor.handle
@@ -146,9 +160,6 @@ pub fn open(mut a: App) needs { Running } fails { os.Failed } {
     a.pointer = geo.Point { x: p.x - a.screen.x, y: p.y - a.screen.y }
     a.mode = .Pick
     a.opened = os.Clock.now()
-    layout(mut a)
-    paint(mut a)?
-    if a.overlay is .Some(s) { os.Overlay.show(s) }
 }
 
 pub fn close(mut a: App) needs { Running } {

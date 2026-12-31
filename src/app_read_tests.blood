@@ -226,7 +226,7 @@ priv layer os.Desktop.Mock: os.Desktop {
     fn open_tray(instance: u64) -> os.Tray fails { os.Failed } { os.Tray {} }
     fn close_tray(t: os.Tray) {}
     fn offer(t: os.Tray, name: str) {}
-    fn use_shortcuts(t: os.Tray, v: settings.Values) -> Option<settings.Shortcut> { .None }
+    fn use_shortcuts(t: os.Tray, v: settings.Values) -> Vec<settings.Shortcut> { [] }
     fn alert(owner: Option<os.Surface>, text: str) {}
     fn reveal(path: str) {}
     fn folder(kind: os.Folder) -> str fails { os.Failed } { "/mock" }

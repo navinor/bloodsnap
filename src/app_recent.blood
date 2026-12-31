@@ -1,8 +1,6 @@
 namespace app
 
-pub const RECENT_MAX: u64 = 12
-/// A few pictures of games or photos on a large screen reach this before there are 12.
-const RECENT_BYTES: u64 = 32 << 20
+pub const RECENT_MAX: u64 = 16
 const COLUMNS: i32 = 4
 const RECENT_TOP: i32 = 66
 
@@ -10,18 +8,11 @@ const RECENT_TOP: i32 = 66
 @derive(Copy)
 pub struct Thumb { picture: u64 = 0, w: i32 = 0, h: i32 = 0 }
 
-priv fn bytes_in(list: Vec<Vec<u8>>) -> u64 {
-    let n: u64 = 0
-    for one in list { n += one.len() }
-    n
-}
-
 /// Keeps the picture that was just copied, in memory only. A capture that is copied again replaces its older copy.
 priv fn remember(mut a: App, move png: Vec<u8>) {
     if a.kept is .Some(i) { let _ = try a.recent.remove(i) }
     let _ = try a.recent.insert(0, png)
     a.recent.truncate(RECENT_MAX)
-    while a.recent.len() > 1 && bytes_in(a.recent) > RECENT_BYTES { a.recent.truncate(a.recent.len() - 1) }
     a.kept = .Some(0)
     a.copied_shot = a.shot
 }

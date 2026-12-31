@@ -68,7 +68,7 @@ pub enum Action {
     AgentCapture
     AutoUpdate
     ShowCard
-    Shortcut { quick: bool, keys: settings.Shortcut }
+    Shortcut { capture: settings.Capture, keys: settings.Shortcut }
     MicrophonePage
     Back
     Device { index: u64 }
