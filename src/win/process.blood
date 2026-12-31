@@ -26,15 +26,29 @@ pub fn spawn(spec_path: str, stop: str) -> Child needs { Api } fails { os.Failed
     if stop_event == 0 {
         fail os.Failed { what: "recording stop event", code: Api.last_error().to_i32() }
     }
-    let cmd = wide("\"$exe\" ${worker.SESSION_FLAG} \"$spec_path\"")
+    errdefer { let _ = Api.close_handle(stop_event) }
+    Child { stop_event, ..launch([exe, worker.SESSION_FLAG, spec_path.clone()])? }
+}
+
+pub fn launch(args: Vec<str>) -> Child needs { Api } fails { os.Failed } {
+    let line = ""
+    for a in args { line.push("\"$a\" ") }
+    let cmd = wide(line)
     let si = StartupInfo {}
     let pi = ProcessInfo {}
-    if Api.create_process(wide(exe), mut cmd, 0, 0, 0, CREATE_NO_WINDOW, 0, 0, mut si, mut pi) == 0 {
-        let err = Api.last_error().to_i32()
-        let _ = Api.close_handle(stop_event)
-        fail os.Failed { what: "recording worker", code: err }
+    if Api.create_process(wide(args[0]), mut cmd, 0, 0, 0, CREATE_NO_WINDOW, 0, 0, mut si, mut pi) == 0 {
+        fail os.Failed { what: args[0].clone(), code: Api.last_error().to_i32() }
     }
-    Child { process: pi.process, thread: pi.thread, pid: pi.pid, tid: pi.tid, stop_event }
+    Child { process: pi.process, thread: pi.thread, pid: pi.pid, tid: pi.tid }
+}
+
+pub fn run(args: Vec<str>) -> bool needs { Api } {
+    let c = (try launch(args)).ok() ?? return false
+    let _ = c.wait_exit(os.FOREVER)
+    let code: u32 = 1
+    let _ = Api.exit_code(c.process, mut code)
+    c.close()
+    code == 0
 }
 
 pub fn Child.stop(c: Child) needs { Api } {

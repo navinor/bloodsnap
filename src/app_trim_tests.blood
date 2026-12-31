@@ -240,11 +240,13 @@ priv layer os.Desktop.SilentTrim: os.Desktop needs { com.Windows } {
     fn start(session: bool) -> Option<u64> fails { os.Failed } { .None }
     fn next_event(idle: bool) -> Option<os.Event> { .None }
     fn wait(ms: u32) { }
-    fn rest(g: os.Device, child: Option<os.Child>) { }
+    fn rest(g: os.Device, child: Option<os.Child>, ms: u32) { }
+    fn away() -> i64 { 0 }
     fn settle() { }
     fn set_cursor(c: os.Cursor) { }
     fn open_tray(instance: u64) -> os.Tray fails { os.Failed } { os.Tray {} }
     fn close_tray(t: os.Tray) { }
+    fn offer(t: os.Tray, name: str) { }
     fn use_shortcuts(t: os.Tray, v: settings.Values) -> Option<settings.Shortcut> { .None }
     fn alert(owner: Option<os.Surface>, text: str) { }
     fn reveal(path: str) { }

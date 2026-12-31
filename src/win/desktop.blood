@@ -11,6 +11,8 @@ const TRAY_QUIT: u64 = 2
 const TRAY_RECORD: u64 = 3
 const TRAY_SETTINGS: u64 = 4
 const TRAY_ADMIN: u64 = 5
+const TRAY_UPDATE: u64 = 6
+const TITLE: str = "Bloodsnap"
 const INSTANCE: str = "BloodsnapInstance"
 const MF_GRAYED: u32 = 0x1
 const MF_SEPARATOR: u32 = 0x800
@@ -21,7 +23,6 @@ const WM_LBUTTONDBLCLK: u32 = 0x203
 const TPM_RIGHTBUTTON: u32 = 0x2
 const TPM_RETURNCMD: u32 = 0x100
 const WAIT_TIMEOUT: u32 = 258
-const WAIT_INFINITE: u32 = 0xffff_ffff
 const ICON_ID: u64 = 101
 const IDLE_AFTER: u32 = 5000
 const QUICK_HOTKEY: u64 = 1
@@ -64,7 +65,7 @@ priv fn register_class(class_name: str) needs { Api, Thunks, std.Unsafe } {
 }
 
 pub fn open_tray(instance: u64) -> Tray needs { Api } fails { os.Failed } {
-    let hwnd = Api.create_window(0, wide("BloodsnapSurface"), wide("Bloodsnap"), 0x80000000, 0, 0, 0, 0, 0, 0, Api.module(0), 0)
+    let hwnd = Api.create_window(0, wide("BloodsnapSurface"), wide(TITLE), 0x80000000, 0, 0, 0, 0, 0, 0, Api.module(0), 0)
     if hwnd == 0 { fail os.Failed { what: "tray window", code: Api.last_error().to_i32() } }
     let tip = wide("Bloodsnap v${version.NUMBER}")
     let icon = Api.load_icon(Api.module(0), ICON_ID)
@@ -82,6 +83,17 @@ pub fn Tray.close(t: Tray) needs { Api } {
     let data = tray_icon(t.hwnd)
     let _ = Api.notify_icon(2, mut data)
     let _ = Api.destroy_window(t.hwnd)
+    if t.instance != 0 { let _ = Api.close_handle(t.instance) }
+}
+
+/// The title of the hidden tray window keeps the name of the update for the menu.
+pub fn Tray.offer(t: Tray, name: str) needs { Api } { let _ = Api.set_window_text(t.hwnd, wide(name)) }
+
+pub fn away() -> i64 needs { Api } {
+    let i = LastInput {}
+    if Api.last_input(mut i) == 0 { return 0 }
+    // Both count 32-bit milliseconds and start over after 49 days.
+    (Api.ticks().to_i64() - i.time.to_i64()) & 0xffff_ffff
 }
 
 priv fn tray_icon(hwnd: u64) -> TrayIcon {
@@ -98,6 +110,8 @@ priv fn tray_menu(hwnd: u64, idle: bool) needs { Api } {
     if menu == 0 { return }
     let _ = Api.append_menu(menu, MF_GRAYED, 0, wide("Bloodsnap v${version.NUMBER}"))
     let _ = Api.append_menu(menu, MF_SEPARATOR, 0, [0])
+    let offered = windows.title(hwnd)
+    if offered != TITLE { let _ = Api.append_menu(menu, 0, TRAY_UPDATE, wide(offered)) }
     let _ = Api.append_menu(menu, 0, TRAY_OPEN, wide("Take a screenshot"))
     let _ = Api.append_menu(menu, 0, TRAY_RECORD, wide("Start recording"))
     let _ = Api.append_menu(menu, 0, TRAY_SETTINGS, wide("Settings"))
@@ -129,6 +143,7 @@ pub fn Tray.restart_as_admin(mut t: Tray, v: settings.Values) -> bool needs { Ap
     let exe = current_exe()?
     drop_shortcuts(t.hwnd)
     let _ = Api.close_handle(t.instance)
+    t.instance = 0
     if Api.shell_open(0, wide("runas"), wide(exe), [0], 0, 1) > 32 { return true }
     t.instance = Api.create_mutex(0, 0, wide(INSTANCE))
     let _ = t.use_shortcuts(v)
@@ -179,6 +194,7 @@ priv fn event_of(m: Msg, idle: bool) -> Option<os.Event> needs { Api } {
             TRAY_RECORD => .Some(.Tray { command: .Record })
             TRAY_SETTINGS => .Some(.Tray { command: .Settings })
             TRAY_ADMIN => .Some(.Tray { command: .RestartAsAdmin })
+            TRAY_UPDATE => .Some(.Tray { command: .Update })
             TRAY_QUIT => .Some(.Quit)
             _ => .None
         }
@@ -203,25 +219,14 @@ pub fn wait(ms: u32) needs { Api } {
     if ms == os.FOREVER { let _ = Api.wait_message() } else { let _ = Api.wait_input(0, 0, 0, ms, 0x4ff) }
 }
 
-priv fn wait_idle(g: gpu.Device, handles: [u64], count: u32, message: bool) needs { com.Windows } {
+/// `ms` can be `os.FOREVER`, which Windows takes as no limit too.
+pub fn rest(g: gpu.Device, handles: Vec<u64>, ms: u32) needs { com.Windows } {
+    let count = handles.len().to_u32()
     let _ = Api.coarse_timer(1)
-    if Api.wait_handles(count, handles, 0, IDLE_AFTER, 0x4ff) == WAIT_TIMEOUT {
+    if Api.wait_handles(count, handles, 0, std.num.min(ms, IDLE_AFTER), 0x4ff) == WAIT_TIMEOUT && ms > IDLE_AFTER {
         gpu.trim(g)
         let _ = Api.trim_memory(-1, -1, -1)
-        if message {
-            let _ = Api.wait_message()
-        } else {
-            let _ = Api.wait_handles(count, handles, 0, WAIT_INFINITE, 0x4ff)
-        }
+        let _ = Api.wait_handles(count, handles, 0, ms, 0x4ff)
     }
     let _ = Api.fine_timer(1)
-}
-
-pub fn wait_child(g: gpu.Device, c: Child) needs { com.Windows } {
-    wait_idle(g, [c.process], 1, false)
-}
-
-pub fn rest(g: gpu.Device) needs { com.Windows } {
-    let none: Vec<u64> = []
-    wait_idle(g, none, 0, true)
 }

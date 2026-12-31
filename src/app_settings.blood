@@ -18,6 +18,7 @@ priv fn rows(a: App) -> Vec<Row> {
             ]
             if std.os.target() is .Windows { out.push(Row { actions: [.Hdr] }) }
             out.push(Row { actions: [.AgentCapture] })
+            out.push(Row { actions: [.AutoUpdate] })
             out
         }
         .Recording => [
@@ -80,7 +81,7 @@ pub fn paint_settings(a: App) needs { Running } fails { os.Failed } {
     let r = a.panels[a.panels.len() - 1].rect
     let left = r.x + ui.px(20, s)
     let right = r.right() - ui.px(20, s)
-    let name = "Bloodsnap v${version.NUMBER}"
+    let name = if a.update.is_empty() { "Bloodsnap v${version.NUMBER}" } else { "v${a.update} is available" }
     let w = os.Draw.measure(a.g, name, 13.0 * s, 450)?.x.ceil().to_i32()
     os.Draw.caption(a.g, name, geo.Rect { x: right - w, y: r.y + ui.px(10, s), w, h: ui.px(34, s) }, 13.0 * s, 450, 0xbcbcbc)?
     os.Draw.fill(a.g, geo.Rect { x: left, y: r.y + ui.px(51, s), w: right - left, h: 1 }, 0xffffff, 0.12)
@@ -107,6 +108,7 @@ pub fn change_setting(mut a: App, action: ui.Action) needs { Running } {
         .AutoCopy => v.copy_video = !v.copy_video
         .CopyShot => v.copy_shot = !v.copy_shot
         .AgentCapture => v.agent_capture = !v.agent_capture
+        .AutoUpdate => v.auto_update = !v.auto_update
         _ => return
     }
     let _ = store(mut a, v)

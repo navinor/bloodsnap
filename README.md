@@ -12,7 +12,7 @@
   <a href="#install">Install</a> · <a href="#use">Use</a> · <a href="#command-line">Command line</a> · <a href="#settings">Settings</a> · <a href="#how-it-works">How it works</a> · <a href="#build">Build</a>
 </p>
 
-A ~715 KB native screenshot and screen-recording app with zero Electron or runtime bloat, written in [Blood](https://github.com/anomalyco/blood).
+A ~815 KB native screenshot and screen-recording app with zero Electron or runtime bloat, written in [Blood](https://github.com/anomalyco/blood).
 
 On Windows, Bloodsnap freezes your screen within 1 to 6 ms of the hotkey, so menus and tooltips stay where they were when you pressed the key. Press **Print Screen** (`PrtSc`) to drag straight to your clipboard, or **Ctrl+PrtSc** to annotate or record.
 
@@ -22,7 +22,7 @@ On Windows, Bloodsnap freezes your screen within 1 to 6 ms of the hotkey, so men
 
 ### Why Bloodsnap
 
-- **Instant capture, tiny footprint.** Single ~715 KB native executable that trims to under 1 MB of idle RAM on Windows after five idle seconds, releases GPU memory, and runs recording and trimming in a separate worker process that exits when the clip closes. Idle RAM is about 10 MB on Linux and 14 MB on macOS.
+- **Instant capture, tiny footprint.** Single ~815 KB native executable that trims to under 1 MB of idle RAM on Windows after five idle seconds, releases GPU memory, and runs recording and trimming in a separate worker process that exits when the clip closes. Idle RAM is about 10 MB on Linux and 14 MB on macOS.
 - **Two-speed workflow.** `PrtSc` copies a region to your clipboard with no toolbar and no files written to disk. `Ctrl+PrtSc` opens the full capture bar for markup or recording.
 - **4K 120 fps recording and built-in clip editor.** Hardware-accelerated H.264/HEVC MP4 and GIF recording on Windows. Toggle system audio and microphone right under Record, then trim, crop, or draw on your clip before saving or copying.
 - **Live microphone mixer.** Pick any input, set gain from 0 to 200%, watch a real-time dB meter with peak hold, and monitor through headphones inside Settings.
@@ -31,7 +31,7 @@ On Windows, Bloodsnap freezes your screen within 1 to 6 ms of the hotkey, so men
 
 ## Install
 
-Download from the [releases page](https://github.com/navinor/bloodsnap/releases/latest). Verify any file with `SHA256SUMS.txt` in the same release.
+Download from the [releases page](https://github.com/navinor/bloodsnap/releases/latest). Verify any file with `SHA512SUMS.txt` in the same release. From then on, Bloodsnap [updates itself](#updates).
 
 | System | Status | File |
 |---|---|---|
@@ -44,7 +44,7 @@ Download from the [releases page](https://github.com/navinor/bloodsnap/releases/
 
 ### Windows
 
-Run `Bloodsnap-Setup` (installs per-user, no administrator rights needed). To update, quit Bloodsnap from the tray icon and run the new setup. For a portable copy, unzip the `.zip` and run `bloodsnap.exe` (`bsnap.exe` sits beside it).
+Run `Bloodsnap-Setup` (installs per-user, no administrator rights needed). For a portable copy, unzip the `.zip` and run `bloodsnap.exe` (`bsnap.exe` sits beside it).
 
 > [!NOTE]
 > Releases are not code-signed yet, so Windows SmartScreen may warn you on first launch.
@@ -62,7 +62,7 @@ Support for macOS is **experimental**. Because the build is not notarized, macOS
 4. Enable Bloodsnap under **Privacy & Security > Screen & System Audio Recording**, then press the shortcut again.
 5. If macOS asks whether Bloodsnap may bypass the system private window picker, choose **Allow**.
 
-After an update, repeat steps 1 to 3. Screen recording permission carries over because every build shares [the same certificate](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements). If Bloodsnap is already listed but cannot see the screen, remove it with `-` and add it again.
+When Bloodsnap updates itself, you don't repeat these steps. If you download a new version by hand, repeat steps 1 to 3. Screen recording permission carries over because every build shares [the same certificate](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements). If Bloodsnap is already listed but cannot see the screen, remove it with `-` and add it again.
 
 Bloodsnap sits in the menu bar.
 
@@ -86,8 +86,8 @@ Support for Linux is **experimental**. Everything works on X11; on Wayland, GNOM
 <details>
 <summary>Packages, Wayland notes, shortcuts, and file paths</summary>
 
-- **Ubuntu 22.04+ / Debian 12+:** `sudo apt install ./bloodsnap_*_amd64.deb` (installs `ffmpeg` and a desktop entry). Run the same command to update.
-- **Other distros (glibc 2.34+, e.g. Fedora):** Unpack the `.tar.gz` and run `bloodsnap`. Requires `libX11`, `libX11-xcb`, `libxcb`, `libXext`, `libXrandr`, `libXfixes`, `libXcomposite`, `libXi`, `cairo`, `pango`/`pangocairo`, `GLib`, `D-Bus`, `libpulse` (for sound), `ffmpeg` (for recording), and PipeWire on Wayland.
+- **Ubuntu 22.04+ / Debian 12+:** `sudo apt install ./bloodsnap_*_amd64.deb` (installs `ffmpeg`, `curl`, and a desktop entry). Run the same command with a newer file to update.
+- **Other distros (glibc 2.34+, e.g. Fedora):** Unpack the `.tar.gz` and run `bloodsnap`. Requires `libX11`, `libX11-xcb`, `libxcb`, `libXext`, `libXrandr`, `libXfixes`, `libXcomposite`, `libXi`, `cairo`, `pango`/`pangocairo`, `GLib`, `D-Bus`, `libpulse` (for sound), `ffmpeg` (for recording), `curl` (for updates), and PipeWire on Wayland.
 - **Encoding:** Uses NVIDIA NVENC, VAAPI on AMD/Intel (untested on real hardware), or CPU fallback. HEVC requires a supported GPU or `ffmpeg` with `libx265`.
 - **GNOME on Wayland:**
   - GNOME prompts once for screenshots, once per screen for recordings (leave "Remember this selection" on), and on GNOME 48+ once for global shortcuts. Older GNOME versions need two custom keyboard shortcuts (Bloodsnap prints the commands). If your full capture shortcut uses `--screenshot`, change it to `--capture` to skip the 300 ms launcher menu delay.
@@ -98,6 +98,15 @@ Support for Linux is **experimental**. Everything works on X11; on Wayland, GNOM
 - **Files:** Screenshots and recordings go to Pictures and Videos; settings live in `~/.local/share/Bloodsnap/settings.ini`.
 
 </details>
+
+### Updates
+
+Bloodsnap looks for a new version on GitHub a minute after it starts and once a day after that. It downloads the update in the background, then installs it and restarts when nobody has touched the keyboard or mouse for 5 minutes. It never interrupts a capture, a recording, or an edit, and the tray menu has **Update to v…** if you don't want to wait.
+
+- **Update automatically:** Turn it off in Settings under General. Bloodsnap then still looks once a day, but downloads nothing until you click **Update to v…**.
+- **Signed releases:** Bloodsnap only installs files that the release key signed.
+- **Installed from the `.deb`, or in a folder you can't change:** Bloodsnap can't replace itself there, so **Update to v…** opens the download page. That includes a Mac app that you open from Downloads, so move it to Applications first.
+- **Privacy:** This is the only time Bloodsnap goes online. It downloads files from GitHub and sends nothing about you or your PC. `bsnap` never goes online.
 
 ## Use
 
@@ -168,7 +177,7 @@ Run `bsnap --help` for the complete reference (targets, sound flags, GIFs, outpu
 
 Open Settings from the gear button or the tray menu. Highlights follow your OS accent color.
 
-- **General:** Shortcuts, automatic copying of screenshots, HDR, and access for agents.
+- **General:** Shortcuts, automatic copying of screenshots, HDR, access for agents, and automatic [updates](#updates).
   - **Shortcuts:** Click any binding and press your new key combo (choosing the other action's binding swaps them).
   - **HDR (Windows):** Off by default; HDR monitors are tone-mapped to SDR unless enabled.
   - **Let agents capture screen and sound:** Off by default; unlocks [`bsnap`](#command-line).

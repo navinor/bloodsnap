@@ -1,7 +1,7 @@
 namespace macos
 
 @derive(Copy)
-pub struct Tray { item: u64 = 0, target: u64 = 0, handler: u64 = 0, hotkeys: u64 = 0 }
+pub struct Tray { place: u64 = 0, item: u64 = 0, target: u64 = 0, handler: u64 = 0, hotkeys: u64 = 0 }
 
 @derive(Copy)
 @repr(C)
@@ -56,8 +56,13 @@ pub extern service Session {
     @objc("setImage:") fn set_image(o: Id, image: u64)
     @objc("setToolTip:") fn set_tip(o: Id, s: u64)
     @objc("setMenu:") fn set_menu(o: Id, menu: u64)
+    @objc("menu") fn menu(o: Id) -> Id
+    @objc("itemWithTag:") fn item_with(o: Id, tag: i64) -> u64
+    @objc("insertItem:atIndex:") fn insert(o: Id, item: u64, at: i64)
+    @objc("setTitle:") fn rename(o: Id, title: u64)
     @objc("setAutoenablesItems:") fn auto_enable(o: Id, on: u8)
     @objc("addItem:") fn add(o: Id, item: u64)
+    @objc("numberOfItems") fn count(o: Id) -> i64
     @objc("separatorItem") fn separator(c: Id) -> u64
     @objc("initWithTitle:action:keyEquivalent:") fn item(o: Id, title: u64, action: u64, key: u64) -> u64
     @objc("setTarget:") fn set_target(o: Id, target: u64)
@@ -107,6 +112,7 @@ pub extern service System {
     fn seconds(out: u64) -> i64 = "time"
     fn local_time(mut seconds: i64, mut out: CalendarTime) -> u64 = "localtime_r"
     fn may_capture() -> u8 = "CGPreflightScreenCaptureAccess"
+    fn since_input(source: i32, kind: u32) -> f64 = "CGEventSourceSecondsSinceLastEventType"
 }
 
 pub bundle Desk = { Showing, System, Keyboard, Sharing }
@@ -127,6 +133,9 @@ const HOTKEY_EXCLUSIVE: u32 = 1
 const CLOSE_IN_CHILDREN: u64 = 0x2000_6601
 const PERMISSION_PAGE: str = "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"
 const FIRST_BUTTON: i64 = 1000
+const UNLOCK: i32 = 8
+const ANY_INPUT: u32 = 0xffff_ffff
+const UPDATE_TAG: i64 = 5
 const DISK_FULL: str = "(-11807)"
 
 priv fn shared_app() -> Id needs { Session } { Session.app(Session.app_class()) }
@@ -174,12 +183,14 @@ pub fn find_folder(kind: os.Folder) -> str needs { Desk } fails { os.Failed } {
     path.clone()
 }
 
-priv fn add_choice(menu: Id, target: u64, title: str, tag: i64) needs { Desk } {
+priv fn add_choice(menu: Id, target: u64, title: str, tag: i64) needs { Desk } { add_choice_at(menu, Session.count(menu), target, title, tag) }
+
+priv fn add_choice_at(menu: Id, at: i64, target: u64, title: str, tag: i64) needs { Desk } {
     let item = Session.item(Kit.alloc(Session.menu_item_class()), text(title), Windows.selector(c"pick:"), text(""))
     Session.set_target(id(item), target)
     Session.set_tag(id(item), tag)
     Session.enable(id(item), if target != 0 { 1 } else { 0 })
-    Session.add(menu, item)
+    Session.insert(menu, item, at)
     release(item)
 }
 
@@ -192,7 +203,7 @@ priv fn tray_class() -> Id needs { Desk } {
     class
 }
 
-priv fn add_tray() -> Tray needs { Desk } fails { os.Failed } {
+priv fn add_tray(place: u64) -> Tray needs { Desk } fails { os.Failed } {
     let pool = Runtime.pool_push()
     defer Runtime.pool_pop(pool)
     let target = Kit.make(tray_class()).raw()
@@ -220,7 +231,15 @@ priv fn add_tray() -> Tray needs { Desk } fails { os.Failed } {
     let code = System.install(System.target(), System.hotkey().raw(), 1, [EventKind { class: KEYBOARD_EVENTS, kind: HOTKEY_PRESSED }], 0, mut handler)
     if code != 0 { fail os.Failed { what: "shortcuts", code } }
     if System.may_capture() == 0 { let _ = Sharing.ask() }
-    Tray { item, target, handler, hotkeys: Runtime.calloc(2, 8) }
+    Tray { place, item, target, handler, hotkeys: Runtime.calloc(2, 8) }
+}
+
+priv fn offer(t: Tray, name: str) needs { Desk } {
+    let pool = Runtime.pool_push()
+    defer Runtime.pool_pop(pool)
+    let menu = Session.menu(id(t.item))
+    let known = Session.item_with(menu, UPDATE_TAG)
+    if known != 0 { Session.rename(id(known), text(name)) } else { add_choice_at(menu, 2, t.target, name, UPDATE_TAG) }
 }
 
 priv fn bind(t: Tray, slot: u64, quick: bool, keys: settings.Shortcut) -> bool needs { Desk } {
@@ -347,6 +366,7 @@ priv fn note_event(e: Id) -> Option<os.Event> needs { Session } {
             1 => .Some(.Tray { command: .Capture })
             2 => .Some(.Tray { command: .Record })
             3 => .Some(.Tray { command: .Settings })
+            UPDATE_TAG => .Some(.Tray { command: .Update })
             _ => .Some(.Quit)
         }
     }
@@ -401,13 +421,15 @@ pub layer os.Desktop.MacOs: os.Desktop needs { Desk } {
     fn wait(ms: u32) { let _ = has_event_within(ms) }
 
     // A timed look misses a waiting shortcut, which only next_event brings out, so this returns after each look.
-    fn rest(g: os.Device, child: Option<os.Child>) {
+    fn rest(g: os.Device, child: Option<os.Child>, ms: u32) {
         if child.is_none() {
             drop_filter_context(g)
             let _ = Runtime.relieve_memory(0, 0)
         }
-        let _ = has_event_within(if child.is_some() { 100 } else { os.FOREVER })
+        let _ = has_event_within(if child.is_some() { 100 } else { ms })
     }
+
+    fn away() -> i64 { (System.since_input(0, ANY_INPUT) * 1000.0).to_i64() }
 
     fn settle() { Windows.flush(Windows.transaction_class()) }
 
@@ -428,7 +450,7 @@ pub layer os.Desktop.MacOs: os.Desktop needs { Desk } {
         })
     }
 
-    fn open_tray(instance: u64) -> os.Tray fails { os.Failed } { os.Tray { macos: add_tray()? } }
+    fn open_tray(instance: u64) -> os.Tray fails { os.Failed } { os.Tray { macos: add_tray(instance)? } }
 
     fn close_tray(t: os.Tray) {
         unbind(t.macos)
@@ -437,7 +459,10 @@ pub layer os.Desktop.MacOs: os.Desktop needs { Desk } {
         release(t.macos.item)
         release(t.macos.target)
         Runtime.free(t.macos.hotkeys)
+        let _ = System.hold(t.macos.place.to_i32(), UNLOCK)
     }
+
+    fn offer(t: os.Tray, name: str) { offer(t.macos, name) }
 
     fn use_shortcuts(t: os.Tray, v: settings.Values) -> Option<settings.Shortcut> {
         unbind(t.macos)

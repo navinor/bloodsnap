@@ -17,6 +17,9 @@ pub struct State {
     held_at: i64 = 0
     cursor: os.Cursor = .Arrow
     bus: u64 = 0
+    /// The name of the update in the tray's menu, and how often it changed.
+    offered: u64 = 0
+    offers: u32 = 0
     portal: u64 = 0
     unasked: u64 = 0
     stop_key: u64 = 0

@@ -58,6 +58,7 @@ pub enum Action {
     Gif
     CopyShot
     AgentCapture
+    AutoUpdate
     Shortcut { quick: bool, keys: settings.Shortcut }
     MicrophonePage
     Back
@@ -144,6 +145,7 @@ pub fn label(a: Action) -> str {
         .Gif => "Save GIF"
         .CopyShot => "Copy screenshots automatically"
         .AgentCapture => "Let agents capture screen and sound"
+        .AutoUpdate => "Update automatically"
         .MicrophonePage => "Microphone"
         .Shortcut { keys, .. } => if keys.key == 0 { "Set in your desktop's settings" } else { settings.shortcut_name(keys) }
         _ => ""
@@ -374,7 +376,7 @@ priv fn button(g: os.Device, b: Button, column: bool, look: Look) needs { os.Dra
                 os.Draw.icon(g, icon(.Close), mark, 9.0 * s, color)?
             }
         }
-        .Hdr | .SystemSound | .SkipEffects | .Microphone | .CopyShot | .AutoCopy | .AgentCapture => {
+        .Hdr | .SystemSound | .SkipEffects | .Microphone | .CopyShot | .AutoCopy | .AgentCapture | .AutoUpdate => {
             if hover { os.Draw.fill_round(g, r, radius, 0xffffff, 0.06) }
             let text = geo.Rect { x: r.x + px(10, s), w: r.w - px(70, s), ..r }
             os.Draw.caption(g, label(b.action), text, 14.0 * s, 450, 0xffffff)?

@@ -73,6 +73,10 @@ pub struct KeyMask { device: i32 = ALL_KEYBOARDS, n: i32 = 1, bits: u64 }
 @repr(C)
 pub struct GrabMods { mods: i32, status: i32 = 0 }
 
+@derive(Copy)
+@repr(C)
+pub struct Count { high: i32 = 0, low: u32 = 0 }
+
 pub extern service X {
     fn open(name: u64) -> u64 = "XOpenDisplay"
     fn default_screen(d: u64) -> i32 = "XDefaultScreen"
@@ -121,6 +125,10 @@ pub extern service X {
     fn free_cursor(d: u64, cursor: u64) -> i32 = "XFreeCursor"
     fn resources(d: u64) -> u64 = "XResourceManagerString"
     fn quiet_repeat(d: u64, on: i32, supported: u64) -> i32 = "XkbSetDetectableAutoRepeat"
+    fn start_counters(d: u64, mut major: i32, mut minor: i32) -> i32 = "XSyncInitialize"
+    fn counters(d: u64, mut n: i32) -> u64 = "XSyncListSystemCounters"
+    fn count(d: u64, counter: u64, mut value: Count) -> i32 = "XSyncQueryCounter"
+    fn free_counters(list: u64) = "XSyncFreeSystemCounterList"
     fn owner(d: u64, selection: u64) -> u64 = "XGetSelectionOwner"
     fn own(d: u64, selection: u64, w: u64, time: u64) -> i32 = "XSetSelectionOwner"
     fn convert(d: u64, selection: u64, kind: u64, into: u64, w: u64, time: u64) -> i32 = "XConvertSelection"

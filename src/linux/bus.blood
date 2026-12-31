@@ -21,6 +21,7 @@ pub extern service Dbus {
     fn serial(m: u64) -> u32 = "dbus_message_get_serial"
     fn answers(m: u64) -> u32 = "dbus_message_get_reply_serial"
     fn reply(m: u64) -> u64 = "dbus_message_new_method_return"
+    fn signal(path: std.ffi.CStr, interface: std.ffi.CStr, member: std.ffi.CStr) -> u64 = "dbus_message_new_signal"
     fn error(m: u64, name: std.ffi.CStr, text: std.ffi.CStr) -> u64 = "dbus_message_new_error"
     fn drop_message(m: u64) = "dbus_message_unref"
     fn kind(m: u64) -> i32 = "dbus_message_get_type"
@@ -51,6 +52,7 @@ const PATH: i32 = 111
 const STRUCT: i32 = 114
 const TEXT: i32 = 115
 const UINT: i32 = 117
+const LONG: i32 = 116
 const VARIANT: i32 = 118
 const ENTRY: i32 = 101
 
