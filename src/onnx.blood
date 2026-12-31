@@ -1,9 +1,12 @@
 namespace onnx
 
-/// ONNX Runtime, from a DLL that is only there after a download. `f` is a function of its table.
+/// ONNX Runtime, from a library that is only there after a download. `f` is a function of its table.
 pub shareable extern service Runtime {
-    fn load(@ptr path: [u16]) -> u64 = "LoadLibraryW"
-    fn find(dll: u64, name: std.ffi.CStr) -> u64 = "GetProcAddress"
+    fn load_windows(@ptr path: [u8]) -> u64 = "LoadLibraryW"
+    fn find_windows(library: u64, name: std.ffi.CStr) -> u64 = "GetProcAddress"
+    fn load(@ptr path: [u8], how: i32) -> u64 = "dlopen"
+    fn find(library: u64, name: std.ffi.CStr) -> u64 = "dlsym"
+    fn cpu_us() -> i64 = "clock"
     fn copy(@ptr mut to: [f32], from: u64, bytes: u64) -> u64 = "memcpy"
     fn copy_i64(@ptr mut to: [i64], from: u64, bytes: u64) -> u64 = "memcpy"
     fn copy_bytes(@ptr mut to: [u8], from: u64, bytes: u64) -> u64 = "memcpy"
@@ -13,7 +16,7 @@ pub shareable extern service Runtime {
     @indirect fn table(f: u64, version: u32) -> u64
     @indirect fn text(f: u64, status: u64) -> u64
     @indirect fn env_global(f: u64, level: i32, name: std.ffi.CStr, tp: u64, mut out: u64) -> u64
-    @indirect fn session(f: u64, env: u64, @ptr path: [u16], options: u64, mut out: u64) -> u64
+    @indirect fn session(f: u64, env: u64, @ptr path: [u8], options: u64, mut out: u64) -> u64
     @indirect fn make(f: u64, mut out: u64) -> u64
     @indirect fn number(f: u64, me: u64, n: i32) -> u64
     @indirect fn config(f: u64, me: u64, key: std.ffi.CStr, value: std.ffi.CStr) -> u64
@@ -119,9 +122,24 @@ priv fn c_text(at: u64) -> str needs { Runtime } {
     std.text.from_utf8_lossy(out.into_vec())
 }
 
+/// A path as the system's own functions want it.
+priv fn native(path: str) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    if std.os.target() is .Windows {
+        for unit in std.sys.utf8_to_utf16_nul(path) { out.push_u16_le(unit) }
+    } else {
+        out.push_str(path)
+        out.push_byte(0)
+    }
+    out.into_vec()
+}
+
+const LOAD_NOW: i32 = 2
+
 pub fn open(path: str, threads: i32) -> Engine needs { Uses } fails { os.Failed } {
-    let dll = Runtime.load(win.wide(path))
-    let start = if dll == 0 { 0 } else { Runtime.find(dll, c"OrtGetApiBase") }
+    let is_windows = std.os.target() is .Windows
+    let library = if is_windows { Runtime.load_windows(native(path)) } else { Runtime.load(native(path), LOAD_NOW) }
+    let start = if library == 0 { 0 } else if is_windows { Runtime.find_windows(library, c"OrtGetApiBase") } else { Runtime.find(library, c"OrtGetApiBase") }
     if start == 0 { fail os.Failed { what: "text recognition engine", code: 0 } }
     let tbl = Runtime.table(std.ffi.Ptr.from_raw<u64>(Runtime.base(start)).read(), VERSION)
     if tbl == 0 { fail os.Failed { what: "text recognition engine is too old", code: 0 } }
@@ -153,7 +171,7 @@ pub fn Engine.model(e: Engine, path: str, arena: bool) -> Model needs { Uses } f
     e.ok(Runtime.turn(e.at(NO_PER_SESSION_THREADS), options), "model")?
     if !arena { e.ok(Runtime.turn(e.at(NO_ARENA), options), "model")? }
     let handle: u64 = 0
-    e.ok(Runtime.session(e.at(SESSION), e.env, win.wide(path), options, mut handle), path)?
+    e.ok(Runtime.session(e.at(SESSION), e.env, native(path), options, mut handle), path)?
     let n_out: u64 = 0
     e.ok(Runtime.part(e.at(OUTPUT_COUNT), handle, mut n_out), "model")?
     let allocator: u64 = 0
@@ -234,6 +252,7 @@ pub fn Engine.forget(e: Engine, model: Model) needs { Uses } {
 }
 
 pub fn cpu_100ns() -> u64 needs { Runtime } {
+    if !(std.os.target() is .Windows) { return Runtime.cpu_us().to_u64() * 10 }
     let (c, e, k, u) = (0u64, 0u64, 0u64, 0u64)
     let _ = Runtime.process_times(Runtime.this_process(), mut c, mut e, mut k, mut u)
     k + u

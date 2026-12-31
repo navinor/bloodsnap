@@ -91,7 +91,7 @@ def run_in_vcvars(cmd: list[str], cwd: Path, vcvars: Path, work_dir: Path) -> in
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="Build minimal reduced-operator ONNX Runtime DLL for Windows x64")
+    ap = argparse.ArgumentParser(description="Build minimal reduced-operator ONNX Runtime library for this system")
     ap.add_argument("--work-dir", type=Path, required=True, help="Directory for ORT clone and build artifacts")
     ap.add_argument("--name", default="min-basic-msr", help="Build directory suffix (build-<name>)")
     ap.add_argument("--config", default="MinSizeRel", choices=["Release", "MinSizeRel", "RelWithDebInfo"])
@@ -110,7 +110,6 @@ def main() -> int:
     work_dir = args.work_dir.resolve()
     work_dir.mkdir(parents=True, exist_ok=True)
     src_dir = work_dir / "src"
-    vcvars = find_vcvars(args.vcvars)
     ensure_source(src_dir, apply_patch=not args.no_patch, patch_file=args.patch.resolve())
 
     build_dir = work_dir / f"build-{args.name}"
@@ -157,13 +156,17 @@ def main() -> int:
     ])
 
     t0 = time.perf_counter()
-    rc = run_in_vcvars(cmd, src_dir, vcvars, work_dir)
+    if sys.platform == "win32":
+        rc = run_in_vcvars(cmd, src_dir, find_vcvars(args.vcvars), work_dir)
+    else:
+        rc = subprocess.run(cmd, cwd=src_dir).returncode
     elapsed = time.perf_counter() - t0
     print(f"\nBuild exited with code {rc} in {elapsed:.1f}s ({elapsed/60:.2f} min)", flush=True)
     if rc != 0:
         return rc
 
-    dll = build_dir / args.config / "onnxruntime.dll"
+    name = {"win32": "onnxruntime.dll", "darwin": "libonnxruntime.dylib"}.get(sys.platform, "libonnxruntime.so")
+    dll = build_dir / args.config / name
     if dll.exists():
         print(f"DLL: {dll} (raw={dll.stat().st_size/2**20:.2f} MB, zip9={zip9_size_bytes(dll)/2**20:.2f} MB)", flush=True)
     return 0

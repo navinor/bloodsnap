@@ -261,14 +261,14 @@ priv fn all_lines(r: Reader, image: output.Image, pointer: i32, side: i32, whole
 }
 
 priv fn model_path(dir: str, stem: str) -> str needs { std.sys.Fs } {
-    let ort = "$dir\\$stem.ort"
-    if std.sys.Fs.exists(ort) ?? false { ort } else { "$dir\\$stem.onnx" }
+    let ort = "$dir/$stem.ort"
+    if std.sys.Fs.exists(ort) ?? false { ort } else { "$dir/$stem.onnx" }
 }
 
 /// Usage: FOLDER PICTURE WIDTH HEIGHT POINTER_Y [side=1280] [threads=4] [times=1] [whole] [arena]. The picture is bare BGRA. Times are in hundredths of a millisecond.
 pub fn main() -> u8 {
     provide { std.sys.Host, std.Unsafe, std.tasks.PoolTasks } {
-        provide { onnx.Runtime, win.Api } {
+        provide { onnx.Runtime } {
             try {
                 let args = std.os.args()
                 let start = std.perf.now_ns()
@@ -279,7 +279,7 @@ pub fn main() -> u8 {
                 let (threads, arena) = (number(args, "threads=", 4), args.contains("arena"))
                 let t = std.perf.now_ns()
                 let pool_threads = if threads >= 4 { threads - 1 } else { threads }
-                let engine = onnx.open("${args[0]}\\onnxruntime.dll", pool_threads)?
+                let engine = onnx.open("${args[0]}/onnxruntime.dll", pool_threads)?
                 said.push(" engine ${ms(t)}")
                 let t = std.perf.now_ns()
                 let finder = engine.model(model_path(args[0], "PP-OCRv6_det_small"), arena)?
