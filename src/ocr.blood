@@ -10,9 +10,19 @@ const GROW: f32 = 1.6
 /// How far the brightness of an empty column can vary.
 const SAME: u8 = 24
 
-/// A line of text in the picture.
+/// A line of text in the picture, with its oriented frame `(ox, oy)` along unit vector `(ux, uy)`.
 @derive(Copy, Show)
-pub struct Area { x: f32, y: f32, right: f32, bottom: f32 }
+pub struct Area { x: f32, y: f32, right: f32, bottom: f32, ox: f32, oy: f32, ux: f32, uy: f32, w: f32, h: f32 }
+
+pub fn Area.upright(x: f32, y: f32, right: f32, bottom: f32) -> Area {
+    Area { x, y, right, bottom, ox: x, oy: y, ux: 1.0, uy: 0.0, w: right - x, h: bottom - y }
+}
+
+pub fn Area.is_upright(a: Area) -> bool { a.uy.abs() < 0.008 && a.ux > 0.0 }
+
+pub fn Area.flipped(a: Area) -> Area {
+    Area { ox: a.ox + a.ux * a.w - a.uy * a.h, oy: a.oy + a.uy * a.w + a.ux * a.h, ux: -a.ux, uy: -a.uy, ..a }
+}
 
 /// Part of the picture that the finding model sees at once. Lines whose middle is outside of `top..bottom` belong to its neighbor.
 @derive(Copy, Eq, Show)
@@ -58,6 +68,35 @@ pub fn planes(image: output.Image, from: geo.Rect, w: i32, h: i32, padded: i32) 
     out
 }
 
+/// Samples an oriented box `(ox, oy)` along `(ux, uy)` for `box_w` x `box_h` into `[3, h, padded]`.
+@overflow(wrap)
+pub fn planes_rotated(image: output.Image, a: Area, w: i32, h: i32, padded: i32) -> Vec<f32> {
+    let (stride, size) = (image.w.to_u64() * 4, padded.to_u64() * h.to_u64())
+    let out = Vec.filled<f32>(size * 3, 0.0)
+    let (sx, sy) = (a.w / w.to_f32(), a.h / h.to_f32())
+    let (mw, mh) = (image.w - 1, image.h - 1)
+    let p = image.pixels.view_of()
+    for y in 0..h.to_u64() {
+        let t = (y.to_f32() + 0.5) * sy
+        let (rx, ry) = (a.ox - t * a.uy - 0.5, a.oy + t * a.ux - 0.5)
+        for x in 0..w.to_u64() {
+            let s = (x.to_f32() + 0.5) * sx
+            let (fx, fy) = (rx + s * a.ux, ry + s * a.uy)
+            let (lx, ly) = (fx.floor(), fy.floor())
+            let (dx, dy) = (fx - lx, fy - ly)
+            let (x0, x1) = (std.num.clamp(lx.to_i32(), 0, mw).to_u64(), std.num.clamp(lx.to_i32() + 1, 0, mw).to_u64())
+            let (y0, y1) = (std.num.clamp(ly.to_i32(), 0, mh).to_u64(), std.num.clamp(ly.to_i32() + 1, 0, mh).to_u64())
+            let (r0, r1) = (y0 * stride, y1 * stride)
+            for c in 0u64..3 {
+                let top = p[r0 + x0 * 4 + c].to_f32() * (1.0 - dx) + p[r0 + x1 * 4 + c].to_f32() * dx
+                let low = p[r1 + x0 * 4 + c].to_f32() * (1.0 - dx) + p[r1 + x1 * 4 + c].to_f32() * dx
+                out[c * size + y * padded.to_u64() + x] = (top * (1.0 - dy) + low * dy) / 127.5 - 1.0
+            }
+        }
+    }
+    out
+}
+
 /// Cuts a picture of height `h` into strips of `core` rows that see `margin` more rows on each side.
 pub fn strips(h: i32, core: i32, margin: i32) -> Vec<Strip> {
     let n = std.num.max((h + core / 2) / core, 1)
@@ -65,6 +104,111 @@ pub fn strips(h: i32, core: i32, margin: i32) -> Vec<Strip> {
         from: std.num.max(h * i / n - margin, 0), to: std.num.min(h * (i + 1) / n + margin, h),
         top: h * i / n, bottom: h * (i + 1) / n,
     } for i in 0..n]
+}
+
+@derive(Copy)
+struct Pt { x: f32, y: f32 }
+
+priv fn cross(a: Pt, b: Pt, c: Pt) -> f32 { (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x) }
+
+priv fn min_box(pts: Vec<Pt>, w: i32, h: i32) -> Area {
+    let hull: Vec<Pt> = []
+    for p in pts {
+        while hull.len() >= 2 && cross(hull[hull.len() - 2], hull[hull.len() - 1], p) <= 0.0 {
+            hull.truncate(hull.len() - 1)
+        }
+        hull.push(p)
+    }
+    let lower = hull.len() + 1
+    let idx = pts.len()
+    while idx > 0 {
+        idx -= 1
+        let p = pts[idx]
+        while hull.len() >= lower && cross(hull[hull.len() - 2], hull[hull.len() - 1], p) <= 0.0 {
+            hull.truncate(hull.len() - 1)
+        }
+        hull.push(p)
+    }
+    if hull.len() > 1 { hull.truncate(hull.len() - 1) }
+    let (best_area, bux, buy, bmu, bxu, bmv, bxv) = (1.0e30f32, 1.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32)
+    let n = hull.len()
+    for i in 0..n {
+        let (a, b) = (hull[i], hull[(i + 1) % n])
+        let (ex, ey) = (b.x - a.x, b.y - a.y)
+        let len = (ex * ex + ey * ey).sqrt()
+        if len < 1.0e-4 { continue }
+        let (ux, uy) = (ex / len, ey / len)
+        let (mu, xu, mv, xv) = (1.0e30f32, -1.0e30f32, 1.0e30f32, -1.0e30f32)
+        for p in hull {
+            let u = p.x * ux + p.y * uy
+            let v = -p.x * uy + p.y * ux
+            mu = std.num.min(mu, u)
+            xu = std.num.max(xu, u)
+            mv = std.num.min(mv, v)
+            xv = std.num.max(xv, v)
+        }
+        let area = (xu - mu) * (xv - mv)
+        if area < best_area {
+            best_area = area
+            bux = ux
+            buy = uy
+            bmu = mu
+            bxu = xu
+            bmv = mv
+            bxv = xv
+        }
+    }
+    let (bw, bh) = (bxu - bmu, bxv - bmv)
+    if bw < bh {
+        let (ux, uy) = (-buy, bux)
+        let (nmu, nxu, nmv, nxv) = (bmv, bxv, -bxu, -bmu)
+        bux = ux
+        buy = uy
+        bmu = nmu
+        bxu = nxu
+        bmv = nmv
+        bxv = nxv
+        let tmp = bw
+        bw = bh
+        bh = tmp
+    }
+    if bux < -0.05 || (bux.abs() <= 0.05 && buy > 0.0) {
+        bux = -bux
+        buy = -buy
+        let (nmu, nxu, nmv, nxv) = (-bxu, -bmu, -bxv, -bmv)
+        bmu = nmu
+        bxu = nxu
+        bmv = nmv
+        bxv = nxv
+    }
+    if buy.abs() < 0.015 {
+        let (x0, x1, y0, y1) = (1.0e30f32, -1.0e30f32, 1.0e30f32, -1.0e30f32)
+        for p in hull {
+            x0 = std.num.min(x0, p.x)
+            x1 = std.num.max(x1, p.x)
+            y0 = std.num.min(y0, p.y)
+            y1 = std.num.max(y1, p.y)
+        }
+        let (across, tall) = (x1 - x0, y1 - y0)
+        let more = across * tall * GROW / (2.0 * (across + tall))
+        return Area.upright(std.num.max(x0 - more, 0.0), std.num.max(y0 - more, 0.0), std.num.min(x1 + more, w.to_f32()), std.num.min(y1 + more, h.to_f32()))
+    }
+    let more = bw * bh * GROW / (2.0 * (bw + bh))
+    bmu -= more
+    bxu += more
+    bmv -= more
+    bxv += more
+    let (ox, oy) = (bmu * bux - bmv * buy, bmu * buy + bmv * bux)
+    let (rw, rh) = (bxu - bmu, bxv - bmv)
+    let (cx0, cy0) = (ox, oy)
+    let (cx1, cy1) = (ox + rw * bux, oy + rw * buy)
+    let (cx2, cy2) = (ox + rw * bux - rh * buy, oy + rw * buy + rh * bux)
+    let (cx3, cy3) = (ox - rh * buy, oy + rh * bux)
+    let x0 = std.num.max(std.num.min(std.num.min(cx0, cx1), std.num.min(cx2, cx3)), 0.0)
+    let y0 = std.num.max(std.num.min(std.num.min(cy0, cy1), std.num.min(cy2, cy3)), 0.0)
+    let x1 = std.num.min(std.num.max(std.num.max(cx0, cx1), std.num.max(cx2, cx3)), w.to_f32())
+    let y1 = std.num.min(std.num.max(std.num.max(cy0, cy1), std.num.max(cy2, cy3)), h.to_f32())
+    Area { x: x0, y: y0, right: x1, bottom: y1, ox, oy, ux: bux, uy: buy, w: rw, h: rh }
 }
 
 /// The lines in a map of how likely each pixel is text. PaddleOCR marks only the core of a line, so each box grows again.
@@ -82,12 +226,15 @@ pub fn areas(map: [f32], w: i32, h: i32) -> Vec<Area> {
     }
     let out: Vec<Area> = []
     let left: Vec<u64> = []
+    let rmin = Vec.filled<u64>(rows, cols)
+    let rmax = Vec.filled<u64>(rows, 0)
     for start in 0..cols * rows {
         if mask[start] == 0 { continue }
         mask[start] = 0
         left.push(start)
         let (x0, y0) = (start % cols, start / cols)
         let (x1, y1) = (x0, y0)
+        let (sum, count) = (0.0f32, 0.0f32)
         while left.len() > 0 {
             let at = left[left.len() - 1]
             left.truncate(left.len() - 1)
@@ -95,6 +242,10 @@ pub fn areas(map: [f32], w: i32, h: i32) -> Vec<Area> {
             x0 = std.num.min(x0, x)
             x1 = std.num.max(x1, x)
             y1 = std.num.max(y1, y)
+            if x < rmin[y] { rmin[y] = x }
+            if x > rmax[y] { rmax[y] = x }
+            sum += map[at]
+            count += 1.0
             for ny in (if y == 0 { 0 } else { y - 1 })..std.num.min(y + 2, rows) {
                 for nx in (if x == 0 { 0 } else { x - 1 })..std.num.min(x + 2, cols) {
                     let next = ny * cols + nx
@@ -105,16 +256,25 @@ pub fn areas(map: [f32], w: i32, h: i32) -> Vec<Area> {
                 }
             }
         }
+        let pts: Vec<Pt> = []
+        for y in y0..y1 + 1 {
+            if rmin[y] <= rmax[y] {
+                pts.push(Pt { x: rmin[y].to_f32(), y: y.to_f32() })
+                if rmax[y] != rmin[y] { pts.push(Pt { x: rmax[y].to_f32(), y: y.to_f32() }) }
+                rmin[y] = cols
+                rmax[y] = 0
+            }
+        }
         let (across, tall) = ((x1 - x0).to_f32(), (y1 - y0).to_f32())
-        if std.num.min(across, tall) < 3.0 { continue }
-        let sum: f32 = 0.0
-        for y in y0..y1 + 1 { for x in x0..x1 + 1 { sum += map[y * cols + x] } }
-        if sum / ((across + 1.0) * (tall + 1.0)) < IS_BOX { continue }
-        let more = across * tall * GROW / (2.0 * (across + tall))
-        out.push(Area {
-            x: std.num.max(x0.to_f32() - more, 0.0), y: std.num.max(y0.to_f32() - more, 0.0),
-            right: std.num.min(x1.to_f32() + more, w.to_f32()), bottom: std.num.min(y1.to_f32() + more, h.to_f32()),
-        })
+        if std.num.min(across, tall) < 3.0 || count == 0.0 { continue }
+        if sum / count < IS_BOX { continue }
+        if pts.len() >= 3 {
+            let box = min_box(pts, w, h)
+            if std.num.min(box.w, box.h) >= 3.0 { out.push(box) }
+        } else {
+            let more = across * tall * GROW / (2.0 * (across + tall))
+            out.push(Area.upright(std.num.max(x0.to_f32() - more, 0.0), std.num.max(y0.to_f32() - more, 0.0), std.num.min(x1.to_f32() + more, w.to_f32()), std.num.min(y1.to_f32() + more, h.to_f32())))
+        }
     }
     out
 }
@@ -144,13 +304,18 @@ pub fn cut(image: output.Image, line: geo.Rect, after: i32, before: i32) -> (i32
     let p = image.pixels.view_of()
     let (at, widest, run) = (before, 0i32, 0i32)
     for x in after..before {
-        let (low, high) = (255u8, 0u8)
+        let (lb, hb, lg, hg, lr, hr) = (255u8, 0u8, 255u8, 0u8, 255u8, 0u8)
         for y in line.y..line.bottom() {
-            let v = p[(y * image.w + x).to_u64() * 4 + 1]
-            low = std.num.min(low, v)
-            high = std.num.max(high, v)
+            let off = (y * image.w + x).to_u64() * 4
+            let (vb, vg, vr) = (p[off], p[off + 1], p[off + 2])
+            lb = std.num.min(lb, vb)
+            hb = std.num.max(hb, vb)
+            lg = std.num.min(lg, vg)
+            hg = std.num.max(hg, vg)
+            lr = std.num.min(lr, vr)
+            hr = std.num.max(hr, vr)
         }
-        run = if high - low < SAME { run + 1 } else { 0 }
+        run = if hb - lb < SAME && hg - lg < SAME && hr - lr < SAME { run + 1 } else { 0 }
         if run > widest {
             widest = run
             at = x - run / 2
@@ -159,9 +324,9 @@ pub fn cut(image: output.Image, line: geo.Rect, after: i32, before: i32) -> (i32
     (at, widest * 5 > line.h)
 }
 
-/// Turns the best character of each column into words. 0 is the pause between two characters, and the last one is the space.
-pub fn words(picks: Vec<(u64, f32)>, names: Vec<str>, area: Area, line: u32) -> Vec<os.Word> {
-    let scale = (area.bottom - area.y) / LINE_H.to_f32()
+/// Turns the best character of each column into words and their average confidence. 0 is the pause between two characters, and the last one is the space.
+pub fn words(picks: Vec<(u64, f32)>, names: Vec<str>, area: Area, line: u32) -> (Vec<os.Word>, f32) {
+    let scale = area.h / LINE_H.to_f32()
     let out: Vec<os.Word> = []
     let (sum, n) = (0.0f32, 0.0f32)
     let text = ""
@@ -181,10 +346,25 @@ pub fn words(picks: Vec<(u64, f32)>, names: Vec<str>, area: Area, line: u32) -> 
             continue
         }
         if text.is_empty() { continue }
-        let x = (area.x + (first.to_f32() - 0.5) * COLUMN_W * scale).to_i32()
-        let right = std.num.min(area.x + (last.to_f32() + 1.5) * COLUMN_W * scale, area.right).to_i32()
-        out.push(os.Word { text: std.mem.take(mut text), rect: geo.Rect { x: std.num.max(x, area.x.to_i32()), y: area.y.to_i32(), w: right - std.num.max(x, area.x.to_i32()), h: (area.bottom - area.y).to_i32() }, line })
+        let s0 = std.num.max((first.to_f32() - 0.5) * COLUMN_W * scale, 0.0)
+        let s1 = std.num.min((last.to_f32() + 1.5) * COLUMN_W * scale, area.w)
+        let rect = if area.is_upright() {
+            let x = (area.ox + s0).to_i32()
+            let right = (area.ox + s1).to_i32()
+            geo.Rect { x, y: area.oy.to_i32(), w: std.num.max(right - x, 1), h: std.num.max(area.h.to_i32(), 1) }
+        } else {
+            let (x0, y0) = (area.ox + s0 * area.ux, area.oy + s0 * area.uy)
+            let (x1, y1) = (area.ox + s1 * area.ux, area.oy + s1 * area.uy)
+            let (x2, y2) = (x1 - area.h * area.uy, y1 + area.h * area.ux)
+            let (x3, y3) = (x0 - area.h * area.uy, y0 + area.h * area.ux)
+            let lx = std.num.min(std.num.min(x0, x1), std.num.min(x2, x3)).to_i32()
+            let ly = std.num.min(std.num.min(y0, y1), std.num.min(y2, y3)).to_i32()
+            let rx = std.num.max(std.num.max(x0, x1), std.num.max(x2, x3)).to_i32()
+            let ry = std.num.max(std.num.max(y0, y1), std.num.max(y2, y3)).to_i32()
+            geo.Rect { x: lx, y: ly, w: std.num.max(rx - lx, 1), h: std.num.max(ry - ly, 1) }
+        }
+        out.push(os.Word { text: std.mem.take(mut text), rect, line })
     }
-    if n == 0.0 || sum / n < IS_BOX { return [] }
-    out
+    if n == 0.0 || sum / n < IS_BOX { return ([], 0.0) }
+    (out, sum / n)
 }

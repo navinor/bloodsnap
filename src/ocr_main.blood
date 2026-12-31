@@ -17,7 +17,7 @@ priv fn number(args: Vec<str>, name: str, usual: i32) -> i32 {
 
 priv fn ms(from: u64) -> str { "${(std.perf.now_ns() - from) / 10_000}".clone() }
 
-priv fn find(r: Reader, image: output.Image, s: Strip, scale: f32, w: i32) -> Vec<Area> needs { onnx.Uses } fails { os.Failed } {
+priv fn find(r: Reader, image: output.Image, s: Strip, scale: f32, w: i32, total_h: i32) -> (Vec<Area>, bool) needs { onnx.Uses } fails { os.Failed } {
     let y = (s.from.to_f32() / scale).to_i32()
     let bottom = std.num.min((s.to.to_f32() / scale).round().to_i32(), image.h)
     let h = std.num.max((s.to - s.from + 16) / 32 * 32, 32)
@@ -27,15 +27,39 @@ priv fn find(r: Reader, image: output.Image, s: Strip, scale: f32, w: i32) -> Ve
     let _ = onnx.Runtime.copy(mut map, a.data, (w * h).to_u64() * 4)
     let (kx, ky) = (image.w.to_f32() / w.to_f32(), (bottom - y).to_f32() / h.to_f32())
     let out: Vec<Area> = []
+    let clipped = false
     for b in areas(map, w, h) {
-        let all = Area { x: b.x * kx, y: y.to_f32() + b.y * ky, right: b.right * kx, bottom: y.to_f32() + b.bottom * ky }
+        let all = if b.is_upright() {
+            Area.upright(b.x * kx, y.to_f32() + b.y * ky, b.right * kx, y.to_f32() + b.bottom * ky)
+        } else {
+            let (wx, wy) = (b.ux * b.w * kx, b.uy * b.w * ky)
+            let rw = (wx * wx + wy * wy).sqrt()
+            let (hx, hy) = (-b.uy * b.h * kx, b.ux * b.h * ky)
+            let rh = (hx * hx + hy * hy).sqrt()
+            let (ux, uy) = if rw > 1.0e-4 { (wx / rw, wy / rw) } else { (1.0f32, 0.0f32) }
+            Area {
+                x: b.x * kx, y: y.to_f32() + b.y * ky, right: b.right * kx, bottom: y.to_f32() + b.bottom * ky,
+                ox: b.ox * kx, oy: y.to_f32() + b.oy * ky, ux, uy, w: rw, h: rh,
+            }
+        }
         let middle = (all.y + all.bottom) / 2.0 * scale
-        if middle >= s.top.to_f32() && middle < s.bottom.to_f32() { out.push(all) }
+        if middle >= s.top.to_f32() && middle < s.bottom.to_f32() {
+            if (s.from > 0 && b.y <= 2.0) || (s.to < total_h && b.bottom >= h.to_f32() - 2.0) { clipped = true }
+            out.push(all)
+        }
     }
-    out
+    (out, clipped)
 }
 
 priv fn read(r: Reader, image: output.Image, area: Area, line: u32) -> Vec<os.Word> needs { onnx.Uses } fails { os.Failed } {
+    if !area.is_upright() {
+        let (first, score) = read_rotated(r, image, area, line)?
+        if area.uy.abs() > 0.7 && (first.is_empty() || score < 0.85) {
+            let (other, oscore) = read_rotated(r, image, area.flipped(), line)?
+            if oscore > score { return other }
+        }
+        return first
+    }
     let from = geo.intersect(geo.Rect { x: area.x.to_i32(), y: area.y.to_i32(), w: (area.right - area.x).to_i32(), h: (area.bottom - area.y).to_i32() }, geo.Rect { x: 0, y: 0, w: image.w, h: image.h })
     if from.w < 4 || from.h < 4 { return [] }
     let most = PIECE * from.h / LINE_H
@@ -43,7 +67,8 @@ priv fn read(r: Reader, image: output.Image, area: Area, line: u32) -> Vec<os.Wo
     let is_gap = true
     while from.w > 0 {
         let (end, next_gap) = if from.w > most { cut(image, from, from.x + most * 2 / 3, from.x + most) } else { (from.right(), true) }
-        for w in read_piece(r, image, geo.Rect { w: end - from.x, ..from }, line)? {
+        let (piece_words, _) = read_piece(r, image, geo.Rect { w: end - from.x, ..from }, line)?
+        for w in piece_words {
             if !is_gap && !out.is_empty() {
                 let last = out.len() - 1
                 out[last].text.push(w.text)
@@ -59,10 +84,8 @@ priv fn read(r: Reader, image: output.Image, area: Area, line: u32) -> Vec<os.Wo
     out
 }
 
-priv fn read_piece(r: Reader, image: output.Image, from: geo.Rect, line: u32) -> Vec<os.Word> needs { onnx.Uses } fails { os.Failed } {
-    let w = (LINE_H.to_f32() * from.w.to_f32() / from.h.to_f32()).ceil().to_i32()
-    let padded = std.num.max(w, 320)
-    let a = r.engine.ask(r.reader, planes(image, from, w, LINE_H, padded), LINE_H, padded)?
+priv fn decode(r: Reader, data: Vec<f32>, padded: i32, area: Area, line: u32) -> (Vec<os.Word>, f32) needs { onnx.Uses } fails { os.Failed } {
+    let a = r.engine.ask(r.reader, data, LINE_H, padded)?
     defer r.engine.drop(a)
     let (columns, size) = (a.shape[1].to_u64(), a.shape[2].to_u64())
     let one = Vec.filled<f32>(size, 0.0)
@@ -71,7 +94,20 @@ priv fn read_piece(r: Reader, image: output.Image, from: geo.Rect, line: u32) ->
         let _ = onnx.Runtime.copy(mut one, a.data + i * size * 4, size * 4)
         picks.push(best(one))
     }
-    words(picks, r.names, Area { x: from.x.to_f32(), y: from.y.to_f32(), right: from.right().to_f32(), bottom: from.bottom().to_f32() }, line)
+    words(picks, r.names, area, line)
+}
+
+priv fn read_piece(r: Reader, image: output.Image, from: geo.Rect, line: u32) -> (Vec<os.Word>, f32) needs { onnx.Uses } fails { os.Failed } {
+    let w = (LINE_H.to_f32() * from.w.to_f32() / from.h.to_f32()).ceil().to_i32()
+    let padded = std.num.max(w, 320)
+    decode(r, planes(image, from, w, LINE_H, padded), padded, Area.upright(from.x.to_f32(), from.y.to_f32(), from.right().to_f32(), from.bottom().to_f32()), line)?
+}
+
+priv fn read_rotated(r: Reader, image: output.Image, area: Area, line: u32) -> (Vec<os.Word>, f32) needs { onnx.Uses } fails { os.Failed } {
+    if area.w < 4.0 || area.h < 4.0 { return ([], 0.0) }
+    let w = std.num.min((LINE_H.to_f32() * area.w / area.h).ceil().to_i32(), PIECE)
+    let padded = std.num.max(w, 320)
+    decode(r, planes_rotated(image, area, w, LINE_H, padded), padded, area, line)?
 }
 
 priv fn distance(a: Area, y: f32) -> f32 { std.num.max(std.num.max(a.y - y, y - a.bottom), 0.0) }
@@ -79,18 +115,38 @@ priv fn distance(a: Area, y: f32) -> f32 { std.num.max(std.num.max(a.y - y, y - 
 /// Reads the strip with the pointer first, then the others from near to far. `first` is the time until the line at the pointer was there.
 priv fn all_lines(r: Reader, image: output.Image, pointer: i32, side: i32, whole: bool, mut said: str) -> Vec<Line> needs { onnx.Uses } fails { os.Failed } {
     let start = std.perf.now_ns()
-    let scale = std.num.min(side.to_f32() / std.num.max(image.w, image.h).to_f32(), 1.0)
+    let budget = side.to_f32() * (side.to_f32() * 9.0 / 16.0)
+    let area_px = image.w.to_f32() * image.h.to_f32()
+    let scale = std.num.min(std.num.min((budget / area_px).sqrt(), 1.0), 3200.0 / std.num.max(image.w, image.h).to_f32())
     let w = std.num.max(((image.w.to_f32() * scale).to_i32() + 16) / 32 * 32, 32)
     let h = (image.h.to_f32() * scale).to_i32()
     let parts = if whole { strips(h, h, 0) } else { strips(h, CORE, MARGIN) }
     let at = pointer.to_f32()
-    parts.sort_by { a, b => distance(Area { x: 0.0, y: a.top.to_f32(), right: 0.0, bottom: a.bottom.to_f32() }, at * scale).cmp(distance(Area { x: 0.0, y: b.top.to_f32(), right: 0.0, bottom: b.bottom.to_f32() }, at * scale)) }
+    parts.sort_by { a, b => distance(Area.upright(0.0, a.top.to_f32(), 0.0, a.bottom.to_f32()), at * scale).cmp(distance(Area.upright(0.0, b.top.to_f32(), 0.0, b.bottom.to_f32()), at * scale)) }
     let out: Vec<Line> = []
     let (finding, reading) = (0u64, 0u64)
     let first = false
     for s in parts {
         let t = std.perf.now_ns()
-        let found = find(r, image, s, scale, w)?
+        let (found, clipped) = find(r, image, s, scale, w, h)?
+        if clipped && parts.len() > 1 {
+            let (all_found, _) = find(r, image, Strip { from: 0, to: h, top: 0, bottom: h }, scale, w, h)?
+            finding += std.perf.now_ns() - t
+            out.clear()
+            all_found.sort_by { a, b => distance(a, at).cmp(distance(b, at)) }
+            for area in all_found {
+                let tr = std.perf.now_ns()
+                let list = read(r, image, area, out.len().to_u32())?
+                reading += std.perf.now_ns() - tr
+                if list.is_empty() { continue }
+                if !first {
+                    first = true
+                    said.push(" first ${ms(start)}")
+                }
+                out.push(Line { area, words: list })
+            }
+            break
+        }
         finding += std.perf.now_ns() - t
         found.sort_by { a, b => distance(a, at).cmp(distance(b, at)) }
         for area in found {
