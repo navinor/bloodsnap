@@ -359,11 +359,11 @@ pub fn cut(image: output.Image, line: geo.Rect, after: i32, before: i32) -> (i32
     (at, widest * 5 > line.h)
 }
 
-/// Turns the best character of each column into words and their average confidence. 0 is the pause between two characters, and the last one is the space.
-pub fn words(picks: Vec<(u64, f32)>, names: Vec<str>, area: Area, line: u32) -> (Vec<os.Word>, f32) {
+/// Turns the best character of each column into words, average confidence, and lowest character confidence. 0 is the pause between two characters, and the last one is the space.
+pub fn words(picks: Vec<(u64, f32)>, names: Vec<str>, area: Area, line: u32) -> (Vec<os.Word>, f32, f32) {
     let scale = area.h / LINE_H.to_f32()
     let out: Vec<os.Word> = []
-    let (sum, n) = (0.0f32, 0.0f32)
+    let (sum, n, lowest) = (0.0f32, 0.0f32, 1.0f32)
     let text = ""
     let (first, last) = (0u64, 0u64)
     let before: u64 = 0
@@ -375,6 +375,7 @@ pub fn words(picks: Vec<(u64, f32)>, names: Vec<str>, area: Area, line: u32) -> 
         if id <= names.len() {
             sum += picks[i].1
             n += 1.0
+            lowest = std.num.min(lowest, picks[i].1)
             if text.is_empty() { first = i }
             last = i
             text.push(names[id - 1])
@@ -400,6 +401,6 @@ pub fn words(picks: Vec<(u64, f32)>, names: Vec<str>, area: Area, line: u32) -> 
         }
         out.push(os.Word { text: std.mem.take(mut text), rect, line })
     }
-    if n == 0.0 || sum / n < IS_BOX { return ([], 0.0) }
-    (out, sum / n)
+    if n == 0.0 || sum / n < IS_BOX { return ([], 0.0, 0.0) }
+    (out, sum / n, lowest)
 }
