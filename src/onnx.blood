@@ -66,6 +66,7 @@ const TP_OPTIONS: u64 = 121
 const DROP_TP_OPTIONS: u64 = 122
 const GLOBAL_INTRA: u64 = 147
 const GLOBAL_INTER: u64 = 148
+const GLOBAL_SPIN: u64 = 149
 const RUN_CONFIG: u64 = 165
 
 @derive(Copy)
@@ -109,6 +110,7 @@ pub fn open(path: str, threads: i32) -> Engine needs { Uses } fails { os.Failed 
     defer Runtime.release(e.at(DROP_TP_OPTIONS), tp)
     e.ok(Runtime.number(e.at(GLOBAL_INTRA), tp, threads), "engine")?
     e.ok(Runtime.number(e.at(GLOBAL_INTER), tp, 1), "engine")?
+    e.ok(Runtime.number(e.at(GLOBAL_SPIN), tp, 0), "engine")?
     e.ok(Runtime.env_global(e.at(ENV_GLOBAL), 3, c"bloodsnap", tp, mut e.env), "engine")?
     e.ok(Runtime.memory(e.at(MEMORY), 1, 0, mut e.memory), "engine")?
     e.ok(Runtime.make(e.at(RUN_OPTIONS), mut e.shrink), "engine")?
