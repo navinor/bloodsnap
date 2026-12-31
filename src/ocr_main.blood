@@ -224,13 +224,13 @@ pub fn main() -> u8 {
                 let said = "TIME picture ${ms(start)}"
                 let (threads, arena) = (number(args, "threads=", 4), args.contains("arena"))
                 let t = std.perf.now_ns()
-                let engine = onnx.open("${args[0]}\\onnxruntime.dll")?
+                let engine = onnx.open("${args[0]}\\onnxruntime.dll", threads)?
                 said.push(" engine ${ms(t)}")
                 let t = std.perf.now_ns()
-                let finder = engine.model(model_path(args[0], "PP-OCRv6_det_small"), threads, arena)?
+                let finder = engine.model(model_path(args[0], "PP-OCRv6_det_small"), arena)?
                 said.push(" finder ${ms(t)}")
                 let t = std.perf.now_ns()
-                let reader = engine.model(model_path(args[0], "PP-OCRv6_rec_small"), threads, arena)?
+                let reader = engine.model(model_path(args[0], "PP-OCRv6_rec_small"), arena)?
                 let r = Reader { engine, finder, reader, names: engine.about(reader, c"character")?.split("\n") }
                 said.push(" reader ${ms(t)} names ${r.names.len()}\n")
                 let lines: Vec<Line> = []

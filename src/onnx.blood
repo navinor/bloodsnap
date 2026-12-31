@@ -10,7 +10,7 @@ pub extern service Runtime {
     @indirect fn base(f: u64) -> u64
     @indirect fn table(f: u64, version: u32) -> u64
     @indirect fn text(f: u64, status: u64) -> u64
-    @indirect fn environment(f: u64, level: i32, name: std.ffi.CStr, mut out: u64) -> u64
+    @indirect fn env_global(f: u64, level: i32, name: std.ffi.CStr, tp: u64, mut out: u64) -> u64
     @indirect fn session(f: u64, env: u64, @ptr path: [u16], options: u64, mut out: u64) -> u64
     @indirect fn make(f: u64, mut out: u64) -> u64
     @indirect fn number(f: u64, me: u64, n: i32) -> u64
@@ -35,12 +35,10 @@ pub const INT64: i32 = 7
 
 // Places in the table, from `struct OrtApi` in onnxruntime_c_api.h. New ones only come at its end.
 const ERROR_TEXT: u64 = 2
-const ENVIRONMENT: u64 = 3
 const SESSION: u64 = 7
 const RUN: u64 = 9
 const OPTIONS: u64 = 10
 const NO_ARENA: u64 = 19
-const THREADS: u64 = 24
 const OUTPUT_COUNT: u64 = 31
 const OUTPUT_NAME: u64 = 37
 const TENSOR: u64 = 49
@@ -60,6 +58,12 @@ const DROP_OPTIONS: u64 = 100
 const ABOUT: u64 = 111
 const LOOKUP: u64 = 116
 const DROP_ABOUT: u64 = 118
+const ENV_GLOBAL: u64 = 119
+const NO_PER_SESSION_THREADS: u64 = 120
+const TP_OPTIONS: u64 = 121
+const DROP_TP_OPTIONS: u64 = 122
+const GLOBAL_INTRA: u64 = 147
+const GLOBAL_INTER: u64 = 148
 
 @derive(Copy)
 pub struct Engine { table: u64, env: u64, memory: u64 }
@@ -91,22 +95,27 @@ priv fn c_text(at: u64) -> str needs { std.Unsafe } {
     std.text.from_utf8_lossy(out.into_vec())
 }
 
-pub fn open(path: str) -> Engine needs { Uses } fails { os.Failed } {
+pub fn open(path: str, threads: i32) -> Engine needs { Uses } fails { os.Failed } {
     let dll = Runtime.load(win.wide(path))
     let start = if dll == 0 { 0 } else { Runtime.find(dll, c"OrtGetApiBase") }
     if start == 0 { fail os.Failed { what: "text recognition engine", code: 0 } }
     let e = Engine { table: Runtime.table(std.ffi.Ptr.from_raw<u64>(Runtime.base(start)).read(), VERSION), env: 0, memory: 0 }
     if e.table == 0 { fail os.Failed { what: "text recognition engine is too old", code: 0 } }
-    e.ok(Runtime.environment(e.at(ENVIRONMENT), 3, c"bloodsnap", mut e.env), "engine")?
+    let tp: u64 = 0
+    e.ok(Runtime.make(e.at(TP_OPTIONS), mut tp), "engine")?
+    defer Runtime.release(e.at(DROP_TP_OPTIONS), tp)
+    e.ok(Runtime.number(e.at(GLOBAL_INTRA), tp, threads), "engine")?
+    e.ok(Runtime.number(e.at(GLOBAL_INTER), tp, 1), "engine")?
+    e.ok(Runtime.env_global(e.at(ENV_GLOBAL), 3, c"bloodsnap", tp, mut e.env), "engine")?
     e.ok(Runtime.memory(e.at(MEMORY), 1, 0, mut e.memory), "engine")?
     e
 }
 
-pub fn Engine.model(e: Engine, path: str, threads: i32, arena: bool) -> Model needs { Uses } fails { os.Failed } {
+pub fn Engine.model(e: Engine, path: str, arena: bool) -> Model needs { Uses } fails { os.Failed } {
     let options: u64 = 0
     e.ok(Runtime.make(e.at(OPTIONS), mut options), "model")?
     defer Runtime.release(e.at(DROP_OPTIONS), options)
-    e.ok(Runtime.number(e.at(THREADS), options, threads), "model")?
+    e.ok(Runtime.turn(e.at(NO_PER_SESSION_THREADS), options), "model")?
     if !arena { e.ok(Runtime.turn(e.at(NO_ARENA), options), "model")? }
     let handle: u64 = 0
     e.ok(Runtime.session(e.at(SESSION), e.env, win.wide(path), options, mut handle), path)?
