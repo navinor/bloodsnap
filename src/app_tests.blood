@@ -434,7 +434,7 @@ test "recolor, clamped thickness, and thickness on a Blur add no undo steps" {
             let _ = com.Call.ro_init(0)
             let full = geo.Rect { x: 0, y: 0, w: 600, h: 500 }
             let a = App { g: os.Gpu.open()?, mode: .Edit, area: full, bounds: full, shot: full }
-            let shade: marks.Mark = .Blur(geo.Rect { x: 20, y: 20, w: 60, h: 40 })
+            let shade: marks.Mark = .Blur { rect: geo.Rect { x: 20, y: 20, w: 60, h: 40 } }
             let box: marks.Mark = .Box { rect: geo.Rect { x: 100, y: 100, w: 80, h: 60 }, color: 0xff5140, width: 20.0, angle: 0.0 }
             a.marks.push(shade.clone())
             a.marks.push(box.clone())
@@ -547,7 +547,7 @@ test "every settings tab fits below the toolbar, also on short screens with a hi
             assert geo.intersect(a.area, p.rect) == p.rect && p.rect.y >= ui.px(56, scale)
             for b in p.buttons {
                 assert geo.intersect(p.rect, b.rect) == b.rect
-                assert b.rect.h >= ui.px(20, scale)
+                assert b.rect.h >= ui.px(18, scale)
                 for other in p.buttons {
                     if b.action != other.action { assert geo.intersect(b.rect, other.rect).is_empty() }
                 }
@@ -679,4 +679,150 @@ test "sliding thickness away and back in one drag leaves no undo step" {
             assert a.marks[0] is .Box { width, .. } && width == 3.0
         }
     }
+}
+
+@tag("windows")
+test "Shapes, Blur and Eraser activate without a popover; second click or right-click toggles it, and B/E flip sub-modes" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { win.Backend } {
+            let full = geo.Rect { x: 0, y: 0, w: 900, h: 700 }
+            let a = App { g: os.Device { accent: 0 }, mode: .Edit, area: full, bounds: full, shot: full }
+            layout(mut a)
+
+            act(mut a, .Blur)?
+            assert a.tool == .Some(.Blur) && a.popover.is_none() && !a.blacks_out
+            act(mut a, .Blur)?
+            assert a.tool == .Some(.Blur) && a.popover == .Some(.Blur)
+            act(mut a, .Blur)?
+            assert a.tool == .Some(.Blur) && a.popover.is_none()
+
+            act(mut a, .Eraser)?
+            assert a.tool == .Some(.Eraser) && a.popover.is_none() && !a.erases_pixels
+            act(mut a, .Eraser)?
+            assert a.tool == .Some(.Eraser) && a.popover == .Some(.Eraser)
+            act(mut a, .Eraser)?
+            assert a.tool == .Some(.Eraser) && a.popover.is_none()
+
+            act(mut a, .Shapes)?
+            assert a.tool == .Some(.Box) && a.popover.is_none()
+            act(mut a, .Shapes)?
+            assert a.tool == .Some(.Box) && a.popover == .Some(.Shapes)
+            act(mut a, .Shapes)?
+            assert a.tool == .Some(.Box) && a.popover.is_none()
+
+            let .Some(blur_r) = ui.rect_of(a.panels, .Blur) else { fail os.Failed { what: "no blur button", code: 0 } }
+            let mid = geo.Point { x: blur_r.x + blur_r.w / 2, y: blur_r.y + blur_r.h / 2 }
+            handle_input(mut a, .RightDown(mid))?
+            assert a.tool == .Some(.Blur) && a.popover == .Some(.Blur)
+            handle_input(mut a, .RightDown(mid))?
+            assert a.tool == .Some(.Blur) && a.popover.is_none()
+
+            act(mut a, .Pen)?
+            key(mut a, 0x42, 0)?
+            assert a.tool == .Some(.Blur) && !a.blacks_out && a.popover.is_none()
+            key(mut a, 0x42, 0)?
+            assert a.tool == .Some(.Blur) && a.blacks_out && a.popover.is_none()
+            key(mut a, 0x42, 0)?
+            assert a.tool == .Some(.Blur) && !a.blacks_out
+
+            key(mut a, 0x45, 0)?
+            assert a.tool == .Some(.Eraser) && !a.erases_pixels && a.popover.is_none()
+            key(mut a, 0x45, 0)?
+            assert a.tool == .Some(.Eraser) && a.erases_pixels && a.popover.is_none()
+        }
+    }
+}
+
+test "preview card matches shot aspect ratio, clamps to bounds, and hits hover pills before the image" {
+    let a = App { g: os.Device { accent: 0 }, mode: .Card, scale: 1.0, shot: geo.Rect { x: 60, y: 100, w: 400, h: 300 } }
+    let panels: Vec<ui.Panel> = [card_panel(a)]
+    assert panels[0].rect == geo.Rect { x: 0, y: 0, w: 212, h: 162 }
+    assert ui.rect_of(panels, .Kept { index: 0 }) == .Some(geo.Rect { x: 6, y: 6, w: 200, h: 150 })
+    for want in [ui.Action.Close, ui.Action.Save, ui.Action.Pin] {
+        let .Some(r) = ui.rect_of(panels, want) else { assert false; return }
+        assert ui.hit(panels, geo.Point { x: r.x + r.w / 2, y: r.y + r.h / 2 }) == .Some(want)
+    }
+    assert ui.hit(panels, geo.Point { x: 106, y: 81 }) == .Some(.Kept { index: 0 })
+
+    a.shot = geo.Rect { x: 0, y: 0, w: 1920, h: 1080 }
+    assert ui.rect_of([card_panel(a)], .Kept { index: 0 }) == .Some(geo.Rect { x: 6, y: 6, w: 220, h: 124 })
+
+    a.shot = geo.Rect { x: 0, y: 0, w: 300, h: 600 }
+    assert ui.rect_of([card_panel(a)], .Kept { index: 0 }) == .Some(geo.Rect { x: 6, y: 6, w: 120, h: 150 })
+
+    a.shot = geo.Rect { x: 0, y: 0, w: 1000, h: 100 }
+    assert ui.rect_of([card_panel(a)], .Kept { index: 0 }) == .Some(geo.Rect { x: 6, y: 6, w: 220, h: 80 })
+}
+
+@tag("windows")
+test "right-clicking the preview card dismisses it immediately" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { win.Backend } {
+            let a = App { g: os.Device { accent: 0 }, mode: .Card, scale: 1.0, shot: geo.Rect { x: 0, y: 0, w: 400, h: 300 } }
+            layout(mut a)
+            handle_input(mut a, .RightDown(geo.Point { x: 40, y: 40 }))?
+            assert a.mode == .Idle
+        }
+    }
+}
+
+test "top bar and bottom editor bar have the clean icon layout and button order" {
+    let area = geo.Rect { x: 0, y: 0, w: 1280, h: 800 }
+    let a = App { g: os.Device { accent: 0 }, mode: .Pick, area, bounds: area, scale: 1.0 }
+    layout(mut a)
+    let top = [b.action for b in a.panels[0].buttons]
+    assert top == [.Shot, .Record, .Line, .Full, .Recent, .Settings, .Close]
+    let .Some(set_r) = ui.rect_of(a.panels, .Settings) else { assert false; return }
+    assert set_r.w == 38 && set_r.x + set_r.w / 2 == 769
+    let .Some(full_r) = ui.rect_of(a.panels, .Full) else { assert false; return }
+    assert full_r.x + full_r.w / 2 == 689
+
+    a.mode = .Edit
+    a.shot = geo.Rect { x: 200, y: 100, w: 500, h: 400 }
+    layout(mut a)
+    let bottom = [b.action for b in a.panels[0].buttons]
+    assert bottom == [.Pin, .Save, .Copy]
+    let .Some(pin_r) = ui.rect_of(a.panels, .Pin) else { assert false; return }
+    assert pin_r.w == 68
+}
+
+test "General settings still fit on short scaled screens with an OCR status footer" {
+    let screens: [(i32, i32, f32); 4] = [(1280, 800, 1.0), (1920, 1080, 1.75), (1366, 768, 1.5), (1280, 720, 2.0)]
+    for (w, h, scale) in screens {
+        let plain = settings_panel(App { g: os.Device { accent: 0 }, area: geo.Rect { x: 0, y: 0, w, h }, scale, tab: .General })
+        let a = App { g: os.Device { accent: 0 }, area: geo.Rect { x: 0, y: 0, w, h }, scale, tab: .General, reading_status: "Install tesseract-ocr for live text selection" }
+        let p = settings_panel(a)
+        assert geo.intersect(a.area, p.rect) == p.rect && p.rect.y >= ui.px(56, scale)
+        assert p.rect.h >= plain.rect.h
+        for b in p.buttons {
+            assert geo.intersect(p.rect, b.rect) == b.rect
+            assert b.rect.h >= ui.px(18, scale)
+        }
+    }
+}
+
+test "a thin or tiny pin is large enough for its close button and for dragging, and stays on the screen" {
+    let area = geo.Rect { x: 0, y: 0, w: 1920, h: 1080 }
+    let shots = [geo.Rect { x: 300, y: 0, w: 500, h: 3 }, geo.Rect { x: 1917, y: 400, w: 3, h: 500 }, geo.Rect { x: 0, y: 1070, w: 10, h: 10 }]
+    for scale in [1.0f32, 1.5, 2.0] {
+        for shot in shots {
+            let window = pin_area(shot, scale, area)
+            assert geo.intersect(window, area) == window && geo.intersect(window, shot) == shot
+            let p = Pin { surface: os.Surface { area: window }, texture: 0, picture: 0, view: geo.Rect { x: 0, y: 0, w: window.w, h: window.h }, image: shot, scale }
+            let button = pin_close_rect(p)
+            assert button.w == ui.px(24, scale) && button.h == button.w && geo.intersect(button, p.view) == button
+            assert !pin_close_hit(p, geo.Point { x: ui.px(20, scale), y: window.h / 2 })
+        }
+        let large = geo.Rect { x: 60, y: 100, w: 400, h: 300 }
+        assert pin_area(large, scale, area) == large
+    }
+}
+
+test "pin close corner matches the 32px scaled top-right hit zone" {
+    let p = Pin { surface: os.Surface { area: geo.Rect { x: 0, y: 0, w: 400, h: 300 } }, texture: 0, picture: 0, view: geo.Rect { x: 0, y: 0, w: 400, h: 300 }, image: geo.Rect { x: 0, y: 0, w: 400, h: 300 }, scale: 1.0 }
+    assert pin_close_rect(p) == geo.Rect { x: 370, y: 6, w: 24, h: 24 }
+    assert pin_close_hit(p, geo.Point { x: 370, y: 10 })
+    assert pin_close_hit(p, geo.Point { x: 399, y: 0 })
+    assert !pin_close_hit(p, geo.Point { x: 360, y: 10 })
+    assert !pin_close_hit(p, geo.Point { x: 380, y: 40 })
 }

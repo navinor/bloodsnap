@@ -41,6 +41,8 @@ pub extern service Session {
     @objc("data1") fn data(e: Id) -> i64
     @objc("window") fn window(o: Id) -> u64
     @objc("locationInWindow") fn location(e: Id) -> Point
+    @objc("clickCount") fn clicks(e: Id) -> i64
+    @objc("performWindowDragWithEvent:") fn drag(o: Id, event: u64)
     @objc("keyCode") fn key_code(e: Id) -> u16
     @objc("modifierFlags") fn flags(e: Id) -> u64
     @objc("characters") fn characters(e: Id) -> u64
@@ -124,7 +126,6 @@ const NOTE_SHORTCUT: i16 = 102
 const NOTE_MENU: i16 = 103
 const NOTE_QUIT: i16 = 104
 const OWNER: u32 = 0x424c4f44
-const QUICK: u32 = 0x8000_0000
 const KEYBOARD_EVENTS: u32 = 0x6b657962
 const HOTKEY_PRESSED: u32 = 5
 const DIRECT_OBJECT: u32 = 0x2d2d2d2d
@@ -136,6 +137,7 @@ const FIRST_BUTTON: i64 = 1000
 const UNLOCK: i32 = 8
 const ANY_INPUT: u32 = 0xffff_ffff
 const UPDATE_TAG: i64 = 5
+const RECENT_TAG: i64 = 6
 const DISK_FULL: str = "(-11807)"
 
 priv fn shared_app() -> Id needs { Session } { Session.app(Session.app_class()) }
@@ -215,6 +217,7 @@ priv fn add_tray(place: u64) -> Tray needs { Desk } fails { os.Failed } {
     Session.add(menu, Session.separator(Session.menu_item_class()))
     add_choice(menu, target, "Take a Screenshot", 1)
     add_choice(menu, target, "Start Recording", 2)
+    add_choice(menu, target, "Recent Screenshots", RECENT_TAG)
     add_choice(menu, target, "Settings", 3)
     Session.add(menu, Session.separator(Session.menu_item_class()))
     add_choice(menu, target, "Quit Bloodsnap", 4)
@@ -231,7 +234,7 @@ priv fn add_tray(place: u64) -> Tray needs { Desk } fails { os.Failed } {
     let code = System.install(System.target(), System.hotkey().raw(), 1, [EventKind { class: KEYBOARD_EVENTS, kind: HOTKEY_PRESSED }], 0, mut handler)
     if code != 0 { fail os.Failed { what: "shortcuts", code } }
     if System.may_capture() == 0 { let _ = Sharing.ask() }
-    Tray { place, item, target, handler, hotkeys: Runtime.calloc(2, 8) }
+    Tray { place, item, target, handler, hotkeys: Runtime.calloc(settings.CAPTURES.len(), 8) }
 }
 
 priv fn offer(t: Tray, name: str) needs { Desk } {
@@ -242,10 +245,10 @@ priv fn offer(t: Tray, name: str) needs { Desk } {
     if known != 0 { Session.rename(id(known), text(name)) } else { add_choice_at(menu, 2, t.target, name, UPDATE_TAG) }
 }
 
-priv fn bind(t: Tray, slot: u64, quick: bool, keys: settings.Shortcut) -> bool needs { Desk } {
+priv fn bind(t: Tray, typed: Vec<u32>, slot: u64, keys: settings.Shortcut) -> bool needs { Desk } {
     let hold = std.ffi.MutPtr.from_raw<u64>(t.hotkeys)
-    let .Some(code) = mac_key(keys.key) else { return false }
-    let number = (if quick { QUICK } else { 0 }) | (keys.mods << 16) | keys.key
+    let .Some(code) = mac_key(typed, keys.key) else { return false }
+    let number = (slot.to_u32() << 24) | (keys.mods << 16) | keys.key
     let made: u64 = 0
     let ok = System.register(code.to_u32(), carbon_mods(keys.mods), HotkeyId { owner: OWNER, id: number }, System.target(), HOTKEY_EXCLUSIVE, mut made) == 0
     hold.write_at(slot, if ok { made } else { 0 })
@@ -253,7 +256,7 @@ priv fn bind(t: Tray, slot: u64, quick: bool, keys: settings.Shortcut) -> bool n
 }
 
 priv fn unbind(t: Tray) needs { Desk } {
-    for slot in 0u64..2 {
+    for slot in 0..settings.CAPTURES.len() {
         let held = std.ffi.Ptr.from_raw<u64>(t.hotkeys).read_at(slot)
         if held != 0 { let _ = System.unregister(held) }
         std.ffi.MutPtr.from_raw<u64>(t.hotkeys).write_at(slot, 0)
@@ -282,6 +285,23 @@ priv fn translate(e: Id) -> Option<os.Event> needs { Desk } {
         Session.send(shared_app(), e.raw())
         return .None
     }
+    if Windows.is_movable(id(w)) != 0 {
+        match kind {
+            5 | 8 => return .Some(.PinMove { window: w, at: spot(e, id(w)) })
+            9 => return .Some(.PinLeave { window: w })
+            1 => {
+                let at = spot(e, id(w))
+                let s = Session.scale(id(w))
+                let pw = (Session.frame(id(w)).size.w * s).round().to_i32()
+                let close_zone = (32.0 * s).round().to_i32()
+                if at.x >= pw - close_zone && at.y <= close_zone { return .Some(.Unpin { window: w }) }
+                if Session.clicks(e) == 2 { return .Some(.Unpin { window: w }) }
+                Session.drag(id(w), e.raw())
+                return .None
+            }
+            _ => return .None
+        }
+    }
     match kind {
         1 => {
             stop_marking(Windows.content(id(w)))
@@ -292,6 +312,7 @@ priv fn translate(e: Id) -> Option<os.Event> needs { Desk } {
             .Some(.Down { at: spot(e, id(w)) })
         }
         2 => .Some(.Up { at: spot(e, id(w)) })
+        3 => .Some(.RightDown { at: spot(e, id(w)) })
         5 | 6 => .Some(.Move { at: spot(e, id(w)) })
         10 => {
             if Session.flags(e) & COMMAND_KEY == 0 {
@@ -359,7 +380,7 @@ priv fn note_event(e: Id) -> Option<os.Event> needs { Session } {
         NOTE_TYPED => .Some(.Typed { unit: data.to_u32() })
         NOTE_SHORTCUT => {
             let n = data.to_u32()
-            .Some(.Shortcut { quick: n & QUICK != 0, keys: settings.Shortcut { mods: (n >> 16) & 15, key: n & 0xffff } })
+            .Some(.Shortcut { capture: settings.CAPTURES[(n >> 24).to_u64()], keys: settings.Shortcut { mods: (n >> 16) & 15, key: n & 0xffff } })
         }
         NOTE_QUIT => .Some(.Quit)
         _ => match data {
@@ -367,6 +388,7 @@ priv fn note_event(e: Id) -> Option<os.Event> needs { Session } {
             2 => .Some(.Tray { command: .Record })
             3 => .Some(.Tray { command: .Settings })
             UPDATE_TAG => .Some(.Tray { command: .Update })
+            RECENT_TAG => .Some(.Tray { command: .Recent })
             _ => .Some(.Quit)
         }
     }
@@ -464,11 +486,17 @@ pub layer os.Desktop.MacOs: os.Desktop needs { Desk } {
 
     fn offer(t: os.Tray, name: str) { offer(t.macos, name) }
 
-    fn use_shortcuts(t: os.Tray, v: settings.Values) -> Option<settings.Shortcut> {
+    fn use_shortcuts(t: os.Tray, v: settings.Values) -> Vec<settings.Shortcut> {
+        let pool = Runtime.pool_push()
+        defer Runtime.pool_pop(pool)
         unbind(t.macos)
-        let quick = bind(t.macos, 0, true, v.quick_key)
-        let full = bind(t.macos, 1, false, v.full_key)
-        if !quick { .Some(v.quick_key) } else if !full { .Some(v.full_key) } else { .None }
+        let typed = layout()
+        let taken: Vec<settings.Shortcut> = []
+        for slot in 0..settings.CAPTURES.len() {
+            let keys = v.key_of(settings.CAPTURES[slot])
+            if !bind(t.macos, typed, slot, keys) { taken.push(keys) }
+        }
+        taken
     }
 
     fn text_at(s: os.Surface, cursor: Option<geo.Rect>) {

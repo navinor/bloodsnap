@@ -33,4 +33,17 @@ same "overlays with the editor open" "$(windows 1000)" 1
 drive key 53
 step 6-closed
 same "overlays after Esc" "$(windows 1000)" 0
+
+# The preview after a quick copy.
+kill $pid
+wait $pid
+rm "$settings"
+start_app
+drive key 18 cmd shift
+drive await
+drive drag $((left + 150)) $((top + 80)) $((left + 249)) $((top + 199))
+step 7-preview 1
+same "windows with the preview open" "$(windows 1000)" 1
+sleep 8
+same "windows after the preview went away" "$(windows 1000)" 0
 finish

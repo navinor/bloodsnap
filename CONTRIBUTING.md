@@ -99,7 +99,7 @@ Tests that need Windows carry `@tag("windows")`, and so do the tests of shared c
 
 Small differences are a `match std.os.target()` in shared code, not an operation:
 
-- **Default shortcuts.** `PrtSc` and `Ctrl+PrtSc`, or `Cmd+Shift+1` and `Cmd+Shift+2` on macOS.
+- **Default shortcuts.** `PrtSc`, `Ctrl+PrtSc` and `Alt+PrtSc`, or `Cmd+Shift+1`, `Cmd+Shift+2` and `Cmd+Shift+0` on macOS.
 - **Key names.** `settings.shortcut_name`.
 - **HDR switch.** Only on Windows.
 - **Path separator.** `os.join`.
@@ -133,6 +133,7 @@ A `Device` owns everything needed to draw. A CPU renderer is fine. `accent` is t
 | `texture(g, w, h) -> u64` | A new texture. The contents are undefined until drawn. The caller releases it. |
 | `picture(g, texture) -> u64` | A drawable view of a texture. It shows later changes to the texture, ignores the texture's alpha, and keeps the texture alive. The caller releases it. |
 | `release(handle)` | Releases a texture or a picture. 0 does nothing. |
+| `load(g, png) -> Still` | A PNG from `encode_png` as a texture with exactly the same pixels. The caller releases it. |
 | `copy(g, to, x, y, from, r)` | Copies the pixels of `r` in `from` to `x, y` in `to`. No scaling or blending. `to` and `from` can be the same texture if the areas don't overlap. |
 | `read(g, texture, w, h) -> Vec<u8>` | The top left `w` x `h` pixels as BGRA, exactly `w * 4` bytes per row. |
 | `begin(g, texture)` | Points all `Draw` calls at `texture`. Never nested. |
@@ -176,12 +177,14 @@ A borderless window that stays above everything, isn't in the taskbar, and has p
 | Operation | Contract |
 |---|---|
 | `open(g, area, click_through) -> Surface` | `area` is in screen coordinates and must be covered exactly, panels and docks included. With `click_through`, input goes to whatever is below. |
+| `pin(g, area) -> Surface` | A surface that the person can drag to another place, below the overlay but above other apps. A double-click or top-right close click sends `Event.Unpin` (or `Event.PinDown`), and pointer hover sends `Event.PinMove` / `Event.PinLeave`. |
 | `close(s)` | |
 | `begin(s, g)`, `end(s, g, wait, parts)` | Draws a frame. `begin` must leave the pixels of an earlier frame in place, because shared code draws only what changed since then. `parts` are the areas that differ from that frame. With `wait`, `end` waits for the screen's refresh, which paces the fade-in. |
 | `age() -> u64` | How many frames ago `begin` finds the surface as it was drawn: 1 with one buffer, 2 with two that take turns. The default body returns 2. |
 | `scale(s) -> f32` | Physical pixels per logical pixel, such as 1.5. |
 | `show(s)` | Shows it at `s.area` on top, with keyboard focus. |
 | `show_quietly(s)` | Shows it without taking focus, and keeps it out of screen captures. The recording bar and border use this. If the system can't exclude a window, say so in your README. |
+| `float(s)` | Shows it without taking focus, for the preview after a quick copy and for pinned screenshots. |
 | `move_to(s, to)` | Moves it on screen without taking focus, and shows it if hidden. The size stays the same. |
 | `hide(s)` | |
 
@@ -274,7 +277,7 @@ If `open` fails, the recording goes on without that sound.
 | `open_tray(instance) -> Tray` | The icon, its tooltip, and its menu: Take a screenshot, Start recording, Settings, Quit. The menu sends `Event.Tray`, and Quit sends `Event.Quit`. |
 | `close_tray(t)` | Also gives up the shortcuts and whatever keeps a second Bloodsnap from starting, because after an update the new version starts next. |
 | `offer(t, name)` | Puts an entry called `name` in the menu that sends `Command.Update`. A second call gives it a new name. |
-| `use_shortcuts(t, v) -> Option<settings.Shortcut>` | Replaces both global shortcuts with `v.quick_key` and `v.full_key`. Returns one that couldn't be registered, and `v.quick_key` if both couldn't. |
+| `use_shortcuts(t, v) -> Vec<settings.Shortcut>` | Replaces the global shortcuts with `v.key_of(c)` for each of `settings.CAPTURES`. Returns the ones that couldn't be registered. |
 | `shortcut_help() -> str` | For a desktop that keeps the global shortcuts itself: how the person changes them there. The settings then show this instead of asking for a key. The default body returns an empty text, which means Bloodsnap sets its own shortcuts. |
 | `restart_as_admin(mut t, v) -> bool` | Windows only. The default body returns false. True means the app must quit. |
 | `text_at(s, cursor)` | Called on every repaint of the editor: where the text cursor is while someone types in the text tool, or `.None`. For input methods, which show their choices next to it. The default body does nothing. |
@@ -285,11 +288,12 @@ If `open` fails, the recording goes on without that sound.
 
 #### Events
 
-- `Move`, `Down`, `Up`: the left button and the pointer, relative to the overlay under it, in physical pixels. Keep sending them while the button is held outside the overlay.
+- `Move`, `Down`, `Up`, `RightDown`: pointer and mouse button events, relative to the overlay under it, in physical pixels. Keep sending `Move`/`Up` while the left button is held outside the overlay.
 - `Key { code, mods, down }`: `code` is a Windows virtual-key number, on every system. The app uses Shift 16, Esc 27, Tab 9, Enter 13, Space 32, Delete 46, End 35, Home 36, the arrows 37 to 40, and letters, and `settings.key_name` has all keys a shortcut can use. Pressing and letting go of Shift must each send an event, so that a drag can follow it. `mods` combines `settings.CTRL`, `ALT` and `SHIFT`. On macOS, Command is `CTRL`, Option is `ALT`, and the Control key is `CONTROL`. Shared code shows them as `Cmd+`, `Option+` and `Control+`. Send repeats while a key is held.
 - `Typed { unit }`: text from the keyboard layout, as a Unicode scalar value. Backspace is 8. It comes after its `Key`.
-- `Shortcut { quick, keys }`: a global shortcut. `quick` is true for `quick_key`. Holding the keys sends it once.
-- `Tray { command }`: a click in the menu. Double-clicking the icon sends `Capture`, except on macOS, where one click opens the menu and no double-click is expected.
+- `Shortcut { capture, keys }`: a global shortcut, and which of `settings.CAPTURES` it is for. Holding the keys sends it once.
+- `Tray { command }`: a click in the menu (`Capture`, `Record`, `Recent`, `Settings`, `RestartAsAdmin`, `Update`). Double-clicking the icon sends `Capture`, except on macOS, where one click opens the menu and no double-click is expected.
+- `Unpin { window }`, `PinMove { window, at }`, `PinLeave { window }`, `PinDown { window, at }`: hover and close events for a pinned surface. `window` is the handle that `os.Surface.is` compares.
 - `Quit`: the app must end.
 
 ### Clipboard
@@ -299,11 +303,22 @@ If `open` fails, the recording goes on without that sound.
 | Operation | Contract |
 |---|---|
 | `encode_png(pixels, w, h, deep) -> Vec<u8>` | No padding between rows. Normally BGR with 8 bits each. With `deep`, RGB with 16 bits each, little-endian. Only HDR uses `deep`, so fail if you leave HDR out. |
-| `copy_image(owner, image)` | An `output.Image`, with BGRA pixels. Ignore the alpha. Offer at least PNG. |
+| `copy_image(owner, image, png)` | An `output.Image`, with BGRA pixels, and the same picture from `encode_png`. Ignore the alpha. Offer at least PNG. |
 | `copy_file(owner, path) -> bool` | Copies the file itself, so it can be pasted in a chat or a file manager. |
 | `copy_text(owner, text) -> bool` | Copies plain text. Lines end with `\n`. |
 | `pasted_text(owner) -> str` | The text on the clipboard, or an empty text. |
 | `copied_file() -> str` | The path of the file on the clipboard, or an empty text. Bloodsnap asks when it starts, so that it doesn't delete a recording someone still wants to paste. The default body returns an empty text. |
+
+### Reading
+
+| Operation | Contract |
+|---|---|
+| `text_in(image) -> str` | The text in an `output.Image`, one line of the picture per line, or an empty text. It never leaves the computer. If something has to be installed first, fail and say what. |
+| `words_in(image) -> Vec<Word>` | Word bounding boxes in `image`, relative to its top-left corner. |
+| `start(image) -> Option<Scan>` | Starts reading words without waiting. Returns `.None` if unavailable or synchronous only. |
+| `poll(mut s) -> Option<Vec<Word>>` | Returns `.Some(words)` once `s` finishes, or `.None` while still running. |
+| `cancel(s)` | Releases a scan early if the editor closes. |
+| `status() -> str` | Empty if text recognition is ready, or a short status note for Settings. |
 
 ### Worker
 

@@ -1,0 +1,99 @@
+namespace reading
+
+test "WinRT word bounds convert cleanly to pixel rects" {
+    assert word_rect(WinRect { x: 10.0, y: 20.0, w: 50.0, h: 16.0 }) == geo.Rect { x: 10, y: 20, w: 50, h: 16 }
+    assert word_rect(WinRect { x: 10.4, y: 20.2, w: 50.3, h: 16.4 }) == geo.Rect { x: 10, y: 20, w: 51, h: 17 }
+    assert word_rect(WinRect { x: -2.5, y: -1.0, w: 10.0, h: 8.0 }) == geo.Rect { x: 0, y: 0, w: 8, h: 7 }
+}
+
+test "pin close zone scales with DPI and packs coordinates" {
+    assert win.pin_close_hit(0) == 32
+    assert win.pin_close_hit(96) == 32
+    assert win.pin_close_hit(144) == 48
+    assert win.pin_close_hit(192) == 64
+    let r = win.Bounds { l: 100, t: 50, r: 300, b: 250 }
+    assert win.in_pin_close(r, 268, 82, 96)
+    assert !win.in_pin_close(r, 267, 82, 96)
+    assert !win.in_pin_close(r, 268, 83, 96)
+    let p = win.pack_point(185, 14)
+    assert p.to_i16().to_i32() == 185
+    assert (p >> 16).to_i16().to_i32() == 14
+    let neg = win.pack_point(-5, -2)
+    assert neg.to_i16().to_i32() == -5
+    assert (neg >> 16).to_i16().to_i32() == -2
+}
+
+@tag("windows")
+test "Windows OCR status and async start behave cleanly when run" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { win.Api, com.Call, Ocr } {
+            let _ = com.Call.ro_init(0)
+            let note = status()
+            let pixels = Vec.filled<u8>(16, 255)
+            let image = output.Image { pixels, w: 2, h: 2 }
+            let started = start(image)?
+            if note.is_empty() {
+                if started is .Some(s) { cancel(s) }
+            } else {
+                assert note.contains("Windows OCR language pack")
+                assert started.is_none()
+            }
+            let empty = os.Scan {}
+            cancel(empty)
+            assert poll(mut empty)?.is_some()
+        }
+    }
+}
+
+priv fn register_test_class(class_name: str, proc: u64) needs { win.Api, std.Unsafe } {
+    let name = win.wide(class_name)
+    let at = win.Api.global_alloc(0, name.len() * 2)
+    for i in 0..name.len() { std.ffi.MutPtr.from_raw<u16>(at).write_at(i, name[i]) }
+    let _ = win.Api.register_class(win.WndClass {
+        size: 80, style: 0, proc, class_extra: 0, window_extra: 0,
+        instance: win.Api.module(0), icon: 0, cursor: 0, background: 0, menu: 0, name: at, small_icon: 0,
+    })
+    let _ = win.Api.global_free(at)
+}
+
+@tag("windows")
+test "pin hover/close, right-click, and tray Recent reach next_event cleanly" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { win.Api, win.Thunks } {
+            register_test_class("BloodsnapSurface", win.Thunks.window_proc().raw())
+            register_test_class("BloodsnapPin", win.Thunks.pin_proc().raw())
+
+            let surf = win.Api.create_window(0, win.wide("BloodsnapSurface"), win.wide("TestSurface"), 0x80000000, 0, 0, 200, 150, 0, 0, win.Api.module(0), 0)
+            assert surf != 0
+            defer { let _ = win.Api.destroy_window(surf) }
+            let pin = win.Api.create_window(0, win.wide("BloodsnapPin"), win.wide("TestPin"), 0x80000000, -10000, -10000, 200, 150, 0, 0, win.Api.module(0), 0)
+            assert pin != 0
+            defer { let _ = win.Api.destroy_window(pin) }
+
+            let _ = win.Api.post(surf, 0x204, 0, win.pack_point(40, 25))
+            assert win.next_event(false) is .Some(.RightDown { at: geo.Point { x: 40, y: 25 } })
+
+            let _ = win.Api.post(surf, 0x111, 7, 0)
+            assert win.next_event(false) is .Some(.Tray { command: .Recent })
+
+            assert win.pin_proc(pin, 0x84, 0, win.pack_point(-9810, -9990)) == 1
+            assert win.pin_proc(pin, 0x84, 0, win.pack_point(-9950, -9930)) == 2
+
+            let _ = win.Api.post(pin, 0xa0, 0, win.pack_point(-9960, -9960))
+            assert win.next_event(false) is .Some(.PinMove { window, at: geo.Point { x: 40, y: 40 } }) && window == pin
+            assert win.next_event(false) is .Some(.PinLeave { window }) && window == pin
+
+            let _ = win.Api.post(pin, 0x200, 0, win.pack_point(185, 12))
+            assert win.next_event(false) is .Some(.PinMove { window, at: geo.Point { x: 185, y: 12 } }) && window == pin
+            assert win.next_event(false) is .Some(.PinLeave { window }) && window == pin
+
+            let _ = win.Api.post(pin, 0x201, 0, win.pack_point(188, 10))
+            assert win.next_event(false) is .Some(.PinDown { window, at: geo.Point { x: 188, y: 10 } }) && window == pin
+
+            let _ = win.Api.post(pin, 0xa3, 0, 0)
+            assert win.next_event(false) is .Some(.Unpin { window }) && window == pin
+
+            assert win.next_event(false).is_none()
+        }
+    }
+}

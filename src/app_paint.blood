@@ -45,8 +45,8 @@ priv fn covers_view(fit: geo.Fit, bounds: geo.Rect, view: geo.Rect) -> bool {
 
 pub fn scene(a: App, fade: f32) needs { Running } fails { os.Failed } {
     match a.mode {
-        .Countdown | .Record => os.Draw.clear(a.g, 0, 0.0)
-        .Trim => {
+        .Countdown | .Record | .Card => os.Draw.clear(a.g, 0, 0.0)
+        _ if a.mode == .Trim || a.is_reopened => {
             os.Draw.clear(a.g, DIM, 0.72 * fade)
             let view = a.fit.to_view(a.bounds)
             if a.shot != a.bounds || !covers_view(a.fit, a.bounds, view) {
@@ -64,12 +64,19 @@ pub fn scene(a: App, fade: f32) needs { Running } fails { os.Failed } {
             if a.mode == .Pick { paint_pick(a)? } else if a.mode == .Edit { paint_edit(a, keep_shot)? }
         }
     }
-    let look = ui.Look {
-        active: active(a), off: off(a), hover: a.hover, focus: a.focus, ink: a.ink, time: a.time.clone(), scale: a.scale,
-        thickness: a.thickness, idle: idle(a),
+    if a.mode == .Edit { read_paint(a)? }
+    if a.mode == .Card {
+        paint_card(a)?
+    } else {
+        let look = ui.Look {
+            active: active(a), off: off(a), hover: a.hover, focus: a.focus, ink: a.ink, time: a.time.clone(), scale: a.scale,
+            thickness: a.thickness, idle: idle(a),
+            shape_tool: a.shape_tool, erases_pixels: a.erases_pixels, blacks_out: a.blacks_out,
+        }
+        for p in a.panels { ui.draw(a.g, p, look)? }
+        paint_tip(a)?
     }
-    for p in a.panels { ui.draw(a.g, p, look)? }
-    if is_editing(a) { paint_tip(a)? }
+    if a.mode == .Recent { paint_recent(a)? }
     if a.mode == .Settings { if a.page is .Some(p) { paint_microphones(a, p)? } else { paint_settings(a)? } }
     if a.mode == .Trim { paint_strip(a) }
 }
@@ -135,7 +142,8 @@ priv fn off(a: App) -> Vec<ui.Action> {
 }
 
 priv fn active(a: App) -> Vec<ui.Action> {
-    if a.mode is .Countdown | .Record { return [] }
+    if a.mode is .Countdown | .Record | .Card { return [] }
+    if a.mode == .Recent { return [.Recent] }
     if a.mode == .Settings {
         let v = a.settings.clone()
         let on: Vec<ui.Action> = [
@@ -160,11 +168,13 @@ priv fn active(a: App) -> Vec<ui.Action> {
         if v.copy_shot { on.push(.CopyShot) }
         if v.agent_capture { on.push(.AgentCapture) }
         if v.auto_update { on.push(.AutoUpdate) }
+        if v.show_card { on.push(.ShowCard) }
         return on
     }
     if a.mode == .Pick { return [if a.recording { .Record } else { .Shot }] }
     let out: Vec<ui.Action> = []
     out.push(if a.erases_pixels { .ErasePixels } else { .EraseMarks })
+    out.push(if a.blacks_out { .BlackOut } else { .BlurSoft })
     if a.draft is .Some(.Text { look, .. }) { out.push(.Look(look)) } else if selected_mark(a) is .Some(.Text { look, .. }) { out.push(.Look(look)) }
     if a.tool.is_none() { out.push(.Select) }
     if a.tool is .Some(t) {

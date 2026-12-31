@@ -218,6 +218,58 @@ pub fn remove_quiet(path: str) -> bool needs { std.sys.Fs } {
     }
 }
 
+/// Reads at most `max_bytes` from `path` without pulling in `std.sys.Fs.read_regular_bounded`.
+pub fn read_bounded(path: str, max_bytes: u64) -> Option<Vec<u8>> needs { std.sys.Fs } {
+    let fd = (try std.sys.Fs.open(path, .Read)).ok() ?? return .None
+    let buf = std.bytes.Bytes.new()
+    let ok = true
+    while true {
+        match try std.sys.Fs.read_some(fd, mut buf) {
+            .Ok(0) => break
+            .Ok(_) => if buf.len() > max_bytes {
+                ok = false
+                break
+            }
+            .Err(_) => {
+                ok = false
+                break
+            }
+        }
+    }
+    std.sys.Fs.close_quiet(move fd)
+    if ok { .Some(buf.into_vec()) } else { .None }
+}
+
+/// Streams a file to a new destination without pulling in `std.sys.Fs.copy_file_with` (~16 KB).
+pub fn copy_file(from: str, to: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let src = std.sys.Fs.open(from, .Read)?
+    let out = match move (try std.sys.Fs.open(to, .CreateNew)) {
+        .Ok(fd) => fd
+        .Err(e) => {
+            std.sys.Fs.close_quiet(move src)
+            fail e
+        }
+    }
+    let buf = std.bytes.Bytes.with_capacity(65536)
+    let copied = try {
+        while true {
+            buf.clear()
+            if std.sys.Fs.read_some(src, mut buf)? == 0 { break }
+            std.sys.Fs.write_all(out, buf.view_of())?
+        }
+    }
+    std.sys.Fs.close_quiet(move src)
+    let closed = try std.sys.Fs.close(move out)
+    if copied is .Err(e) {
+        let _ = remove_quiet(to)
+        fail e
+    }
+    if closed is .Err(e) {
+        let _ = remove_quiet(to)
+        fail e
+    }
+}
+
 priv fn stamped_path(dir: str, name: str, kind: str) -> str needs { os.Desktop, std.sys.Fs } fails { std.sys.IoError } {
     std.sys.Fs.make_dir_all(dir)?
     free_name(os.join(dir, "$name ${stamp(os.Desktop.local_time())}"), kind)?

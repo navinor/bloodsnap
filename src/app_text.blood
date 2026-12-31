@@ -211,6 +211,7 @@ priv fn text_key(mut a: App, code: u32, mods: u32) -> bool needs { Running } {
                     a.dirty = true
                 }
                 67 | 88 => if from != to && os.Clipboard.copy_text(a.overlay, "${text[from..to]}") {
+                    a.clipboard_has_shot = false
                     track_clipboard(mut a, "")
                     if code == 88 { put_text(mut a, from, to, "", false) }
                 }

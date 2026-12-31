@@ -18,8 +18,10 @@ const LOOKUP_MS: i32 = 3000
 const APP: str = "io.github.navinor.bloodsnap"
 const SHORTCUTS: std.ffi.CStr = c"org.freedesktop.portal.GlobalShortcuts"
 const QUICK: str = "quick-copy"
+const SCREEN: str = "whole-screen"
 const FULL: str = "full-capture"
-const PRINT: settings.Shortcut = settings.Shortcut { mods: 0, key: settings.PRINT_SCREEN }
+/// GNOME takes screenshots with these itself.
+const GNOME_KEYS: [settings.Shortcut; 2] = [settings.Shortcut { mods: 0, key: settings.PRINT_SCREEN }, settings.Shortcut { mods: settings.ALT, key: settings.PRINT_SCREEN }]
 
 pub fn portal_picture(area: geo.Rect) -> u64 needs { Running, Bus, std.sys.Fs } fails { os.Failed } {
     let path = if has_answer() { portal_file()? } else { portal_file_with_focus()? }
@@ -203,7 +205,7 @@ priv fn named_text(from: Cursor, wanted: str) -> str needs { Bus } {
     text_arg(mut value)
 }
 
-/// Prepares our two shortcuts for `offer_shortcuts`.
+/// Prepares our shortcuts for `offer_shortcuts`.
 pub fn bind_shortcuts(v: settings.Values) needs { Eventful, std.sys.Env } {
     let c = open_portal()
     if c == 0 { return }
@@ -218,12 +220,12 @@ pub fn bind_shortcuts(v: settings.Values) needs { Eventful, std.sys.Env } {
         if std.os.args().is_empty() { alert(shortcut_help()) }
         return
     }
-    let wanted = if v.quick_key == PRINT { settings.move_key(v, PRINT) ?? v } else { v }
+    let wanted = v.clone()
+    for k in GNOME_KEYS { wanted = settings.move_key(wanted, k) ?? wanted }
     let s = Memory.get()
     s.portal = c
     s.unasked = heap_text(session)
-    s.quick = wanted.quick_key
-    s.full = wanted.full_key
+    s.keys = [wanted.quick_key, wanted.full_key, wanted.screen_key]
     Memory.set(s)
 }
 
@@ -234,8 +236,9 @@ pub fn offer_shortcuts() needs { Eventful } {
     let _ = ask_portal(s.portal, SHORTCUTS, c"BindShortcuts") { mut i =>
         put_text(mut i, PATH, text_at(s.unasked))
         inside(mut i, ARRAY, "(sa{sv})") { mut list =>
-            put_shortcut(mut list, QUICK, "Quick copy", s.quick)
-            put_shortcut(mut list, FULL, "Full capture", s.full)
+            put_shortcut(mut list, QUICK, "Quick copy", s.keys[0])
+            put_shortcut(mut list, FULL, "Full capture", s.keys[1])
+            put_shortcut(mut list, SCREEN, "Whole screen", s.keys[2])
         }
         put_string(mut i, "")
         inside(mut i, ARRAY, "{sv}") { mut _ => {} }
@@ -274,7 +277,8 @@ pub fn read_portal(c: u64) needs { Eventful } {
         let _ = Dbus.reader(m, mut i)
         if is_signal(m, "Activated") {
             let _ = Dbus.next(mut i)
-            Memory.push(.Shortcut { quick: text_arg(mut i) == QUICK, keys: settings.Shortcut { mods: 0, key: 0 } })
+            let name = text_arg(mut i)
+            Memory.push(.Shortcut { capture: if name == QUICK { .Quick } else if name == SCREEN { .Screen } else { .Full }, keys: settings.Shortcut { mods: 0, key: 0 } })
         }
         // The number is random in GNOME 48, but only an accepted request has the list: https://gitlab.gnome.org/GNOME/xdg-desktop-portal-gnome/-/blob/48.0/src/globalshortcuts.c#L498
         if is_signal(m, "Response") { if value_in(m, "shortcuts") is .Some(list) { remember_key(list) } }
@@ -326,7 +330,7 @@ pub fn shortcut_help() -> str needs { Memory, std.Unsafe } {
     let s = Memory.get()
     if s.portal != 0 { return "GNOME keeps Bloodsnap's shortcuts. Change them in Settings > Apps > Bloodsnap > Global Shortcuts." }
     let path = text_at(s.own_path).replace("'", "'\\''")
-    "On this desktop, only you can give Bloodsnap a shortcut. In Settings > Keyboard > View and Customize Shortcuts > Custom Shortcuts, add these commands:\n\nQuick copy:   '$path' --copy\nFull capture:   '$path' --capture"
+    "On this desktop, only you can give Bloodsnap a shortcut. In Settings > Keyboard > View and Customize Shortcuts > Custom Shortcuts, add these commands:\n\nQuick copy:   '$path' --copy\nFull capture:   '$path' --capture\nWhole screen:   '$path' --copy-screen"
 }
 
 /// XWayland only knows where the pointer is while it is over one of its windows, so an invisible one covers the screen until XWayland hears from GNOME. It then sends a motion, also if the pointer was there already.
@@ -348,6 +352,20 @@ pub fn find_pointer() -> geo.Point needs { Running } {
     at
 }
 
+const REST: i64 = 20_000_000
+
+/// XWayland keeps the last place on the preview after the pointer left it. It names another window then, or the pointer seems to rest and is looked up.
+pub fn pointer_near_card() -> geo.Point needs { Running } {
+    let s = Memory.get()
+    let (at, window) = pointer_over(s.x)
+    if pane_of(window).is_none() { return geo.Point { x: -1, y: -1 } }
+    let rests = at == s.rest.from && window == s.rest.window
+    if rests && ticks() - s.rest.at < REST { return at }
+    s.rest = Pull { window, from: at, at: ticks() }
+    Memory.set(s)
+    if rests { find_pointer() } else { at }
+}
+
 /// GNOME gives the keyboard only to windows it manages, and hides a message behind the overlay unless it belongs to it. `X.map_raised` comes next.
 pub fn let_manage(p: Pane) needs { Running } {
     let d = Memory.get().x
@@ -355,7 +373,7 @@ pub fn let_manage(p: Pane) needs { Running } {
     let set = [c"_NET_WM_WINDOW_TYPE", c"WM_PROTOCOLS"]
     let to = [c"_NET_WM_WINDOW_TYPE_UTILITY", c"WM_DELETE_WINDOW"]
     for i in 0u64..2 { let _ = X.set_property_words(d.raw, p.window, atom(d, set[i]), ATOM, 32, REPLACE_PROPERTY, [atom(d, to[i])], 1) }
-    let under = Memory.get().shown[0].window
+    let under = front_pane(Memory.get())
     if under != 0 && under != p.window { let _ = X.set_property_words(d.raw, p.window, atom(d, c"WM_TRANSIENT_FOR"), atom(d, c"WINDOW"), 32, REPLACE_PROPERTY, [under], 1) }
     let no_frame: Vec<u64> = [2, 0, 0, 0, 0]
     let _ = X.set_property_words(d.raw, p.window, atom(d, c"_MOTIF_WM_HINTS"), atom(d, c"_MOTIF_WM_HINTS"), 32, REPLACE_PROPERTY, no_frame, 5)

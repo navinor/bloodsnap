@@ -1,0 +1,468 @@
+namespace app
+
+priv fn sample_words() -> Vec<os.Word> {
+    [
+        os.Word { text: "Hello", rect: geo.Rect { x: 100, y: 100, w: 60, h: 20 }, line: 0 },
+        os.Word { text: "world", rect: geo.Rect { x: 170, y: 100, w: 60, h: 20 }, line: 0 },
+        os.Word { text: "from", rect: geo.Rect { x: 100, y: 130, w: 50, h: 20 }, line: 1 },
+        os.Word { text: "Bloodsnap", rect: geo.Rect { x: 160, y: 130, w: 90, h: 20 }, line: 1 },
+        os.Word { text: "outside", rect: geo.Rect { x: 450, y: 130, w: 70, h: 20 }, line: 1 },
+    ]
+}
+
+priv fn sample_qr() -> qr.Found {
+    qr.Found {
+        text: "https://bloodsnap.example/qr?token=1234567890abcdef",
+        rect: geo.Rect { x: 260, y: 200, w: 80, h: 80 },
+        corners: [
+            draw.PointF { x: 260.0, y: 200.0 },
+            draw.PointF { x: 340.0, y: 200.0 },
+            draw.PointF { x: 340.0, y: 280.0 },
+            draw.PointF { x: 260.0, y: 280.0 },
+        ],
+    }
+}
+
+priv fn read_app() -> App {
+    let area = geo.Rect { x: 0, y: 0, w: 600, h: 400 }
+    let shot = geo.Rect { x: 50, y: 50, w: 350, h: 300 }
+    App {
+        g: os.Device { accent: 0x4cc2ff },
+        mode: .Edit,
+        scale: 1.0,
+        area,
+        bounds: area,
+        shot,
+        read: ReadState { started: true, origin: geo.Point { x: shot.x, y: shot.y }, scanned: shot, words: sample_words(), codes: [sample_qr()] },
+    }
+}
+
+@tag("windows")
+test "word selection supports forward drag, backward drag, select all, and single-click clearing" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { win.Backend } {
+            provide { std.sys.MemFs, MockState.Live, os.Clock.Mock, os.Clipboard.Mock, os.Reading.Mock, os.Desktop.Mock, os.Gpu.Mock, os.Draw.Mock } {
+                let a = read_app()
+                assert read_select_all(mut a)
+                assert read_has_selection(a)
+                assert selected_text(a) == "Hello world\nfrom Bloodsnap"
+
+                read_clear_selection(mut a)
+                assert !read_has_selection(a)
+                assert selected_text(a).is_empty()
+
+                a.clicks = 1
+                a.pointer = geo.Point { x: 110, y: 110 }
+                assert read_down(mut a)
+                a.pointer = geo.Point { x: 120, y: 140 }
+                assert read_drag(mut a)
+                assert read_up(mut a)
+                assert read_has_selection(a)
+                assert selected_text(a) == "Hello world\nfrom"
+
+                a.pointer = geo.Point { x: 200, y: 140 }
+                assert read_down(mut a)
+                a.pointer = geo.Point { x: 185, y: 110 }
+                assert read_drag(mut a)
+                assert read_up(mut a)
+                assert selected_text(a) == "world\nfrom Bloodsnap"
+
+                a.pointer = geo.Point { x: 110, y: 110 }
+                assert read_down(mut a)
+                a.pointer = geo.Point { x: 380, y: 110 }
+                assert read_drag(mut a)
+                assert read_up(mut a)
+                assert selected_text(a) == "Hello world"
+
+                a.pointer = geo.Point { x: 110, y: 110 }
+                assert read_down(mut a)
+                a.pointer = geo.Point { x: 112, y: 111 }
+                assert read_drag(mut a)
+                assert read_up(mut a)
+                assert !read_has_selection(a)
+            }
+        }
+    }
+}
+
+@tag("windows")
+test "crop and even partial solid Black Out mask words and QR codes, while soft blur keeps them visible" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { win.Backend } {
+            provide { std.sys.MemFs, MockState.Live, os.Clock.Mock, os.Clipboard.Mock, os.Reading.Mock, os.Desktop.Mock, os.Gpu.Mock, os.Draw.Mock } {
+                let a = read_app()
+                assert is_visible_rect(a, a.read.words[0].rect)
+                assert !is_visible_rect(a, a.read.words[4].rect)
+                assert is_visible_rect(a, a.read.codes[0].rect)
+
+                a.marks.push(.Blur { rect: geo.Rect { x: 95, y: 95, w: 70, h: 30 }, solid: false })
+                assert is_visible_rect(a, a.read.words[0].rect)
+
+                // Even covering only the right ~30% of a word or ~20% of a QR code hides it completely.
+                a.marks.push(.Blur { rect: geo.Rect { x: 212, y: 100, w: 20, h: 20 }, solid: true })
+                a.marks.push(.Blur { rect: geo.Rect { x: 260, y: 200, w: 16, h: 80 }, solid: true })
+                assert !is_visible_rect(a, a.read.words[1].rect)
+                assert !is_visible_rect(a, a.read.codes[0].rect)
+
+                a.pointer = geo.Point { x: 180, y: 110 }
+                read_hover(mut a)
+                assert a.read.hover_word.is_none() && read_cursor(a).is_none()
+
+                a.pointer = geo.Point { x: 320, y: 240 }
+                read_hover(mut a)
+                assert a.read.hover_qr.is_none() && read_cursor(a).is_none()
+
+                assert read_select_all(mut a)
+                assert selected_text(a) == "Hello\nfrom Bloodsnap"
+
+                a.shot = geo.Rect { x: 50, y: 50, w: 120, h: 75 }
+                assert selected_text(a) == "Hello"
+                assert read_has_selection(a)
+                a.shot = geo.Rect { x: 50, y: 50, w: 40, h: 40 }
+                assert !read_has_selection(a)
+                assert selected_text(a).is_empty()
+            }
+        }
+    }
+}
+
+test "QR hover, cursor priority, fit scaling, and preview truncation work accurately" {
+    let a = read_app()
+    a.read.words.push(os.Word { text: "noise", rect: geo.Rect { x: 280, y: 220, w: 40, h: 20 }, line: 2 })
+    a.fit = geo.Fit { scale: 0.5, x: 100.0, y: 50.0 }
+
+    a.pointer = geo.Point { x: 250, y: 170 }
+    assert read_cursor(a) == .Some(.Hand)
+    a.dirty = false
+    read_hover(mut a)
+    assert a.read.hover_qr == .Some(0) && a.read.hover_word.is_none() && a.dirty
+
+    a.pointer = geo.Point { x: 165, y: 105 }
+    assert read_cursor(a) == .Some(.Text)
+    a.dirty = false
+    read_hover(mut a)
+    assert a.read.hover_qr.is_none() && a.read.hover_word == .Some(0) && a.dirty
+    a.dirty = false
+    a.pointer = geo.Point { x: 166, y: 105 }
+    read_hover(mut a)
+    assert !a.dirty
+
+    a.tool = .Some(.Pen)
+    assert read_cursor(a).is_none()
+    read_hover(mut a)
+    assert a.read.hover_qr.is_none() && a.read.hover_word.is_none()
+
+    assert truncate_preview("short text", 42) == "short text"
+    assert truncate_preview("line1\nline2", 42) == "line1 line2"
+    let long = truncate_preview("https://bloodsnap.example/qr?token=1234567890abcdef", 42)
+    assert long == "https://bloodsnap.example/qr?token=1234..."
+}
+
+priv service MockState {
+    fn now() -> i64
+    fn set_now(t: i64)
+    fn copied() -> str
+    fn set_copied(s: str)
+    fn cancelled() -> u64
+    fn bump_cancelled()
+    fn next_poll() -> Option<Vec<os.Word>>
+}
+
+priv layer MockState.Live: MockState {
+    let time: std.sync.Mutex<i64> = std.sync.Mutex.new(100_000_000)
+    let clip: std.sync.Mutex<str> = std.sync.Mutex.new("")
+    let cancels: std.sync.Mutex<u64> = std.sync.Mutex.new(0)
+    let polls: std.sync.Mutex<u64> = std.sync.Mutex.new(0)
+    fn now() -> i64 { time.try_with { t => t } ?? 0 }
+    fn set_now(t: i64) { let _ = time.try_with { mut cur => cur = t } }
+    fn copied() -> str { clip.try_with { s => s.clone() } ?? "" }
+    fn set_copied(s: str) { let _ = clip.try_with { mut cur => cur = s.clone() } }
+    fn cancelled() -> u64 { cancels.try_with { n => n } ?? 0 }
+    fn bump_cancelled() { let _ = cancels.try_with { mut n => n += 1 } }
+    fn next_poll() -> Option<Vec<os.Word>> {
+        let step = polls.try_with { mut n => n += 1; n } ?? 0
+        if step == 1 {
+            .None
+        } else {
+            .Some([
+                os.Word { text: "Live", rect: geo.Rect { x: 10, y: 12, w: 40, h: 16 }, line: 0 },
+                os.Word { text: "Text", rect: geo.Rect { x: 56, y: 12, w: 40, h: 16 }, line: 0 },
+            ])
+        }
+    }
+}
+
+priv layer os.Clock.Mock: os.Clock needs { MockState } {
+    fn now() -> i64 { MockState.now() }
+    fn sleep(ms: u32) {}
+}
+
+priv layer os.Clipboard.Mock: os.Clipboard needs { MockState } {
+    fn encode_png(pixels: Vec<u8>, w: i32, h: i32, deep: bool) -> Vec<u8> fails { os.Failed } { [] }
+    fn copy_image(owner: Option<os.Surface>, image: output.Image, png: Vec<u8>) fails { os.Failed } {}
+    fn copy_file(owner: Option<os.Surface>, path: str) -> bool { false }
+    fn copy_text(owner: Option<os.Surface>, text: str) -> bool {
+        MockState.set_copied(text)
+        true
+    }
+    fn pasted_text(owner: Option<os.Surface>) -> str { MockState.copied() }
+}
+
+priv layer os.Reading.Mock: os.Reading needs { MockState } {
+    fn text_in(image: output.Image) -> str fails { os.Failed } { "" }
+    fn start(image: output.Image) -> Option<os.Scan> fails { os.Failed } { .Some(os.Scan { w: image.w, h: image.h }) }
+    fn poll(mut s: os.Scan) -> Option<Vec<os.Word>> fails { os.Failed } { MockState.next_poll() }
+    fn cancel(s: os.Scan) { MockState.bump_cancelled() }
+}
+
+priv layer os.Desktop.Mock: os.Desktop {
+    fn start(session: bool) -> Option<u64> fails { os.Failed } { .None }
+    fn next_event(idle: bool) -> Option<os.Event> { .None }
+    fn wait(ms: u32) {}
+    fn rest(g: os.Device, child: Option<os.Child>, ms: u32) {}
+    fn away() -> i64 { 0 }
+    fn settle() {}
+    fn set_cursor(c: os.Cursor) {}
+    fn open_tray(instance: u64) -> os.Tray fails { os.Failed } { os.Tray {} }
+    fn close_tray(t: os.Tray) {}
+    fn offer(t: os.Tray, name: str) {}
+    fn use_shortcuts(t: os.Tray, v: settings.Values) -> Vec<settings.Shortcut> { [] }
+    fn alert(owner: Option<os.Surface>, text: str) {}
+    fn reveal(path: str) {}
+    fn folder(kind: os.Folder) -> str fails { os.Failed } { "/mock" }
+    fn local_time() -> os.LocalTime { os.LocalTime { year: 2026, month: 1, day: 1, hour: 0, minute: 0, second: 0 } }
+}
+
+priv layer os.Gpu.Mock: os.Gpu {
+    fn open() -> os.Device fails { os.Failed } { os.Device { accent: 0x4cc2ff } }
+    fn close(g: os.Device) {}
+    fn is_lost(g: os.Device) -> bool { false }
+    fn texture(g: os.Device, w: i32, h: i32) -> u64 fails { os.Failed } { 1 }
+    fn picture(g: os.Device, texture: u64) -> u64 fails { os.Failed } { 2 }
+    fn release(handle: u64) {}
+    fn load(g: os.Device, png: Vec<u8>) -> os.Still fails { os.Failed } { os.Still { texture: 1, area: geo.Rect { x: 0, y: 0, w: 1, h: 1 } } }
+    fn copy(g: os.Device, to: u64, x: i32, y: i32, from: u64, r: geo.Rect) {}
+    fn read(g: os.Device, texture: u64, w: i32, h: i32) -> Vec<u8> fails { os.Failed } { Vec.filled<u8>((w * h).to_u64() * 4, 255) }
+    fn begin(g: os.Device, texture: u64) fails { os.Failed } {}
+    fn end(g: os.Device) fails { os.Failed } {}
+}
+
+priv layer os.Draw.Mock: os.Draw {
+    fn clear(g: os.Device, c: u32, a: f32) {}
+    fn fill(g: os.Device, r: geo.Rect, c: u32, a: f32) {}
+    fn outline(g: os.Device, r: geo.Rect, radius: f32, w: f32, c: u32, a: f32) {}
+    fn oval(g: os.Device, r: geo.Rect, w: f32, c: u32, a: f32) {}
+    fn fill_round(g: os.Device, r: geo.Rect, radius: f32, c: u32, a: f32) {}
+    fn dot(g: os.Device, p: draw.PointF, radius: f32, c: u32, a: f32) {}
+    fn ring(g: os.Device, p: draw.PointF, radius: f32, w: f32, c: u32, a: f32) {}
+    fn line(g: os.Device, a: draw.PointF, b: draw.PointF, w: f32, c: u32, alpha: f32) {}
+    fn curve(g: os.Device, points: Vec<geo.Point>, w: f32, c: u32, a: f32) fails { os.Failed } {}
+    fn begin_layer(g: os.Device, r: geo.Rect) {}
+    fn cut(g: os.Device, points: Vec<geo.Point>, w: f32) fails { os.Failed } {}
+    fn end_layer(g: os.Device) {}
+    fn image(g: os.Device, picture: u64, to: draw.RectF, from: draw.RectF, smooth: bool) {}
+    fn blur(g: os.Device, picture: u64, r: geo.Rect, sigma: f32) fails { os.Failed } {}
+    fn place(g: os.Device, scale: f32, x: f32, y: f32) {}
+    fn push_rotate(g: os.Device, cx: f32, cy: f32, angle: f32) -> draw.Transform { draw.Transform {} }
+    fn pop_rotate(g: os.Device, saved: draw.Transform) {}
+    fn clip(g: os.Device, r: geo.Rect) {}
+    fn unclip(g: os.Device) {}
+    fn label(g: os.Device, s: str, r: geo.Rect, size: f32, weight: u32, c: u32) fails { os.Failed } {}
+    fn caption(g: os.Device, s: str, r: geo.Rect, size: f32, weight: u32, c: u32) fails { os.Failed } {}
+    fn icon(g: os.Device, code: u32, r: geo.Rect, size: f32, c: u32) fails { os.Failed } {}
+    fn note(g: os.Device, s: str, at: geo.Point, size: f32, c: u32) fails { os.Failed } {}
+    fn measure(g: os.Device, s: str, size: f32, weight: u32) -> draw.PointF fails { os.Failed } {
+        draw.PointF { x: s.len().to_f32() * size * 0.55, y: size }
+    }
+}
+
+@tag("windows")
+test "double-click word, triple-click line, QR click copy, and copy selection keep editor open with toast" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { win.Backend } {
+            provide { std.sys.MemFs, MockState.Live, os.Clock.Mock, os.Clipboard.Mock, os.Reading.Mock, os.Desktop.Mock, os.Gpu.Mock, os.Draw.Mock } {
+                let a = read_app()
+
+                a.pointer = geo.Point { x: 185, y: 110 }
+                a.clicks = 2
+                assert read_down(mut a)
+                assert !a.read.dragging && selected_text(a) == "world"
+
+                a.pointer = geo.Point { x: 120, y: 140 }
+                a.clicks = 3
+                assert read_down(mut a)
+                assert !a.read.dragging && selected_text(a) == "from Bloodsnap"
+
+                assert read_copy_selection(mut a)
+                assert MockState.copied() == "from Bloodsnap"
+                assert a.mode == .Edit && a.read.toast == "Copied"
+                assert a.read.toast_until == 100_000_000 + TOAST_TIME
+
+                MockState.set_now(100_000_000 + TOAST_TIME - 500_000)
+                let wait = read_tick(mut a)
+                assert wait > 0 && wait <= 100 && a.read.toast == "Copied"
+                MockState.set_now(100_000_000 + TOAST_TIME)
+                a.dirty = false
+                assert read_tick(mut a) == os.FOREVER
+                assert a.read.toast.is_empty() && a.dirty
+
+                a.pointer = geo.Point { x: 300, y: 240 }
+                a.clicks = 1
+                assert read_down(mut a)
+                assert !a.read.dragging && a.mode == .Edit
+                assert MockState.copied() == "https://bloodsnap.example/qr?token=1234567890abcdef"
+                assert a.read.toast == "Copied"
+
+                MockState.set_copied("")
+                a.marks.push(.Blur { rect: a.read.codes[0].rect, solid: true })
+                assert !read_down(mut a)
+                assert MockState.copied().is_empty()
+            }
+        }
+    }
+}
+
+@tag("windows")
+test "read_tick starts async OCR once the pointer rests on the picture, offsets words by shot origin, and read_reset cancels an active scan" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { win.Backend } {
+            provide { std.sys.MemFs, MockState.Live, os.Clock.Mock, os.Clipboard.Mock, os.Reading.Mock, os.Desktop.Mock, os.Gpu.Mock, os.Draw.Mock } {
+                let area = geo.Rect { x: 0, y: 0, w: 400, h: 300 }
+                let shot = geo.Rect { x: 40, y: 60, w: 120, h: 80 }
+                let a = App { g: os.Device { accent: 0x4cc2ff }, mode: .Edit, picture: 2, area, bounds: area, shot }
+
+                assert read_tick(mut a) == os.FOREVER && !a.read.started
+                a.pointer = geo.Point { x: 100, y: 100 }
+                assert read_tick(mut a) > 0 && !a.read.started
+                MockState.set_now(REST_TIME - 1)
+                a.pointer = geo.Point { x: 101, y: 100 }
+                assert read_tick(mut a) > 0 && !a.read.started
+                MockState.set_now(2 * REST_TIME)
+                a.tool = .Some(.Pen)
+                assert read_tick(mut a) == os.FOREVER && !a.read.started
+                a.tool = .None
+                assert read_tick(mut a) == 25
+                assert a.read.started && a.read.origin == geo.Point { x: 40, y: 60 } && a.read.scan.is_some()
+
+                a.dirty = false
+                assert read_tick(mut a) == os.FOREVER
+                assert a.read.scan.is_none() && a.dirty
+                assert a.read.words.len() == 2
+                assert a.read.words[0].text == "Live" && a.read.words[0].rect == geo.Rect { x: 50, y: 72, w: 40, h: 16 }
+                assert a.read.words[1].text == "Text" && a.read.words[1].rect == geo.Rect { x: 96, y: 72, w: 40, h: 16 }
+
+                // Expanding the frame past the scanned area triggers a fresh scan.
+                a.shot = geo.Rect { x: 20, y: 60, w: 180, h: 100 }
+                let _ = read_tick(mut a)
+                assert a.read.scanned == a.shot && a.read.origin == geo.Point { x: 20, y: 60 }
+
+                a.read.scan = .Some(os.Scan {})
+                read_reset(mut a)
+                assert MockState.cancelled() == 1 && !a.read.started && a.read.words.is_empty()
+            }
+        }
+    }
+}
+
+@tag("windows")
+test "Ctrl+A before the text is read starts the reading and then selects all" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { win.Backend } {
+            provide { std.sys.MemFs, MockState.Live, os.Clock.Mock, os.Clipboard.Mock, os.Reading.Mock, os.Desktop.Mock, os.Gpu.Mock, os.Draw.Mock } {
+                let area = geo.Rect { x: 0, y: 0, w: 400, h: 300 }
+                let a = App { g: os.Device { accent: 0x4cc2ff }, mode: .Edit, picture: 2, area, bounds: area, shot: geo.Rect { x: 40, y: 60, w: 120, h: 80 } }
+                assert !read_select_all(mut a)
+                assert read_tick(mut a) == 25 && !read_has_selection(a)
+                let _ = read_tick(mut a)
+                assert selected_text(a) == "Live Text"
+            }
+        }
+    }
+}
+
+@tag("windows")
+test "read_paint draws visible selection, QR brackets, hover pill, and toast, and skips masked items" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { win.Backend } {
+            provide { std.sys.MemFs, MockState.Live, os.Clock.Mock, os.Clipboard.Mock, os.Reading.Mock, os.Desktop.Mock, os.Gpu.Mock, os.Draw.Mock } {
+                let a = read_app()
+                assert read_select_all(mut a)
+                a.read.hover_qr = .Some(0)
+
+                let drawn = provide { steps.Sheet.Live } {
+                    provide { os.Draw.Noted } { read_paint(a)? }
+                    steps.Sheet.take()
+                }
+                assert drawn.any { s => s is .FillRound { a: alpha, .. } && alpha > 0.3 && alpha < 0.4 }
+                assert drawn.any { s => s is .Line { .. } }
+                assert drawn.any { s => s is .Label { text, .. } && text.contains("Click to copy") }
+
+                a.marks.push(.Blur { rect: a.shot, solid: true })
+                a.read.toast = "Copied"
+                a.read.toast_at = geo.Point { x: 200, y: 200 }
+                let masked = provide { steps.Sheet.Live } {
+                    provide { os.Draw.Noted } { read_paint(a)? }
+                    steps.Sheet.take()
+                }
+                assert !(masked.any { s => s is .Line { .. } })
+                assert masked.any { s => s is .Label { text, .. } && text == "Copied" }
+            }
+        }
+    }
+}
+
+@tag("windows")
+test "QR results arrive in a later tick with shot offset, and abandoned searches never show" {
+    provide { std.sys.Host, std.sys.Threads.Live, std.Unsafe } {
+        provide { win.Backend } {
+            provide { std.sys.MemFs, MockState.Live, os.Clock.Mock, os.Clipboard.Mock, os.Reading.Mock, os.Desktop.Mock, os.Gpu.Mock, os.Draw.Mock } {
+                let area = geo.Rect { x: 0, y: 0, w: 400, h: 300 }
+                let a = App { g: os.Device { accent: 0x4cc2ff }, mode: .Edit, picture: 2, area, bounds: area, shot: geo.Rect { x: 40, y: 60, w: 120, h: 80 } }
+                a.pointer = geo.Point { x: 100, y: 100 }
+                let _ = read_tick(mut a)
+                MockState.set_now(100_000_000 + REST_TIME)
+                assert read_tick(mut a) == SCAN_POLL_MS && a.read.codes.is_empty() && a.read.qr_pending.take().is_some()
+                a.read.qr_active = true
+
+                // OCR finishes first while QR is still running: read_tick keeps polling.
+                assert read_tick(mut a) == SCAN_POLL_MS && a.read.scan.is_none() && a.read.words.len() == 2
+
+                let raw = qr.Found {
+                    text: "https://example.com",
+                    rect: geo.Rect { x: 10, y: 20, w: 30, h: 30 },
+                    corners: [
+                        draw.PointF { x: 10.0, y: 20.0 }, draw.PointF { x: 40.0, y: 20.0 },
+                        draw.PointF { x: 40.0, y: 50.0 }, draw.PointF { x: 10.0, y: 50.0 },
+                    ],
+                }
+                a.dirty = false
+                read_finish_qr(mut a, move [raw.clone()])
+                assert a.dirty && !a.read.qr_active && read_tick(mut a) == os.FOREVER
+                assert a.read.codes.len() == 1 && a.read.codes[0].rect == geo.Rect { x: 50, y: 80, w: 30, h: 30 }
+                assert a.read.codes[0].corners[0] == draw.PointF { x: 50.0, y: 80.0 } && a.read.codes[0].corners[2] == draw.PointF { x: 80.0, y: 110.0 }
+
+                // Expanding the frame abandons any in-flight search; once done, its result is dropped and a new search starts.
+                let job = qr.Job.start(move qr.Gray { pixels: Vec.filled<u8>(64, 255), w: 8, h: 8 })
+                assert job.is_some()
+                a.read.qr_active = true
+                a.shot = geo.Rect { x: 20, y: 60, w: 180, h: 100 }
+                let _ = read_tick(mut a)
+                assert !a.read.qr_active && a.read.qr_pending.is_some()
+                read_finish_qr(mut a, move [raw.clone()])
+                assert a.read.codes.is_empty()
+                while job is .Some(j) && !j.is_done() {}
+                let next_job = read_step_qr(mut a, move job)
+                assert next_job.is_some() && a.read.qr_active && a.read.qr_pending.is_none()
+                if move next_job is .Some(j) { let _ = j.finish() }
+                read_finish_qr(mut a, move [raw.clone()])
+                assert a.read.codes.len() == 1 && a.read.codes[0].rect == geo.Rect { x: 30, y: 80, w: 30, h: 30 }
+
+                // Resetting during a search also discards its late result.
+                a.read.qr_active = true
+                read_reset(mut a)
+                read_finish_qr(mut a, move [raw])
+                assert a.read.codes.is_empty()
+            }
+        }
+    }
+}

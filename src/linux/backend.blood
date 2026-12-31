@@ -30,6 +30,10 @@ pub layer os.Gpu.Linux: os.Gpu needs { Memory, Painting } {
     fn texture(g: os.Device, w: i32, h: i32) -> u64 fails { os.Failed } { new_image(w, h, RGB)? }
     fn picture(g: os.Device, texture: u64) -> u64 { Cairo.keep_surface(texture) }
     fn release(handle: u64) { if handle != 0 { Cairo.drop_surface(handle) } }
+    fn load(g: os.Device, png: Vec<u8>) -> os.Still fails { os.Failed } {
+        let texture = png_picture(png)?
+        os.Still { texture, area: geo.Rect { x: 0, y: 0, w: Cairo.width(texture), h: Cairo.height(texture) } }
+    }
     fn copy(g: os.Device, to: u64, x: i32, y: i32, from: u64, r: geo.Rect) { copy_part(to, x, y, from, r) }
     fn read(g: os.Device, texture: u64, w: i32, h: i32) -> Vec<u8> { read_opaque(texture, w, h) }
     fn begin(g: os.Device, texture: u64) { aim(texture) }
@@ -75,6 +79,7 @@ pub layer os.Overlay.Linux: os.Overlay needs { Capturing } {
         let to = if click_through { area } else { beside_panels(area, monitor, words(Memory.get().x, Memory.get().x.root, c"_NET_WORKAREA")) }
         os.Surface { linux: open_pane(to, click_through)?, area: to }
     }
+    fn pin(g: os.Device, area: geo.Rect) -> os.Surface fails { os.Failed } { os.Surface { linux: pin_pane(area)?, area } }
     fn close(s: os.Surface) { close_quiet_pane(s.linux) }
     fn begin(s: os.Surface, g: os.Device) { aim(s.linux.picture) }
     fn end(s: os.Surface, g: os.Device, wait: bool, parts: Vec<geo.Rect>) fails { os.Failed } {
@@ -87,6 +92,7 @@ pub layer os.Overlay.Linux: os.Overlay needs { Capturing } {
     fn scale(s: os.Surface) -> f32 { display_scale(Memory.get().x) }
     fn show(s: os.Surface) { show_pane(s.linux) }
     fn show_quietly(s: os.Surface) { show_quietly(s.linux) }
+    fn float(s: os.Surface) { float_pane(s.linux) }
     fn move_to(s: os.Surface, to: geo.Rect) {
         let d = Memory.get().x
         let _ = X.move_window(d.raw, s.linux.window, to.x, to.y)
@@ -103,7 +109,9 @@ pub layer os.Overlay.Linux: os.Overlay needs { Capturing } {
 pub layer os.Screen.Linux: os.Screen needs { Capturing, Bus, std.sys.Fs } {
     fn pointer() -> geo.Point {
         let s = Memory.get()
-        if s.wayland && s.shown[0].window == 0 { find_pointer() } else { pointer_at(s.x) }
+        if !s.wayland || front_pane(s) != 0 { return pointer_at(s.x) }
+        for p in s.shown { if p.window != 0 && !p.pinned { return pointer_near_card() } }
+        find_pointer()
     }
     fn monitor_at(p: geo.Point) -> os.Monitor { os.Monitor { handle: monitor_at(p), area: nearest_monitor(p) } }
     fn monitors() -> Vec<os.Monitor> {
@@ -171,13 +179,13 @@ pub layer os.Desktop.Linux: os.Desktop needs { Eventful, Running, XCallbacks, st
         leave_desktop()
     }
     fn offer(t: os.Tray, name: str) { offer(name) }
-    fn use_shortcuts(t: os.Tray, v: settings.Values) -> Option<settings.Shortcut> {
+    fn use_shortcuts(t: os.Tray, v: settings.Values) -> Vec<settings.Shortcut> {
         let s = Memory.get()
-        if !s.wayland { return use_shortcuts(v.quick_key, v.full_key) }
+        if !s.wayland { return use_shortcuts(v) }
         s.own_path = heap_text(std.sys.Process.self_path() ?? "bloodsnap")
         Memory.set(s)
         bind_shortcuts(v)
-        .None
+        []
     }
     fn shortcut_help() -> str { if Memory.get().wayland { shortcut_help() } else { "" } }
     fn alert(owner: Option<os.Surface>, text: str) { alert(text) }
@@ -193,8 +201,8 @@ pub layer os.Clipboard.Linux: os.Clipboard needs { Memory, Xlib, Cairo, PngCallb
         if deep { fail os.Failed { what: "HDR is not supported on this system", code: 0 } }
         png_from(pixels, w, h)?
     }
-    fn copy_image(owner: Option<os.Surface>, image: output.Image) fails { os.Failed } {
-        if !copy_bytes(png_from(image.pixels, image.w, image.h)?, .Image) { fail os.Failed { what: "the clipboard is busy", code: 0 } }
+    fn copy_image(owner: Option<os.Surface>, image: output.Image, png: Vec<u8>) fails { os.Failed } {
+        if !copy_bytes(png, .Image) { fail os.Failed { what: "the clipboard is busy", code: 0 } }
     }
     fn copy_file(owner: Option<os.Surface>, path: str) -> bool {
         if Memory.get().is_session && hand_over(path) { return true }
@@ -203,6 +211,144 @@ pub layer os.Clipboard.Linux: os.Clipboard needs { Memory, Xlib, Cairo, PngCallb
     fn copied_file() -> str { copied_file() }
     fn copy_text(owner: Option<os.Surface>, text: str) -> bool { copy_bytes(std.bytes.of_str(text), .Text) }
     fn pasted_text(owner: Option<os.Surface>) -> str { pasted_text() }
+}
+
+/// Parses `tesseract ... stdout tsv` output into word bounding boxes with sequential line numbers.
+pub fn parse_tsv(text: str) -> Vec<os.Word> {
+    let out: Vec<os.Word> = []
+    let cur_line: u32 = 0
+    let has_prev = false
+    let prev_page: i64 = 0
+    let prev_block: i64 = 0
+    let prev_par: i64 = 0
+    let prev_line: i64 = 0
+    for raw in text.lines() {
+        let row = std.text.strip_suffix(raw, "\r") ?? raw.clone()
+        let cols = std.text.splitn(row, "\t", 12)
+        if cols.len() < 12 { continue }
+        let level = std.num.parse_i64(cols[0].trim()) ?? continue
+        if level != 5 { continue }
+        let word_text = cols[11].trim()
+        if word_text.is_empty() { continue }
+        let page = std.num.parse_i64(cols[1].trim()) ?? continue
+        let block = std.num.parse_i64(cols[2].trim()) ?? continue
+        let par = std.num.parse_i64(cols[3].trim()) ?? continue
+        let line_num = std.num.parse_i64(cols[4].trim()) ?? continue
+        let left = std.num.parse_i64(cols[6].trim()) ?? continue
+        let top = std.num.parse_i64(cols[7].trim()) ?? continue
+        let width = std.num.parse_i64(cols[8].trim()) ?? continue
+        let height = std.num.parse_i64(cols[9].trim()) ?? continue
+        if width <= 0 || height <= 0 { continue }
+        if !has_prev {
+            has_prev = true
+            prev_page = page
+            prev_block = block
+            prev_par = par
+            prev_line = line_num
+        } else if page != prev_page || block != prev_block || par != prev_par || line_num != prev_line {
+            cur_line += 1
+            prev_page = page
+            prev_block = block
+            prev_par = par
+            prev_line = line_num
+        }
+        out.push(os.Word {
+            text: word_text,
+            rect: geo.Rect { x: left.to_i32(), y: top.to_i32(), w: width.to_i32(), h: height.to_i32() },
+            line: cur_line,
+        })
+    }
+    out
+}
+
+priv fn drain_scan_fd(mut s: os.Scan) -> bool needs { C, std.Unsafe } {
+    if s.fd < 0 { return true }
+    let part = Vec.filled<u8>(65536, 0)
+    while true {
+        let n = C.read(s.fd, mut part, 65536)
+        if n > 0 {
+            for i in 0..n.to_u64() { s.buf.push(part[i]) }
+            continue
+        }
+        if n == 0 { return true }
+        if interrupted() { continue }
+        let err = std.ffi.Ptr.from_raw<i32>(C.errno_location()).read()
+        return err != std.os.EAGAIN
+    }
+    false
+}
+
+pub layer os.Reading.Linux: os.Reading needs { Processes, Painting, PngCallbacks, std.sys.Env, std.sys.Fs } {
+    fn text_in(image: output.Image) -> str fails { os.Failed } {
+        let fd = png_file(png_from(image.pixels, image.w, image.h)?)?
+        defer { let _ = C.close(fd) }
+        let reader = (try start_process(["tesseract", "/proc/${std.os.current_pid()}/fd/$fd", "stdout"], .Listen)).ok() ?? fail os.Failed { what: "To copy text from pictures, install tesseract-ocr first", code: 0 }
+        let said = read_all(reader.from)
+        shut(reader.from)
+        if !join_process(reader) { fail os.Failed { what: "tesseract could not read the picture", code: 0 } }
+        (std.bytes.to_str(said) ?? "").trim()
+    }
+
+    fn words_in(image: output.Image) -> Vec<os.Word> fails { os.Failed } {
+        if image.w <= 0 || image.h <= 0 || image.pixels.is_empty() { return [] }
+        let fd = png_file(png_from(image.pixels, image.w, image.h)?)?
+        defer { let _ = C.close(fd) }
+        let reader = (try start_process(["tesseract", "/proc/${std.os.current_pid()}/fd/$fd", "stdout", "tsv"], .Listen)).ok() ?? fail os.Failed { what: "To copy text from pictures, install tesseract-ocr first", code: 0 }
+        let said = read_all(reader.from)
+        shut(reader.from)
+        if !join_process(reader) { fail os.Failed { what: "tesseract could not read the picture", code: 0 } }
+        parse_tsv(std.text.from_utf8_lossy(said))
+    }
+
+    fn start(image: output.Image) -> Option<os.Scan> fails { os.Failed } {
+        if image.w <= 0 || image.h <= 0 || image.pixels.is_empty() || !has_program("tesseract") { return .None }
+        let fd = png_file(png_from(image.pixels, image.w, image.h)?)?
+        let .Ok(reader) = (try start_process(["tesseract", "/proc/${std.os.current_pid()}/fd/$fd", "stdout", "tsv"], .Listen)) else {
+            shut(fd)
+            return .None
+        }
+        let _ = Spawn.fcntl(reader.from, SET_FLAGS, NON_BLOCKING)
+        .Some(os.Scan { pid: reader.pid, fd: reader.from, aux_fd: fd, w: image.w, h: image.h })
+    }
+
+    fn poll(mut s: os.Scan) -> Option<Vec<os.Word>> fails { os.Failed } {
+        if s.fd < 0 && s.pid <= 0 { return .Some([]) }
+        let eof = drain_scan_fd(mut s)
+        if !eof && s.pid > 0 {
+            let status = std.sys.SpawnStatus { value: 0 }
+            let got = Spawn.wait(s.pid, mut status, NO_HANG)
+            while got == -1 && interrupted() { got = Spawn.wait(s.pid, mut status, NO_HANG) }
+            if got == s.pid || got < 0 {
+                s.pid = 0
+                let _ = drain_scan_fd(mut s)
+                eof = true
+            }
+        }
+        if !eof { return .None }
+        shut(s.fd)
+        shut(s.aux_fd)
+        s.fd = -1
+        s.aux_fd = -1
+        if s.pid > 0 {
+            let _ = join_process(Process { pid: s.pid })
+            s.pid = 0
+        }
+        let raw = std.mem.take(mut s.buf)
+        .Some(parse_tsv(std.text.from_utf8_lossy(raw)))
+    }
+
+    fn cancel(s: os.Scan) {
+        shut(s.fd)
+        shut(s.aux_fd)
+        if s.pid > 0 {
+            let _ = Spawn.kill(s.pid, 9)
+            let _ = join_process(Process { pid: s.pid })
+        }
+    }
+
+    fn status() -> str {
+        if has_program("tesseract") { "" } else { "Install tesseract-ocr to select text in screenshots" }
+    }
 }
 
 pub layer os.Video.Linux: os.Video needs { Memory, Processes, Painting, std.sys.Env, std.sys.Fs } {
@@ -273,5 +419,5 @@ pub layer os.Worker.Linux: os.Worker needs { Eventful, std.sys.Env, std.sys.Fs, 
 pub bundle Backend = {
     C, Spawn, X, XCallbacks, Shm, Shape, Composite, Cairo, PngCallbacks, Dbus, Pipe, Pulse, PulseCallbacks, PwAudio, PwCallbacks, Memory.Live,
     os.Clock.Linux, os.Gpu.Linux, os.Draw.Linux, os.Overlay.Linux, os.Screen.Linux, os.Video.Linux,
-    os.Playback.Linux, os.Audio.Linux, os.Desktop.Linux, os.Clipboard.Linux, os.Worker.Linux,
+    os.Playback.Linux, os.Audio.Linux, os.Desktop.Linux, os.Clipboard.Linux, os.Reading.Linux, os.Worker.Linux,
 }

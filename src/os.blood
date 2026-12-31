@@ -15,6 +15,9 @@ pub struct Device { win: gpu.Device = gpu.Device {}, macos: macos.Device = macos
 
 pub struct Surface { win: gpu.Surface = gpu.Surface {}, linux: linux.Pane = linux.Pane {}, macos: macos.Surface = macos.Surface {}, area: geo.Rect }
 
+/// Whether an `Unpin` for `window` means this surface.
+pub fn Surface.is(s: Surface, window: u64) -> bool { window == s.win.hwnd || window == s.linux.window || window == s.macos.window }
+
 pub struct Session { win: capture.Session = capture.Session {}, x11: bool = false, macos: macos.Capture = macos.Capture {}, w: i32, h: i32, hdr: bool = false }
 
 pub struct Writer { win: video.Writer = video.Writer {}, linux: u64 = 0, macos: macos.Writer = macos.Writer {}, fps: i64 }
@@ -58,18 +61,36 @@ pub enum Folder { AppData, Pictures, Videos }
 pub enum Cursor { Arrow, Hand, Cross, Text, Move, NwSe, NeSw, WestEast, NorthSouth }
 
 @derive(Copy, Eq)
-pub enum Command { Capture, Record, Settings, RestartAsAdmin, Update }
+pub enum Command { Capture, Record, Settings, Recent, RestartAsAdmin, Update }
 
 @derive(Copy)
 pub enum Event {
     Move { at: geo.Point }
     Down { at: geo.Point }
     Up { at: geo.Point }
+    RightDown { at: geo.Point }
     Key { code: u32, mods: u32, down: bool }
     Typed { unit: u32 }
-    Shortcut { quick: bool, keys: settings.Shortcut }
+    Shortcut { capture: settings.Capture, keys: settings.Shortcut }
     Tray { command: Command }
+    /// The person double-clicked a pinned surface.
+    Unpin { window: u64 }
+    PinMove { window: u64, at: geo.Point }
+    PinLeave { window: u64 }
+    PinDown { window: u64, at: geo.Point }
     Quit
+}
+
+pub struct Word { text: str, rect: geo.Rect, line: u32 }
+
+pub struct Scan {
+    handles: [u64; 4] = [0; 4]
+    pid: i32 = 0
+    fd: i32 = -1
+    aux_fd: i32 = -1
+    buf: Vec<u8> = []
+    w: i32 = 0
+    h: i32 = 0
 }
 
 pub const FOREVER: u32 = 0xffff_ffff
@@ -87,6 +108,8 @@ pub service Gpu {
     fn texture(g: Device, w: i32, h: i32) -> u64 fails { Failed }
     fn picture(g: Device, texture: u64) -> u64 fails { Failed }
     fn release(handle: u64)
+    /// A PNG from `Clipboard.encode_png` as a texture.
+    fn load(g: Device, png: Vec<u8>) -> Still fails { Failed }
     fn copy(g: Device, to: u64, x: i32, y: i32, from: u64, r: geo.Rect)
     fn read(g: Device, texture: u64, w: i32, h: i32) -> Vec<u8> fails { Failed }
     fn begin(g: Device, texture: u64) fails { Failed }
@@ -134,6 +157,8 @@ pub service Draw {
 
 pub service Overlay {
     fn open(g: Device, area: geo.Rect, click_through: bool) -> Surface fails { Failed }
+    /// A surface that the person can drag around, hover (`PinMove`/`PinLeave`), and close (`Unpin`/`PinDown`).
+    fn pin(g: Device, area: geo.Rect) -> Surface fails { Failed }
     fn close(s: Surface)
     fn begin(s: Surface, g: Device) fails { Failed }
     /// Shows the frame, which differs only in `parts` from the one that `begin` found in the surface.
@@ -142,7 +167,10 @@ pub service Overlay {
     fn age() -> u64 { 2 }
     fn scale(s: Surface) -> f32
     fn show(s: Surface)
+    /// Without the keyboard, and never in a capture.
     fn show_quietly(s: Surface)
+    /// Without the keyboard, for a surface that stays while the person does something else.
+    fn float(s: Surface)
     fn move_to(s: Surface, to: geo.Rect)
     fn hide(s: Surface)
 }
@@ -235,8 +263,8 @@ pub service Desktop {
     fn close_tray(t: Tray)
     /// Puts `Command.Update` in the menu, or gives it a new name.
     fn offer(t: Tray, name: str)
-    /// Returns a shortcut that another app holds, and `v.quick_key` if both are taken: `set_shortcut` relies on that.
-    fn use_shortcuts(t: Tray, v: settings.Values) -> Option<settings.Shortcut>
+    /// Returns the shortcuts that another app holds.
+    fn use_shortcuts(t: Tray, v: settings.Values) -> Vec<settings.Shortcut>
     /// How to set the shortcuts, on systems where only the desktop can do it.
     fn shortcut_help() -> str { "" }
     fn restart_as_admin(mut t: Tray, v: settings.Values) -> bool fails { Failed } { false }
@@ -249,13 +277,42 @@ pub service Desktop {
 
 pub service Clipboard {
     fn encode_png(pixels: Vec<u8>, w: i32, h: i32, deep: bool) -> Vec<u8> fails { Failed }
-    fn copy_image(owner: Option<Surface>, image: output.Image) fails { Failed }
+    /// `png` is the same image.
+    fn copy_image(owner: Option<Surface>, image: output.Image, png: Vec<u8>) fails { Failed }
     fn copy_file(owner: Option<Surface>, path: str) -> bool
     fn copy_text(owner: Option<Surface>, text: str) -> bool
     /// The text on the clipboard, or an empty text.
     fn pasted_text(owner: Option<Surface>) -> str
     /// The file on the clipboard, on systems where a copied file has to outlive the app that copied it.
     fn copied_file() -> str { "" }
+}
+
+pub service Reading {
+    /// The text in a picture, line by line, read on this computer. Empty if there is none.
+    fn text_in(image: output.Image) -> str fails { Failed }
+    /// Word bounding boxes in `image` (coordinates relative to `image` top-left).
+    fn words_in(image: output.Image) -> Vec<Word> fails { Failed } { [] }
+    /// Starts reading words without waiting. Returns None if unavailable or synchronous only.
+    fn start(image: output.Image) -> Option<Scan> fails { Failed } { .None }
+    /// Returns Some(words) once `s` finishes, or None while still running.
+    fn poll(mut s: Scan) -> Option<Vec<Word>> fails { Failed } { .Some([]) }
+    /// Releases a scan early if the editor closes.
+    fn cancel(s: Scan) { }
+    /// Empty if text recognition is ready, or a short status note for Settings.
+    fn status() -> str { "" }
+}
+
+pub fn join_words(words: Vec<Word>) -> str {
+    let out = ""
+    let line: u32 = 0
+    let first = true
+    for w in words {
+        if !first { out.push(if w.line != line { "\n" } else { " " }) }
+        out.push(w.text)
+        line = w.line
+        first = false
+    }
+    out
 }
 
 pub service Worker {
@@ -275,7 +332,7 @@ pub service Worker {
     fn close_stop(stop: u64)
 }
 
-pub bundle Backend = { Clock, Gpu, Draw, Overlay, Screen, Video, Playback, Audio, Desktop, Clipboard, Worker }
+pub bundle Backend = { Clock, Gpu, Draw, Overlay, Screen, Video, Playback, Audio, Desktop, Clipboard, Reading, Worker }
 
 pub fn join(dir: str, name: str) -> str {
     if std.os.target() is .Windows { "$dir\\$name" } else { "$dir/$name" }

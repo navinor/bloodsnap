@@ -172,6 +172,8 @@ priv fn symbol_name(code: u32) -> str {
         0xe74e => "square.and.arrow.down"
         0xe769 => "pause.fill"
         0xe768 => "play.fill"
+        0xe81c => "clock.arrow.circlepath"
+        0xe718 => "pin"
         _ => ""
     }
 }

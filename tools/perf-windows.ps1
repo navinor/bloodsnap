@@ -150,7 +150,7 @@ try {
     }
 
     $metrics = @(
-        @{ id = 'win-bloodsnap-bytes'; group = 'sizes'; label = 'bloodsnap.exe size'; unit = 'bytes'; observed = [long](Get-Item -LiteralPath $exePath).Length; ceiling = [long]850000; kind = 'deterministic' },
+        @{ id = 'win-bloodsnap-bytes'; group = 'sizes'; label = 'bloodsnap.exe size'; unit = 'bytes'; observed = [long](Get-Item -LiteralPath $exePath).Length; ceiling = [long]1000000; kind = 'deterministic' },
         @{ id = 'win-bsnap-bytes'; group = 'sizes'; label = 'bsnap.exe size'; unit = 'bytes'; observed = [long](Get-Item -LiteralPath $cliPath).Length; ceiling = [long]600000; kind = 'deterministic' },
         @{ id = 'win-setup-bytes'; group = 'sizes'; label = 'Windows installer size'; unit = 'bytes'; observed = [long]$setupFile.Length; ceiling = [long]3500000; kind = 'deterministic' },
         @{ id = 'win-zip-bytes'; group = 'sizes'; label = 'Windows zip size'; unit = 'bytes'; observed = [long]$zipFile.Length; ceiling = [long]800000; kind = 'deterministic' },

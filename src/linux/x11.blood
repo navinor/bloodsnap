@@ -165,6 +165,7 @@ pub const KEY_RELEASE: i32 = 3
 pub const BUTTON_PRESS: i32 = 4
 pub const BUTTON_RELEASE: i32 = 5
 pub const MOTION: i32 = 6
+pub const LEAVE_NOTIFY: i32 = 8
 pub const EXPOSE: i32 = 12
 pub const PROPERTY: i32 = 28
 pub const SELECTION_CLEAR: i32 = 29
@@ -247,7 +248,10 @@ pub fn words_at(d: XDisplay, w: u64, name: u64) -> Vec<u64> needs { Xlib } {
 /// Any app can write any number there, and sums have to fit into 32 bits.
 pub fn pixels(n: u64) -> i32 { std.num.min(n, PIXELS_MAX).to_i32() }
 
-pub fn pointer_at(d: XDisplay) -> geo.Point needs { X } {
+pub fn pointer_at(d: XDisplay) -> geo.Point needs { X } { pointer_over(d).0 }
+
+/// The pointer and the window below it.
+pub fn pointer_over(d: XDisplay) -> (geo.Point, u64) needs { X } {
     let root: u64 = 0
     let child: u64 = 0
     let x: i32 = 0
@@ -256,7 +260,7 @@ pub fn pointer_at(d: XDisplay) -> geo.Point needs { X } {
     let wy: i32 = 0
     let mask: u32 = 0
     let _ = X.pointer(d.raw, d.root, mut root, mut child, mut x, mut y, mut wx, mut wy, mut mask)
-    geo.Point { x, y }
+    (geo.Point { x, y }, child)
 }
 
 /// Never empty: without RandR the whole screen counts as one monitor.
