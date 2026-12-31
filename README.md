@@ -12,7 +12,7 @@
   <a href="#install">Install</a> · <a href="#use">Use</a> · <a href="#command-line">Command line</a> · <a href="#settings">Settings</a> · <a href="#how-it-works">How it works</a> · <a href="#build">Build</a>
 </p>
 
-An under-1 MB native screenshot and screen-recording app with zero Electron or runtime bloat, written in [Blood](https://github.com/anomalyco/blood).
+A native screenshot and screen-recording app in under 1 MB, with zero Electron or runtime bloat, written in [Blood](https://github.com/anomalyco/blood).
 
 On Windows, Bloodsnap freezes your screen within 1 to 6 ms of the hotkey, so menus and tooltips stay where they were when you pressed the key. Press **Print Screen** (`PrtSc`) to drag straight to your clipboard, or **Ctrl+PrtSc** to annotate or record.
 
