@@ -466,3 +466,27 @@ test "QR results arrive in a later tick with shot offset, and abandoned searches
         }
     }
 }
+
+priv layer os.Reading.Missing: os.Reading {
+    fn text_in(image: output.Image) -> str fails { os.Failed } { "" }
+    fn status() -> str { "no reader" }
+}
+
+@tag("windows")
+test "without a system reader, selecting text offers PaddleOCR once" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { win.Backend } {
+            provide { std.sys.MemFs, MockState.Live, os.Clock.Mock, os.Clipboard.Mock, os.Reading.Missing, os.Desktop.Mock, os.Gpu.Mock, os.Draw.Mock } {
+                let a = read_app()
+                a.settings_path = "/mock/settings.ini"
+                a.read.words = []
+                assert !read_select_all(mut a) && a.read.offer
+                assert ui.rect_of(a.panels, .GetReader).is_some()
+                key(mut a, 27, 0)?
+                assert a.mode == .Edit && !a.read.offer && ui.rect_of(a.panels, .GetReader).is_none()
+                assert !read_select_all(mut a) && !a.read.offer && a.read.toast == "no reader"
+                assert settings.load(a.settings_path).asked_paddle && !a.settings.paddle
+            }
+        }
+    }
+}

@@ -1,0 +1,80 @@
+namespace app
+
+const DOWNLOAD_POLL_MS: u32 = 250
+const FAILED: str = "PaddleOCR could not be downloaded. Pick it again to retry"
+
+/// Why text can't be selected, or empty if it can.
+priv fn reader_status(a: App) -> str needs { Running } {
+    if a.getting_reader.is_some() { return "Downloading PaddleOCR (6 MB)..." }
+    if !a.settings.paddle { return os.Reading.status() }
+    if paddle.is_ready() { "" } else { FAILED }
+}
+
+/// Asks once whether to download PaddleOCR if the system has nothing to read text with.
+priv fn offer_reader(mut a: App) needs { Running } {
+    if !paddle.is_offered() || a.settings.paddle || a.settings.asked_paddle || a.read.offer || !a.read.words.is_empty() || os.Reading.status().is_empty() { return }
+    a.read.offer = true
+    layout(mut a)
+}
+
+pub fn answer_offer(mut a: App, yes: bool) needs { Running } {
+    a.read.offer = false
+    let v = a.settings.clone()
+    v.asked_paddle = true
+    let _ = store(mut a, v)
+    if yes {
+        choose_reader(mut a, true)
+        hint(mut a, a.reading_status)
+    }
+    layout(mut a)
+}
+
+pub fn choose_reader(mut a: App, wants_paddle: bool) needs { Running } {
+    let v = a.settings.clone()
+    v.paddle = wants_paddle
+    if !store(mut a, v) { return }
+    if wants_paddle {
+        if a.getting_reader.is_none() && !paddle.is_ready() { a.getting_reader = paddle.get() }
+    } else {
+        if a.getting_reader.take() is .Some(job) {
+            os.Worker.kill(job)
+            let _ = os.Worker.wait_exit(job, 1000)
+            os.Worker.close(job)
+        }
+        paddle.remove()
+    }
+    a.reading_status = reader_status(a)
+    layout(mut a)
+}
+
+/// Notices the end of the download. The result is how long the app can sleep until it has to look again.
+pub fn reader_tick(mut a: App) -> u32 needs { Running } {
+    let .Some(job) = a.getting_reader else { return os.FOREVER }
+    if !os.Worker.is_done(job) { return DOWNLOAD_POLL_MS }
+    os.Worker.close(job)
+    a.getting_reader = .None
+    a.reading_status = reader_status(a)
+    if a.mode == .Settings { layout(mut a) }
+    if a.mode == .Edit {
+        a.read.started = false
+        hint(mut a, if a.reading_status.is_empty() { "PaddleOCR is ready. Drag over text to select it" } else { a.reading_status })
+    }
+    os.FOREVER
+}
+
+pub fn offer_panel(a: App) -> ui.Panel {
+    let s = a.scale
+    let (w, h, pad) = (ui.px(400, s), ui.px(152, s), ui.px(16, s))
+    let button = geo.Rect { x: pad, y: h - pad - ui.px(34, s), w: (w - 2 * pad - ui.px(8, s)) / 2, h: ui.px(34, s) }
+    let buttons: Vec<ui.Button> = [ui.Button { action: .NotNow, rect: button }, ui.Button { action: .GetReader, rect: geo.Rect { x: w - pad - button.w, ..button } }]
+    ui.Panel { rect: geo.Rect { x: 0, y: 0, w, h }, buttons, column: false }.at((a.area.w - w) / 2, (a.area.h - h) / 2)
+}
+
+pub fn paint_offer(a: App) needs { Running } fails { os.Failed } {
+    let .Some(button) = ui.rect_of(a.panels, .NotNow) else { return }
+    let s = a.scale
+    let line = geo.Rect { x: button.x, y: button.y - ui.px(86, s), w: ui.px(368, s), h: ui.px(24, s) }
+    os.Draw.caption(a.g, "Select text in screenshots?", line, 15.0 * s, 600, 0xffffff)?
+    os.Draw.caption(a.g, "Windows can't read text on this PC yet. PaddleOCR can (6 MB).", line.offset(0, ui.px(28, s)), 12.5 * s, 450, 0xbcbcbc)?
+    os.Draw.caption(a.g, "Your screenshots never leave this PC.", line.offset(0, ui.px(48, s)), 12.5 * s, 450, 0xbcbcbc)?
+}

@@ -612,12 +612,12 @@ test "macOS async OCR word buffer round-trips words and ignores truncated tails"
         os.Word { text: "café 😀", rect: geo.Rect { x: 100, y: 20, w: 90, h: 24 }, line: 0 },
         os.Word { text: "Line2", rect: geo.Rect { x: 10, y: 60, w: 70, h: 24 }, line: 1 },
     ]
-    let encoded = encode_words(words)
-    let back = decode_words(encoded)
+    let encoded = os.pack_words(words)
+    let back = os.unpack_words(encoded)
     assert back.len() == 3
     assert back[0].text == "Pinned" && back[0].rect == geo.Rect { x: 10, y: 20, w: 80, h: 24 } && back[0].line == 0
     assert back[1].text == "café 😀" && back[1].rect == geo.Rect { x: 100, y: 20, w: 90, h: 24 } && back[1].line == 0
     assert back[2].text == "Line2" && back[2].rect == geo.Rect { x: 10, y: 60, w: 70, h: 24 } && back[2].line == 1
-    assert decode_words([]).is_empty()
-    assert decode_words(encoded.slice(0, encoded.len() - 2)).len() == 2
+    assert os.unpack_words([]).is_empty()
+    assert os.unpack_words(encoded.slice(0, encoded.len() - 2)).len() == 2
 }

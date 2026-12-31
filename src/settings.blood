@@ -35,6 +35,9 @@ pub struct Values {
     agent_capture: bool = false
     auto_update: bool = true
     show_card: bool = true
+    /// Read text with the PaddleOCR download instead of the system.
+    paddle: bool = false
+    asked_paddle: bool = false
     quick_key: Shortcut = default_key(.Quick)
     full_key: Shortcut = default_key(.Full)
     screen_key: Shortcut = default_key(.Screen)
@@ -200,6 +203,7 @@ pub fn save(path: str, v: Values) needs { std.sys.Fs } fails { std.sys.IoError }
     text.push("microphone_id=${v.microphone_id}\nmicrophone_volume=${v.microphone_volume}\n")
     text.push("copy_video=${switch_text(v.copy_video)}\ncopy_shot=${switch_text(v.copy_shot)}\n")
     text.push("agent_capture=${switch_text(v.agent_capture)}\nauto_update=${switch_text(v.auto_update)}\nshow_card=${switch_text(v.show_card)}\n")
+    text.push("paddle=${switch_text(v.paddle)}\nasked_paddle=${switch_text(v.asked_paddle)}\n")
     text.push("quick_key=${shortcut_name(v.quick_key)}\nfull_key=${shortcut_name(v.full_key)}\nscreen_key=${shortcut_name(v.screen_key)}\n")
     if (try std.path.parent(normalized)) is .Ok(dir) { std.sys.Fs.make_dir_all(dir)? }
     std.sys.Fs.write(normalized, std.bytes.of_str(text))?
@@ -272,6 +276,8 @@ priv fn parse(text: str) -> Values {
                     "agent_capture" => out.agent_capture = on
                     "auto_update" => out.auto_update = on
                     "show_card" => out.show_card = on
+                    "paddle" => out.paddle = on
+                    "asked_paddle" => out.asked_paddle = on
                     _ => {}
                 }
             }

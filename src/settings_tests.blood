@@ -36,6 +36,8 @@ test "all recording choices survive saving and reopening" {
             agent_capture: true,
             auto_update: false,
             show_card: false,
+            paddle: true,
+            asked_paddle: true,
             quick_key: Shortcut { mods: CTRL | ALT | SHIFT, key: 0x53 },
             full_key: Shortcut { mods: 0, key: 0x78 },
             screen_key: Shortcut { mods: ALT, key: 0x4d },

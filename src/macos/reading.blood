@@ -66,44 +66,6 @@ pub fn word_spans(s: str) -> Vec<(str, Span)> {
     out
 }
 
-pub fn encode_words(words: Vec<os.Word>) -> Vec<u8> {
-    let out = std.bytes.Bytes.new()
-    for w in words {
-        out.push_u32_le(w.rect.x.to_u32())
-        out.push_u32_le(w.rect.y.to_u32())
-        out.push_u32_le(w.rect.w.to_u32())
-        out.push_u32_le(w.rect.h.to_u32())
-        out.push_u32_le(w.line)
-        let text_bytes = std.bytes.of_str(w.text)
-        out.push_u32_le(text_bytes.len().to_u32())
-        out.push_bytes(text_bytes)
-    }
-    out.into_vec()
-}
-
-priv fn u32_le(raw: [u8], at: u64) -> u32 {
-    raw[at].to_u32() | (raw[at + 1].to_u32() << 8) | (raw[at + 2].to_u32() << 16) | (raw[at + 3].to_u32() << 24)
-}
-
-pub fn decode_words(raw: [u8]) -> Vec<os.Word> {
-    let out: Vec<os.Word> = []
-    let at: u64 = 0
-    while at + 24 <= raw.len() {
-        let x = u32_le(raw, at).to_i32()
-        let y = u32_le(raw, at + 4).to_i32()
-        let w = u32_le(raw, at + 8).to_i32()
-        let h = u32_le(raw, at + 12).to_i32()
-        let line = u32_le(raw, at + 16)
-        let n = u32_le(raw, at + 20).to_u64()
-        at += 24
-        if at + n > raw.len() { break }
-        let text = std.text.from_utf8_lossy(raw[at..at + n])
-        at += n
-        out.push(os.Word { text, rect: geo.Rect { x, y, w, h }, line })
-    }
-    out
-}
-
 priv fn read_words_from_data(data: u64, w: i32, h: i32) -> Vec<os.Word> needs { Base, Collections, Kit, Session, Seeing } fails { os.Failed } {
     let pool = Runtime.pool_push()
     defer Runtime.pool_pop(pool)
@@ -169,7 +131,7 @@ pub fn read_work_async(state: u64) {
             return
         }
         let words = (try read_words_from_data(data, w, h)).ok() ?? []
-        let bytes = encode_words(words)
+        let bytes = os.pack_words(words)
         let out_ptr: u64 = 0
         let out_len: u64 = 0
         if !bytes.is_empty() {
@@ -254,7 +216,7 @@ pub layer os.Reading.MacOs: os.Reading needs { Saving, Seeing, Samples, Blocks }
         let words: Vec<os.Word> = if out_ptr != 0 && out_len > 0 {
             let raw = Vec.filled<u8>(out_len, 0)
             let _ = Runtime.copy_out(mut raw, out_ptr, out_len)
-            decode_words(raw)
+            os.unpack_words(raw)
         } else {
             []
         }

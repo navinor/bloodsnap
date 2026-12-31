@@ -315,6 +315,44 @@ pub fn join_words(words: Vec<Word>) -> str {
     out
 }
 
+pub fn pack_words(words: Vec<Word>) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    for w in words {
+        out.push_u32_le(w.rect.x.to_u32())
+        out.push_u32_le(w.rect.y.to_u32())
+        out.push_u32_le(w.rect.w.to_u32())
+        out.push_u32_le(w.rect.h.to_u32())
+        out.push_u32_le(w.line)
+        let text_bytes = std.bytes.of_str(w.text)
+        out.push_u32_le(text_bytes.len().to_u32())
+        out.push_bytes(text_bytes)
+    }
+    out.into_vec()
+}
+
+priv fn u32_le(raw: [u8], at: u64) -> u32 {
+    raw[at].to_u32() | (raw[at + 1].to_u32() << 8) | (raw[at + 2].to_u32() << 16) | (raw[at + 3].to_u32() << 24)
+}
+
+pub fn unpack_words(raw: [u8]) -> Vec<Word> {
+    let out: Vec<Word> = []
+    let at: u64 = 0
+    while at + 24 <= raw.len() {
+        let x = u32_le(raw, at).to_i32()
+        let y = u32_le(raw, at + 4).to_i32()
+        let w = u32_le(raw, at + 8).to_i32()
+        let h = u32_le(raw, at + 12).to_i32()
+        let line = u32_le(raw, at + 16)
+        let n = u32_le(raw, at + 20).to_u64()
+        at += 24
+        if at + n > raw.len() { break }
+        let text = std.text.from_utf8_lossy(raw[at..at + n])
+        at += n
+        out.push(Word { text, rect: geo.Rect { x, y, w, h }, line })
+    }
+    out
+}
+
 pub service Worker {
     fn spawn(spec_path: str, stop: str) -> Child fails { Failed }
     /// Starts another program without a window. It goes on if we quit, and `close` forgets it.

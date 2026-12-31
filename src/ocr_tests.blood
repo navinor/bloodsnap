@@ -1,0 +1,24 @@
+namespace ocr
+
+priv fn line(x: f32, y: f32, text: str) -> Line {
+    let area = Area.upright(x, y, x + 100.0, y + 20.0)
+    Line { area, words: [os.Word { text: text.clone(), rect: geo.Rect { x: x.to_i32(), y: y.to_i32(), w: 100, h: 20 }, line: 0 }] }
+}
+
+test "words come row by row, even if the boxes of a row are not level" {
+    let words = in_order([line(200.0, 47.0, "d"), line(0.0, 80.0, "e"), line(200.0, 8.0, "b"), line(0.0, 40.0, "c"), line(0.0, 12.0, "a")])
+    assert [w.text.clone() for w in words] == ["a", "b", "c", "d", "e"]
+    assert [w.line for w in words] == [0, 1, 2, 3, 4]
+}
+
+test "strips cover the whole picture once, and small pictures stay whole" {
+    assert strips(300, 256, 32) == [Strip { from: 0, to: 300, top: 0, bottom: 300 }]
+    let parts = strips(720, 256, 32)
+    assert parts.len() == 3 && parts[0].top == 0 && parts[2].bottom == 720
+    for i in 1..parts.len() { assert parts[i].top == parts[i - 1].bottom && parts[i].from == parts[i].top - 32 }
+}
+
+test "boxes of one line join, other lines and far columns stay apart" {
+    let found = merge_lines([Area.upright(0.0, 0.0, 50.0, 20.0), Area.upright(60.0, 1.0, 90.0, 21.0), Area.upright(200.0, 0.0, 250.0, 20.0), Area.upright(0.0, 30.0, 50.0, 50.0)])
+    assert found.len() == 3 && found[0].right == 90.0
+}

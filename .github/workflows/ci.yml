@@ -267,6 +267,13 @@ jobs:
           name: bloodsnap-macos
           path: dist
 
+      # The app has the hash of this file, so it comes ready-made from a draft. Only the release that the app downloads it from carries it.
+      - name: Add the PaddleOCR download
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: bash tools/ocr/attach.sh "$GITHUB_REF_NAME" dist
+
       - name: Write and sign checksums
         env:
           UPDATE_KEY: ${{ secrets.UPDATE_KEY }}
