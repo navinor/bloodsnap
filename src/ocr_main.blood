@@ -138,14 +138,14 @@ priv fn decode(r: Reader, data: Vec<f32>, padded: i32, area: Area, line: u32) ->
 
 priv fn read_piece(r: Reader, image: output.Image, from: geo.Rect, line: u32) -> (Vec<os.Word>, f32) needs { onnx.Uses } fails { os.Failed } {
     let w = (LINE_H.to_f32() * from.w.to_f32() / from.h.to_f32()).ceil().to_i32()
-    let padded = std.num.max(w, 128)
+    let padded = std.num.max(w + 16, 128)
     decode(r, planes(image, from, w, LINE_H, padded), padded, Area.upright(from.x.to_f32(), from.y.to_f32(), from.right().to_f32(), from.bottom().to_f32()), line)?
 }
 
 priv fn read_rotated(r: Reader, image: output.Image, area: Area, line: u32) -> (Vec<os.Word>, f32) needs { onnx.Uses } fails { os.Failed } {
     if area.w < 4.0 || area.h < 4.0 { return ([], 0.0) }
     let w = std.num.min((LINE_H.to_f32() * area.w / area.h).ceil().to_i32(), PIECE)
-    let padded = std.num.max(w, 128)
+    let padded = std.num.max(w + 16, 128)
     decode(r, planes_rotated(image, area, w, LINE_H, padded), padded, area, line)?
 }
 
