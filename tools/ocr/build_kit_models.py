@@ -9,10 +9,11 @@ Pipeline:
   2. Upgrade opset 11 -> 13, fuse Gelu/Swish subgraphs, replace SE-block ReduceMean[2,3] with GlobalAveragePool.
   3. Calibrate static INT8 QDQ (U8S8 per-channel, reduce_range=True) on synthetic multi-style data (`calibrate_data.py`),
      quantize recognizer linear MatMuls dynamically to INT8 (6-bit weights on final 18710-class head).
-  4. Apply bit-exact post-quantization rewrites: DQ->Gelu->Q to com.microsoft.QLinearGelu,
-     DQ->QuickGelu->Q to com.microsoft.QLinearQuickGelu, and final Softmax to com.microsoft.SoftmaxArgMax.
+  4. Apply post-quantization rewrites: DQ->Gelu->Q to com.microsoft.QLinearGelu,
+     DQ->QuickGelu->Q to com.microsoft.QLinearQuickGelu, DQ->MaxPool->Q to com.microsoft.NhwcMaxPool,
+     and final Softmax to com.microsoft.SoftmaxArgMax.
   5. If `--serializer-dll` (from `build_minimal_ort.py --minimal none --ops-config ocr_ops_serializer.config`) is given,
-     serialize both models into `ORT_ENABLE_ALL` `.ort` files ready for the minimal `onnxruntime.dll`.
+     serialize both models into `ORT_ENABLE_ALL` `.ort` files with `NchwcTransformer` disabled for x64 portability.
 """
 from __future__ import annotations
 
@@ -260,6 +261,46 @@ def rewrite_fused_v2(src: Path, dst: Path, fuse_softmax_argmax: bool) -> None:
         to_remove.update([dq.name, n.name, q.name])
         replace_at[q.name] = node
 
+    inits = {i.name: i for i in g.initializer}
+    mp_i = 0
+    for n in g.node:
+        if n.op_type != "MaxPool" or len(n.output) != 1:
+            continue
+        dq = prod.get(n.input[0])
+        qs = cons.get(n.output[0], [])
+        if dq is None or dq.op_type != "DequantizeLinear" or len(dq.input) < 3:
+            continue
+        if len(qs) != 1 or qs[0].op_type != "QuantizeLinear" or len(qs[0].input) < 3:
+            continue
+        q = qs[0]
+        if dq.input[1] not in inits or dq.input[2] not in inits:
+            continue
+        s_in = numpy_helper.to_array(inits[dq.input[1]])
+        zp_in = numpy_helper.to_array(inits[dq.input[2]])
+        if q.input[1] in inits:
+            inits[q.input[1]].CopyFrom(numpy_helper.from_array(s_in, q.input[1]))
+        if q.input[2] in inits:
+            inits[q.input[2]].CopyFrom(numpy_helper.from_array(zp_in, q.input[2]))
+        attrs = {}
+        for a in n.attribute:
+            if a.name == "storage_order":
+                continue
+            if a.type == onnx.AttributeProto.INTS:
+                attrs[a.name] = list(a.ints)
+            elif a.type == onnx.AttributeProto.INT:
+                attrs[a.name] = a.i
+            elif a.type == onnx.AttributeProto.STRING:
+                attrs[a.name] = a.s.decode()
+        nhwc_in = f"NhwcMaxPool.{mp_i}_in"
+        nhwc_out = f"NhwcMaxPool.{mp_i}_out"
+        replace_at[n.name] = [
+            helper.make_node("Transpose", [dq.input[0]], [nhwc_in], name=f"NhwcMaxPool.{mp_i}_ToNHWC", perm=[0, 2, 3, 1]),
+            helper.make_node("NhwcMaxPool", [nhwc_in], [nhwc_out], name=f"NhwcMaxPool.{mp_i}", domain="com.microsoft", **attrs),
+            helper.make_node("Transpose", [nhwc_out], [q.output[0]], name=f"NhwcMaxPool.{mp_i}_ToNCHW", perm=[0, 3, 1, 2]),
+        ]
+        to_remove.add(q.name)
+        mp_i += 1
+
     if fuse_softmax_argmax:
         out_name = g.output[0].name
         sm = prod.get(out_name)
@@ -280,7 +321,11 @@ def rewrite_fused_v2(src: Path, dst: Path, fuse_softmax_argmax: bool) -> None:
     new_nodes = []
     for n in g.node:
         if n.name in replace_at:
-            new_nodes.append(replace_at[n.name])
+            rep = replace_at[n.name]
+            if isinstance(rep, list):
+                new_nodes.extend(rep)
+            else:
+                new_nodes.append(rep)
         elif n.name not in to_remove:
             new_nodes.append(n)
     del g.node[:]
@@ -338,7 +383,7 @@ def build_all(out_dir: Path, cache_dir: Path, serializer_dll: Path | None) -> No
             calibrate_method=CalibrationMethod.Percentile,
             op_types_to_quantize=["Conv", "Relu", "MaxPool", "AveragePool", "GlobalAveragePool", "Concat"],
             nodes_to_exclude=act_mm + [first_conv],
-            extra_options={"CalibPercentile": 99.994},
+            extra_options={"CalibPercentile": 99.999},
         )
         quantize_dynamic(
             str(rec_conv),
