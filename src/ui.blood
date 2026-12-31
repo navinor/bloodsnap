@@ -68,6 +68,9 @@ pub enum Action {
     AgentCapture
     AutoUpdate
     ShowCard
+    Reader { paddle: bool }
+    GetReader
+    NotNow
     Shortcut { capture: settings.Capture, keys: settings.Shortcut }
     MicrophonePage
     Back
@@ -172,6 +175,9 @@ pub fn label(a: Action) -> str {
         .AgentCapture => "Let agents capture screen and sound"
         .AutoUpdate => "Update automatically"
         .ShowCard => "Show a preview after a quick copy"
+        .Reader { paddle } => if paddle { "PaddleOCR" } else { "Windows" }
+        .GetReader => "Download"
+        .NotNow => "Not now"
         .MicrophonePage => "Microphone"
         .Shortcut { keys, .. } => if keys.key == 0 { "Set in your desktop's settings" } else { settings.shortcut_name(keys) }
         _ => ""
@@ -411,7 +417,7 @@ priv fn button(g: os.Device, b: Button, column: bool, look: Look) needs { os.Dra
             os.Draw.label(g, label(b.action), r, 14.0 * s, 600, if active || hover { 0xffffff } else { 0xbcbcbc })?
             if active { active_bar(g, r, column, s) }
         }
-        .Preset { .. } | .Fps { .. } | .Codec { .. } | .GifFps { .. } | .GifSize { .. } => {
+        .Preset { .. } | .Fps { .. } | .Codec { .. } | .GifFps { .. } | .GifSize { .. } | .Reader { .. } | .NotNow => {
             let bg = if active { g.accent } else { 0xffffff }
             os.Draw.fill_round(g, r, radius, bg, if active { 1.0 } else if hover { 0.14 } else { 0.065 })
             os.Draw.label(g, label(b.action), r, 13.0 * s, 600, if active { 0x101820 } else { 0xf2f2f2 })?
@@ -472,7 +478,7 @@ priv fn button(g: os.Device, b: Button, column: bool, look: Look) needs { os.Dra
             if hover || look.ink == INKS[index] { os.Draw.fill_round(g, r, radius, 0xffffff, 0.10) }
             swatch(g, mid, INKS[index], s)
         }
-        .Copy | .Export | .Stop => {
+        .Copy | .Export | .Stop | .GetReader => {
             let fill = if b.action == .Stop { RED } else { g.accent }
             let block = if b.action == .Stop { r.inset(px(2, s)) } else { r }
             os.Draw.fill_round(g, block, radius, fill, if hover { 0.88 } else { 1.0 })

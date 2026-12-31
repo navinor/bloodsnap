@@ -76,7 +76,7 @@ priv fn turn(mut a: app.App, mut child: Option<worker.Child>, mut qr_job: Option
     let wait = app.tick(mut a)?
     let next_job = app.read_step_qr(mut a, move qr_job.take())
     if std.mem.replace(mut qr_job, move next_job) is .Some(old) { let _ = old.finish() }
-    let qr_wait = if qr_job.is_some() { app.SCAN_POLL_MS } else { os.FOREVER }
+    let qr_wait = std.num.min(if qr_job.is_some() { app.SCAN_POLL_MS } else { os.FOREVER }, app.reader_tick(mut a))
     let edit_wait = std.num.min(wait, qr_wait)
     if a.copy_soon {
         a.copy_soon = false
@@ -113,6 +113,7 @@ priv fn run() needs { app.Running, update.Online, std.sys.Threads } fails { os.F
     let .Some(instance) = os.Desktop.start(false)? else { return }
     let clipboard_file = output.copied_temp()
     let _ = output.cleanup_other_temp(clipboard_file)
+    paddle.clean()
     let settings_path = output.app_dir("settings.ini")?
     let g = os.Gpu.open()?
     let a = app.App { g, settings: settings.load(settings_path), settings_path, clipboard_file, tray: os.Desktop.open_tray(instance)? }
@@ -151,6 +152,7 @@ priv fn run() needs { app.Running, update.Online, std.sys.Threads } fails { os.F
 
 priv fn launch() -> u8 needs { app.Running, update.Online, std.sys.Threads } {
     if update.helper_main() is .Some(code) { return code }
+    if paddle.helper_main() is .Some(code) { return code }
     try { run()?; 0 } catch {
         os.Failed { what, code } => {
             os.Desktop.alert(.None, os.reason(what, code))

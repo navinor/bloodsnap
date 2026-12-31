@@ -120,10 +120,12 @@ pub struct App {
     is_reopened: bool = false
     thumbs: Vec<Thumb> = []
     reading_status: str = ""
+    /// The process that downloads PaddleOCR.
+    getting_reader: Option<os.Child> = .None
     read: ReadState = ReadState {}
 }
 
-pub bundle Running = { os.Backend, std.sys.Fs }
+pub bundle Running = { os.Backend, std.sys.Fs, std.sys.Process }
 
 const TOOLS: [ui.Action; 13] = [.Select, .Pen, .Highlighter, .Eraser, .Shapes, .Text, .Blur, .Crop, .Line, .Color, .Size, .Undo, .Redo]
 
@@ -186,7 +188,7 @@ pub fn close(mut a: App) needs { Running } {
         g: a.g, ink: a.ink, shape_tool: a.shape_tool, thickness: a.thickness, erases_pixels: a.erases_pixels, blacks_out: a.blacks_out, text_look: a.text_look, settings: a.settings,
         settings_path: a.settings_path.clone(), tray: a.tray,
         clipboard_file, clipboard_touched: a.clipboard_touched, desktop_sets_keys: a.desktop_sets_keys, update: a.update.clone(),
-        recent, pins,
+        recent, pins, getting_reader: a.getting_reader,
     }
 }
 
@@ -267,6 +269,7 @@ pub fn layout(mut a: App) {
             a.panels.push(bottom.at(b.x, b.y))
             add_tools(mut a, view, b)
             add_looks(mut a)
+            if a.read.offer { a.panels.push(offer_panel(a)) }
         }
         .Card => {
             let edge = card_edge(a)
@@ -798,6 +801,7 @@ priv fn let_up(mut a: App) needs { Running } fails { os.Failed } {
         }
     } else if !(a.draft is .Some(.Text { .. })) {
         finish_draft(mut a)
+        if a.mode == .Edit && a.tool.is_none() && is_drag(a, from) && a.shot.contains(a.fit.to_source(from)) { offer_reader(mut a) }
     }
 }
 
@@ -955,7 +959,7 @@ pub fn act(mut a: App, action: ui.Action) needs { Running } fails { os.Failed } 
             a.mode = if a.mode == .Settings { .Pick } else { .Settings }
             close_page(mut a)
             a.settings.agent_capture = settings.load(a.settings_path).agent_capture
-            a.reading_status = os.Reading.status()
+            a.reading_status = reader_status(a)
             layout(mut a)
         }
         .Recent => {
@@ -967,12 +971,13 @@ pub fn act(mut a: App, action: ui.Action) needs { Running } fails { os.Failed } 
         .Kept { index } => if a.mode == .Card { edit_card(mut a)? } else { reopen(mut a, index)? }
         .KeptCopy { index } => copy_recent(mut a, index)
         .KeptPin { index } => pin_recent(mut a, index)?
-        .Preset { .. } | .Fps { .. } | .Codec { .. } | .GifFps { .. } | .GifSize { .. } | .Hdr | .SystemSound | .SkipEffects | .Microphone | .AutoCopy | .CopyShot | .AgentCapture | .AutoUpdate | .ShowCard => change_setting(mut a, action)
+        .Preset { .. } | .Fps { .. } | .Codec { .. } | .GifFps { .. } | .GifSize { .. } | .Hdr | .SystemSound | .SkipEffects | .Microphone | .AutoCopy | .CopyShot | .AgentCapture | .AutoUpdate | .ShowCard | .Reader { .. } => change_setting(mut a, action)
         .Tab { tab } => {
             a.tab = tab
             layout(mut a)
         }
         .MicrophonePage => open_page(mut a)
+        .GetReader | .NotNow => answer_offer(mut a, action == .GetReader)
         .Back => {
             close_page(mut a)
             layout(mut a)
@@ -1230,6 +1235,8 @@ pub fn key(mut a: App, code: u32, mods: u32) needs { Running } fails { os.Failed
         } else if a.mode == .Recent {
             a.focus = .None
             act(mut a, .Recent)?
+        } else if a.read.offer {
+            answer_offer(mut a, false)
         } else if a.popover.is_some() {
             a.popover = .None
             a.focus = .None

@@ -87,7 +87,7 @@ priv fn is_signed(list: Vec<u8>, signature: Vec<u8>) -> bool {
 }
 
 /// The system's own programs. Another `tar.exe` on the PATH can't read a `.zip`.
-priv fn tool(name: str) -> str needs { std.sys.Env } {
+pub fn tool(name: str) -> str needs { std.sys.Env } {
     match std.os.target() {
         .Windows => "${std.sys.Env.var("SystemRoot") ?? "C:\\Windows"}\\System32\\$name.exe"
         .MacOs => "/usr/bin/$name"
@@ -96,7 +96,7 @@ priv fn tool(name: str) -> str needs { std.sys.Env } {
 }
 
 /// Downloads to `to`. The system's `curl` knows the certificates, and it ends with the second process.
-priv fn load(url: str, to: str) -> bool needs { Online } {
+pub fn load(url: str, to: str) -> bool needs { Online } {
     os.Worker.run([tool("curl"), "-fsSL", "--proto", "=https", "--connect-timeout", "20", "--max-time", "300", "--max-filesize", "100000000", "-o", to.clone(), url.clone()])
 }
 
@@ -109,7 +109,7 @@ priv fn newest(folder: str) -> Option<Release> needs { Online } {
     release_in(bytes.into_str_lossy())
 }
 
-priv fn sha512_hex(data: Vec<u8>) -> str {
+pub fn sha512_hex(data: Vec<u8>) -> str {
     let st = std.crypto.Sha512.new()
     st.update(data.view_of())
     let digest: [u8; 64] = [0; 64]
@@ -128,7 +128,7 @@ priv fn fetch(r: Release, folder: str) -> bool needs { Online } {
 }
 
 /// Deletes a folder with everything in it. `std.sys.Fs.remove_tree` would add 20 KB to the program.
-priv fn clear(path: str) needs { std.sys.Fs } {
+pub fn clear(path: str) needs { std.sys.Fs } {
     for e in std.sys.Fs.list(path) ?? [] {
         let inner = "$path/${e.name}"
         if e.kind is .Dir { clear(inner) } else { let _ = output.remove_quiet(inner) }

@@ -17,6 +17,9 @@ pub struct ReadState {
     origin: geo.Point = geo.Point { x: 0, y: 0 }
     scanned: geo.Rect = geo.Rect { x: 0, y: 0, w: 0, h: 0 }
     scan: Option<os.Scan> = .None
+    paddle: Option<paddle.Scan> = .None
+    /// Asks whether to download PaddleOCR, because the system can't read text.
+    offer: bool = false
     qr_pending: Option<qr.Gray> = .None
     qr_active: bool = false
     words: Vec<os.Word> = []
@@ -34,8 +37,40 @@ pub struct ReadState {
 }
 
 pub fn read_reset(mut a: App) needs { Running } {
-    if a.read.scan.take() is .Some(s) { os.Reading.cancel(s) }
+    cancel_scan(mut a)
     a.read = ReadState {}
+}
+
+priv fn cancel_scan(mut a: App) needs { Running } {
+    if a.read.scan.take() is .Some(s) { os.Reading.cancel(s) }
+    if a.read.paddle.take() is .Some(s) { s.cancel() }
+}
+
+priv fn is_scanning(a: App) -> bool { a.read.scan.is_some() || a.read.paddle.is_some() }
+
+priv fn start_scan(mut a: App, image: output.Image) needs { Running } {
+    if a.settings.paddle && paddle.is_ready() {
+        a.read.paddle = paddle.start(image)
+    } else if (try os.Reading.start(image)) is .Ok(.Some(s)) {
+        a.read.scan = .Some(s)
+    }
+}
+
+/// The words, once they are there.
+priv fn poll_scan(mut a: App) -> Option<Vec<os.Word>> needs { Running } {
+    if a.read.paddle.take() is .Some(s) {
+        if os.Worker.is_done(s.child) { return .Some(s.finish() ?? []) }
+        a.read.paddle = .Some(s)
+    }
+    if a.read.scan.take() is .Some(s) {
+        let scan = s
+        match try os.Reading.poll(mut scan) {
+            .Ok(.Some(words)) => return .Some(words)
+            .Ok(.None) => a.read.scan = .Some(scan)
+            .Err(_) => {}
+        }
+    }
+    .None
 }
 
 /// Whether the pointer is on the picture and could select text there.
@@ -65,7 +100,7 @@ pub fn read_tick(mut a: App) -> u32 needs { Running } {
         a.dirty = true
     }
     if a.read.started && a.down.is_none() && a.grip.is_none() && !a.moving_frame && !a.shot.is_empty() && geo.intersect(a.shot, a.read.scanned) != a.shot {
-        if a.read.scan.take() is .Some(s) { os.Reading.cancel(s) }
+        cancel_scan(mut a)
         a.read.started = false
         a.read.qr_pending = .None
         a.read.qr_active = false
@@ -83,32 +118,25 @@ pub fn read_tick(mut a: App) -> u32 needs { Running } {
         a.read.origin = geo.Point { x: a.shot.x, y: a.shot.y }
         a.read.scanned = a.shot
         if (try output.render(a.g, a.picture, a.shot, [], unit(a))) is .Ok(image) {
-            if (try os.Reading.start(image)) is .Ok(.Some(s)) { a.read.scan = .Some(s) }
+            start_scan(mut a, image)
             a.read.qr_pending = .Some(qr.to_gray(image))
         }
     }
-    if a.read.scan.take() is .Some(s) {
-        let scan = s
-        match try os.Reading.poll(mut scan) {
-            .Ok(.Some(words)) => {
-                let ox = a.read.origin.x
-                let oy = a.read.origin.y
-                a.read.words = [os.Word { text: w.text.clone(), rect: w.rect.offset(ox, oy), line: w.line } for w in words]
-                if !a.read.words.is_empty() {
-                    read_hover(mut a)
-                    os.Desktop.set_cursor(cursor(a))
-                    a.dirty = true
-                }
-            }
-            .Ok(.None) => a.read.scan = .Some(scan)
-            .Err(_) => {}
+    if poll_scan(mut a) is .Some(words) {
+        let ox = a.read.origin.x
+        let oy = a.read.origin.y
+        a.read.words = [os.Word { text: w.text.clone(), rect: w.rect.offset(ox, oy), line: w.line } for w in words]
+        if !a.read.words.is_empty() {
+            read_hover(mut a)
+            os.Desktop.set_cursor(cursor(a))
+            a.dirty = true
         }
     }
-    if a.read.select_all && a.read.started && a.read.scan.is_none() {
+    if a.read.select_all && a.read.started && !is_scanning(a) {
         a.read.select_all = false
         let _ = read_select_all(mut a)
     }
-    let next = if a.read.scan.is_some() || a.read.qr_active {
+    let next = if is_scanning(a) || a.read.qr_active {
         SCAN_POLL_MS
     } else if wait == 0 {
         os.FOREVER
@@ -277,7 +305,7 @@ pub fn read_clear_selection(mut a: App) {
 
 pub fn read_select_all(mut a: App) -> bool needs { Running } {
     if a.mode != .Edit { return false }
-    if !a.read.started || a.read.scan.is_some() {
+    if !a.read.started || is_scanning(a) {
         a.read.select_all = true
         return false
     }
@@ -290,14 +318,9 @@ pub fn read_select_all(mut a: App) -> bool needs { Running } {
         }
     }
     let (.Some(lo), .Some(hi)) = (first, last) else {
-        if a.reading_status.is_empty() { a.reading_status = os.Reading.status() }
-        if !a.reading_status.is_empty() {
-            let v = a.fit.to_view(a.shot)
-            a.read.toast = a.reading_status.clone()
-            a.read.toast_at = geo.Point { x: v.x + v.w / 2, y: v.bottom() - ui.px(24, a.scale) }
-            a.read.toast_until = os.Clock.now() + HINT_TIME
-            a.dirty = true
-        }
+        a.reading_status = reader_status(a)
+        offer_reader(mut a)
+        if !a.read.offer { hint(mut a, a.reading_status) }
         return false
     }
     a.read.anchor = .Some(lo)
@@ -306,6 +329,15 @@ pub fn read_select_all(mut a: App) -> bool needs { Running } {
     a.read.drag_moved = false
     a.dirty = true
     true
+}
+
+priv fn hint(mut a: App, text: str) needs { Running } {
+    if text.is_empty() { return }
+    let v = a.fit.to_view(a.shot)
+    a.read.toast = text.clone()
+    a.read.toast_at = geo.Point { x: v.x + v.w / 2, y: v.bottom() - ui.px(24, a.scale) }
+    a.read.toast_until = os.Clock.now() + HINT_TIME
+    a.dirty = true
 }
 
 pub fn read_copy_selection(mut a: App) -> bool needs { Running } {

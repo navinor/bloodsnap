@@ -172,29 +172,6 @@ pub fn strips(h: i32, core: i32, margin: i32) -> Vec<Strip> {
     } for i in 0..n]
 }
 
-priv fn push_strips(mut out: Vec<Strip>, lo: i32, hi: i32, h: i32, core: i32, margin: i32) {
-    let span = hi - lo
-    if span <= 0 { return }
-    let n = std.num.max((span + core / 2) / core, 1)
-    for i in 0..n {
-        let (top, bottom) = (lo + span * i / n, lo + span * (i + 1) / n)
-        out.push(Strip { from: std.num.max(top - margin, 0), to: std.num.min(bottom + margin, h), top, bottom })
-    }
-}
-
-/// Starts with a tight `first_core` strip around `y`, then tiles the rest in `core` strips with `margin` overlap.
-pub fn strips_around(h: i32, y: i32, first_core: i32, core: i32, margin: i32) -> Vec<Strip> {
-    if h < core + core / 2 { return [Strip { from: 0, to: h, top: 0, bottom: h }] }
-    let p_top = std.num.clamp(y - first_core / 2, 0, h - first_core)
-    let p_bottom = p_top + first_core
-    if p_top < margin { p_top = 0 }
-    if h - p_bottom < margin { p_bottom = h }
-    let out: Vec<Strip> = [Strip { from: std.num.max(p_top - margin, 0), to: std.num.min(p_bottom + margin, h), top: p_top, bottom: p_bottom }]
-    push_strips(mut out, 0, p_top, h, core, margin)
-    push_strips(mut out, p_bottom, h, h, core, margin)
-    out
-}
-
 @derive(Copy)
 struct Pt { x: f32, y: f32 }
 
@@ -405,37 +382,6 @@ priv fn merge_lines(move boxes: Vec<Area>) -> Vec<Area> {
     out
 }
 
-/// The most likely character of a column, and how likely it is. The likelihoods of a column add up to 1.
-@overflow(wrap)
-pub fn best(column: [f32]) -> (u64, f32) {
-    if column[0] > 0.5 { return (0, column[0]) }
-    let top = std.simd.f32x8.splat(0.0)
-    let limit = (column.len() / 8) * 8
-    let i: u64 = 0
-    while i < limit {
-        let block_end = std.num.min(i + 256, limit)
-        let block = std.simd.f32x8.splat(0.0)
-        let j = i
-        while j < block_end {
-            block = std.simd.f32x8.max(block, std.simd.f32x8.load_slice(column, j))
-            j += 8
-        }
-        let m = std.simd.f32x8.reduce_max(block)
-        if m > 0.5 {
-            for k in i..block_end { if column[k] == m { return (k, m) } }
-        }
-        top = std.simd.f32x8.max(top, block)
-        i = block_end
-    }
-    let most = std.simd.f32x8.reduce_max(top)
-    while i < column.len() {
-        most = std.num.max(most, column[i])
-        i += 1
-    }
-    for k in 0..column.len() { if column[k] == most { return (k, most) } }
-    (0, 0.0)
-}
-
 /// Where to cut a long line: in the middle of the widest gap with x from `after` to `before`. False if that is no gap between words.
 @overflow(wrap)
 pub fn cut(image: output.Image, line: geo.Rect, after: i32, before: i32) -> (i32, bool) {
@@ -484,7 +430,7 @@ pub fn words(picks: Vec<(u64, f32)>, names: Vec<str>, area: Area, line: u32) -> 
             continue
         }
         if text.is_empty() { continue }
-        let s0 = std.num.max((first.to_f32() - 0.5) * COLUMN_W * scale, 0.0)
+        let s0 = std.num.max((first.to_f32() - 1.0) * COLUMN_W * scale, 0.0)
         let s1 = std.num.min((last.to_f32() + 1.5) * COLUMN_W * scale, area.w)
         let rect = if area.is_upright() {
             let x = (area.ox + s0).to_i32()
