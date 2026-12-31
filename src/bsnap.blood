@@ -31,66 +31,61 @@ const LONGEST: i64 = 600
 const PATIENCE: i64 = 100_000_000
 const ANSWER_TIME: i64 = 1_200_000_000
 const SOUND_SETTLES: i64 = 10_000_000
-const HELP: str = r#"bsnap takes screenshots and records the screen from a terminal or a script.
-It is the command line of Bloodsnap, for people and agents.
+const HELP: str = r#"bsnap takes screenshots and records your screen from a terminal or script.
+It is the command-line companion to Bloodsnap, for people and agents.
 
-  bsnap screens                      list the screens
-  bsnap windows                      list the open windows, front to back on each screen
-  bsnap microphones                  list the microphones
-  bsnap shot [TARGET] [-o FILE.png]  take a picture
-  bsnap record --seconds N [TARGET] [SOUND] [-o FILE.mp4 | -o FILE.gif]
-                                     record for N seconds, 1 to 600
+  bsnap screens                      list available screens
+  bsnap windows                      list open windows, front to back on each screen
+  bsnap microphones                  list available microphones
+  bsnap shot [TARGET] [-o FILE.png]  take a screenshot
+  bsnap record --seconds N [TARGET] [AUDIO] [-o FILE.mp4 | -o FILE.gif]
+                                     record for N seconds (1 to 600)
 
-TARGET is one of these. Without one, bsnap takes the main screen.
-  --screen N        a screen, by its number in "bsnap screens"
-  --window ID       a window, by its id in "bsnap windows", even if others cover it
-  --region X,Y,W,H  a part of one screen, such as 0,0,800,600
+TARGET (defaults to the main screen)
+  --screen N        screen number from "bsnap screens"
+  --window ID       window ID from "bsnap windows", even if covered by other windows
+  --region X,Y,W,H  part of one screen in pixels, e.g. 0,0,800,600
 
-SOUND is any of these. Without them, a recording is silent. With them, it starts a
-second later. A GIF has no sound.
-  --sound           record what the speakers play, from every app. "Bypass processing" in
-                    Bloodsnap's settings leaves out equalizers and effects
-  --microphone ID   record a microphone, by its id or name in "bsnap microphones" (0 or "default" for
-                    the one chosen in Bloodsnap's settings)
-  --volume PERCENT  make the microphone louder or quieter, 0 to 200. It needs --microphone. Without
-                    it, bsnap takes the volume from Bloodsnap's settings
+AUDIO (recordings are silent by default; audio adds a 1-second startup delay; GIFs have no audio)
+  --sound           record system audio from all apps (follows "Skip audio effects" in Settings)
+  --microphone ID   record a microphone by ID or name from "bsnap microphones"
+                    (0 or "default" uses the microphone chosen in Bloodsnap Settings)
+  --volume PERCENT  set microphone gain from 0 to 200 (requires --microphone;
+                    defaults to Bloodsnap Settings)
 
 Options
-  -o FILE           where to write. A file that is already there is replaced. Without -o, bsnap picks
-                    a new name in the Screenshots or Screen Recordings folder
-  --json            print JSON
-  -h, --help        print this
+  -o FILE           output path (overwrites existing files; defaults to Screenshots
+                    or Screen Recordings)
+  --json            output JSON
+  -h, --help        show this help
 
 Output
-  screens           number, then X,Y,W,H, with a tab between them
-  windows           id, X,Y,W,H, title, with tabs between them
-  microphones       id, then name, with a tab between them (0 is default)
-  shot, record      the full path of the file, once it is complete
-  With --json, screens, windows and microphones print a list of objects, shot and record print one.
-  "seconds" is the real length of a recording. It is shorter than N if the window closed
-  or someone stopped the recording.
+  screens           number, X,Y,W,H (tab-separated)
+  windows           ID, X,Y,W,H, title (tab-separated)
+  microphones       ID, name (tab-separated; 0 is default)
+  shot, record      full path to the finished file
+  With --json, screens, windows, and microphones print an array of objects; shot and record print one.
+  "seconds" is the actual recording length (shorter than N if the window closed or recording stopped).
 
-Good to know
-  Captures have to be allowed once, for people and agents alike: "Let agents capture screen and sound"
-  in Bloodsnap's settings. Until then, windows, shot and record end with exit code 1.
-  If you are an agent, ask your user to turn it on.
-  Positions and sizes are pixels. On Windows and macOS, 0,0 is the top left corner of the main screen,
-  and screens left of it or above it have negative positions. On Linux, 0,0 is the top left corner of
-  all screens together. "screens" and "windows" print what --region takes.
-  A region must lie on one screen. A recording is at least 48 x 48 pixels and loses the last
-  row or column of an odd size. It has 60 frames a second. A GIF has 15, is at most 1280 pixels
-  wide or high, and takes extra time after the recording.
-  Minimized windows can't be captured and aren't listed.
-  Nothing on the screen shows that bsnap captures it, except on GNOME with Wayland: there the top bar
-  has an orange button while bsnap records, and a click on it stops the recording.
-  On macOS and on GNOME with Wayland, the system asks the person for permission the first time.
-  On Wayland, only GNOME works, and only for screens and regions, not for windows. GNOME asks for each
-  screen once before its first recording, and someone has to choose that screen and share it.
+Notes
+  Command-line capture must be enabled once: turn on "Let agents capture screen and audio"
+  in Bloodsnap Settings. Otherwise windows, shot, and record exit with code 1.
+  If you are an agent, ask your user to enable it.
+  Coordinates are in pixels. On Windows and macOS, 0,0 is the top-left of the main screen
+  (screens left or above have negative positions). On Linux, 0,0 is the top-left of all screens.
+  Output from "screens" and "windows" matches the format of --region.
+  Regions must stay within one screen. Recordings are at least 48 x 48 pixels (odd dimensions
+  trim 1 pixel) at 60 fps. GIFs are 15 fps, up to 1280 pixels wide or tall, and encode after capture.
+  Minimized windows cannot be captured and are not listed.
+  No on-screen indicator appears during capture, except GNOME Wayland's orange top-bar button
+  during recording (click it to stop).
+  macOS and GNOME Wayland ask for permission on first use. On Wayland, only GNOME is supported,
+  and only for screens and regions (not windows); GNOME asks once per screen before its first recording.
 
 Exit codes
-  0  done
-  1  it didn't work. The reason is on stderr, and no file is left
-  2  the command is wrong. The reason is on stderr
+  0  success
+  1  capture or runtime error (details on stderr; no partial file left behind)
+  2  invalid command or options (details on stderr)
 
 Examples
   bsnap shot -o screen.png
@@ -102,12 +97,12 @@ Examples
 
 priv fn number(flag: str, value: str) -> u64 fails { Wrong } {
     let n = std.num.parse_u64(value) ?? 0
-    if n == 0 { fail Wrong { why: "$flag needs a number from 1 up, not \"$value\"" } }
+    if n == 0 { fail Wrong { why: "$flag requires a positive whole number, got \"$value\"" } }
     n
 }
 
 priv fn region_of(value: str) -> geo.Rect fails { Wrong } {
-    let wrong = "--region needs X,Y,W,H in whole pixels, such as 0,0,800,600, not \"$value\""
+    let wrong = "--region requires X,Y,W,H in pixels (e.g. 0,0,800,600), got \"$value\""
     let n: Vec<i32> = []
     for part in value.split(",") { n.push(std.num.parse_i32(part) ?? fail Wrong { why: wrong.clone() }) }
     if n.len() != 4 || n[2] <= 0 || n[3] <= 0 { fail Wrong { why: wrong } }
@@ -124,7 +119,7 @@ priv fn ends_like(path: str, kind: str) -> bool {
 
 pub fn parse(args: Vec<str>) -> Request fails { Wrong } {
     if args.contains("--help") || args.contains("-h") { return Request { action: .Help } }
-    if args.is_empty() { fail Wrong { why: "There is no command" } }
+    if args.is_empty() { fail Wrong { why: "Missing command" } }
     let r = Request {
         action: match args[0] {
             "screens" => .Screens
@@ -132,7 +127,7 @@ pub fn parse(args: Vec<str>) -> Request fails { Wrong } {
             "microphones" => .Microphones
             "shot" => .Shot
             "record" => .Record
-            _ => fail Wrong { why: "\"${args[0]}\" is not a command" }
+            _ => fail Wrong { why: "Unknown command \"${args[0]}\"" }
         },
     }
     let captures = r.action is .Shot | .Record
@@ -152,26 +147,26 @@ pub fn parse(args: Vec<str>) -> Request fails { Wrong } {
         let fits = match flag {
             "--screen" | "--window" | "--region" | "-o" => captures
             "--seconds" | "--sound" | "--microphone" | "--volume" => hears
-            _ => fail Wrong { why: "\"$flag\" is not an option" }
+            _ => fail Wrong { why: "Unknown option \"$flag\"" }
         }
-        if !fits { fail Wrong { why: "\"${args[0]}\" doesn't take $flag" } }
-        if i == args.len() { fail Wrong { why: "$flag needs a value" } }
+        if !fits { fail Wrong { why: "\"${args[0]}\" does not accept $flag" } }
+        if i == args.len() { fail Wrong { why: "$flag requires a value" } }
         let value = args[i].clone()
         i += 1
         if flag == "-o" {
-            if value.is_empty() { fail Wrong { why: "-o needs a file name, not an empty text" } }
+            if value.is_empty() { fail Wrong { why: "-o requires a non-empty file path" } }
             r.out = value
         } else if flag == "--seconds" {
             r.seconds = std.num.parse_i64(value) ?? 0
         } else if flag == "--microphone" {
-            if value.is_empty() { fail Wrong { why: "--microphone needs an id, a name, or \"default\"" } }
+            if value.is_empty() { fail Wrong { why: "--microphone requires an ID, name, or \"default\"" } }
             r.microphone = value
         } else if flag == "--volume" {
             let v = std.num.parse_i32(value) ?? -1
-            if v < 0 || v > settings.MAX_VOLUME { fail Wrong { why: "--volume needs a whole number from 0 to ${settings.MAX_VOLUME}" } }
+            if v < 0 || v > settings.MAX_VOLUME { fail Wrong { why: "--volume requires a whole number from 0 to ${settings.MAX_VOLUME}" } }
             r.volume = .Some(v)
         } else {
-            if r.target != .MainScreen { fail Wrong { why: "Choose only one of --screen, --window and --region" } }
+            if r.target != .MainScreen { fail Wrong { why: "Use only one of --screen, --window, or --region" } }
             r.target = match flag {
                 "--screen" => .Screen(number(flag, value)?)
                 "--window" => .Window(number(flag, value)?)
@@ -180,13 +175,13 @@ pub fn parse(args: Vec<str>) -> Request fails { Wrong } {
         }
     }
     if r.action == .Record {
-        if r.seconds < 1 || r.seconds > LONGEST { fail Wrong { why: "\"record\" needs --seconds with a whole number from 1 to $LONGEST" } }
-        if r.target is .Region(area) && (area.w < video.MIN_W || area.h < video.MIN_H) { fail Wrong { why: "A recording is at least ${video.MIN_W} x ${video.MIN_H} pixels" } }
-        if !r.out.is_empty() && !ends_like(r.out, "mp4") && !ends_like(r.out, "gif") { fail Wrong { why: "-o needs a file that ends in .mp4 or .gif" } }
-        if ends_like(r.out, "gif") && (r.sound || !r.microphone.is_empty()) { fail Wrong { why: "A GIF has no sound. Leave out --sound and --microphone, or use a file that ends in .mp4" } }
-        if r.volume.is_some() && r.microphone.is_empty() { fail Wrong { why: "--volume needs --microphone" } }
+        if r.seconds < 1 || r.seconds > LONGEST { fail Wrong { why: "record requires --seconds with a whole number from 1 to $LONGEST" } }
+        if r.target is .Region(area) && (area.w < video.MIN_W || area.h < video.MIN_H) { fail Wrong { why: "Recording region must be at least ${video.MIN_W} x ${video.MIN_H} pixels" } }
+        if !r.out.is_empty() && !ends_like(r.out, "mp4") && !ends_like(r.out, "gif") { fail Wrong { why: "-o must end in .mp4 or .gif" } }
+        if ends_like(r.out, "gif") && (r.sound || !r.microphone.is_empty()) { fail Wrong { why: "GIFs don't support audio. Omit --sound and --microphone, or save as .mp4" } }
+        if r.volume.is_some() && r.microphone.is_empty() { fail Wrong { why: "--volume requires --microphone" } }
     }
-    if r.action == .Shot && !r.out.is_empty() && !ends_like(r.out, "png") { fail Wrong { why: "-o needs a file that ends in .png" } }
+    if r.action == .Shot && !r.out.is_empty() && !ends_like(r.out, "png") { fail Wrong { why: "-o must end in .png" } }
     r
 }
 
@@ -263,12 +258,12 @@ pub fn pick_microphone(wanted: str, mics: Vec<os.Microphone>, chosen: str) -> st
     let parsed: Option<u64> = try std.num.parse_u64(wanted)
     if parsed is .Some(n) {
         if n == 0 { return chosen.clone() }
-        let m = mics.get_cloned(n - 1) ?? fail refuse("There is no microphone $n. \"bsnap microphones\" lists them")
+        let m = mics.get_cloned(n - 1) ?? fail refuse("Microphone $n not found. Run \"bsnap microphones\" to list available devices")
         return m.id
     }
     let same = [m.id.clone() for m in mics if m.name == wanted]
-    if same.is_empty() { fail refuse("There is no microphone \"$wanted\". \"bsnap microphones\" lists them") }
-    if same.len() > 1 { fail refuse("${same.len()} microphones are called \"$wanted\". Use its id from \"bsnap microphones\"") }
+    if same.is_empty() { fail refuse("Microphone \"$wanted\" not found. Run \"bsnap microphones\" to list available devices") }
+    if same.len() > 1 { fail refuse("${same.len()} microphones are named \"$wanted\". Use an ID from \"bsnap microphones\"") }
     same[0].clone()
 }
 
@@ -284,8 +279,8 @@ priv fn heard(r: Request, chosen: settings.Values) -> settings.Values needs { os
 
 /// Why a sound that the command asks for is missing, or an empty text.
 priv fn missing_sound(f: record.Recorder, r: Request) -> str {
-    if r.sound && f.system.is_none() { return "There is no sound output to record. Leave out --sound to record without it" }
-    if !r.microphone.is_empty() && f.microphone.is_none() { return "That microphone gives no sound. Check that it is connected, and that the system lets the app that runs bsnap use it" }
+    if r.sound && f.system.is_none() { return "No system audio output found. Omit --sound to record without system audio" }
+    if !r.microphone.is_empty() && f.microphone.is_none() { return "Could not capture audio from that microphone. Check that it is connected and permitted for the app running bsnap" }
     ""
 }
 
@@ -300,7 +295,7 @@ priv fn wait_for_sound(mut f: record.Recorder, g: os.Device, r: Request, w: std.
     let started = os.Clock.now()
     while f.microphone is .Some(i) && os.Audio.is_asking(i) {
         go_on(w)?
-        if os.Clock.now() - started > ANSWER_TIME { fail refuse("Nobody answered whether the microphone may be used") }
+        if os.Clock.now() - started > ANSWER_TIME { fail refuse("Timed out waiting for microphone permission") }
         f.warmup(g)?
         os.Desktop.wait(50)
     }
@@ -321,17 +316,17 @@ struct Place { source: os.Source, area: geo.Rect }
 /// What to capture, and which part of it.
 priv fn find(t: Target) -> Place needs { os.Screen } fails { os.Failed } {
     if t is .Window(id) {
-        if !os.Screen.is_open(id) { fail refuse("There is no window $id. \"bsnap windows\" lists them") }
-        if os.Screen.is_minimized(id) { fail refuse("Window $id is minimized, so there is nothing to capture") }
+        if !os.Screen.is_open(id) { fail refuse("Window $id not found. Run \"bsnap windows\" to list open windows") }
+        if os.Screen.is_minimized(id) { fail refuse("Window $id is minimized and cannot be captured") }
         return Place { source: .Window(id), area: os.Screen.window_frame(id) }
     }
     let screens = os.Screen.monitors()
     if t is .Region(r) {
-        let m = holder(screens, r) ?? fail refuse("${show_rect(r)} doesn't lie on one screen. \"bsnap screens\" lists them")
+        let m = holder(screens, r) ?? fail refuse("Region ${show_rect(r)} must lie within one screen. Run \"bsnap screens\" to list screens")
         return Place { source: .Monitor(m.handle), area: r.offset(-m.area.x, -m.area.y) }
     }
     let n = if t is .Screen(n) { n } else { 1 }
-    let m = screens.get_cloned(n - 1) ?? fail refuse("There is no screen $n. \"bsnap screens\" lists them")
+    let m = screens.get_cloned(n - 1) ?? fail refuse("Screen $n not found. Run \"bsnap screens\" to list available screens")
     Place { source: .Monitor(m.handle), area: geo.Rect { x: 0, y: 0, ..m.area } }
 }
 
@@ -339,9 +334,9 @@ priv fn full_path(out: str) -> str needs { std.sys.Fs } fails { os.Failed } {
     let here = std.path.host_flavor()
     let parent = std.path.parent_in(here, out) ?? "."
     let dir = std.path.resolve(if parent.is_empty() { "." } else { parent }) ?? ""
-    let found = std.sys.Fs.stat(dir) ?? fail refuse("There is no folder $parent")
+    let found = std.sys.Fs.stat(dir) ?? fail refuse("Folder not found: $parent")
     if found.kind != .Dir { fail refuse("$parent is not a folder") }
-    std.path.join_in(here, dir, std.path.file_name_in(here, out) ?? fail refuse("$out is not a file name"))
+    std.path.join_in(here, dir, std.path.file_name_in(here, out) ?? fail refuse("$out is not a valid file path"))
 }
 
 priv fn window_picture(g: os.Device, source: os.Source) -> output.Image needs { app.Running } fails { os.Failed } {
@@ -357,7 +352,7 @@ priv fn window_picture(g: os.Device, source: os.Source) -> output.Image needs { 
         }
         os.Clock.sleep(5)
     }
-    fail refuse("The window gave no picture")
+    fail refuse("Could not capture a frame from that window")
 }
 
 priv fn screen_picture(g: os.Device, monitor: u64, area: geo.Rect) -> output.Image needs { app.Running } fails { os.Failed } {
@@ -400,7 +395,7 @@ priv fn publish(part: str, r: Request, wanted: str) -> str needs { os.Desktop, s
             std.sys.Fs.close(move file)?
             break
         }
-        if !std.sys.Fs.exists(path)? { fail refuse("Could not write $path") }
+        if !std.sys.Fs.exists(path)? { fail refuse("Could not write to $path") }
     }
     errdefer if r.out.is_empty() { let _ = output.remove_quiet(path) }
     std.sys.Fs.rename(part, path)?
@@ -425,7 +420,7 @@ priv fn film(mut f: record.Recorder, g: os.Device, seconds: i64, w: std.sys.Sign
         f.step(g)?
     }
     if f.frames == 0 {
-        fail refuse("There was no picture to record")
+        fail refuse("No frames captured for recording")
     }
 }
 
@@ -446,12 +441,12 @@ priv fn make_film(r: Request) needs { app.Running, std.sys.Signals, std.sys.Stdi
     }
     if filmed.is_err() { f.abandon() }
     os.pass(filmed)?
-    if !missing_sound(f, r).is_empty() { std.sys.Stdio.eprintln("bsnap: Part of the sound is missing, because the speakers or the microphone went away") }
+    if !missing_sound(f, r).is_empty() { std.sys.Stdio.eprintln("bsnap: Audio was cut short because the output device or microphone disconnected") }
     let done = f.finish(g)?
     os.Gpu.release(done.strip)
     os.Gpu.release(done.first_frame)
     let seconds = (done.frames * 100 / done.fps).to_f64() / 100.0
-    if done.frames < r.seconds * done.fps { std.sys.Stdio.eprintln("bsnap: The recording ended after $seconds seconds, because its window or screen is gone or someone stopped it") }
+    if done.frames < r.seconds * done.fps { std.sys.Stdio.eprintln("bsnap: Recording ended after $seconds seconds because the window or screen closed or someone stopped it") }
     let size = gif.Size { w: done.w, h: done.h }
     let gif_part = part_of(path, "gif")
     let is_gif = ends_like(path, "gif")
@@ -469,13 +464,13 @@ priv fn make_film(r: Request) needs { app.Running, std.sys.Signals, std.sys.Stdi
 
 priv fn act(r: Request) needs { app.Running, std.sys.Env, std.sys.Signals, std.sys.Stdio } fails { os.Failed, std.sys.IoError } {
     if !(r.action is .Screens | .Microphones) && !settings.load(output.app_dir("settings.ini")?).agent_capture {
-        let click = if std.os.target() is .MacOs { "click the Bloodsnap icon in the menu bar" } else { "right-click the Bloodsnap icon" }
-        fail refuse("Captures from the command line are off. To allow them, $click, open Settings and turn on \"${ui.label(.AgentCapture)}\". If you are an agent, ask your user to do it")
+        let click = if std.os.target() is .MacOs { "click the Bloodsnap menu bar icon" } else { "right-click the Bloodsnap tray icon" }
+        fail refuse("Command-line capture is disabled. To enable it, $click, open Settings, and turn on \"${ui.label(.AgentCapture)}\". If you are an agent, ask your user to enable it")
     }
     let _ = os.Desktop.start(true)?
     let on_wayland = std.os.target() is .Linux && std.sys.Env.var("WAYLAND_DISPLAY").is_some()
     if on_wayland && (r.action == .Windows || r.target is .Window(_)) {
-        fail refuse("On Wayland, GNOME shows no app the windows of others, so bsnap can only capture a screen or a region. For windows, log out and choose an X11 (Xorg) session on the login screen")
+        fail refuse("On Wayland, GNOME doesn't expose other apps' windows, so bsnap can only capture screens or regions. To capture windows, log out and select an X11 (Xorg) session at login")
     }
     match r.action {
         .Screens => list_screens(r.json)?
@@ -492,11 +487,11 @@ priv fn launch(r: Request) -> u8 needs { app.Running, std.sys.Env, std.sys.Signa
         return 0
     } catch {
         os.Failed { what, code } => if what == macos.NEEDS_PERMISSION {
-            "macOS doesn't let the app that runs bsnap, such as Terminal, record the screen. Turn that app on in System Settings, under Privacy & Security, Screen & System Audio Recording, and start it again"
+            "macOS hasn't granted Screen Recording permission to the app running bsnap (such as Terminal). Enable it in System Settings > Privacy & Security > Screen & System Audio Recording, then restart that app"
         } else {
             os.reason(what, code)
         }
-        std.sys.IoError { path, .. } => "Could not write $path"
+        std.sys.IoError { path, .. } => "Could not write to $path"
     }
     std.sys.Stdio.eprintln("bsnap: $why")
     1
@@ -506,7 +501,7 @@ pub fn main() -> u8 {
     provide { std.sys.Host, std.Unsafe } {
         let r = try { parse(std.os.args())? } catch {
             Wrong { why } => {
-                std.sys.Stdio.eprintln("bsnap: $why. See bsnap --help")
+                std.sys.Stdio.eprintln("bsnap: $why. Run bsnap --help for usage")
                 return 2
             }
         }
@@ -520,7 +515,7 @@ pub fn main() -> u8 {
             .Linux => provide { linux.Backend } { launch(r) }
             .MacOs => provide { macos.Backend } { launch(r) }
             _ => {
-                std.sys.Stdio.eprintln("bsnap does not run on this system yet")
+                std.sys.Stdio.eprintln("bsnap is not supported on this system yet")
                 1
             }
         }

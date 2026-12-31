@@ -408,7 +408,7 @@ def full():
     time.sleep(0.5)
     click(689, 34)
     way = rb"Press (Ctrl|Control)\+Print" if has_key else rb"Press your shortcut for a full capture or a quick copy, or run /usr/bin/bloodsnap --copy"
-    check("a message says how to stop it", wait_until(message) and said(rb"To stop it:\n\n" + way), said(rb"To stop it:[^\0]*"))
+    check("a message says how to stop it", wait_until(message) and said(rb"To stop recording:\n\n" + way), said(rb"To stop recording:[^\0]*"))
     time.sleep(0.5)
     shot("message")
     keys("Return")
@@ -581,7 +581,7 @@ def other_screen():
     time.sleep(0.5)
     shot("chosen")
     click(925, 189)
-    check("a message says which screen it needs", wait_until(message) and said(rb"screen 1 from the left, with 1280 x 800"), said(rb"That is a different[^\0]*"))
+    check("a message says which screen it needs", wait_until(message) and said(rb"screen 1 from the left, with 1280 x 800"), said(rb"Wrong screen selected[^\0]*"))
     time.sleep(0.5)
     shot("message")
     keys("Return")
@@ -960,8 +960,8 @@ def scaled(wanted, works):
             x, y, w = shell("(r => [r.x, r.y, r.width])(global.get_window_actors().find(a => a.meta_window.get_title() === 'Share Screen').meta_window.get_frame_rect())")
             click((x + w - 44) * wanted, (y + 23) * wanted)
 
-        nothing_left(film("--seconds", 1, "-o", FILM, during=answer), "scales a screen in fractions")
-        nothing_left(film("--seconds", 1, "-o", FILM, during=asks_nothing), "scales a screen in fractions")
+        nothing_left(film("--seconds", 1, "-o", FILM, during=answer), "fractional scaling")
+        nothing_left(film("--seconds", 1, "-o", FILM, during=asks_nothing), "fractional scaling")
 
 
 def takes_pictures(quick, full, whole, first=""):
@@ -1077,7 +1077,7 @@ def command_line():
     out = HOME / "made.png"
     check("screens lists both, the main one first", bsnap("screens") == (0, "1\t0,0,1280,800\n2\t1280,0,1600,900\n", ""), bsnap("screens"))
     code, said, errors = bsnap("shot", "-o", out)
-    check("without the switch it refuses and GNOME asks nothing", code == 1 and said == "" and "Captures from the command line are off" in errors and not is_asking(), errors)
+    check("without the switch it refuses and GNOME asks nothing", code == 1 and said == "" and "Command-line capture is disabled" in errors and not is_asking(), errors)
     allow_commands()
     first = subprocess.Popen(["/usr/bin/bsnap", "shot", "-o", out], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     check("GNOME asks for the permission", wait_until(is_asking))
@@ -1111,7 +1111,7 @@ def command_line():
     kept = out.read_bytes()
     for args in (["windows"], ["shot", "--window", "1", "-o", out], ["record", "--seconds", "1", "--window", "1", "-o", HOME / "made.mp4"]):
         code, said, errors = bsnap(*args)
-        check(f"bsnap {args[0]} {args[1] if len(args) > 1 else ''} is refused", code == 1 and said == "" and errors.startswith("bsnap: On Wayland, GNOME shows no app the windows of others"), errors)
+        check(f"bsnap {args[0]} {args[1] if len(args) > 1 else ''} is refused", code == 1 and said == "" and errors.startswith("bsnap: On Wayland, GNOME doesn't expose other apps' windows"), errors)
     allow("no")
     began = time.time()
     code, said, errors = bsnap("shot", "-o", out)
@@ -1175,7 +1175,7 @@ def nothing_left(made, reason):
 
 def film_made():
     """bsnap record, without the app."""
-    nothing_left(film("--seconds", 1, "-o", FILM, during=asks_nothing), "Captures from the command line are off")
+    nothing_left(film("--seconds", 1, "-o", FILM, during=asks_nothing), "Command-line capture is disabled")
     allow_commands()
     sh("pkill", "nautilus")
     # GNOME turns them off without a graphics card, but the question fades out on a real computer.
@@ -1239,7 +1239,7 @@ def film_ended():
         return act
 
     long = ("--seconds", 20, "-o", FILM)
-    nothing_left(film(*long, during=after_question(lambda p: click(357, 189))), "Nobody shared the screen")
+    nothing_left(film(*long, during=after_question(lambda p: click(357, 189))), "Screen sharing was cancelled")
     nothing_left(film(*long, during=after_question(lambda p: choose(757))), "needs screen 1 from the left, with 1280 x 800")
     check("and GNOME doesn't ask again", not asks_for_screen())
     began = []

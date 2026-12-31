@@ -1177,7 +1177,7 @@ pub fn copy(mut a: App) -> bool needs { Running } {
         true
     } catch {
         os.Failed { what, code } => {
-            complain(a, "Could not copy: ${os.reason(what, code)}")
+            complain(a, "Could not copy screenshot: ${os.reason(what, code)}")
             false
         }
     }
@@ -1199,11 +1199,11 @@ priv fn save(a: App) -> bool needs { Running } {
         true
     } catch {
         os.Failed { what, code } => {
-            complain(a, "Could not save: ${os.reason(what, code)}")
+            complain(a, "Could not save screenshot: ${os.reason(what, code)}")
             false
         }
         std.sys.IoError { path, .. } => {
-            complain(a, "Could not write $path")
+            complain(a, "Could not write to $path.")
             false
         }
     }

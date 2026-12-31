@@ -749,7 +749,7 @@ def permission():
     file, made, switch = APP_DIR / "settings.ini", RUN / "refused", (640, 302)
     for args in (["windows"], ["shot", "-o", f"{made}.png"], ["record", "--seconds", "1", "-o", f"{made}.mp4"]):
         code, said, errors = bsnap(*args)
-        check(f"bsnap {args[0]} is refused until the user allows it", code == 1 and said == "" and errors.startswith("bsnap: Captures from the command line are off. To allow them, right-click"), errors)
+        check(f"bsnap {args[0]} is refused until the user allows it", code == 1 and said == "" and errors.startswith("bsnap: Command-line capture is disabled. To enable it, right-click"), errors)
     check("and nothing was written", not list(RUN.glob("refused*")))
     keys("ctrl+Print")
     click(769, 34)
@@ -886,14 +886,14 @@ def command_line():
 
     kept = out.read_bytes()
     for args, code, reason in (
-        (["shot", "--screen", "2", "-o", out], 1, "no screen 2"),
-        (["shot", "--window", "99999999", "-o", out], 1, "no window"),
+        (["shot", "--screen", "2", "-o", out], 1, "Screen 2 not found"),
+        (["shot", "--window", "99999999", "-o", out], 1, "Window 99999999 not found"),
         (["shot", "--region", "1200,0,81,10", "-o", out], 1, "one screen"),
-        (["shot", "-o", folder / "none/a.png"], 1, "no folder"),
+        (["shot", "-o", folder / "none/a.png"], 1, "Folder not found"),
         (["shot", "-o", "/proc/a.png"], 1, "Could not write"),
         (["shot", "-o", out / "a.png"], 1, "not a folder"),
         (["shot", "-o", ""], 2, "-o"),
-        (["record", "--seconds", "1", "--screen", "2", "-o", folder / "a.mp4"], 1, "no screen 2"),
+        (["record", "--seconds", "1", "--screen", "2", "-o", folder / "a.mp4"], 1, "Screen 2 not found"),
         (["shot", "-o", folder / "a.jpg"], 2, ".png"),
         (["record"], 2, "--seconds"),
         ([], 2, "command"),

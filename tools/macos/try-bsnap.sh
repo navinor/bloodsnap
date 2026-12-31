@@ -14,7 +14,7 @@ drive move 900 700
 sleep 1
 run screens
 same "screens" "$said" $'1\t0,0,1024,768'
-for line in "windows" "shot -o $made/a.png" "record --seconds 1 -o $made/a.mp4"; do refused 1 "Captures from the command line are off. To allow them, click the Bloodsnap icon in the menu bar" $line; done
+for line in "windows" "shot -o $made/a.png" "record --seconds 1 -o $made/a.mp4"; do refused 1 "Command-line capture is disabled. To enable it, click the Bloodsnap menu bar icon" $line; done
 same "files after that" "$(ls "$made")" ""
 echo "agent_capture=on" > "$settings"
 run windows
@@ -36,10 +36,10 @@ same "the size of a covered window" "${said#*,}" '"width":400,"height":300}'
 same "the four colors of a covered window" "$(colors "$made/window.png" 199 149 200 149 199 150 200 150)" "$four"
 kill $cover
 
-refused 1 "no screen 9" shot --screen 9 -o "$made/a.png"
-refused 1 "no window" shot --window 999999 -o "$made/a.png"
+refused 1 "Screen 9 not found" shot --screen 9 -o "$made/a.png"
+refused 1 "Window 999999 not found" shot --window 999999 -o "$made/a.png"
 refused 1 "one screen" shot --region 1000,0,100,10 -o "$made/a.png"
-refused 1 "no folder" shot -o "$made/none/a.png"
+refused 1 "Folder not found" shot -o "$made/none/a.png"
 refused 1 "not a folder" shot -o "$made/screen.png/a.png"
 refused 2 "-o" shot -o ""
 refused 2 "--seconds" record
@@ -54,8 +54,8 @@ echo "$said"
 same "default is microphone 0" "$(printf '%s\n' "$said" | grep -c $'^0\tdefault$')" 1
 same "the two test microphones in the list" "$(printf '%s\n' "$said" | grep -c $'^[1-9][0-9]*\tBlackHole \\(2\\|16\\)ch$')" 2
 bh2_id=$(printf '%s\n' "$said" | awk -F'\t' '$2 == "BlackHole 2ch" { print $1; exit }')
-refused 1 "no microphone" record --seconds 1 --microphone "Nobody" -o "$made/a.mp4"
-refused 1 "no microphone 99" record --seconds 1 --microphone 99 -o "$made/a.mp4"
+refused 1 'Microphone "Nobody" not found' record --seconds 1 --microphone "Nobody" -o "$made/a.mp4"
+refused 1 "Microphone 99 not found" record --seconds 1 --microphone 99 -o "$made/a.mp4"
 play_tone & playing=$!
 hear() { run record --seconds 2 --region 520,120,400,300 -o "$made/$1.mp4" "${@:4}"; film "$1" "$made/$1.mp4" 400x300 1.95 2.05; within "the loudest sound of $1" "$peak" "$2" "$3"; }
 hear silent 0 0

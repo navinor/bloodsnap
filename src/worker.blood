@@ -254,7 +254,7 @@ pub fn run_session(spec_path: str) needs { app.Running } fails { os.Failed } {
         }
         std.sys.IoError { path, .. } => {
             app.close(mut a)
-            app.complain(a, "Could not write $path")
+            app.complain(a, "Could not write to $path.")
         }
     }
     app.close(mut a)

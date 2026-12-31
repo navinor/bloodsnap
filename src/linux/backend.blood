@@ -119,13 +119,13 @@ pub layer os.Screen.Linux: os.Screen needs { Capturing, Bus, std.sys.Fs } {
         [os.Monitor { handle: i, area: list[i] } for i in 0..list.len()]
     }
     fn still(g: os.Device, monitor: u64, hdr: bool) -> os.Still fails { os.Failed } {
-        let area = monitor_list(Memory.get().x).get_cloned(monitor) ?? fail os.Failed { what: "That screen is gone", code: 0 }
+        let area = monitor_list(Memory.get().x).get_cloned(monitor) ?? fail os.Failed { what: "That screen is no longer available.", code: 0 }
         os.Still { texture: if Memory.get().wayland { portal_picture(area)? } else { still(area)? }, area: geo.Rect { x: 0, y: 0, ..area } }
     }
     fn still_region(g: os.Device, monitor: u64, area: geo.Rect) -> Option<u64> fails { os.Failed } {
         let s = Memory.get()
         if s.wayland { return .None }
-        let screen = monitor_list(s.x).get_cloned(monitor) ?? fail os.Failed { what: "That screen is gone", code: 0 }
+        let screen = monitor_list(s.x).get_cloned(monitor) ?? fail os.Failed { what: "That screen is no longer available.", code: 0 }
         let root = root_region(screen, area) ?? return .None
         .Some(still(root)?)
     }
@@ -282,10 +282,10 @@ pub layer os.Reading.Linux: os.Reading needs { Processes, Painting, PngCallbacks
     fn text_in(image: output.Image) -> str fails { os.Failed } {
         let fd = png_file(png_from(image.pixels, image.w, image.h)?)?
         defer { let _ = C.close(fd) }
-        let reader = (try start_process(["tesseract", "/proc/${std.os.current_pid()}/fd/$fd", "stdout"], .Listen)).ok() ?? fail os.Failed { what: "To copy text from pictures, install tesseract-ocr first", code: 0 }
+        let reader = (try start_process(["tesseract", "/proc/${std.os.current_pid()}/fd/$fd", "stdout"], .Listen)).ok() ?? fail os.Failed { what: "Install tesseract-ocr to copy text from screenshots.", code: 0 }
         let said = read_all(reader.from)
         shut(reader.from)
-        if !join_process(reader) { fail os.Failed { what: "tesseract could not read the picture", code: 0 } }
+        if !join_process(reader) { fail os.Failed { what: "Tesseract could not read the screenshot.", code: 0 } }
         (std.bytes.to_str(said) ?? "").trim()
     }
 
@@ -293,10 +293,10 @@ pub layer os.Reading.Linux: os.Reading needs { Processes, Painting, PngCallbacks
         if image.w <= 0 || image.h <= 0 || image.pixels.is_empty() { return [] }
         let fd = png_file(png_from(image.pixels, image.w, image.h)?)?
         defer { let _ = C.close(fd) }
-        let reader = (try start_process(["tesseract", "/proc/${std.os.current_pid()}/fd/$fd", "stdout", "tsv"], .Listen)).ok() ?? fail os.Failed { what: "To copy text from pictures, install tesseract-ocr first", code: 0 }
+        let reader = (try start_process(["tesseract", "/proc/${std.os.current_pid()}/fd/$fd", "stdout", "tsv"], .Listen)).ok() ?? fail os.Failed { what: "Install tesseract-ocr to copy text from screenshots.", code: 0 }
         let said = read_all(reader.from)
         shut(reader.from)
-        if !join_process(reader) { fail os.Failed { what: "tesseract could not read the picture", code: 0 } }
+        if !join_process(reader) { fail os.Failed { what: "Tesseract could not read the screenshot.", code: 0 } }
         parse_tsv(std.text.from_utf8_lossy(said))
     }
 

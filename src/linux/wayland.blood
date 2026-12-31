@@ -25,7 +25,7 @@ const GNOME_KEYS: [settings.Shortcut; 2] = [settings.Shortcut { mods: 0, key: se
 
 pub fn portal_picture(area: geo.Rect) -> u64 needs { Running, Bus, std.sys.Fs } fails { os.Failed } {
     let path = if has_answer() { portal_file()? } else { portal_file_with_focus()? }
-    if path.is_empty() { fail os.Failed { what: "GNOME didn't allow the picture. Start Bloodsnap from the app menu, turn on Screenshots for it in Settings > Apps, and try again", code: 0 } }
+    if path.is_empty() { fail os.Failed { what: "GNOME didn't allow the screenshot. Launch Bloodsnap from the app menu, enable Screenshots for it in Settings > Apps, and try again.", code: 0 } }
     let s = Memory.get()
     s.allowed = true
     Memory.set(s)
@@ -36,11 +36,11 @@ pub fn portal_picture(area: geo.Rect) -> u64 needs { Running, Bus, std.sys.Fs } 
     defer Cairo.drop_surface(whole)
     let d = Memory.get().x
     let root = window_place(d, d.root)
-    if Cairo.surface_status(whole) != 0 { fail os.Failed { what: "The desktop's picture of the screen can't be read", code: 0 } }
+    if Cairo.surface_status(whole) != 0 { fail os.Failed { what: "Could not read the screenshot from GNOME.", code: 0 } }
     if Cairo.width(whole) != root.w || Cairo.height(whole) != root.h {
-        fail os.Failed { what: "Bloodsnap can't take exact pictures while GNOME scales a screen in fractions. In Settings > Displays, set the scale of every screen to 100%, or turn off Fractional Scaling if it is there", code: 0 }
+        fail os.Failed { what: "Bloodsnap can't take accurate screenshots with fractional scaling enabled in GNOME. Open Settings > Displays, set every screen's scale to 100%, or turn off Fractional Scaling.", code: 0 }
     }
-    if !monitor_list(d).contains(area) { fail os.Failed { what: "That screen is gone", code: 0 } }
+    if !monitor_list(d).contains(area) { fail os.Failed { what: "That screen is no longer available.", code: 0 } }
     let out = new_image(area.w, area.h, RGB)?
     copy_part(out, 0, 0, whole, area)
     out
@@ -102,11 +102,11 @@ priv fn portal_file() -> str needs { Bus } fails { os.Failed } {
         inside(mut i, ARRAY, "{sv}") { mut _ => {} }
     }
     let answer = portal_answer(c, question, PORTAL_MS)
-    if answer == 0 { fail os.Failed { what: "GNOME didn't answer the request for a picture of the screen", code: 0 } }
+    if answer == 0 { fail os.Failed { what: "GNOME didn't respond to the screenshot request.", code: 0 } }
     let failed = Dbus.kind(answer) == ERROR
     let uri = text_in(answer, "uri")
     Dbus.drop_message(answer)
-    if failed { fail os.Failed { what: "This desktop has no screenshot portal. Install xdg-desktop-portal-gnome", code: 0 } }
+    if failed { fail os.Failed { what: "Screenshot portal not found. Install xdg-desktop-portal-gnome and try again.", code: 0 } }
     path_of(uri)
 }
 
@@ -328,9 +328,9 @@ pub fn stop_key() -> str needs { Memory, std.Unsafe } { text_at(Memory.get().sto
 
 pub fn shortcut_help() -> str needs { Memory, std.Unsafe } {
     let s = Memory.get()
-    if s.portal != 0 { return "GNOME keeps Bloodsnap's shortcuts. Change them in Settings > Apps > Bloodsnap > Global Shortcuts." }
+    if s.portal != 0 { return "GNOME manages Bloodsnap's shortcuts. Change them in Settings > Apps > Bloodsnap > Global Shortcuts." }
     let path = text_at(s.own_path).replace("'", "'\\''")
-    "On this desktop, only you can give Bloodsnap a shortcut. In Settings > Keyboard > View and Customize Shortcuts > Custom Shortcuts, add these commands:\n\nQuick copy:   '$path' --copy\nFull capture:   '$path' --capture\nWhole screen:   '$path' --copy-screen"
+    "GNOME doesn't let apps register global shortcuts here. Add these commands in Settings > Keyboard > View and Customize Shortcuts > Custom Shortcuts:\n\nQuick copy:   '$path' --copy\nFull capture:   '$path' --capture\nWhole screen:   '$path' --copy-screen"
 }
 
 /// XWayland only knows where the pointer is while it is over one of its windows, so an invisible one covers the screen until XWayland hears from GNOME. It then sends a motion, also if the pointer was there already.

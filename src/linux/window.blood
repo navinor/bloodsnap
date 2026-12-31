@@ -151,7 +151,7 @@ priv fn mark_pane(p: Pane) needs { Memory } {
 pub fn pin_pane(area: geo.Rect) -> Pane needs { Running } fails { os.Failed } {
     let n: u64 = 0
     for p in Memory.get().shown { if p.window != 0 { n += 1 } }
-    if n > PINS_MAX { fail os.Failed { what: "Too many pinned screenshots. Double-click one to close it", code: 0 } }
+    if n > PINS_MAX { fail os.Failed { what: "Too many pinned screenshots. Double-click one to close it.", code: 0 } }
     let p = Pane { floats: true, pinned: true, ..open_pane(area, false)? }
     mark_pane(p)
     p

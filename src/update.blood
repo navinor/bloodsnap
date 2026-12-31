@@ -186,7 +186,7 @@ pub fn Updates.click(mut u: Updates, a: app.App) needs { app.Running, Online } {
     }
     u.asked = true
     u.next = now()
-    if !a.pins.is_empty() { app.complain(a, "Bloodsnap updates as soon as you close your pinned screenshots") }
+    if !a.pins.is_empty() { app.complain(a, "Bloodsnap will update as soon as you close your pinned screenshots.") }
 }
 
 /// Does what is due while the app is idle. True if a new version is in place and the app has to restart.
@@ -246,7 +246,7 @@ priv fn hear(mut u: Updates, mut a: app.App, job: os.Child) needs { app.Running,
         return
     }
     u.next = time + HOUR
-    if u.asked { app.complain(a, "Could not download the update. Check your internet connection and try again") }
+    if u.asked { app.complain(a, "Could not download the update. Check your internet connection and try again.") }
     u.asked = false
 }
 

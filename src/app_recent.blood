@@ -101,7 +101,7 @@ priv fn paint_recent(a: App) needs { Running } fails { os.Failed } {
     let r = a.panels[a.panels.len() - 1].rect
     os.Draw.caption(a.g, ui.tip(.Recent), geo.Rect { x: r.x + ui.px(20, s), y: r.y + ui.px(8, s), w: r.w - ui.px(96, s), h: ui.px(34, s) }, 14.0 * s, 600, 0xffffff)?
     if a.recent.is_empty() {
-        os.Draw.label(a.g, "Screenshots you copy stay here until you quit Bloodsnap", r, 14.0 * s, 450, 0xbcbcbc)?
+        os.Draw.label(a.g, "Copied screenshots stay here until you quit Bloodsnap", r, 14.0 * s, 450, 0xbcbcbc)?
         return
     }
     for i in 0..a.recent.len() {
@@ -173,7 +173,7 @@ priv fn copy_recent(mut a: App, index: u64) needs { Running } {
         true
     } catch {
         os.Failed { what, code } => {
-            complain(a, "Could not copy: ${os.reason(what, code)}")
+            complain(a, "Could not copy screenshot: ${os.reason(what, code)}")
             false
         }
     }

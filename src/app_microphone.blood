@@ -68,7 +68,7 @@ pub fn switch_listening(mut a: App) needs { Running } {
         p.speakers = .None
     } else {
         p.speakers = (try os.Audio.open_output()).ok()
-        if p.speakers.is_none() { complain(a, "There are no speakers or headphones to play the microphone") }
+        if p.speakers.is_none() { complain(a, "No speakers or headphones found to play microphone audio.") }
     }
     a.page = .Some(p)
 }
@@ -237,7 +237,7 @@ pub fn paint_microphones(a: App, p: MicrophonePage) needs { Running } fails { os
     let volume = a.settings.microphone_volume
     let track = slider.inset(ui.px(12, s))
     paint_fader(g, track, volume, s, a.hover == .Some(.Volume) || a.sliding)
-    os.Draw.label(g, "$volume %", geo.Rect { x: slider.x - ui.px(10, s), y: r.bottom() - ui.px(44, s), w: ui.px(60, s), h: title.h }, 14.0 * s, 600, 0xf2f2f2)?
+    os.Draw.label(g, "$volume%", geo.Rect { x: slider.x - ui.px(10, s), y: r.bottom() - ui.px(44, s), w: ui.px(60, s), h: title.h }, 14.0 * s, 600, 0xf2f2f2)?
 
     let readout = geo.Rect { x: split + pad, w: r.right() - split - 2 * pad, ..title }
     if p.input.is_none() {

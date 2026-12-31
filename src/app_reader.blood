@@ -1,7 +1,7 @@
 namespace app
 
 const DOWNLOAD_POLL_MS: u32 = 250
-const FAILED: str = "PaddleOCR could not be downloaded. Pick it again to retry"
+const FAILED: str = "Could not download PaddleOCR. Select it again to retry."
 
 /// Why text can't be selected, or empty if it can.
 priv fn reader_status(a: App) -> str needs { Running } {
@@ -57,7 +57,7 @@ pub fn reader_tick(mut a: App) -> u32 needs { Running } {
     if a.mode == .Settings { layout(mut a) }
     if a.mode == .Edit {
         a.read.started = false
-        hint(mut a, if a.reading_status.is_empty() { "PaddleOCR is ready. Drag over text to select it" } else { a.reading_status })
+        hint(mut a, if a.reading_status.is_empty() { "PaddleOCR is ready. Drag over text to select it." } else { a.reading_status })
     }
     os.FOREVER
 }
@@ -75,6 +75,6 @@ pub fn paint_offer(a: App) needs { Running } fails { os.Failed } {
     let s = a.scale
     let line = geo.Rect { x: button.x, y: button.y - ui.px(86, s), w: ui.px(368, s), h: ui.px(24, s) }
     os.Draw.caption(a.g, "Select text in screenshots?", line, 15.0 * s, 600, 0xffffff)?
-    os.Draw.caption(a.g, "Windows can't read text on this PC yet. PaddleOCR can (6 MB).", line.offset(0, ui.px(28, s)), 12.5 * s, 450, 0xbcbcbc)?
-    os.Draw.caption(a.g, "Your screenshots never leave this PC.", line.offset(0, ui.px(48, s)), 12.5 * s, 450, 0xbcbcbc)?
+    os.Draw.caption(a.g, "Windows can't read text yet. Download PaddleOCR (6 MB)", line.offset(0, ui.px(28, s)), 12.5 * s, 450, 0xbcbcbc)?
+    os.Draw.caption(a.g, "to read it locally. Your screenshots never leave this PC.", line.offset(0, ui.px(48, s)), 12.5 * s, 450, 0xbcbcbc)?
 }

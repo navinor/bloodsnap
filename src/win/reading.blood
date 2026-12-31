@@ -18,8 +18,8 @@ pub bundle Reads = { com.Windows, Ocr }
 const BGRA8: i32 = 87
 const RUNNING: u32 = 0
 const COMPLETED: u32 = 1
-const NO_LANGUAGE: str = "Windows has no text recognition for your languages yet. In Settings > Time & language > Language & region, open the options of your language and add optical character recognition"
-const NO_PACK_HINT: str = "Windows has no OCR language pack. PaddleOCR (6 MB) works without one"
+const NO_LANGUAGE: str = "Windows text recognition isn't installed for your language. Open Settings > Time & language > Language & region, select your language's options, and install Optical character recognition."
+const NO_PACK_HINT: str = "No Windows OCR language pack. Try PaddleOCR (6 MB) instead."
 
 /// Windows has its own text recognition, for the languages of the person that have it installed.
 pub fn text_in(image: output.Image) -> str needs { Reads } fails { os.Failed } {

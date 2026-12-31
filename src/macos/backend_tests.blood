@@ -439,7 +439,7 @@ test "a screen that is gone is an error, not another screen" {
     provide { std.sys.Host, std.Unsafe } {
         provide { Backend } {
             let g = os.Gpu.open()?
-            assert (try os.Screen.still(g, 987654, false)) is .Err(e) && e.what == "That screen is gone"
+            assert (try os.Screen.still(g, 987654, false)) is .Err(e) && e.what == "That screen is no longer available."
             os.Gpu.close(g)
         }
     }

@@ -190,7 +190,7 @@ pub fn start_capture(source: os.Source) -> os.Session needs { Capturing } fails 
         .Monitor(i) => monitor_list(d).get_cloned(i) ?? NO_RECT
         .Window(w) => frame_of(w)
     }
-    if area.is_empty() { fail os.Failed { what: "That part of the screen is gone", code: 0 } }
+    if area.is_empty() { fail os.Failed { what: "That screen area is no longer available.", code: 0 } }
     if s.wayland {
         let cast = share_screen(area)?
         let now = Memory.get()
@@ -237,9 +237,9 @@ pub fn newest(area: geo.Rect) -> Option<u64> needs { Capturing } fails { os.Fail
             let is_dead = is_stream_dead(s.live.cast)
             if !is_dead && now - s.live.waiting_since <= FIRST_PICTURE { return .None }
             let what = if is_dead || is_streaming(s.live.cast) {
-                "GNOME shared the screen, but no picture of it came. Nothing was recorded"
+                "GNOME shared the screen, but sent no frames. Nothing was recorded."
             } else {
-                "Bloodsnap can't record while GNOME scales a screen in fractions. In Settings > Displays, set the scale of every screen to 100%, or turn off Fractional Scaling if it is there"
+                "Bloodsnap can't record with fractional scaling enabled in GNOME. Open Settings > Displays, set every screen's scale to 100%, or turn off Fractional Scaling."
             }
             fail os.Failed { what, code: 0 }
         }

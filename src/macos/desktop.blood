@@ -408,7 +408,7 @@ priv fn show_alert(owner: Option<os.Surface>, words: str) needs { Desk } {
     let asks = words.starts_with(NEEDS_PERMISSION)
     let box = Kit.make(Session.alert_class())
     Session.set_title(box, text("Bloodsnap"))
-    Session.set_text(box, text(if asks { NEEDS_PERMISSION } else if words.ends_with(DISK_FULL) { "The disk is full" } else { words }))
+    Session.set_text(box, text(if asks { NEEDS_PERMISSION } else if words.ends_with(DISK_FULL) { "Your disk is full. Free up space and try again." } else { words }))
     if asks {
         let _ = Session.add_button(box, text("Open System Settings"))
         Session.set_key(id(Session.add_button(box, text("Not Now"))), text("\u{1b}"))

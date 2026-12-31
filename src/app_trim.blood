@@ -53,7 +53,7 @@ pub fn copy_video(mut a: App) needs { Running } {
     }
     let path = c.path.clone()
     if !os.Clipboard.copy_file(a.overlay, path) {
-        complain(a, "Could not copy the video file")
+        complain(a, "Could not copy the MP4 to the clipboard.")
         return
     }
     let pinned = if path == a.temp_clip { path } else { "" }
@@ -77,8 +77,8 @@ pub fn save_video(mut a: App) needs { Running } {
         output.copy_file(path, a.out)?
         ""
     } catch {
-        os.Failed { what, code } => "Could not save the video: ${os.reason(what, code)}"
-        std.sys.IoError { path, .. } => "Could not write $path"
+        os.Failed { what, code } => "Could not save the MP4: ${os.reason(what, code)}"
+        std.sys.IoError { path, .. } => "Could not write to $path."
     }
     if why.is_empty() { finish_export(mut a) } else { stop_export(mut a, why) }
 }
@@ -122,8 +122,8 @@ pub fn export(mut a: App, temp_only: bool, kind: str) needs { Running } {
         }
         ""
     } catch {
-        os.Failed { what, code } => "Could not create the ${if kind == "gif" { "GIF" } else { "video" }}: ${os.reason(what, code)}"
-        std.sys.IoError { path, .. } => "Could not write $path"
+        os.Failed { what, code } => "Could not create the ${if kind == "gif" { "GIF" } else { "MP4" }}: ${os.reason(what, code)}"
+        std.sys.IoError { path, .. } => "Could not write to $path."
     }
     a.clip = .Some(c)
     if !why.is_empty() { stop_export(mut a, why) }
@@ -147,7 +147,7 @@ priv fn finish_export(mut a: App) needs { Running } {
     let is_gif = out.ends_with(".gif")
     let copied = os.Clipboard.copy_file(a.overlay, out)
     if !copied && temp {
-        stop_export(mut a, "Could not copy the ${if is_gif { "GIF" } else { "video" }} to the clipboard")
+        stop_export(mut a, "Could not copy the ${if is_gif { "GIF" } else { "MP4" }} to the clipboard.")
         return
     }
     if copied {
@@ -161,7 +161,7 @@ priv fn finish_export(mut a: App) needs { Running } {
         show_task(mut a, "${if is_gif { "GIF" } else { "MP4" }} ${if temp { "copied" } else { "saved" }}", 100)
     }
     if !temp { os.Desktop.reveal(out) }
-    if !copied { complain(a, "The file is saved, but could not be copied to the clipboard") }
+    if !copied { complain(a, "Saved, but could not copy to the clipboard.") }
     if is_exporting(a) { close(mut a) }
 }
 
@@ -175,7 +175,7 @@ priv fn export_tick(mut a: App) needs { Running } {
         try {
             done = if c.gif_job.is_some() { c.gif_step(a.g)? } else { c.export_step(a.g, unit(a))? }
         } catch {
-            os.Failed { what, code } => why = "Could not create the ${if a.out.ends_with(".gif") { "GIF" } else { "video" }}: ${os.reason(what, code)}"
+            os.Failed { what, code } => why = "Could not create the ${if a.out.ends_with(".gif") { "GIF" } else { "MP4" }}: ${os.reason(what, code)}"
         }
     }
     let progress = c.progress()
@@ -183,7 +183,7 @@ priv fn export_tick(mut a: App) needs { Running } {
     a.clip = .Some(c)
     if done && !bytes.is_empty() {
         try { std.sys.Fs.write(a.out, bytes)? } catch {
-            std.sys.IoError { path, .. } => why = "Could not write $path"
+            std.sys.IoError { path, .. } => why = "Could not write to $path."
         }
     }
     if !why.is_empty() {

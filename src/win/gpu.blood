@@ -257,27 +257,27 @@ pub fn tonemap_to_sdr(g: Device, hdr_tex: u64, w: i32, h: i32) -> u64 needs { co
     let src = bitmap_hdr(g, hdr_tex, false)?
     defer com.release(src)
     let tone: u64 = 0
-    com.ok(D3.effect(com.method(g.dc, 63), g.dc, HDR_TONEMAP, mut tone), "hdr tonemap")?
+    com.ok(D3.effect(com.method(g.dc, 63), g.dc, HDR_TONEMAP, mut tone), "HDR tone mapping")?
     defer com.release(tone)
     D3.effect_input(com.method(tone, 14), tone, 0, src, 1)
-    com.ok(D3.effect_float(com.method(tone, 9), tone, 0, 0, [1000.0], 4), "hdr input max")?
-    com.ok(D3.effect_float(com.method(tone, 9), tone, 1, 0, [80.0], 4), "hdr output max")?
-    com.ok(D3.effect_word(com.method(tone, 9), tone, 2, 0, [1], 4), "hdr display mode")?
+    com.ok(D3.effect_float(com.method(tone, 9), tone, 0, 0, [1000.0], 4), "HDR input range")?
+    com.ok(D3.effect_float(com.method(tone, 9), tone, 1, 0, [80.0], 4), "HDR output range")?
+    com.ok(D3.effect_word(com.method(tone, 9), tone, 2, 0, [1], 4), "HDR display mode")?
     let mapped: u64 = 0
     D3.effect_output(com.method(tone, 18), tone, mut mapped)
     defer com.release(mapped)
     let scrgb: u64 = 0
-    com.ok(D3.color_context(com.method(g.dc, 59), g.dc, 2, 0, 0, mut scrgb), "scrgb context")?
+    com.ok(D3.color_context(com.method(g.dc, 59), g.dc, 2, 0, 0, mut scrgb), "scRGB color context")?
     defer com.release(scrgb)
     let srgb: u64 = 0
-    com.ok(D3.color_context(com.method(g.dc, 59), g.dc, 1, 0, 0, mut srgb), "srgb context")?
+    com.ok(D3.color_context(com.method(g.dc, 59), g.dc, 1, 0, 0, mut srgb), "sRGB color context")?
     defer com.release(srgb)
     let cm: u64 = 0
     com.ok(D3.effect(com.method(g.dc, 63), g.dc, COLOR_MGMT, mut cm), "color management")?
     defer com.release(cm)
     D3.effect_input(com.method(cm, 14), cm, 0, mapped, 1)
     com.ok(D3.effect_ptr(com.method(cm, 9), cm, 0, 0, [scrgb], 8), "source color space")?
-    com.ok(D3.effect_ptr(com.method(cm, 9), cm, 2, 0, [srgb], 8), "dest color space")?
+    com.ok(D3.effect_ptr(com.method(cm, 9), cm, 2, 0, [srgb], 8), "target color space")?
     com.ok(D3.effect_word(com.method(cm, 9), cm, 4, 0, [1], 4), "color alpha mode")?
     com.ok(D3.effect_word(com.method(cm, 9), cm, 5, 0, [1], 4), "color quality")?
     let final_img: u64 = 0

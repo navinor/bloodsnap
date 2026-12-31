@@ -130,7 +130,7 @@ priv fn run() needs { app.Running, update.Online, std.sys.Threads } fails { os.F
             }
             std.sys.IoError { path, .. } => {
                 app.close(mut a)
-                app.complain(a, "Could not write $path")
+                app.complain(a, "Could not write to $path.")
             }
         }
     }
@@ -175,7 +175,7 @@ pub fn main() -> u8 {
             .Linux => provide { linux.Backend } { launch() }
             .MacOs => provide { macos.Backend } { launch() }
             _ => {
-                std.sys.Stdio.eprintln("Bloodsnap does not run on this system yet")
+                std.sys.Stdio.eprintln("Bloodsnap is not supported on this system yet.")
                 1
             }
         }

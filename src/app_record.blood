@@ -215,7 +215,7 @@ pub fn stop_recording(mut a: App) needs { Running } fails { os.Failed } {
         if os.Clipboard.copy_file(.None, done.path) {
             track_clipboard(mut a, done.path)
         } else {
-            complain(a, "Could not copy the video file")
+            complain(a, "Could not copy the MP4 to the clipboard.")
         }
     }
     a.temp_clip = done.path.clone()

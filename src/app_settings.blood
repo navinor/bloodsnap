@@ -86,7 +86,7 @@ pub fn paint_settings(a: App) needs { Running } fails { os.Failed } {
     let r = a.panels[a.panels.len() - 1].rect
     let left = r.x + ui.px(20, s)
     let right = r.right() - ui.px(20, s)
-    let name = if a.update.is_empty() { "Bloodsnap v${version.NUMBER}" } else { "v${a.update} is available" }
+    let name = if a.update.is_empty() { "Bloodsnap v${version.NUMBER}" } else { "v${a.update} available" }
     let w = os.Draw.measure(a.g, name, 13.0 * s, 450)?.x.ceil().to_i32()
     os.Draw.caption(a.g, name, geo.Rect { x: right - w, y: r.y + ui.px(10, s), w, h: ui.px(34, s) }, 13.0 * s, 450, 0xbcbcbc)?
     os.Draw.fill(a.g, geo.Rect { x: left, y: r.y + ui.px(51, s), w: right - left, h: 1 }, 0xffffff, 0.12)
@@ -132,7 +132,7 @@ pub fn change_setting(mut a: App, action: ui.Action) needs { Running } {
 
 priv fn store(mut a: App, v: settings.Values) -> bool needs { Running } {
     if (try settings.save(a.settings_path, v)).is_err() {
-        complain(a, "Could not save settings to ${a.settings_path}")
+        complain(a, "Could not save settings to ${a.settings_path}.")
         return false
     }
     a.settings = v.clone()
@@ -165,8 +165,8 @@ pub fn start_shortcuts(mut a: App, desktop: str) needs { Running } {
             v = other
             continue
         }
-        let click = if std.os.target() is .MacOs { "Click the Bloodsnap icon in the menu bar" } else { "Right-click the Bloodsnap icon" }
-        stuck = "${settings.shortcut_name(taken[0])} is already used by another app. $click and open Settings to pick another shortcut."
+        let click = if std.os.target() is .MacOs { "Click the Bloodsnap menu bar icon" } else { "Right-click the Bloodsnap tray icon" }
+        stuck = "${settings.shortcut_name(taken[0])} is already in use by another app. $click and open Settings to choose a different shortcut."
         break
     }
     if v == a.settings {
@@ -180,7 +180,7 @@ pub fn start_shortcuts(mut a: App, desktop: str) needs { Running } {
     let place = if desktop.contains("GNOME") { "Settings > Keyboard > View and Customize Shortcuts > Screenshots" } else { "your desktop's keyboard settings" }
     a.settings = v.clone()
     let _ = store(mut a, v)
-    complain(a, "${moved}To use the old key, turn it off in $place, then pick it in Bloodsnap's settings.${if stuck.is_empty() { "" } else { "\n\n$stuck" }}")
+    complain(a, "${moved}To use the original shortcut, disable it in $place, then set it again in Bloodsnap Settings.${if stuck.is_empty() { "" } else { "\n\n$stuck" }}")
 }
 
 pub fn set_shortcut(mut a: App, keys: settings.Shortcut) needs { Running } {
@@ -192,11 +192,11 @@ pub fn set_shortcut(mut a: App, keys: settings.Shortcut) needs { Running } {
     let taken = os.Desktop.use_shortcuts(a.tray, v)
     if taken.contains(keys) {
         let _ = os.Desktop.use_shortcuts(a.tray, old)
-        complain(a, "${settings.shortcut_name(keys)} is already used by another app")
+        complain(a, "${settings.shortcut_name(keys)} is already in use by another app.")
     } else if !store(mut a, v) {
         let _ = os.Desktop.use_shortcuts(a.tray, old)
     } else if !taken.is_empty() && v.capture_of(taken[0]) is .Some(other) {
-        complain(a, "${settings.shortcut_name(taken[0])} is still used by another app. Pick another shortcut for ${settings.capture_name(other)} too.")
+        complain(a, "${settings.shortcut_name(taken[0])} is also in use by another app. Choose a different shortcut for ${settings.capture_name(other)} too.")
     }
     if a.focus.is_some() { a.focus = .Some(shortcut(a, capture)) }
     layout(mut a)

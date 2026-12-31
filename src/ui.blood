@@ -168,21 +168,21 @@ pub fn label(a: Action) -> str {
         }
         .Hdr => "Capture HDR screens in HDR"
         .SystemSound => "Record system audio"
-        .SkipEffects => "Bypass processing"
+        .SkipEffects => "Skip audio effects"
         .Microphone => "Start with microphone on"
         .CopyVideo => "Copy MP4"
         .CopyGif => "Copy GIF"
-        .AutoCopy => "Copy MP4 when recording stops"
+        .AutoCopy => "Copy MP4 after recording"
         .Gif => "Save GIF"
         .CopyShot => "Copy screenshots automatically"
-        .AgentCapture => "Let agents capture screen and sound"
+        .AgentCapture => "Let agents capture screen and audio"
         .AutoUpdate => "Update automatically"
-        .ShowCard => "Show a preview after a quick copy"
+        .ShowCard => "Show preview after quick copy"
         .Reader { paddle } => if paddle { "PaddleOCR" } else { "Windows" }
         .GetReader => "Download"
         .NotNow => "Not now"
         .MicrophonePage => "Microphone"
-        .Shortcut { keys, .. } => if keys.key == 0 { "Set in your desktop's settings" } else { settings.shortcut_name(keys) }
+        .Shortcut { keys, .. } => if keys.key == 0 { "Set in desktop settings" } else { settings.shortcut_name(keys) }
         _ => ""
     }
 }
@@ -197,12 +197,12 @@ pub fn tip(a: Action) -> str {
         .EraseMarks => "Erase strokes"
         .ErasePixels => "Erase pixels"
         .Shapes => "Shapes (R / O / L / A)"
-        .Box => "Box (R)"
+        .Box => "Rectangle (R)"
         .Oval => "Oval (O)"
         .Segment => "Line (L)"
         .Arrow => "Arrow (A)"
         .Text => "Text (T)"
-        .Blur => "Blur / Black out (B)"
+        .Blur => "Blur / black out (B)"
         .BlurSoft => "Blur"
         .BlackOut => "Black out"
         .Full => "Full screen"
@@ -220,7 +220,7 @@ pub fn tip(a: Action) -> str {
         .Redo => "Redo (${settings.shortcut_name(settings.Shortcut { mods: settings.CTRL, key: 0x59 })})"
         .Look(look) => match look {
             .Plain => "Plain text"
-            .Label => "Text on a label"
+            .Label => "Text with background"
             .Outline => "Outlined text"
         }
         _ => ""

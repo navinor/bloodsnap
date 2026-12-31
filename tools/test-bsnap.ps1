@@ -48,7 +48,7 @@ $r = Invoke-Bsnap 'microphones --json'
 Check 'microphones works without permission, also on a machine that has none' ($r.Code -eq 0 -and $r.Said.StartsWith('[') -and $r.Errors -eq '') "$($r.Said.Trim()) $($r.Errors)"
 foreach ($line in 'windows', 'shot -o screen.png', 'record --seconds 1 -o film.mp4') {
     $r = Invoke-Bsnap $line
-    Check "bsnap $line is refused until the user allows it" ($r.Code -eq 1 -and $r.Said -eq '' -and $r.Errors.StartsWith("bsnap: Captures from the command line are off.")) "$($r.Code) $($r.Errors.Trim())"
+    Check "bsnap $line is refused until the user allows it" ($r.Code -eq 1 -and $r.Said -eq '' -and $r.Errors.StartsWith("bsnap: Command-line capture is disabled.")) "$($r.Code) $($r.Errors.Trim())"
 }
 Check 'and nothing was written' (-not (Get-ChildItem $out))
 $settings = New-Item -ItemType Directory "$env:LOCALAPPDATA\Bloodsnap" -Force
@@ -94,13 +94,13 @@ $scene.WindowState = 'Minimized'
 [System.Windows.Forms.Application]::DoEvents()
 $refusals = @(
     @(1, "shot --window $window -o a.png", 'minimized'),
-    @(1, 'shot --screen 99 -o a.png', 'no screen 99'),
-    @(1, 'shot --window 4294967295 -o a.png', 'no window'),
+    @(1, 'shot --screen 99 -o a.png', 'Screen 99 not found'),
+    @(1, 'shot --window 4294967295 -o a.png', 'Window 4294967295 not found'),
     @(1, 'shot --region -9000,0,10,10 -o a.png', 'one screen'),
-    @(1, 'shot -o none\a.png', 'no folder'),
+    @(1, 'shot -o none\a.png', 'Folder not found'),
     @(1, 'shot -o screen.png\a.png', 'not a folder'),
-    @(1, 'record --seconds 1 --microphone Nobody -o a.mp4', 'no microphone'),
-    @(1, 'record --seconds 1 --microphone 99 -o a.mp4', 'no microphone 99')
+    @(1, 'record --seconds 1 --microphone Nobody -o a.mp4', 'Microphone "Nobody" not found'),
+    @(1, 'record --seconds 1 --microphone 99 -o a.mp4', 'Microphone 99 not found')
 )
 foreach ($c in $refusals) {
     $r = Invoke-Bsnap $c[1]
