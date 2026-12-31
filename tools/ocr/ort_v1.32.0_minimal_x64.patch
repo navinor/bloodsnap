@@ -1,0 +1,852 @@
+diff --git a/cmake/onnxruntime_mlas.cmake b/cmake/onnxruntime_mlas.cmake
+index 19cacb5..4c65294 100644
+--- a/cmake/onnxruntime_mlas.cmake
++++ b/cmake/onnxruntime_mlas.cmake
+@@ -91,6 +91,10 @@ target_sources(onnxruntime_mlas PRIVATE
+   ${MLAS_INC_DIR}/mlas.h
+ )
+ 
++target_compile_options(onnxruntime_mlas PRIVATE
++  $<$<AND:$<COMPILE_LANGUAGE:CXX>,$<CXX_COMPILER_ID:MSVC>,$<CONFIG:MinSizeRel>>:/O2>
++)
++
+ if (NOT onnxruntime_ORT_MINIMAL_BUILD)
+   target_sources(onnxruntime_mlas PRIVATE
+     ${MLAS_SRC_DIR}/q4_dq.cpp
+diff --git a/cmake/onnxruntime_providers_cpu.cmake b/cmake/onnxruntime_providers_cpu.cmake
+index 219858f..02279d1 100644
+--- a/cmake/onnxruntime_providers_cpu.cmake
++++ b/cmake/onnxruntime_providers_cpu.cmake
+@@ -163,6 +163,9 @@ endif()
+ 
+ if (MSVC)
+    target_compile_options(${onnxruntime_providers_target} PRIVATE "/bigobj")
++   target_compile_options(${onnxruntime_providers_target} PRIVATE
++     $<$<AND:$<COMPILE_LANGUAGE:CXX>,$<CONFIG:MinSizeRel>>:/O2>
++   )
+ #   if(NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
+ #      target_compile_options(${onnxruntime_providers_target} PRIVATE "/wd4244")
+ #   endif()
+diff --git a/onnxruntime/contrib_ops/cpu/cpu_contrib_kernels.cc b/onnxruntime/contrib_ops/cpu/cpu_contrib_kernels.cc
+index d07bb67..028cc61 100644
+--- a/onnxruntime/contrib_ops/cpu/cpu_contrib_kernels.cc
++++ b/onnxruntime/contrib_ops/cpu/cpu_contrib_kernels.cc
+@@ -158,6 +158,11 @@ class ONNX_OPERATOR_TYPED_KERNEL_CLASS_NAME(kCpuExecutionProvider, kMSDomain, 1,
+ class ONNX_OPERATOR_TYPED_KERNEL_CLASS_NAME(kCpuExecutionProvider, kMSDomain, 1, int8_t, QLinearLeakyRelu);
+ class ONNX_OPERATOR_TYPED_KERNEL_CLASS_NAME(kCpuExecutionProvider, kMSDomain, 1, uint8_t, QLinearSigmoid);
+ class ONNX_OPERATOR_TYPED_KERNEL_CLASS_NAME(kCpuExecutionProvider, kMSDomain, 1, int8_t, QLinearSigmoid);
++class ONNX_OPERATOR_TYPED_KERNEL_CLASS_NAME(kCpuExecutionProvider, kMSDomain, 1, uint8_t, QLinearGelu);
++class ONNX_OPERATOR_TYPED_KERNEL_CLASS_NAME(kCpuExecutionProvider, kMSDomain, 1, int8_t, QLinearGelu);
++class ONNX_OPERATOR_TYPED_KERNEL_CLASS_NAME(kCpuExecutionProvider, kMSDomain, 1, uint8_t, QLinearQuickGelu);
++class ONNX_OPERATOR_TYPED_KERNEL_CLASS_NAME(kCpuExecutionProvider, kMSDomain, 1, int8_t, QLinearQuickGelu);
++class ONNX_OPERATOR_TYPED_KERNEL_CLASS_NAME(kCpuExecutionProvider, kMSDomain, 1, float, SoftmaxArgMax);
+ class ONNX_OPERATOR_KERNEL_CLASS_NAME(kCpuExecutionProvider, kMSDomain, 1, QLinearSoftmax);
+ class ONNX_OPERATOR_TYPED_KERNEL_CLASS_NAME(kCpuExecutionProvider, kMSDomain, 1, uint8_t, QLinearAdd);
+ class ONNX_OPERATOR_TYPED_KERNEL_CLASS_NAME(kCpuExecutionProvider, kMSDomain, 1, int8_t, QLinearAdd);
+@@ -331,6 +336,11 @@ Status RegisterQuantizationKernels(KernelRegistry& kernel_registry) {
+       BuildKernelCreateInfo<ONNX_OPERATOR_TYPED_KERNEL_CLASS_NAME(kCpuExecutionProvider, kMSDomain, 1, int8_t, QLinearLeakyRelu)>,
+       BuildKernelCreateInfo<ONNX_OPERATOR_TYPED_KERNEL_CLASS_NAME(kCpuExecutionProvider, kMSDomain, 1, uint8_t, QLinearSigmoid)>,
+       BuildKernelCreateInfo<ONNX_OPERATOR_TYPED_KERNEL_CLASS_NAME(kCpuExecutionProvider, kMSDomain, 1, int8_t, QLinearSigmoid)>,
++      BuildKernelCreateInfo<ONNX_OPERATOR_TYPED_KERNEL_CLASS_NAME(kCpuExecutionProvider, kMSDomain, 1, uint8_t, QLinearGelu)>,
++      BuildKernelCreateInfo<ONNX_OPERATOR_TYPED_KERNEL_CLASS_NAME(kCpuExecutionProvider, kMSDomain, 1, int8_t, QLinearGelu)>,
++      BuildKernelCreateInfo<ONNX_OPERATOR_TYPED_KERNEL_CLASS_NAME(kCpuExecutionProvider, kMSDomain, 1, uint8_t, QLinearQuickGelu)>,
++      BuildKernelCreateInfo<ONNX_OPERATOR_TYPED_KERNEL_CLASS_NAME(kCpuExecutionProvider, kMSDomain, 1, int8_t, QLinearQuickGelu)>,
++      BuildKernelCreateInfo<ONNX_OPERATOR_TYPED_KERNEL_CLASS_NAME(kCpuExecutionProvider, kMSDomain, 1, float, SoftmaxArgMax)>,
+       BuildKernelCreateInfo<ONNX_OPERATOR_KERNEL_CLASS_NAME(kCpuExecutionProvider, kMSDomain, 1, QLinearSoftmax)>,
+       BuildKernelCreateInfo<ONNX_OPERATOR_TYPED_KERNEL_CLASS_NAME(kCpuExecutionProvider, kMSDomain, 1, uint8_t, QLinearAdd)>,
+       BuildKernelCreateInfo<ONNX_OPERATOR_TYPED_KERNEL_CLASS_NAME(kCpuExecutionProvider, kMSDomain, 1, int8_t, QLinearAdd)>,
+diff --git a/onnxruntime/contrib_ops/cpu/quantization/qlinear_activations.cc b/onnxruntime/contrib_ops/cpu/quantization/qlinear_activations.cc
+index a5ffeaa..f0db647 100644
+--- a/onnxruntime/contrib_ops/cpu/quantization/qlinear_activations.cc
++++ b/onnxruntime/contrib_ops/cpu/quantization/qlinear_activations.cc
+@@ -50,15 +50,20 @@ Status QLinearLookupBase<T>::ComputeBase(OpKernelContext* context, Transformer f
+ 
+   using onnxruntime::TensorOpCost;
+   using onnxruntime::concurrency::ThreadPool;
+-  ThreadPool* tp = context->GetOperatorThreadPool();
+   const uint8_t* x_data = reinterpret_cast<const uint8_t*>(X.Data<T>());
+   uint8_t* y_data = reinterpret_cast<uint8_t*>(Y.MutableData<T>());
++  const uint8_t* lut = fixed_lookup_table_.size() ? fixed_lookup_table_.data() : table;
++  if (N < 32768) {
++    QLinearLookupTableTransform(x_data, lut, y_data, static_cast<size_t>(N));
++    return Status::OK();
++  }
++  ThreadPool* tp = context->GetOperatorThreadPool();
+   ThreadPool::TryParallelFor(
+       tp, narrow<std::ptrdiff_t>(N), TensorOpCost{1.0, 1.0, 1.0},
+-      [this, x_data, y_data, &table](std::ptrdiff_t first, std::ptrdiff_t last) {
++      [x_data, y_data, lut](std::ptrdiff_t first, std::ptrdiff_t last) {
+         QLinearLookupTableTransform(
+             x_data + first,
+-            fixed_lookup_table_.size() ? fixed_lookup_table_.data() : table,
++            lut,
+             y_data + first,
+             last - first);
+       });
+@@ -97,6 +102,52 @@ Status QLinearSigmoid<T>::Compute(OpKernelContext* context) const {
+   });
+ }
+ 
++template <typename T>
++QLinearGelu<T>::QLinearGelu(const OpKernelInfo& info)
++    : QLinearLookupBase<T>(info) {
++  this->BuildLookupTableIfFixed(info, [](const float* input, float* output, size_t length) {
++    MlasComputeGeluErf(input, output, length);
++  });
++}
++
++template <typename T>
++Status QLinearGelu<T>::Compute(OpKernelContext* context) const {
++  return this->ComputeBase(context, [](const float* input, float* output, size_t length) {
++    MlasComputeGeluErf(input, output, length);
++  });
++}
++
++static void ComputeQuickGeluArray(const float* input, float* output, size_t length, float alpha) {
++  if (alpha == 1.0f) {
++    MlasComputeSilu(input, output, length);
++    return;
++  }
++  for (size_t i = 0; i < length; ++i) {
++    output[i] = input[i] * alpha;
++  }
++  MlasComputeLogistic(output, output, length);
++  for (size_t i = 0; i < length; ++i) {
++    output[i] *= input[i];
++  }
++}
++
++template <typename T>
++QLinearQuickGelu<T>::QLinearQuickGelu(const OpKernelInfo& info)
++    : QLinearLookupBase<T>(info), alpha_(info.GetAttrOrDefault("alpha", 1.702f)) {
++  const float alpha = alpha_;
++  this->BuildLookupTableIfFixed(info, [alpha](const float* input, float* output, size_t length) {
++    ComputeQuickGeluArray(input, output, length, alpha);
++  });
++}
++
++template <typename T>
++Status QLinearQuickGelu<T>::Compute(OpKernelContext* context) const {
++  const float alpha = alpha_;
++  return this->ComputeBase(context, [alpha](const float* input, float* output, size_t length) {
++    ComputeQuickGeluArray(input, output, length, alpha);
++  });
++}
++
+ #define REGISTER_QLINEAR_LOOKUPTABLE_TYPED_KERNEL(op_name, version, data_type, KERNEL_CLASS) \
+   ONNX_CPU_OPERATOR_TYPED_MS_KERNEL(                                                         \
+       op_name, version, data_type,                                                           \
+@@ -108,6 +159,10 @@ REGISTER_QLINEAR_LOOKUPTABLE_TYPED_KERNEL(QLinearLeakyRelu, 1, int8_t, QLinearLe
+ REGISTER_QLINEAR_LOOKUPTABLE_TYPED_KERNEL(QLinearLeakyRelu, 1, uint8_t, QLinearLeakyRelu);
+ REGISTER_QLINEAR_LOOKUPTABLE_TYPED_KERNEL(QLinearSigmoid, 1, int8_t, QLinearSigmoid);
+ REGISTER_QLINEAR_LOOKUPTABLE_TYPED_KERNEL(QLinearSigmoid, 1, uint8_t, QLinearSigmoid);
++REGISTER_QLINEAR_LOOKUPTABLE_TYPED_KERNEL(QLinearGelu, 1, int8_t, QLinearGelu);
++REGISTER_QLINEAR_LOOKUPTABLE_TYPED_KERNEL(QLinearGelu, 1, uint8_t, QLinearGelu);
++REGISTER_QLINEAR_LOOKUPTABLE_TYPED_KERNEL(QLinearQuickGelu, 1, int8_t, QLinearQuickGelu);
++REGISTER_QLINEAR_LOOKUPTABLE_TYPED_KERNEL(QLinearQuickGelu, 1, uint8_t, QLinearQuickGelu);
+ 
+ }  // namespace contrib
+ }  // namespace onnxruntime
+diff --git a/onnxruntime/contrib_ops/cpu/quantization/qlinear_activations.h b/onnxruntime/contrib_ops/cpu/quantization/qlinear_activations.h
+index bdbd2a5..9f01331 100644
+--- a/onnxruntime/contrib_ops/cpu/quantization/qlinear_activations.h
++++ b/onnxruntime/contrib_ops/cpu/quantization/qlinear_activations.h
+@@ -49,5 +49,24 @@ class QLinearSigmoid final : public QLinearLookupBase<T> {
+   Status Compute(OpKernelContext* context) const override;
+ };
+ 
++template <typename T>
++class QLinearGelu final : public QLinearLookupBase<T> {
++ public:
++  QLinearGelu(const OpKernelInfo& info);
++
++  Status Compute(OpKernelContext* context) const override;
++};
++
++template <typename T>
++class QLinearQuickGelu final : public QLinearLookupBase<T> {
++ public:
++  QLinearQuickGelu(const OpKernelInfo& info);
++
++  Status Compute(OpKernelContext* context) const override;
++
++ private:
++  const float alpha_;
++};
++
+ }  // namespace contrib
+ }  // namespace onnxruntime
+diff --git a/onnxruntime/contrib_ops/cpu/quantization/qlinear_lookup_table.cc b/onnxruntime/contrib_ops/cpu/quantization/qlinear_lookup_table.cc
+index 6941028..d774dda 100644
+--- a/onnxruntime/contrib_ops/cpu/quantization/qlinear_lookup_table.cc
++++ b/onnxruntime/contrib_ops/cpu/quantization/qlinear_lookup_table.cc
+@@ -11,27 +11,40 @@ namespace contrib {
+ 
+ template <typename TOutput>
+ void QLinearLookupTableTransform(const uint8_t* x, const TOutput* table, TOutput* y, size_t n) {
++  for (; n >= 8; n -= 8) {
++    const TOutput v0 = table[x[0]];
++    const TOutput v1 = table[x[1]];
++    const TOutput v2 = table[x[2]];
++    const TOutput v3 = table[x[3]];
++    const TOutput v4 = table[x[4]];
++    const TOutput v5 = table[x[5]];
++    const TOutput v6 = table[x[6]];
++    const TOutput v7 = table[x[7]];
++    x += 8;
++    y[0] = v0;
++    y[1] = v1;
++    y[2] = v2;
++    y[3] = v3;
++    y[4] = v4;
++    y[5] = v5;
++    y[6] = v6;
++    y[7] = v7;
++    y += 8;
++  }
+   for (; n >= 4; n -= 4) {
+-    const size_t x_value0 = x[0];
+-    const size_t x_value1 = x[1];
+-    const size_t x_value2 = x[2];
+-    const size_t x_value3 = x[3];
++    const TOutput v0 = table[x[0]];
++    const TOutput v1 = table[x[1]];
++    const TOutput v2 = table[x[2]];
++    const TOutput v3 = table[x[3]];
+     x += 4;
+-    const TOutput table_value0 = table[x_value0];
+-    const TOutput table_value1 = table[x_value1];
+-    const TOutput table_value2 = table[x_value2];
+-    const TOutput table_value3 = table[x_value3];
+-
+-    y[0] = table_value0;
+-    y[1] = table_value1;
+-    y[2] = table_value2;
+-    y[3] = table_value3;
++    y[0] = v0;
++    y[1] = v1;
++    y[2] = v2;
++    y[3] = v3;
+     y += 4;
+   }
+   for (; n != 0; --n) {
+-    const size_t x_value0 = *x++;
+-    const TOutput table_value0 = table[x_value0];
+-    *y++ = table_value0;
++    *y++ = table[*x++];
+   }
+ }
+ 
+diff --git a/onnxruntime/contrib_ops/cpu/softmax_argmax.cc b/onnxruntime/contrib_ops/cpu/softmax_argmax.cc
+new file mode 100644
+index 0000000..94cdd19
+--- /dev/null
++++ b/onnxruntime/contrib_ops/cpu/softmax_argmax.cc
+@@ -0,0 +1,79 @@
++// Copyright (c) Microsoft Corporation. All rights reserved.
++// Licensed under the MIT License.
++
++#include "core/common/narrow.h"
++#include "core/framework/op_kernel.h"
++#include "core/mlas/inc/mlas.h"
++#include "core/platform/threadpool.h"
++
++namespace onnxruntime {
++namespace contrib {
++
++class SoftmaxArgMax final : public OpKernel {
++ public:
++  explicit SoftmaxArgMax(const OpKernelInfo& info) : OpKernel(info) {}
++
++  Status Compute(OpKernelContext* context) const override {
++    const Tensor* X = context->Input<Tensor>(0);
++    const TensorShape& input_shape = X->Shape();
++    const size_t rank = input_shape.NumDimensions();
++    ORT_RETURN_IF(rank < 1, "SoftmaxArgMax input must have rank >= 1.");
++
++    const int64_t V = input_shape[rank - 1];
++    const TensorShape output_shape = input_shape.Slice(0, rank - 1);
++    const int64_t rows = output_shape.Size();
++
++    Tensor* indices_tensor = context->Output(0, output_shape);
++    Tensor* scores_tensor = context->Output(1, output_shape);
++
++    if (rows == 0 || V == 0) {
++      return Status::OK();
++    }
++
++    const float* x_data = X->Data<float>();
++    int64_t* indices = indices_tensor->MutableData<int64_t>();
++    float* scores = scores_tensor->MutableData<float>();
++    const size_t dim = narrow<size_t>(V);
++
++    auto compute_row = [x_data, indices, scores, dim](std::ptrdiff_t r) {
++      const float* row = x_data + static_cast<size_t>(r) * dim;
++      const float max_val = MlasReduceMaximum(row, dim);
++      int64_t best_idx = 0;
++      for (size_t i = 0; i < dim; ++i) {
++        if (row[i] == max_val) {
++          best_idx = static_cast<int64_t>(i);
++          break;
++        }
++      }
++      const float sum_exp = MlasComputeSumExp(row, dim, -max_val);
++      indices[r] = best_idx;
++      scores[r] = 1.0f / sum_exp;
++    };
++
++    if (rows < 8) {
++      for (std::ptrdiff_t r = 0; r < narrow<std::ptrdiff_t>(rows); ++r) {
++        compute_row(r);
++      }
++      return Status::OK();
++    }
++
++    concurrency::ThreadPool::TrySimpleParallelFor(
++        context->GetOperatorThreadPool(),
++        narrow<std::ptrdiff_t>(rows),
++        compute_row);
++    return Status::OK();
++  }
++};
++
++ONNX_OPERATOR_TYPED_KERNEL_EX(
++    SoftmaxArgMax,
++    kMSDomain,
++    1,
++    float,
++    kCpuExecutionProvider,
++    KernelDefBuilder()
++        .TypeConstraint("T", DataTypeImpl::GetTensorType<float>()),
++    SoftmaxArgMax);
++
++}  // namespace contrib
++}  // namespace onnxruntime
+diff --git a/onnxruntime/core/flatbuffers/flatbuffers_utils.cc b/onnxruntime/core/flatbuffers/flatbuffers_utils.cc
+index 42dff12..9b7b5f3 100644
+--- a/onnxruntime/core/flatbuffers/flatbuffers_utils.cc
++++ b/onnxruntime/core/flatbuffers/flatbuffers_utils.cc
+@@ -3,6 +3,7 @@
+ 
+ #include "core/flatbuffers/flatbuffers_utils.h"
+ 
++#include <fstream>
+ #include "core/common/common.h"
+ #include <gsl/gsl>
+ #include "core/flatbuffers/schema/ort.fbs.h"
+@@ -305,11 +306,21 @@ Status LoadOpsetImportOrtFormat(const flatbuffers::Vector<flatbuffers::Offset<fb
+ 
+ bool IsOrtFormatModel(const PathString& filename) {
+   const auto len = filename.size();
+-  return len > 4 &&
+-         filename[len - 4] == ORT_TSTR('.') &&
+-         ToLowerPathChar(filename[len - 3]) == ORT_TSTR('o') &&
+-         ToLowerPathChar(filename[len - 2]) == ORT_TSTR('r') &&
+-         ToLowerPathChar(filename[len - 1]) == ORT_TSTR('t');
++  if (len > 4 &&
++      filename[len - 4] == ORT_TSTR('.') &&
++      ToLowerPathChar(filename[len - 3]) == ORT_TSTR('o') &&
++      ToLowerPathChar(filename[len - 2]) == ORT_TSTR('r') &&
++      ToLowerPathChar(filename[len - 1]) == ORT_TSTR('t')) {
++    return true;
++  }
++#if defined(ORT_MINIMAL_BUILD)
++  std::ifstream ifs(filename.c_str(), std::ios::binary);
++  char header[16];
++  if (ifs.read(header, sizeof(header)) || ifs.gcount() > 8) {
++    return IsOrtFormatModelBytes(header, static_cast<int>(ifs.gcount()));
++  }
++#endif
++  return false;
+ }
+ 
+ bool IsOrtFormatModelBytes(const void* bytes, int num_bytes) {
+diff --git a/onnxruntime/core/framework/node_unit.cc b/onnxruntime/core/framework/node_unit.cc
+index eadaad2..1ef70cd 100644
+--- a/onnxruntime/core/framework/node_unit.cc
++++ b/onnxruntime/core/framework/node_unit.cc
+@@ -25,6 +25,8 @@ enum class QLinearOpType : uint8_t {
+   QLinearConcat,
+   QLinearGlobalAveragePool,
+   QLinearLeakyRelu,
++  QLinearGelu,
++  QLinearQuickGelu,
+ };
+ 
+ QLinearOpType GetQLinearOpType(const onnxruntime::Node& node) {
+@@ -53,6 +55,10 @@ QLinearOpType GetQLinearOpType(const onnxruntime::Node& node) {
+     return QLinearOpType::QLinearGlobalAveragePool;
+   else if (op_type == "QLinearLeakyRelu")
+     return QLinearOpType::QLinearLeakyRelu;
++  else if (op_type == "QLinearGelu")
++    return QLinearOpType::QLinearGelu;
++  else if (op_type == "QLinearQuickGelu")
++    return QLinearOpType::QLinearQuickGelu;
+ 
+   return QLinearOpType::Unknown;
+ }
+@@ -63,6 +69,8 @@ bool IsUnaryQLinearOp(QLinearOpType type) {
+          type == QLinearOpType::QLinearAveragePool ||
+          type == QLinearOpType::QLinearGlobalAveragePool ||
+          type == QLinearOpType::QLinearLeakyRelu ||
++         type == QLinearOpType::QLinearGelu ||
++         type == QLinearOpType::QLinearQuickGelu ||
+          type == QLinearOpType::QLinearReduceMean;
+ }
+ 
+diff --git a/onnxruntime/core/graph/contrib_ops/contrib_defs.cc b/onnxruntime/core/graph/contrib_ops/contrib_defs.cc
+index c14090d..ba295a7 100644
+--- a/onnxruntime/core/graph/contrib_ops/contrib_defs.cc
++++ b/onnxruntime/core/graph/contrib_ops/contrib_defs.cc
+@@ -658,6 +658,32 @@ ONNX_MS_OPERATOR_SET_SCHEMA(
+           return true;
+         }));
+ 
++ONNX_MS_OPERATOR_SET_SCHEMA(
++    SoftmaxArgMax, 1,
++    OpSchema()
++        .SetDomain(kMSDomain)
++        .SinceVersion(1)
++        .SetDoc("Fused Softmax + ArgMax + ReduceMax along the last axis.")
++        .Input(0, "X", "Input logits tensor of shape [..., V].", "T")
++        .Output(0, "indices", "ArgMax indices along the last axis, shape [...].", "tensor(int64)")
++        .Output(1, "scores", "Max Softmax probabilities along the last axis, shape [...].", "T")
++        .TypeConstraint("T", {"tensor(float)"}, "Constrain input and score types to float.")
++        .TypeAndShapeInferenceFunction([](ONNX_NAMESPACE::InferenceContext& ctx) {
++          propagateElemTypeFromInputToOutput(ctx, 0, 1);
++          updateOutputElemType(ctx, 0, ONNX_NAMESPACE::TensorProto::INT64);
++          if (hasInputShape(ctx, 0)) {
++            const auto& in_shape = getInputShape(ctx, 0);
++            if (in_shape.dim_size() >= 1) {
++              ONNX_NAMESPACE::TensorShapeProto out_shape;
++              for (int i = 0; i < in_shape.dim_size() - 1; ++i) {
++                *out_shape.add_dim() = in_shape.dim(i);
++              }
++              updateOutputShape(ctx, 0, out_shape);
++              updateOutputShape(ctx, 1, out_shape);
++            }
++          }
++        }));
++
+ // Used to be ONNX 1.7 Inverse(12)
+ // Comment out docs not to increase the binary size
+ //
+diff --git a/onnxruntime/core/graph/contrib_ops/ms_opset.h b/onnxruntime/core/graph/contrib_ops/ms_opset.h
+index 20b878b..8071cb6 100644
+--- a/onnxruntime/core/graph/contrib_ops/ms_opset.h
++++ b/onnxruntime/core/graph/contrib_ops/ms_opset.h
+@@ -32,6 +32,9 @@ class ONNX_OPERATOR_SET_SCHEMA_CLASS_NAME(Microsoft, 1, QLinearLeakyRelu);
+ class ONNX_OPERATOR_SET_SCHEMA_CLASS_NAME(Microsoft, 1, QLinearMul);
+ class ONNX_OPERATOR_SET_SCHEMA_CLASS_NAME(Microsoft, 1, QLinearReduceMean);
+ class ONNX_OPERATOR_SET_SCHEMA_CLASS_NAME(Microsoft, 1, QLinearSigmoid);
++class ONNX_OPERATOR_SET_SCHEMA_CLASS_NAME(Microsoft, 1, QLinearGelu);
++class ONNX_OPERATOR_SET_SCHEMA_CLASS_NAME(Microsoft, 1, QLinearQuickGelu);
++class ONNX_OPERATOR_SET_SCHEMA_CLASS_NAME(Microsoft, 1, SoftmaxArgMax);
+ class ONNX_OPERATOR_SET_SCHEMA_CLASS_NAME(Microsoft, 1, QLinearSoftmax);
+ class ONNX_OPERATOR_SET_SCHEMA_CLASS_NAME(Microsoft, 1, QuantizeLinear);
+ class ONNX_OPERATOR_SET_SCHEMA_CLASS_NAME(Microsoft, 1, QuantizeBFP);
+@@ -177,6 +180,9 @@ class OpSet_Microsoft_ver1 {
+     fn(GetOpSchema<ONNX_OPERATOR_SET_SCHEMA_CLASS_NAME(Microsoft, 1, QLinearMul)>());
+     fn(GetOpSchema<ONNX_OPERATOR_SET_SCHEMA_CLASS_NAME(Microsoft, 1, QLinearReduceMean)>());
+     fn(GetOpSchema<ONNX_OPERATOR_SET_SCHEMA_CLASS_NAME(Microsoft, 1, QLinearSigmoid)>());
++    fn(GetOpSchema<ONNX_OPERATOR_SET_SCHEMA_CLASS_NAME(Microsoft, 1, QLinearGelu)>());
++    fn(GetOpSchema<ONNX_OPERATOR_SET_SCHEMA_CLASS_NAME(Microsoft, 1, QLinearQuickGelu)>());
++    fn(GetOpSchema<ONNX_OPERATOR_SET_SCHEMA_CLASS_NAME(Microsoft, 1, SoftmaxArgMax)>());
+     fn(GetOpSchema<ONNX_OPERATOR_SET_SCHEMA_CLASS_NAME(Microsoft, 1, QLinearSoftmax)>());
+     fn(GetOpSchema<ONNX_OPERATOR_SET_SCHEMA_CLASS_NAME(Microsoft, 1, QuantizeLinear)>());
+     fn(GetOpSchema<ONNX_OPERATOR_SET_SCHEMA_CLASS_NAME(Microsoft, 1, QuantizeBFP)>());
+diff --git a/onnxruntime/core/graph/contrib_ops/quantization_defs.cc b/onnxruntime/core/graph/contrib_ops/quantization_defs.cc
+index 1755758..bbda197 100644
+--- a/onnxruntime/core/graph/contrib_ops/quantization_defs.cc
++++ b/onnxruntime/core/graph/contrib_ops/quantization_defs.cc
+@@ -604,6 +604,33 @@ ONNX_MS_OPERATOR_SET_SCHEMA(
+         .TypeConstraint("T", {"tensor(uint8)", "tensor(int8)"}, "Constrain input and output types to 8 bit tensors.")
+         .TypeAndShapeInferenceFunction(ONNX_NAMESPACE::propagateShapeAndTypeFromFirstInput));
+ 
++ONNX_MS_OPERATOR_SET_SCHEMA(
++    QLinearGelu, 1,
++    OpSchema()
++        .SetDoc("Quantized GELU via 256-entry lookup table.")
++        .Input(0, "X", "Input tensor", "T")
++        .Input(1, "X_scale", "Input X's scale.", "tensor(float)")
++        .Input(2, "X_zero_point", "Input X's zero point.", "T", OpSchema::Optional)
++        .Input(3, "Y_scale", "Output Y's scale.", "tensor(float)")
++        .Input(4, "Y_zero_point", "Output Y's zero point.", "T", OpSchema::Optional)
++        .Output(0, "Y", "Output tensor", "T")
++        .TypeConstraint("T", {"tensor(uint8)", "tensor(int8)"}, "Constrain input and output types to 8 bit tensors.")
++        .TypeAndShapeInferenceFunction(ONNX_NAMESPACE::propagateShapeAndTypeFromFirstInput));
++
++ONNX_MS_OPERATOR_SET_SCHEMA(
++    QLinearQuickGelu, 1,
++    OpSchema()
++        .SetDoc("Quantized QuickGelu via 256-entry lookup table.")
++        .Attr("alpha", "Alpha value.", AttributeProto::FLOAT, 1.702f)
++        .Input(0, "X", "Input tensor", "T")
++        .Input(1, "X_scale", "Input X's scale.", "tensor(float)")
++        .Input(2, "X_zero_point", "Input X's zero point.", "T", OpSchema::Optional)
++        .Input(3, "Y_scale", "Output Y's scale.", "tensor(float)")
++        .Input(4, "Y_zero_point", "Output Y's zero point.", "T", OpSchema::Optional)
++        .Output(0, "Y", "Output tensor", "T")
++        .TypeConstraint("T", {"tensor(uint8)", "tensor(int8)"}, "Constrain input and output types to 8 bit tensors.")
++        .TypeAndShapeInferenceFunction(ONNX_NAMESPACE::propagateShapeAndTypeFromFirstInput));
++
+ ONNX_MS_OPERATOR_SET_SCHEMA(
+     QLinearSoftmax, 1,
+     OpSchema()
+diff --git a/onnxruntime/core/mlas/inc/mlas.h b/onnxruntime/core/mlas/inc/mlas.h
+index 2e56a42..5ccec9d 100644
+--- a/onnxruntime/core/mlas/inc/mlas.h
++++ b/onnxruntime/core/mlas/inc/mlas.h
+@@ -1238,6 +1238,21 @@ MlasComputeLogistic(
+     size_t N
+     );
+ 
++float
++MLASCALL
++MlasReduceMaximum(
++    const float* Input,
++    size_t N
++    );
++
++float
++MLASCALL
++MlasComputeSumExp(
++    const float* Input,
++    size_t N,
++    float NegativeMaximum
++    );
++
+ template <typename T>
+ void
+ MLASCALL
+diff --git a/onnxruntime/core/mlas/lib/compute.cpp b/onnxruntime/core/mlas/lib/compute.cpp
+index 3bb573b..5a787f7 100644
+--- a/onnxruntime/core/mlas/lib/compute.cpp
++++ b/onnxruntime/core/mlas/lib/compute.cpp
+@@ -1079,6 +1079,35 @@ Return Value:
+     MlasExecuteThreaded(MlasComputeSoftmaxThreaded<T>, &WorkBlock, ThreadCountN, ThreadPool);
+ }
+ 
++float
++MLASCALL
++MlasReduceMaximum(
++    const float* Input,
++    size_t N
++)
++{
++#if defined(MLAS_TARGET_AMD64) || defined(MLAS_TARGET_LARCH64) || defined(MLAS_USE_SVE) || defined(MLAS_TARGET_RISCV64)
++    return GetMlasPlatform().ReduceMaximumF32Kernel(Input, N);
++#else
++    return MlasReduceMaximumF32Kernel(Input, N);
++#endif
++}
++
++float
++MLASCALL
++MlasComputeSumExp(
++    const float* Input,
++    size_t N,
++    float NegativeMaximum
++)
++{
++#if defined(MLAS_TARGET_AMD64) || defined(MLAS_TARGET_LARCH64) || defined(MLAS_USE_SVE) || defined(MLAS_TARGET_RISCV64)
++    return GetMlasPlatform().ComputeSumExpF32Kernel(Input, nullptr, N, &NegativeMaximum);
++#else
++    return MlasComputeSumExpF32Kernel(Input, nullptr, N, &NegativeMaximum);
++#endif
++}
++
+ template
+ void
+ MLASCALL
+diff --git a/onnxruntime/core/mlas/lib/convsym.cpp b/onnxruntime/core/mlas/lib/convsym.cpp
+index 5f8be35..422e83b 100644
+--- a/onnxruntime/core/mlas/lib/convsym.cpp
++++ b/onnxruntime/core/mlas/lib/convsym.cpp
+@@ -195,8 +195,6 @@ const MLAS_CONV_SYM_DISPATCH MlasConvSymDispatchAvxVnni = {
+     false,                                  // FixupInputZeroPoint
+ };
+ 
+-#if !defined(ORT_MINIMAL_BUILD)
+-
+ const MLAS_CONV_SYM_DISPATCH MlasConvSymDispatchAvx512Core = {
+     MlasConvSymKernelAvx512Core,
+     MlasConvSymDepthwiseKernelAvx512Core,
+@@ -229,8 +227,6 @@ const MLAS_CONV_SYM_DISPATCH MlasConvSymDispatchAvx512Vnni = {
+     false,                                  // FixupInputZeroPoint
+ };
+ 
+-#endif // ORT_MINIMAL_BUILD
+-
+ #elif defined(MLAS_TARGET_ARM64)
+ const MLAS_CONV_SYM_DISPATCH MlasConvSymU8DispatchNeon = {
+     MlasConvSymU8KernelNeon,
+diff --git a/onnxruntime/core/mlas/lib/platform.cpp b/onnxruntime/core/mlas/lib/platform.cpp
+index 0cda1f6..8f2b73b 100644
+--- a/onnxruntime/core/mlas/lib/platform.cpp
++++ b/onnxruntime/core/mlas/lib/platform.cpp
+@@ -564,7 +564,9 @@ Return Value:
+ #if defined(MLAS_TARGET_AMD64)
+ 
+     this->TransposePackB16x4Routine = MlasSgemmTransposePackB16x4Sse;
++#if !defined(ORT_MINIMAL_BUILD)
+     this->GemmDoubleKernel = MlasGemmDoubleKernelSse;
++#endif
+     this->ConvNchwFloatKernel = MlasConvNchwFloatKernelSse;
+     this->ConvNchwcFloatKernel = MlasConvNchwcFloatKernelSse;
+     this->ConvDepthwiseFloatKernel = MlasConvDepthwiseFloatKernelSse;
+@@ -587,12 +589,15 @@ Return Value:
+     this->QLinearAddU8Kernel = MlasQLinearAddU8Kernel;
+     this->QuantizeLinearS8Kernel = MlasQuantizeLinearS8Kernel;
+     this->QuantizeLinearU8Kernel = MlasQuantizeLinearU8Kernel;
++#if !defined(ORT_MINIMAL_BUILD)
+     this->QuantizeLinearS16Kernel = MlasQuantizeLinearS16Kernel;
+     this->QuantizeLinearU16Kernel = MlasQuantizeLinearU16Kernel;
+     this->QuantizeLinearS4Kernel = MlasQuantizeLinearS4Kernel;
+     this->QuantizeLinearU4Kernel = MlasQuantizeLinearU4Kernel;
++#endif
+     this->DequantizeLinearS8Kernel = MlasDequantizeLinearS8Kernel;
+     this->DequantizeLinearU8Kernel = MlasDequantizeLinearU8Kernel;
++#if !defined(ORT_MINIMAL_BUILD)
+     this->DequantizeBlockwise2BitsKernel = MlasDequantizeBlockwise2BitsKernel;
+ #ifndef __APPLE__
+ #ifndef FORCE_GENERIC_ALGORITHMS
+@@ -601,6 +606,7 @@ Return Value:
+     this->CastF16ToF32Kernel = nullptr;
+ #endif  // FORCE_GENERIC_ALGORITHMS
+ #endif  // __APPLE__
++#endif  // !defined(ORT_MINIMAL_BUILD)
+ 
+     this->NchwcBlockSize = 8;
+     this->PreferredBufferAlignment = MLAS_DEFAULT_PREFERRED_BUFFER_ALIGNMENT;
+@@ -656,7 +662,9 @@ Return Value:
+             this->KernelM1Routine = MlasSgemmKernelM1Avx;
+             this->KernelM1TransposeBRoutine = MlasSgemmKernelM1TransposeBAvx;
+             this->TransposePackB16x4Routine = MlasSgemmTransposePackB16x4Avx;
++#if !defined(ORT_MINIMAL_BUILD)
+             this->GemmDoubleKernel = MlasGemmDoubleKernelAvx;
++#endif
+             this->ConvNchwFloatKernel = MlasConvNchwFloatKernelAvx;
+             this->ConvNchwcFloatKernel = MlasConvNchwcFloatKernelAvx;
+             this->ConvDepthwiseFloatKernel = MlasConvDepthwiseFloatKernelAvx;
+@@ -691,10 +699,14 @@ Return Value:
+                 this->GemmU8U8Dispatch = &MlasGemmU8U8DispatchAvx2;
+                 this->GemmU8U8Kernel = MlasGemmU8U8KernelAvx2;
+                 this->ConvSymU8S8Dispatch = &MlasConvSymDispatchAvx2;
++#if !defined(ORT_MINIMAL_BUILD)
+                 this->DequantizeBlockwise2BitsKernel = MlasDequantizeBlockwise2BitsKernelAvx2;
++#endif
+ 
+                 this->GemmFloatKernel = MlasGemmFloatKernelFma3;
++#if !defined(ORT_MINIMAL_BUILD)
+                 this->GemmDoubleKernel = MlasGemmDoubleKernelFma3;
++#endif
+                 this->ConvNchwFloatKernel = MlasConvNchwFloatKernelFma3;
+                 this->ConvNchwcFloatKernel = MlasConvNchwcFloatKernelFma3;
+                 this->ConvDepthwiseFloatKernel = MlasConvDepthwiseFloatKernelFma3;
+@@ -710,6 +722,7 @@ Return Value:
+                 this->ConvDepthwiseS8S8Kernel = MlasConvDepthwiseKernelAvx2<int8_t, int8_t>;
+                 this->ConvDepthwiseS8U8Kernel = MlasConvDepthwiseKernelAvx2<int8_t, uint8_t>;
+                 this->ComputeSumExpF32Kernel = MlasComputeSumExpF32KernelFma3;
++#if !defined(ORT_MINIMAL_BUILD)
+                 this->QNBitGemmDispatch = &MlasSQNBitGemmDispatchAvx2;
+                 this->CastF16ToF32Kernel = &MlasCastF16ToF32KernelAvx2;
+                 this->CastF32ToF16Kernel = &MlasCastF32ToF16KernelAvx2;
+@@ -719,10 +732,13 @@ Return Value:
+ 
+                 // TODO(vraspar): check if this really goes here or if there are other platform reqs that we need to fulfill
+                 this->LutGenKernel = &MlasLutGenKernelAvx2;
++#endif
+                 this->LayerNormF32Kernel = &MlasLayerNormKernelAvx2;
++#if !defined(ORT_MINIMAL_BUILD)
+                 if ((Cpuid1[2] & (1u << 29)) != 0) {
+                     this->LayerNormF16Kernel = &MlasLayerNormKernelF16Avx2;
+                 }
++#endif
+ 
+                 //
+                 // Check if the processor supports Hybrid core architecture.
+@@ -748,11 +764,11 @@ Return Value:
+                     this->GemmU8S8Kernel = MlasGemmU8S8KernelAvxVnni;
+                     this->GemvU8S8Kernel = MlasGemvU8S8KernelAvxVnni;
+                     this->ConvSymU8S8Dispatch = &MlasConvSymDispatchAvxVnni;
++#if !defined(ORT_MINIMAL_BUILD)
+                     this->QNBitGemmDispatch = &MlasSQNBitGemmDispatchAvx2vnni;
++#endif
+                 }
+ 
+-#if !defined(ORT_MINIMAL_BUILD)
+-
+                 //
+                 // Check if the processor supports AVX512F features and the
+                 // operating system supports saving AVX512F state.
+@@ -763,7 +779,9 @@ Return Value:
+                     this->ErfKernelRoutine = MlasErfKernelAvx512F;
+                     this->SiluKernelRoutine = MlasSiluKernelAvx512F;
+                     this->GemmFloatKernel = MlasGemmFloatKernelAvx512F;
++#if !defined(ORT_MINIMAL_BUILD)
+                     this->GemmDoubleKernel = MlasGemmDoubleKernelAvx512F;
++#endif
+                     this->ConvNchwFloatKernel = MlasConvNchwFloatKernelAvx512F;
+                     this->ConvNchwcFloatKernel = MlasConvNchwcFloatKernelAvx512F;
+                     this->ConvDepthwiseFloatKernel = MlasConvDepthwiseFloatKernelAvx512F;
+@@ -774,7 +792,9 @@ Return Value:
+                     this->ComputeExpF32Kernel = MlasComputeExpF32KernelAvx512F;
+                     this->ComputeSumExpF32Kernel = MlasComputeSumExpF32KernelAvx512F;
+                     this->ReduceMaximumF32Kernel = MlasReduceMaximumF32KernelAvx512F;
++#if !defined(ORT_MINIMAL_BUILD)
+                     this->LinearAttentionDispatch = &MlasLinearAttentionDispatchAvx512F;
++#endif
+                     this->QuantizeLinearS8Kernel = MlasQuantizeLinearS8KernelAvx512F;
+                     this->QuantizeLinearU8Kernel = MlasQuantizeLinearU8KernelAvx512F;
+                     this->NchwcBlockSize = 16;
+@@ -792,23 +812,27 @@ Return Value:
+                         this->GemmU8S8Kernel = MlasGemmU8S8KernelAvx512Core;
+                         this->GemvU8S8Kernel = MlasGemvU8S8KernelAvx512Core;
+                         this->GemmU8U8Kernel = MlasGemmU8U8KernelAvx512Core;
+-                        this->ConvSymU8S8Dispatch = &MlasConvSymDispatchAvx512Core;
+-                        this->FpQ4GemmDispatch = &MlasFpQ4GemmDispatchAvx512;
+-                        this->QNBitGemmDispatch = &MlasSQNBitGemmDispatchAvx512;
+-
+-                        //
+-                        // Check if the processor supports AVX512VNNI.
+-                        //
+-
+-                        if ((Cpuid7[2] & 0x800) != 0) {
+-
+-                            this->GemmU8S8Kernel = MlasGemmU8S8KernelAvx512Vnni;
+-                            this->GemvU8S8Kernel = MlasGemvU8S8KernelAvx512Vnni;
+-                            this->ConvSymU8S8Dispatch = &MlasConvSymDispatchAvx512Vnni;
+-                            this->Q8Q4GemmDispatch = &MlasQ8Q4GemmDispatchAvx512vnni;
+-                            this->QNBitGemmDispatch = &MlasSQNBitGemmDispatchAvx512vnni;
+-                            this->KVQuantGemmDispatch = &MlasKVQuantGemmDispatchAvx512Vnni;
+-                            this->KVQuantGemmFp16Supported_ = (Cpuid1[2] & (1u << 29)) != 0;  // F16C
++                    this->ConvSymU8S8Dispatch = &MlasConvSymDispatchAvx512Core;
++#if !defined(ORT_MINIMAL_BUILD)
++                    this->FpQ4GemmDispatch = &MlasFpQ4GemmDispatchAvx512;
++                    this->QNBitGemmDispatch = &MlasSQNBitGemmDispatchAvx512;
++#endif
++
++                    //
++                    // Check if the processor supports AVX512VNNI.
++                    //
++
++                    if ((Cpuid7[2] & 0x800) != 0) {
++
++                        this->GemmU8S8Kernel = MlasGemmU8S8KernelAvx512Vnni;
++                        this->GemvU8S8Kernel = MlasGemvU8S8KernelAvx512Vnni;
++                        this->ConvSymU8S8Dispatch = &MlasConvSymDispatchAvx512Vnni;
++#if !defined(ORT_MINIMAL_BUILD)
++                        this->Q8Q4GemmDispatch = &MlasQ8Q4GemmDispatchAvx512vnni;
++                        this->QNBitGemmDispatch = &MlasSQNBitGemmDispatchAvx512vnni;
++                        this->KVQuantGemmDispatch = &MlasKVQuantGemmDispatchAvx512Vnni;
++                        this->KVQuantGemmFp16Supported_ = (Cpuid1[2] & (1u << 29)) != 0;  // F16C
++#endif
+                         }
+                     }
+                 }
+@@ -824,6 +848,7 @@ Return Value:
+                     this->GemmS8U8Kernel = MlasGemmS8U8KernelAvx2Vnni;
+                 }
+ 
++#if !defined(ORT_MINIMAL_BUILD)
+ #ifndef __APPLE__
+ #if (defined(_MSC_VER) && (_MSC_VER >= 1933)) || (defined(__GNUC__) && (__GNUC__ >= 13))
+                 //
+@@ -847,8 +872,7 @@ Return Value:
+                     }
+                 }
+ #endif // __APPLE__
+-
+-#endif // ORT_MINIMAL_BUILD
++#endif // !defined(ORT_MINIMAL_BUILD)
+ 
+             }
+ 
+@@ -1260,7 +1284,7 @@ MlasPlatformAvx512Supported(
+     void
+     )
+ {
+-#if defined(MLAS_TARGET_AMD64) && !defined(ORT_MINIMAL_BUILD)
++#if defined(MLAS_TARGET_AMD64)
+     const auto& p = GetMlasPlatform();
+     return p.Avx512Supported_ && p.KVQuantGemmFp16Supported_;
+ #else
+diff --git a/onnxruntime/core/optimizer/graph_transformer_utils.cc b/onnxruntime/core/optimizer/graph_transformer_utils.cc
+index 9aa2277..c82f91c 100644
+--- a/onnxruntime/core/optimizer/graph_transformer_utils.cc
++++ b/onnxruntime/core/optimizer/graph_transformer_utils.cc
+@@ -373,6 +373,7 @@ InlinedVector<std::unique_ptr<GraphTransformer>> GenerateTransformers(
+ #else
+       const bool avx2_precision_mode = false;
+ #endif
++      transformers.emplace_back(std::make_unique<QuickGeluFusion>(cpu_cuda_dml_js_webgpu_eps));
+       if (!disable_quant_qdq) {
+         // currently we don't support QDQS8ToU8Transformer in a minimal build and if supported, this needs to run in
+         // Level 1 during export and not Level 2 at runtime as it would result in overlapping optimizations which
+@@ -410,7 +411,6 @@ InlinedVector<std::unique_ptr<GraphTransformer>> GenerateTransformers(
+       transformers.emplace_back(std::make_unique<BiasSkipLayerNormFusion>(cpu_cuda_dml_js_webgpu_eps));
+       // Expose pre-opset-20 tanh GELU to ConvActivationFusion on WebGPU.
+       transformers.emplace_back(std::make_unique<FastGeluFusion>(cpu_cuda_dml_webgpu_eps));
+-      transformers.emplace_back(std::make_unique<QuickGeluFusion>(cpu_cuda_dml_js_webgpu_eps));
+       transformers.emplace_back(std::make_unique<SwiGluFusion>(cuda_eps));
+ 
+       // GeluApproximation has side effects which may change results. It needs to be manually enabled,
+diff --git a/onnxruntime/core/optimizer/qdq_transformer/selectors_actions/qdq_selector_action_transformer.cc b/onnxruntime/core/optimizer/qdq_transformer/selectors_actions/qdq_selector_action_transformer.cc
+index 2433b93..bb8ebd6 100644
+--- a/onnxruntime/core/optimizer/qdq_transformer/selectors_actions/qdq_selector_action_transformer.cc
++++ b/onnxruntime/core/optimizer/qdq_transformer/selectors_actions/qdq_selector_action_transformer.cc
+@@ -169,7 +169,9 @@ void UnaryOpQDQRules(SelectorActionRegistry& qdq_selector_action_registry) {
+   std::vector<const char*> cpu_only_provider = {kCpuExecutionProvider};
+   std::unique_ptr<NodeSelector> cpu_selector = std::make_unique<QDQ::UnarySelector>(cpu_only_provider);
+   qdq_selector_action_registry.RegisterSelectorAndAction(cpu_action_name,
+-                                                         {{"LeakyRelu", {}}},
++                                                         {{"LeakyRelu", {}},
++                                                          {"Gelu", {}},
++                                                          {"QuickGelu", {}}},
+                                                          std::move(cpu_selector),
+                                                          std::move(cpu_action));
+ 
+diff --git a/onnxruntime/core/optimizer/transpose_optimization/ort_transpose_optimization.cc b/onnxruntime/core/optimizer/transpose_optimization/ort_transpose_optimization.cc
+index 9f4c573..b33b0f9 100644
+--- a/onnxruntime/core/optimizer/transpose_optimization/ort_transpose_optimization.cc
++++ b/onnxruntime/core/optimizer/transpose_optimization/ort_transpose_optimization.cc
+@@ -246,9 +246,11 @@ const HandlerMap& OrtExtendedHandlers() {
+         {"com.microsoft.QLinearAdd", q_linear_binary_op_handler},
+         {"com.microsoft.QLinearAveragePool", q_linear_pool_op_handler},
+         {"com.microsoft.QLinearConcat", q_linear_concat_handler},
++        {"com.microsoft.QLinearGelu", node_1_inp_handler},
+         {"com.microsoft.QLinearGlobalAveragePool", q_linear_pool_op_handler},
+         {"com.microsoft.QLinearLeakyRelu", node_1_inp_handler},
+         {"com.microsoft.QLinearMul", q_linear_binary_op_handler},
++        {"com.microsoft.QLinearQuickGelu", node_1_inp_handler},
+         {"com.microsoft.QLinearReduceMean", reduce_op_handler},
+         {"com.microsoft.QLinearSigmoid", node_1_inp_handler},
+         {"com.microsoft.QLinearSoftmax", soft_hard_max_handler},
+@@ -261,8 +263,8 @@ const HandlerMap& OrtExtendedHandlers() {
+ }
+ 
+ CostCheckResult OrtEPCostCheck(const api::GraphRef& graph, const api::NodeRef& node,
+-                               const std::vector<int64_t>& /*perm*/,
+-                               const std::unordered_set<std::string>& /*outputs_leading_to_transpose*/) {
++                               const std::vector<int64_t>& perm,
++                               const std::unordered_set<std::string>& outputs_leading_to_transpose) {
+   // special case some kernels based on the ORT implementation details
+   if (node.GetExecutionProviderType() == kCpuExecutionProvider) {
+     if (node.IsOp("MaxPool")) {
+@@ -270,6 +272,15 @@ CostCheckResult OrtEPCostCheck(const api::GraphRef& graph, const api::NodeRef& n
+       return CostCheckResult::kPushTranspose;
+     }
+ 
++    if (node.IsOp("QLinearConcat", kMSDomain) && perm.size() == 4 &&
++        perm == ChannelLastToFirstPerm(4)) {
++      auto outputs = node.Outputs();
++      if (!outputs.empty() &&
++          outputs_leading_to_transpose.find(std::string(outputs[0])) != outputs_leading_to_transpose.end()) {
++        return CostCheckResult::kPushTranspose;
++      }
++    }
++
+     if (node.IsOp("Resize")) {
+       // Resize is included because it has higher perf in the NHWC variant when
+       // the input X is 4D int8 tensor and the mode is linear
