@@ -245,9 +245,9 @@ priv fn offer(t: Tray, name: str) needs { Desk } {
     if known != 0 { Session.rename(id(known), text(name)) } else { add_choice_at(menu, 2, t.target, name, UPDATE_TAG) }
 }
 
-priv fn bind(t: Tray, slot: u64, keys: settings.Shortcut) -> bool needs { Desk } {
+priv fn bind(t: Tray, typed: Vec<u32>, slot: u64, keys: settings.Shortcut) -> bool needs { Desk } {
     let hold = std.ffi.MutPtr.from_raw<u64>(t.hotkeys)
-    let .Some(code) = mac_key(keys.key) else { return false }
+    let .Some(code) = mac_key(typed, keys.key) else { return false }
     let number = (slot.to_u32() << 24) | (keys.mods << 16) | keys.key
     let made: u64 = 0
     let ok = System.register(code.to_u32(), carbon_mods(keys.mods), HotkeyId { owner: OWNER, id: number }, System.target(), HOTKEY_EXCLUSIVE, mut made) == 0
@@ -487,11 +487,14 @@ pub layer os.Desktop.MacOs: os.Desktop needs { Desk } {
     fn offer(t: os.Tray, name: str) { offer(t.macos, name) }
 
     fn use_shortcuts(t: os.Tray, v: settings.Values) -> Vec<settings.Shortcut> {
+        let pool = Runtime.pool_push()
+        defer Runtime.pool_pop(pool)
         unbind(t.macos)
+        let typed = layout()
         let taken: Vec<settings.Shortcut> = []
         for slot in 0..settings.CAPTURES.len() {
             let keys = v.key_of(settings.CAPTURES[slot])
-            if !bind(t.macos, slot, keys) { taken.push(keys) }
+            if !bind(t.macos, typed, slot, keys) { taken.push(keys) }
         }
         taken
     }
