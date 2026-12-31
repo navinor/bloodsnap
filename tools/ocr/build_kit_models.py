@@ -8,7 +8,7 @@ Pipeline:
   1. Download and verify SHA-256 of official Apache-2.0 PP-OCRv6 models.
   2. Upgrade opset 11 -> 13, fuse Gelu/Swish subgraphs, replace SE-block ReduceMean[2,3] with GlobalAveragePool.
   3. Calibrate static INT8 QDQ (U8S8 per-channel, reduce_range=True) on synthetic multi-style data (`calibrate_data.py`),
-     quantize recognizer linear MatMuls dynamically to INT8 (6-bit weights on final 18710-class head).
+     quantize recognizer linear MatMuls dynamically to INT8 (7-bit reduce_range=True for AVX2 parity).
   4. Apply post-quantization rewrites: DQ->Gelu->Q to com.microsoft.QLinearGelu,
      DQ->QuickGelu->Q to com.microsoft.QLinearQuickGelu, DQ->MaxPool->Q to com.microsoft.NhwcMaxPool,
      and final Softmax to com.microsoft.SoftmaxArgMax.
@@ -212,18 +212,6 @@ def prep_op13_fused_gap(src: Path, work_dir: Path, fuse_swish: bool) -> Path:
     return out
 
 
-def apply_head6bit(src: Path, dst: Path) -> None:
-    m = onnx.load(str(src))
-    for init in m.graph.initializer:
-        if init.name == "linear_8.w_0_quantized":
-            arr = numpy_helper.to_array(init).astype(np.float32)
-            init.CopyFrom(numpy_helper.from_array(np.clip(np.rint(arr / 2.0), -127, 127).astype(np.int8), init.name))
-        elif init.name == "linear_8.w_0_scale":
-            init.CopyFrom(numpy_helper.from_array(numpy_helper.to_array(init).astype(np.float32) * 2.0, init.name))
-    onnx.save(m, str(dst))
-    copy_metadata(src, dst)
-
-
 def rewrite_fused_v2(src: Path, dst: Path, fuse_softmax_argmax: bool) -> None:
     m = onnx.load(str(src))
     g = m.graph
@@ -370,11 +358,10 @@ def build_all(out_dir: Path, cache_dir: Path, serializer_dll: Path | None) -> No
 
         rec_conv = work / "rec_conv.onnx"
         rec_7bit = work / "rec_7bit.onnx"
-        rec_6bit = work / "rec_6bit.onnx"
         quantize_static(
             str(rec_pre),
             str(rec_conv),
-            _Reader(generate_rec_tensors(128, seed=20260420, fixed_w=640)),
+            _Reader(generate_rec_tensors(192, seed=20260420, fixed_w=640)),
             quant_format=QuantFormat.QDQ,
             activation_type=QuantType.QUInt8,
             weight_type=QuantType.QInt8,
@@ -383,7 +370,7 @@ def build_all(out_dir: Path, cache_dir: Path, serializer_dll: Path | None) -> No
             calibrate_method=CalibrationMethod.Percentile,
             op_types_to_quantize=["Conv", "Relu", "MaxPool", "AveragePool", "GlobalAveragePool", "Concat"],
             nodes_to_exclude=act_mm + [first_conv],
-            extra_options={"CalibPercentile": 99.999},
+            extra_options={"CalibPercentile": 99.995},
         )
         quantize_dynamic(
             str(rec_conv),
@@ -396,9 +383,8 @@ def build_all(out_dir: Path, cache_dir: Path, serializer_dll: Path | None) -> No
         )
         clean_unused_initializers(rec_7bit)
         copy_metadata(rec_orig, rec_7bit)
-        apply_head6bit(rec_7bit, rec_6bit)
-        rec_v2 = out_dir / "PP-OCRv6_rec_small_int8_head6bit_v2.onnx"
-        rewrite_fused_v2(rec_6bit, rec_v2, fuse_softmax_argmax=True)
+        rec_v2 = out_dir / "PP-OCRv6_rec_small_int8_v2.onnx"
+        rewrite_fused_v2(rec_7bit, rec_v2, fuse_softmax_argmax=True)
 
         if serializer_dll is not None:
             serialize_onnx_to_ort(serializer_dll, det_v2, out_dir / "PP-OCRv6_det_small.ort", opt_level=99)

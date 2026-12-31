@@ -62,6 +62,35 @@ CODE_SENTENCES = [
     "mask = (arr[:, 0] > 0.35) & (arr[:, 1] <= 0.95) | flags",
 ]
 
+TERMINAL_CALIB_SENTENCES = [
+    "def __hash__(self) -> int: return hash((self._key, self._val))",
+    "def __eq__(self, other: object) -> bool: return self._id == other._id",
+    "class _SocketPool: _active = 0; __version__ = '2.0.1'",
+    "ls -la: -rw-r--r-- 1 adm adm 4096 Jun 10 08:00 _config.py",
+    "chmod 0755 ./scripts/deploy--prod.sh && ./scripts/deploy--prod.sh --dry-run",
+    "error[E0425]: cannot find value `ctx_ptr` in scope `mod_io`",
+    "hint: replace `len(xs) == 0` with `not xs` in `utils/parse.py`",
+    "0x00ff10a0 | 0O1lI_test | --no-verify --max-jobs=0 --strict",
+    "drwxr-x--- 2 ops ops 4096 /var/log/svc/worker_00.log",
+    "if (rc != 0 || fd < 0) return -EINVAL; /* __builtin_expect */",
+    "00000000: 504b 0304 1400 0000 0800 0000 0000 0000  PK..............",
+    "git commit --amend --no-edit -m 'Fix _parse_int in cli.py'",
+]
+
+MONO_CALIB_FONTS = [
+    ("consola.ttf", None),
+    ("consolab.ttf", None),
+    ("cour.ttf", None),
+    ("courbd.ttf", None),
+    ("CascadiaCode.ttf", "Regular"),
+    ("CascadiaCode.ttf", "Bold"),
+    ("CascadiaMono.ttf", "Regular"),
+    ("CascadiaMono.ttf", "Bold"),
+    ("LTYPE.TTF", None),
+    ("LTYPEB.TTF", None),
+    ("lucon.ttf", None),
+]
+
 ZH_SENTENCES = [
     "系统已完成每日增量备份，共校验文件三千二百余份。",
     "请在网络连接稳定后点击同步按钮以更新本地缓存。",
@@ -233,10 +262,11 @@ def _draw_styled_line(
 
 
 def rgb_to_blood_tensor(rgb: np.ndarray, out_w: int, out_h: int, padded_w: int) -> np.ndarray:
-    """Match bloodocr `planes()` preprocessing: BGR, bilinear resize, /127.5 - 1.0, right-pad 0.0."""
+    """Match bloodocr `planes()` / `planes_cubic()` preprocessing: BGR, /127.5 - 1.0, right-pad 0.0."""
     bgr = rgb[:, :, ::-1]
-    resized = cv2.resize(bgr, (out_w, out_h), interpolation=cv2.INTER_LINEAR)
-    normed = resized.astype(np.float32) / 127.5 - 1.0
+    interp = cv2.INTER_CUBIC if rgb.shape[0] < out_h else cv2.INTER_LINEAR
+    resized = cv2.resize(bgr, (out_w, out_h), interpolation=interp)
+    normed = np.clip(resized.astype(np.float32) / 127.5 - 1.0, -1.0, 1.0)
     tensor = np.zeros((1, 3, out_h, padded_w), dtype=np.float32)
     tensor[0, 0, :, :out_w] = normed[:, :, 0]
     tensor[0, 1, :, :out_w] = normed[:, :, 1]
@@ -335,7 +365,8 @@ def generate_rec_tensors(count: int = 160, seed: int = 20260411, fixed_w: int | 
     ]
     tensors: list[np.ndarray] = []
 
-    for i in range(count):
+    base_count = min(count, 128) if count > 128 else count
+    for i in range(base_count):
         style = styles[i % len(styles)]
         bg, fg = CHROMATIC_PAIRS[i % len(CHROMATIC_PAIRS)]
 
@@ -400,6 +431,51 @@ def generate_rec_tensors(count: int = 160, seed: int = 20260411, fixed_w: int | 
             scaled_w = min(1200, max(8, int(math.ceil(48.0 * cw / ch))))
             padded_w = max(scaled_w, 320)
         tensors.append(rgb_to_blood_tensor(rgb, scaled_w, 48, padded_w))
+
+    if count > base_count:
+        term_rng = random.Random(seed + 77)
+        themes = [
+            ((30, 30, 30), (212, 212, 212)),
+            ((12, 12, 12), (200, 200, 200)),
+            ((30, 30, 30), (156, 220, 254)),
+            ((40, 42, 54), (248, 248, 242)),
+            ((0, 43, 54), (131, 148, 150)),
+            ((255, 255, 255), (30, 30, 30)),
+            ((253, 246, 227), (88, 110, 117)),
+            ((248, 248, 248), (36, 41, 47)),
+        ]
+        for i in range(count - base_count):
+            text = TERMINAL_CALIB_SENTENCES[i % len(TERMINAL_CALIB_SENTENCES)]
+            fname, var = MONO_CALIB_FONTS[i % len(MONO_CALIB_FONTS)]
+            sz = term_rng.choice([10, 11, 12, 13, 14, 15, 16, 18, 22, 26])
+            bg, fg = themes[i % len(themes)]
+            p = FONTS_DIR / fname
+            if p.exists():
+                font = ImageFont.truetype(str(p), sz)
+                if var is not None:
+                    try:
+                        font.set_variation_by_name(var)
+                    except OSError:
+                        pass
+            else:
+                font = _load_font(CODE_FONTS, sz, term_rng)
+            tmp = ImageDraw.Draw(Image.new("RGB", (16, 16)))
+            bbox = tmp.textbbox((0, 0), text, font=font)
+            tw, th = max(12, bbox[2] - bbox[0]), max(8, bbox[3] - bbox[1])
+            px = term_rng.randint(3, max(6, sz // 2))
+            py = term_rng.randint(2, max(5, sz // 3))
+            cw, ch = tw + 2 * px, th + 2 * py
+            img = Image.new("RGB", (cw, ch), bg)
+            draw = ImageDraw.Draw(img)
+            draw.text((px - min(0, bbox[0]), py - min(0, bbox[1])), text, fill=fg, font=font)
+            rgb = np.array(img, dtype=np.uint8)
+            if fixed_w is not None:
+                scaled_w = min(fixed_w, max(8, int(math.ceil(48.0 * cw / ch))))
+                padded_w = fixed_w
+            else:
+                scaled_w = min(1200, max(8, int(math.ceil(48.0 * cw / ch))))
+                padded_w = max(scaled_w, 320)
+            tensors.append(rgb_to_blood_tensor(rgb, scaled_w, 48, padded_w))
     return tensors
 
 
