@@ -75,26 +75,28 @@ pub fn reader_tick(mut a: App) -> u32 needs { Running } fails { os.Failed } {
 }
 
 pub fn offer_panel(a: App) -> ui.Panel {
+    let margin = ui.px(8, a.scale)
     let s = a.scale
-    let pad = ui.px(6, s)
+    let total_base = 330
+    while ui.px(total_base, s) > a.area.w - 2 * margin && s > 0.3 { s *= 0.97 }
+    let pad = ui.px(8, s)
     let gap = ui.px(6, s)
     let h = ui.px(44, s)
     let bh = ui.px(32, s)
     let by = (h - bh) / 2
-    let label_w = ui.px(124, s)
-    let dl_w = ui.px(40, s)
-    let x_w = ui.px(30, s)
+    let label_w = ui.px(194, s)
+    let dl_w = ui.px(80, s)
+    let x_w = ui.px(28, s)
     let w = pad + label_w + gap + dl_w + gap + x_w + pad
     let dl = geo.Rect { x: pad + label_w + gap, y: by, w: dl_w, h: bh }
     let cancel = geo.Rect { x: dl.right() + gap, y: by, w: x_w, h: bh }
     let buttons: Vec<ui.Button> = [ui.Button { action: .GetReader, rect: dl }, ui.Button { action: .NotNow, rect: cancel }]
-    let margin = ui.px(8, s)
     let lo_x = a.area.x + margin
     let hi_x = std.num.max(a.area.right() - margin - w, lo_x)
     let lo_y = a.area.y + margin
     let hi_y = std.num.max(a.area.bottom() - margin - h, lo_y)
     let x = std.num.clamp((a.area.w - w) / 2, lo_x, hi_x)
-    let y = std.num.clamp(ui.px(14, s), lo_y, hi_y)
+    let y = std.num.clamp(ui.px(14, a.scale), lo_y, hi_y)
     if a.mode == .Edit && !a.panels.is_empty() {
         let bar = a.panels[0].rect
         let view = a.fit.to_view(a.shot)
@@ -110,7 +112,7 @@ pub fn offer_panel(a: App) -> ui.Panel {
         for cand in tries {
             if cand.x < lo_x || cand.x > hi_x || cand.y < lo_y || cand.y > hi_y { continue }
             if (a.panels.any { o => !geo.intersect(o.rect, cand).is_empty() }) { continue }
-            if hits_any_grip(cand, view, a.area, s) { continue }
+            if hits_any_grip(cand, view, a.area, a.scale) { continue }
             x = cand.x
             y = cand.y
             placed = true
@@ -130,13 +132,15 @@ pub fn offer_panel(a: App) -> ui.Panel {
         x = std.num.clamp(anchor.x - w / 2, lo_x, hi_x)
         y = std.num.clamp(anchor.y - h / 2, lo_y, hi_y)
     }
-    ui.Panel { rect: geo.Rect { x: 0, y: 0, w, h }, buttons, column: false }.at(x, y)
+    ui.Panel { rect: geo.Rect { x: 0, y: 0, w, h }, buttons, column: false, scale: s }.at(x, y)
 }
 
 pub fn paint_offer(a: App) needs { Running } fails { os.Failed } {
+    if a.panels.is_empty() { return }
+    let p = a.panels[a.panels.len() - 1]
     let .Some(dl) = ui.rect_of(a.panels, .GetReader) else { return }
-    let s = a.scale
-    let label_w = ui.px(124, s)
-    let line = geo.Rect { x: dl.x - ui.px(6, s) - label_w + ui.px(6, s), y: dl.y, w: label_w - ui.px(6, s), h: dl.h }
-    os.Draw.caption(a.g, "PaddleOCR · 6 MB", line, 13.0 * s, 600, 0xf2f2f2)?
+    let s = if p.scale > 0.0 { p.scale } else { a.scale }
+    let pad = ui.px(10, s)
+    let line = geo.Rect { x: p.rect.x + pad, y: dl.y, w: std.num.max(dl.x - p.rect.x - pad - ui.px(4, s), 1), h: dl.h }
+    os.Draw.caption(a.g, "Download text reader (6 MB)", line, 13.0 * s, 600, 0xf2f2f2)?
 }

@@ -45,7 +45,7 @@ priv fn clip_room(a: App) -> geo.Rect {
 
 pub fn trim_buttons(a: App) -> Vec<ui.Action> {
     if is_exporting(a) { return [.Progress, .Close] }
-    [if a.playing { .Pause } else { .Play }, .Strip, .Time, .Line, .FormatMp4, .CopyVideo, .Export, .Line, .FormatGif, .CopyGif, .Gif, .Line, .Close]
+    [if a.playing { .Pause } else { .Play }, .Strip, .Time, .Line, .CopyVideo, .Export, .Line, .CopyGif, .Gif, .Line, .Close]
 }
 
 pub fn copy_video(mut a: App) needs { Running } {

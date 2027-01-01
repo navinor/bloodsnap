@@ -238,7 +238,19 @@ priv fn add_looks(mut a: App) {
             xs.push(o.rect.x - gap - w)
         }
     }
+    let view = a.fit.to_view(a.shot)
     let ys: [i32; 4] = [below_y, above_y, std.num.clamp(box.y, lo_y, hi_y), lo_y]
+    for y in ys {
+        if y < lo_y || y > hi_y { continue }
+        for x in xs {
+            if x < lo_x || x > hi_x { continue }
+            let cand = geo.Rect { x, y, w, h }
+            if !(a.panels.any { o => !geo.intersect(o.rect.inset(-gap / 2), cand).is_empty() }) && !hits_any_grip(cand, view, a.area, a.scale) {
+                a.panels.push(p.at(x, y))
+                return
+            }
+        }
+    }
     for y in ys {
         if y < lo_y || y > hi_y { continue }
         for x in xs {

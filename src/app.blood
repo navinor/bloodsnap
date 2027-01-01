@@ -271,6 +271,7 @@ pub fn close(mut a: App) needs { Running } {
         held.abandon()
         let _ = output.remove_quiet(held.path)
     }
+    let was_trim = a.mode == .Trim || a.clip.is_some()
     if a.clip.take() is .Some(held) {
         let c = held
         let unfinished = c.job.is_some()
@@ -293,8 +294,14 @@ pub fn close(mut a: App) needs { Running } {
     let kept_clip = a.kept_clip.clone()
     let kept_clip_draft = a.kept_clip_draft.take()
     let raw_tool = if a.tool.is_some() { a.tool } else { a.esc_tool }
-    let tool = if raw_tool is .Some(.Crop) | .Some(.Eraser) { Option<ui.Action>.None } else { raw_tool }
-    save_tool_prefs(mut a, tool)
+    let tool = if was_trim {
+        tool_from_name(a.settings.last_tool)
+    } else if raw_tool is .Some(.Crop) | .Some(.Eraser) {
+        Option<ui.Action>.None
+    } else {
+        raw_tool
+    }
+    if !was_trim { save_tool_prefs(mut a, tool) }
     a = App {
         g: a.g, tool, ink: a.ink, shape_tool: a.shape_tool, thickness: a.thickness, erases_pixels: a.erases_pixels, blacks_out: a.blacks_out, text_look: a.text_look, settings: a.settings,
         settings_path: a.settings_path.clone(), tray: a.tray,
@@ -357,14 +364,18 @@ pub fn dismiss_edit(mut a: App) -> bool needs { Running } {
     if a.mode is .Edit | .Trim { dismiss(mut a) } else { true }
 }
 
+priv fn fail_edit(mut a: App) needs { Running } {
+    a.read.outcome = .Error
+    a.read.toast = "Couldn't save"
+    a.read.toast_at = toast_anchor(a, .Edit)
+    a.read.toast_until = os.Clock.now() + TOAST_TIME
+    a.dirty = true
+}
+
 priv fn dismiss(mut a: App) -> bool needs { Running } {
     finish_draft(mut a)
     if a.mode == .Edit && !preserve_dismissed(mut a) {
-        a.read.outcome = .Error
-        a.read.toast = ""
-        a.read.toast_at = toast_anchor(a, .Edit)
-        a.read.toast_until = os.Clock.now() + TOAST_TIME
-        a.dirty = true
+        fail_edit(mut a)
         return false
     }
     if a.mode == .Trim { preserve_dismissed_clip(mut a) }
@@ -482,9 +493,14 @@ pub fn layout(mut a: App) {
                 if a.read.offer { a.panels.push(offer_panel(a)) }
             } else {
                 if !(a.mode == .Pick && a.quick_shot) {
-                    let p = ui.row([.Shot, .Record, .CopyText, .Line, .Full, .Recent, .Settings, .Close], s)
-                    let x = (a.area.w - p.rect.w) / 2
-                    a.panels.push(p.at(x + a.bar.x, ui.px(12, s) + a.bar.y))
+                    let bs = s
+                    let p = ui.row([.Shot, .Record, .CopyText, .Line, .Full, .Recent, .Settings, .Close], bs)
+                    while p.rect.w > a.area.w - 2 * gap && bs > 0.3 {
+                        bs *= 0.97
+                        p = ui.row([.Shot, .Record, .CopyText, .Line, .Full, .Recent, .Settings, .Close], bs)
+                    }
+                    let x = std.num.clamp((a.area.w - p.rect.w) / 2 + a.bar.x, 0, std.num.max(a.area.w - p.rect.w, 0))
+                    a.panels.push(p.at(x, ui.px(12, s) + a.bar.y))
                     if a.mode == .Pick && a.pick == .Record { add_sound(mut a) }
                 }
                 if a.mode == .Recent { a.panels.push(recent_panel(a)) }
@@ -502,12 +518,23 @@ pub fn layout(mut a: App) {
             }
             let b = geo.place_bottom(bottom.rect.w, bottom.rect.h, view, room, gap)
             if !geo.intersect(b, view).is_empty() {
-                let beside_y = std.num.clamp(view.bottom() - bottom.rect.h, room.y + gap, std.num.max(room.bottom() - gap - bottom.rect.h, room.y + gap))
-                let right_r = geo.Rect { x: view.right() + gap, y: beside_y, ..bottom.rect }
-                let left_r = geo.Rect { x: view.x - gap - bottom.rect.w, y: beside_y, ..bottom.rect }
+                let right_space = room.right() - gap - (view.right() + gap)
+                let left_space = view.x - gap - (room.x + gap)
+                let side_space = std.num.max(right_space, left_space)
+                let sb = bs
+                let side_bar = ui.row([.CopyText, .Pin, .Save, .Copy, .Close], sb)
+                while side_bar.rect.w > side_space && sb > s * 0.72 {
+                    sb *= 0.96
+                    side_bar = ui.row([.CopyText, .Pin, .Save, .Copy, .Close], sb)
+                }
+                let beside_y = std.num.clamp(view.bottom() - side_bar.rect.h, room.y + gap, std.num.max(room.bottom() - gap - side_bar.rect.h, room.y + gap))
+                let right_r = geo.Rect { x: view.right() + gap, y: beside_y, ..side_bar.rect }
+                let left_r = geo.Rect { x: view.x - gap - side_bar.rect.w, y: beside_y, ..side_bar.rect }
                 if geo.intersect(right_r, room.inset(gap)) == right_r {
+                    bottom = move side_bar
                     b = right_r
                 } else if geo.intersect(left_r, room.inset(gap)) == left_r {
+                    bottom = move side_bar
                     b = left_r
                 }
             }
@@ -1583,11 +1610,7 @@ pub fn copy(mut a: App) -> bool needs { Running } {
         remember_with_draft(mut a, move png, move draft)
         a.clipboard_shot_id = if !a.recent_ids.is_empty() { a.recent_ids[0] } else { 0 }
         if !draft_ok && !a.quick_shot {
-            a.read.outcome = .Error
-            a.read.toast = ""
-            a.read.toast_at = toast_anchor(a, .Edit)
-            a.read.toast_until = os.Clock.now() + TOAST_TIME
-            a.dirty = true
+            fail_edit(mut a)
             return false
         }
         true

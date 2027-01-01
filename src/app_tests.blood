@@ -775,7 +775,7 @@ test "top bar and bottom editor bar have the clean icon layout and button order"
     let .Some(set_r) = ui.rect_of(a.panels, .Settings) else { assert false; return }
     assert set_r.w == 38
     let .Some(text_r) = ui.rect_of(a.panels, .CopyText) else { assert false; return }
-    assert text_r.w == 38
+    assert text_r.w == 106
 
     a.mode = .Edit
     a.shot = geo.Rect { x: 200, y: 100, w: 500, h: 400 }
@@ -783,9 +783,9 @@ test "top bar and bottom editor bar have the clean icon layout and button order"
     let bottom = [b.action for b in a.panels[0].buttons]
     assert bottom == [.CopyText, .Pin, .Save, .Copy, .Close]
     let .Some(pin_r) = ui.rect_of(a.panels, .Pin) else { assert false; return }
-    assert pin_r.w == 38
+    assert pin_r.w == 66
     let .Some(copy_r) = ui.rect_of(a.panels, .Copy) else { assert false; return }
-    assert copy_r.w == 60
+    assert copy_r.w == 82
 }
 
 test "General settings still fit on short scaled screens with an OCR status footer" {

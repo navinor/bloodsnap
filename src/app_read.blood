@@ -170,7 +170,7 @@ priv fn fail_text_scan(mut a: App) needs { Running } {
     a.read.waiting_download = false
     a.read.outcome = .Error
     a.read.last_outcome = .Error
-    a.read.toast = ""
+    a.read.toast = "Scan failed"
     a.read.toast_preview = ""
     a.read.toast_at = toast_anchor(a, target)
     a.read.toast_until = os.Clock.now() + EMPTY_TIME
@@ -632,8 +632,11 @@ priv fn paint_toast(a: App) needs { Running } fails { os.Failed } {
             return
         }
         .Empty => {
-            let w = ui.px(40, s)
-            let h = ui.px(34, s)
+            let label = "No text"
+            let icon_w = ui.px(24, s)
+            let text_w = os.Draw.measure(a.g, label, 12.5 * s, 600)?.x.ceil().to_i32()
+            let w = ui.px(10, s) + icon_w + ui.px(4, s) + text_w + ui.px(12, s)
+            let h = ui.px(32, s)
             let hi_x = std.num.max(a.area.right() - gap - w, lo_x)
             let hi_y = std.num.max(a.area.bottom() - gap - h, lo_y)
             let anchor = if a.mode == .Pick && !a.shot.is_empty() { pick_status_anchor(a) } else { a.read.toast_at }
@@ -645,7 +648,8 @@ priv fn paint_toast(a: App) needs { Running } fails { os.Failed } {
             }
             os.Draw.fill_round(a.g, r, 7.0 * s, ui.SURFACE, 1.0)
             os.Draw.outline(a.g, r, 7.0 * s, 1.0, ui.AMBER, 0.85)
-            ui.draw_empty_text_icon(a.g, r, s * 0.9, 0xd6d6d6)
+            ui.draw_empty_text_icon(a.g, geo.Rect { x: r.x + ui.px(6, s), y: r.y, w: icon_w, h: r.h }, s * 0.84, 0xd6d6d6)
+            os.Draw.caption(a.g, label, geo.Rect { x: r.x + ui.px(10, s) + icon_w, y: r.y, w: text_w + ui.px(4, s), h: r.h }, 12.5 * s, 600, 0xffffff)?
             return
         }
         .Error => {
@@ -709,15 +713,19 @@ pub fn read_paint(a: App) needs { Running } fails { os.Failed } {
             os.Draw.outline(a.g, a.shot, 0.0, bw, fc, 0.95)
         }
         if a.read.target == .Pick && is_text_busy(a) {
-            let text = if a.read.waiting_download { "Downloading 6 MB..." } else { "" }
+            let text = if a.read.waiting_download { "Downloading 6 MB..." } else { "Reading..." }
             paint_status_pill(a, pick_status_anchor(a), text)?
         } else if a.pick == .Text && a.quick_shot && a.read.target == .None && a.down.is_none() && a.read.toast.is_empty() && a.read.outcome == .None {
-            let w = ui.px(40, s)
-            let h = ui.px(34, s)
+            let label = "Copy text"
+            let icon_w = ui.px(26, s)
+            let text_w = os.Draw.measure(a.g, label, 13.5 * s, 600)?.x.ceil().to_i32()
+            let w = ui.px(10, s) + icon_w + ui.px(4, s) + text_w + ui.px(12, s)
+            let h = ui.px(36, s)
             let r = geo.Rect { x: (a.area.w - w) / 2, y: ui.px(14, s), w, h }
             os.Draw.fill_round(a.g, r, 8.0 * s, ui.SURFACE, 1.0)
             os.Draw.outline(a.g, r, 8.0 * s, 1.5 * s, a.g.accent, 0.85)
-            ui.draw_copy_text_icon(a.g, r, s * 0.95, a.g.accent)
+            ui.draw_copy_text_icon(a.g, geo.Rect { x: r.x + ui.px(6, s), y: r.y, w: icon_w, h: r.h }, s * 0.92, a.g.accent)
+            os.Draw.caption(a.g, label, geo.Rect { x: r.x + ui.px(10, s) + icon_w, y: r.y, w: text_w + ui.px(4, s), h: r.h }, 13.5 * s, 600, 0xffffff)?
         }
         paint_toast(a)?
         return
@@ -739,7 +747,7 @@ pub fn read_paint(a: App) needs { Running } fails { os.Failed } {
         }
     }
     if a.read.target == .Edit && is_text_busy(a) {
-        let text = if a.read.waiting_download { "Downloading 6 MB..." } else { "" }
+        let text = if a.read.waiting_download { "Downloading 6 MB..." } else { "Reading..." }
         paint_status_pill(a, toast_anchor(a, .Edit), text)?
     } else {
         paint_toast(a)?

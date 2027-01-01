@@ -328,13 +328,6 @@ priv fn draw_pin_content(g: os.Device, p: Pin) needs { Running } fails { os.Fail
         os.Draw.fill_round(g, r, rad, bg, alpha)
         os.Draw.outline(g, r, rad, 1.0, 0xffffff, if p.over_close { 0.45 } else { 0.24 })
         os.Draw.icon(g, ui.icon(.Close), r, 11.0 * s, 0xffffff)?
-    } else if whole.w >= ui.px(64, s) && whole.h >= ui.px(48, s) {
-        let inset = ui.px(6, s)
-        let sz = ui.px(22, s)
-        let badge = geo.Rect { x: inset, y: inset, w: sz, h: sz }
-        os.Draw.fill_round(g, badge, sz.to_f32() / 2.0, ui.SURFACE, 0.84)
-        os.Draw.outline(g, badge, sz.to_f32() / 2.0, 1.0, g.accent, 0.75)
-        os.Draw.icon(g, ui.icon(.Pin), badge, 10.5 * s, g.accent)?
     }
 }
 

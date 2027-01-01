@@ -198,30 +198,18 @@ priv fn keep_edited(mut a: App) -> bool needs { Running } {
     let redacted = has_blackout(a.marks)
     let rendered = (try output.render(a.g, a.picture, a.shot, a.marks, unit(a))).ok()
     let .Some(image) = rendered else {
-        a.read.outcome = .Error
-        a.read.toast = ""
-        a.read.toast_at = toast_anchor(a, .Edit)
-        a.read.toast_until = os.Clock.now() + TOAST_TIME
-        a.dirty = true
+        fail_edit(mut a)
         return false
     }
     let png = (try output.png(image)).ok() ?? {
-        a.read.outcome = .Error
-        a.read.toast = ""
-        a.read.toast_at = toast_anchor(a, .Edit)
-        a.read.toast_until = os.Clock.now() + TOAST_TIME
-        a.dirty = true
+        fail_edit(mut a)
         return false
     }
     let draft: Option<Draft> = match build_shot_draft(a) {
         .NotNeeded => .None
         .Saved { draft } => .Some(draft)
         .Failed => {
-            a.read.outcome = .Error
-            a.read.toast = ""
-            a.read.toast_at = toast_anchor(a, .Edit)
-            a.read.toast_until = os.Clock.now() + TOAST_TIME
-            a.dirty = true
+            fail_edit(mut a)
             return false
         }
     }
@@ -230,11 +218,7 @@ priv fn keep_edited(mut a: App) -> bool needs { Running } {
             track_clipboard(mut a, "")
             a.clipboard_rev = os.Clipboard.revision()
         } else if redacted {
-            a.read.outcome = .Error
-            a.read.toast = ""
-            a.read.toast_at = toast_anchor(a, .Edit)
-            a.read.toast_until = os.Clock.now() + TOAST_TIME
-            a.dirty = true
+            fail_edit(mut a)
             return false
         }
     }
@@ -245,7 +229,7 @@ priv fn keep_edited(mut a: App) -> bool needs { Running } {
 priv fn tile(s: f32) -> geo.Rect { geo.Rect { x: 0, y: 0, w: ui.px(196, s), h: ui.px(124, s) } }
 
 priv fn recent_size(n: i32, s: f32) -> geo.Rect {
-    if n == 0 { return geo.Rect { x: 0, y: 0, w: ui.px(124, s), h: ui.px(64, s) } }
+    if n == 0 { return geo.Rect { x: 0, y: 0, w: ui.px(236, s), h: ui.px(88, s) } }
     let rows = std.num.max((n + COLUMNS - 1) / COLUMNS, 1)
     let (t, gap, pad) = (tile(s), ui.px(8, s), ui.px(14, s))
     let head = ui.px(42, s)
@@ -267,11 +251,11 @@ priv fn recent_panel(a: App) -> ui.Panel {
     let rect = recent_size(a.recent.len().to_i32(), s)
     let buttons: Vec<ui.Button> = []
     if !a.recent.is_empty() {
-        let cw = ui.px(32, s)
+        let cw = ui.px(56, s)
         let ch = ui.px(28, s)
         buttons.push(ui.Button { action: .ClearRecent, rect: geo.Rect { x: rect.w - pad - cw, y: ui.px(8, s), w: cw, h: ch } })
     } else if !a.cleared_recent.is_empty() {
-        let cw = ui.px(32, s)
+        let cw = ui.px(56, s)
         let ch = ui.px(28, s)
         buttons.push(ui.Button { action: .Undo, rect: geo.Rect { x: rect.w - pad - cw, y: ui.px(8, s), w: cw, h: ch } })
     }
@@ -288,7 +272,7 @@ priv fn recent_panel(a: App) -> ui.Panel {
         buttons.push(ui.Button { action: .KeptPin { index: i }, rect: pin_r })
         buttons.push(ui.Button { action: .Kept { index: i }, rect: box })
     }
-    ui.Panel { rect, buttons, column: false }.at((a.area.w - rect.w) / 2, ui.px(RECENT_TOP, a.scale))
+    ui.Panel { rect, buttons, column: false, scale: s }.at((a.area.w - rect.w) / 2, ui.px(RECENT_TOP, a.scale))
 }
 
 priv fn tile_is_active(action: Option<ui.Action>, index: u64) -> bool {
@@ -298,21 +282,11 @@ priv fn tile_is_active(action: Option<ui.Action>, index: u64) -> bool {
 priv fn paint_recent(a: App) needs { Running } fails { os.Failed } {
     let s = recent_scale(a)
     let r = a.panels[a.panels.len() - 1].rect
+    let pad = ui.px(14, s)
+    os.Draw.caption(a.g, "Recent", geo.Rect { x: r.x + pad, y: r.y + ui.px(8, s), w: ui.px(120, s), h: ui.px(28, s) }, 14.0 * s, 600, 0xf2f2f2)?
     if a.recent.is_empty() {
-        let fw = ui.px(44, s)
-        let fh = ui.px(30, s)
-        let box = geo.Rect { x: r.x + (r.w - fw) / 2, y: r.y + (r.h - fh) / 2, w: fw, h: fh }
-        os.Draw.outline(a.g, box, 5.0 * s, 1.3 * s, 0x6b5f63, 0.75)
-        os.Draw.dot(a.g, draw.PointF { x: box.x.to_f32() + 12.0 * s, y: box.y.to_f32() + 10.0 * s }, 2.6 * s, 0x6b5f63, 0.85)
-        let p0 = draw.PointF { x: box.x.to_f32() + 6.0 * s, y: box.bottom().to_f32() - 6.0 * s }
-        let p1 = draw.PointF { x: box.x.to_f32() + 18.0 * s, y: box.y.to_f32() + 14.0 * s }
-        let p2 = draw.PointF { x: box.x.to_f32() + 26.0 * s, y: box.bottom().to_f32() - 9.0 * s }
-        let p3 = draw.PointF { x: box.x.to_f32() + 32.0 * s, y: box.y.to_f32() + 17.0 * s }
-        let p4 = draw.PointF { x: box.right().to_f32() - 6.0 * s, y: box.bottom().to_f32() - 6.0 * s }
-        os.Draw.line(a.g, p0, p1, 1.3 * s, 0x6b5f63, 0.8)
-        os.Draw.line(a.g, p1, p2, 1.3 * s, 0x6b5f63, 0.8)
-        os.Draw.line(a.g, p2, p3, 1.3 * s, 0x6b5f63, 0.8)
-        os.Draw.line(a.g, p3, p4, 1.3 * s, 0x6b5f63, 0.8)
+        let body = geo.Rect { x: r.x + pad, y: r.y + ui.px(42, s), w: r.w - 2 * pad, h: r.h - ui.px(50, s) }
+        os.Draw.label(a.g, "No screenshots yet", body, 13.0 * s, 450, 0x9a9094)?
         return
     }
     for i in 0..a.recent.len() {

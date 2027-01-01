@@ -27,7 +27,7 @@ pub struct Outcome {
     kept_end: i64 = 0
     kept_count: i64 = 0
     kept_shot: geo.Rect = geo.Rect { x: 0, y: 0, w: 0, h: 0 }
-    kept_marks: str = ""
+    kept_marks_path: str = ""
 }
 
 pub struct Child {
@@ -96,147 +96,186 @@ pub fn parse_spec(text: str) -> Option<Spec> {
     .Some(s)
 }
 
-priv fn hex_val(b: u8) -> Option<u8> {
-    if b >= '0' && b <= '9' { .Some(b - '0') }
-    else if b >= 'a' && b <= 'f' { .Some(b - 'a' + 10) }
-    else if b >= 'A' && b <= 'F' { .Some(b - 'A' + 10) }
-    else { .None }
+priv fn put_i32(mut b: std.bytes.Bytes, v: i32) { b.push_u32_le(v.to_u32()) }
+priv fn put_f32(mut b: std.bytes.Bytes, v: f32) { b.push_u32_le(v.to_bits()) }
+priv fn put_pt(mut b: std.bytes.Bytes, p: geo.Point) {
+    put_i32(mut b, p.x)
+    put_i32(mut b, p.y)
+}
+priv fn put_rect(mut b: std.bytes.Bytes, r: geo.Rect) {
+    put_i32(mut b, r.x)
+    put_i32(mut b, r.y)
+    put_i32(mut b, r.w)
+    put_i32(mut b, r.h)
+}
+priv fn put_pts(mut b: std.bytes.Bytes, pts: Vec<geo.Point>) {
+    b.push_u32_le(pts.len().to_u32())
+    for p in pts { put_pt(mut b, p) }
 }
 
-priv fn decode_hex_str(s: str) -> str {
-    if s.len() % 2 != 0 { return "" }
-    let out: Vec<u8> = []
-    let i: u64 = 0
-    while i + 1 < s.len() {
-        let hi = hex_val(s.byte(i)) ?? return ""
-        let lo = hex_val(s.byte(i + 1)) ?? return ""
-        out.push(hi * 16 + lo)
-        i += 2
-    }
-    std.text.from_utf8(out) ?? ""
-}
-
-priv fn show_points(pts: Vec<geo.Point>) -> str {
-    let out = ""
-    for i in 0..pts.len() {
-        if i > 0 { out.push("|") }
-        out.push("${pts[i].x}:${pts[i].y}")
-    }
-    out
-}
-
-priv fn parse_points(s: str) -> Vec<geo.Point> {
-    let pts: Vec<geo.Point> = []
-    if s.is_empty() { return pts }
-    for part in s.split("|") {
-        let pair = std.text.split_once(part, ":") ?? continue
-        let x = std.num.parse_i32(pair.before) ?? continue
-        let y = std.num.parse_i32(pair.after) ?? continue
-        pts.push(geo.Point { x, y })
-    }
-    pts
-}
-
-priv fn f_to_i(v: f32) -> i64 { (v * 100.0).round().to_i64() }
-
-priv fn i_to_f(s: str) -> Option<f32> {
-    let n = std.num.parse_i64(s) ?? return .None
-    .Some(n.to_f32() / 100.0)
-}
-
-pub fn format_marks(list: Vec<marks.Mark>) -> str {
-    let out = ""
-    for i in 0..list.len() {
-        if i > 0 { out.push(";") }
-        match list[i] {
+pub fn encode_marks(list: Vec<marks.Mark>) -> Vec<u8> {
+    let b = std.bytes.Bytes.new()
+    b.push_u32_le(list.len().to_u32())
+    for m in list {
+        match m {
             .Stroke { points, color, highlight, width } => {
-                let h: i32 = if highlight { 1 } else { 0 }
-                out.push("S,$color,$h,${f_to_i(width)},${show_points(points)}")
+                b.push_byte(1)
+                b.push_u32_le(color)
+                b.push_byte(if highlight { 1 } else { 0 })
+                put_f32(mut b, width)
+                put_pts(mut b, points)
             }
-            .Segment { from, to, color, width } => out.push("L,${from.x},${from.y},${to.x},${to.y},$color,${f_to_i(width)}")
-            .Arrow { from, to, color, width } => out.push("A,${from.x},${from.y},${to.x},${to.y},$color,${f_to_i(width)}")
-            .Box { rect, color, width, angle } => out.push("B,${rect.x},${rect.y},${rect.w},${rect.h},$color,${f_to_i(width)},${f_to_i(angle)}")
-            .Oval { rect, color, width, angle } => out.push("O,${rect.x},${rect.y},${rect.w},${rect.h},$color,${f_to_i(width)},${f_to_i(angle)}")
+            .Segment { from, to, color, width } => {
+                b.push_byte(2)
+                put_pt(mut b, from)
+                put_pt(mut b, to)
+                b.push_u32_le(color)
+                put_f32(mut b, width)
+            }
+            .Arrow { from, to, color, width } => {
+                b.push_byte(3)
+                put_pt(mut b, from)
+                put_pt(mut b, to)
+                b.push_u32_le(color)
+                put_f32(mut b, width)
+            }
+            .Box { rect, color, width, angle } => {
+                b.push_byte(4)
+                put_rect(mut b, rect)
+                b.push_u32_le(color)
+                put_f32(mut b, width)
+                put_f32(mut b, angle)
+            }
+            .Oval { rect, color, width, angle } => {
+                b.push_byte(5)
+                put_rect(mut b, rect)
+                b.push_u32_le(color)
+                put_f32(mut b, width)
+                put_f32(mut b, angle)
+            }
             .Text { at, text, color, size, angle, w, h, look } => {
-                let lk: i32 = match look { .Plain => 0, .Label => 1, .Outline => 2 }
-                let hex = std.enc.hex_str(std.bytes.of_str(text))
-                out.push("T,${at.x},${at.y},$color,${f_to_i(size)},${f_to_i(angle)},$w,$h,$lk,$hex")
+                b.push_byte(6)
+                put_pt(mut b, at)
+                b.push_u32_le(color)
+                put_f32(mut b, size)
+                put_f32(mut b, angle)
+                put_i32(mut b, w)
+                put_i32(mut b, h)
+                b.push_byte(match look { .Plain => 0, .Label => 1, .Outline => 2 })
+                let raw = std.bytes.of_str(text)
+                b.push_u32_le(raw.len().to_u32())
+                b.push_bytes(raw)
             }
             .Blur { rect, solid } => {
-                let sol: i32 = if solid { 1 } else { 0 }
-                out.push("U,${rect.x},${rect.y},${rect.w},${rect.h},$sol")
+                b.push_byte(7)
+                put_rect(mut b, rect)
+                b.push_byte(if solid { 1 } else { 0 })
             }
-            .Erase { points, width } => out.push("E,${f_to_i(width)},${show_points(points)}")
+            .Erase { points, width } => {
+                b.push_byte(8)
+                put_f32(mut b, width)
+                put_pts(mut b, points)
+            }
         }
     }
-    out
+    std.bytes.Bytes.into_vec(move b)
 }
 
-pub fn parse_marks(s: str) -> Vec<marks.Mark> {
+priv fn get_u8(data: [u8], mut at: u64) -> Option<u8> {
+    if at >= data.len() { return .None }
+    let v = data[at]
+    at += 1
+    .Some(v)
+}
+
+priv fn get_u32(data: [u8], mut at: u64) -> Option<u32> {
+    if at + 4 > data.len() { return .None }
+    let v = data[at].to_u32() | (data[at + 1].to_u32() << 8) | (data[at + 2].to_u32() << 16) | (data[at + 3].to_u32() << 24)
+    at += 4
+    .Some(v)
+}
+
+priv fn get_i32(data: [u8], mut at: u64) -> Option<i32> { .Some((get_u32(data, mut at) ?? return .None).to_i32()) }
+priv fn get_f32(data: [u8], mut at: u64) -> Option<f32> { .Some(std.f32.from_bits(get_u32(data, mut at) ?? return .None)) }
+
+priv fn get_pts(data: [u8], mut at: u64) -> Option<Vec<geo.Point>> {
+    let n = (get_u32(data, mut at) ?? return .None).to_u64()
+    let pts: Vec<geo.Point> = []
+    for _ in 0..n {
+        let x = get_i32(data, mut at) ?? return .None
+        let y = get_i32(data, mut at) ?? return .None
+        pts.push(geo.Point { x, y })
+    }
+    .Some(pts)
+}
+
+pub fn decode_marks(data: [u8]) -> Vec<marks.Mark> {
     let out: Vec<marks.Mark> = []
-    if s.is_empty() { return out }
-    for item in s.split(";") {
-        let p = item.split(",")
-        if p.is_empty() { continue }
-        match p[0] {
-            "S" if p.len() == 5 => {
-                let color = std.num.parse_u32(p[1]) ?? continue
-                let highlight = p[2] == "1"
-                let width = i_to_f(p[3]) ?? continue
-                out.push(.Stroke { points: parse_points(p[4]), color, highlight, width })
+    let at: u64 = 0
+    let n = (get_u32(data, mut at) ?? return out).to_u64()
+    for _ in 0..n {
+        let tag = get_u8(data, mut at) ?? break
+        match tag {
+            1 => {
+                let color = get_u32(data, mut at) ?? break
+                let highlight = (get_u8(data, mut at) ?? break) == 1
+                let width = get_f32(data, mut at) ?? break
+                let points = get_pts(data, mut at) ?? break
+                out.push(.Stroke { points, color, highlight, width })
             }
-            "L" if p.len() == 7 => {
-                let x1 = std.num.parse_i32(p[1]) ?? continue
-                let y1 = std.num.parse_i32(p[2]) ?? continue
-                let x2 = std.num.parse_i32(p[3]) ?? continue
-                let y2 = std.num.parse_i32(p[4]) ?? continue
-                let color = std.num.parse_u32(p[5]) ?? continue
-                let width = i_to_f(p[6]) ?? continue
-                out.push(.Segment { from: geo.Point { x: x1, y: y1 }, to: geo.Point { x: x2, y: y2 }, color, width })
+            2 | 3 => {
+                let x1 = get_i32(data, mut at) ?? break
+                let y1 = get_i32(data, mut at) ?? break
+                let x2 = get_i32(data, mut at) ?? break
+                let y2 = get_i32(data, mut at) ?? break
+                let color = get_u32(data, mut at) ?? break
+                let width = get_f32(data, mut at) ?? break
+                let from = geo.Point { x: x1, y: y1 }
+                let to = geo.Point { x: x2, y: y2 }
+                if tag == 2 { out.push(.Segment { from, to, color, width }) } else { out.push(.Arrow { from, to, color, width }) }
             }
-            "A" if p.len() == 7 => {
-                let x1 = std.num.parse_i32(p[1]) ?? continue
-                let y1 = std.num.parse_i32(p[2]) ?? continue
-                let x2 = std.num.parse_i32(p[3]) ?? continue
-                let y2 = std.num.parse_i32(p[4]) ?? continue
-                let color = std.num.parse_u32(p[5]) ?? continue
-                let width = i_to_f(p[6]) ?? continue
-                out.push(.Arrow { from: geo.Point { x: x1, y: y1 }, to: geo.Point { x: x2, y: y2 }, color, width })
-            }
-            "B" | "O" if p.len() == 8 => {
-                let x = std.num.parse_i32(p[1]) ?? continue
-                let y = std.num.parse_i32(p[2]) ?? continue
-                let w = std.num.parse_i32(p[3]) ?? continue
-                let h = std.num.parse_i32(p[4]) ?? continue
-                let color = std.num.parse_u32(p[5]) ?? continue
-                let width = i_to_f(p[6]) ?? continue
-                let angle = i_to_f(p[7]) ?? continue
+            4 | 5 => {
+                let x = get_i32(data, mut at) ?? break
+                let y = get_i32(data, mut at) ?? break
+                let w = get_i32(data, mut at) ?? break
+                let h = get_i32(data, mut at) ?? break
+                let color = get_u32(data, mut at) ?? break
+                let width = get_f32(data, mut at) ?? break
+                let angle = get_f32(data, mut at) ?? break
                 let rect = geo.Rect { x, y, w, h }
-                if p[0] == "B" { out.push(.Box { rect, color, width, angle }) } else { out.push(.Oval { rect, color, width, angle }) }
+                if tag == 4 { out.push(.Box { rect, color, width, angle }) } else { out.push(.Oval { rect, color, width, angle }) }
             }
-            "T" if p.len() == 10 => {
-                let x = std.num.parse_i32(p[1]) ?? continue
-                let y = std.num.parse_i32(p[2]) ?? continue
-                let color = std.num.parse_u32(p[3]) ?? continue
-                let size = i_to_f(p[4]) ?? continue
-                let angle = i_to_f(p[5]) ?? continue
-                let w = std.num.parse_i32(p[6]) ?? continue
-                let h = std.num.parse_i32(p[7]) ?? continue
-                let look: marks.TextLook = match p[8] { "1" => .Label, "2" => .Outline, _ => .Plain }
-                out.push(.Text { at: geo.Point { x, y }, text: decode_hex_str(p[9]), color, size, angle, w, h, look })
+            6 => {
+                let x = get_i32(data, mut at) ?? break
+                let y = get_i32(data, mut at) ?? break
+                let color = get_u32(data, mut at) ?? break
+                let size = get_f32(data, mut at) ?? break
+                let angle = get_f32(data, mut at) ?? break
+                let w = get_i32(data, mut at) ?? break
+                let h = get_i32(data, mut at) ?? break
+                let lk = get_u8(data, mut at) ?? break
+                let len = (get_u32(data, mut at) ?? break).to_u64()
+                if at + len > data.len() { break }
+                let raw = data[at..at + len]
+                at += len
+                let text = std.text.from_utf8_slice(raw) ?? ""
+                let look: marks.TextLook = match lk { 1 => .Label, 2 => .Outline, _ => .Plain }
+                out.push(.Text { at: geo.Point { x, y }, text, color, size, angle, w, h, look })
             }
-            "U" if p.len() == 6 => {
-                let x = std.num.parse_i32(p[1]) ?? continue
-                let y = std.num.parse_i32(p[2]) ?? continue
-                let w = std.num.parse_i32(p[3]) ?? continue
-                let h = std.num.parse_i32(p[4]) ?? continue
-                out.push(.Blur { rect: geo.Rect { x, y, w, h }, solid: p[5] == "1" })
+            7 => {
+                let x = get_i32(data, mut at) ?? break
+                let y = get_i32(data, mut at) ?? break
+                let w = get_i32(data, mut at) ?? break
+                let h = get_i32(data, mut at) ?? break
+                let solid = (get_u8(data, mut at) ?? break) == 1
+                out.push(.Blur { rect: geo.Rect { x, y, w, h }, solid })
             }
-            "E" if p.len() == 3 => {
-                let width = i_to_f(p[1]) ?? continue
-                out.push(.Erase { points: parse_points(p[2]), width })
+            8 => {
+                let width = get_f32(data, mut at) ?? break
+                let points = get_pts(data, mut at) ?? break
+                out.push(.Erase { points, width })
             }
-            _ => {}
+            _ => break
         }
     }
     out
@@ -248,7 +287,7 @@ pub fn format_outcome(o: Outcome) -> str {
     if o.dismissed_by_stop { text.push("dismissed_by_stop=1\n") }
     if !o.kept_clip.is_empty() {
         text.push("kept_clip=${o.kept_clip}\nkept_range=${o.kept_start} ${o.kept_end} ${o.kept_count}\nkept_shot=${show_rect(o.kept_shot)}\n")
-        if !o.kept_marks.is_empty() { text.push("kept_marks=${o.kept_marks}\n") }
+        if !o.kept_marks_path.is_empty() { text.push("kept_marks_path=${o.kept_marks_path}\n") }
     }
     text
 }
@@ -263,7 +302,7 @@ pub fn parse_outcome(text: str) -> Option<Outcome> {
     let kept_end: i64 = 0
     let kept_count: i64 = 0
     let kept_shot = geo.Rect { x: 0, y: 0, w: 0, h: 0 }
-    let kept_marks = ""
+    let kept_marks_path = ""
     let has_ink = false
     for line in text.lines() {
         let pair = std.text.split_once(line, "=") ?? continue
@@ -287,12 +326,12 @@ pub fn parse_outcome(text: str) -> Option<Outcome> {
                 }
             }
             "kept_shot" => kept_shot = parse_rect(val) ?? kept_shot
-            "kept_marks" => kept_marks = val.clone()
+            "kept_marks_path" => kept_marks_path = val.clone()
             _ => {}
         }
     }
     if !has_ink { return .None }
-    .Some(Outcome { ink, clipboard_changed, clipboard_file, dismissed_by_stop, kept_clip, kept_start, kept_end, kept_count, kept_shot, kept_marks })
+    .Some(Outcome { ink, clipboard_changed, clipboard_file, dismissed_by_stop, kept_clip, kept_start, kept_end, kept_count, kept_shot, kept_marks_path })
 }
 
 priv fn normalize(path: str) -> str { std.text.replace(path, "\\", "/") }
@@ -379,7 +418,14 @@ pub fn apply_outcome_state(mut a: app.App, outcome: Option<Outcome>) -> Option<s
 pub fn apply_outcome(mut a: app.App, outcome: Option<Outcome>) needs { app.Running } {
     if outcome.is_none() { return }
     if outcome is .Some(o) && !o.kept_clip.is_empty() {
-        app.remember_kept_clip(mut a, o.kept_clip, clip.Range { start: o.kept_start, end: o.kept_end, count: o.kept_count }, o.kept_shot, parse_marks(o.kept_marks))
+        let list: Vec<marks.Mark> = if !o.kept_marks_path.is_empty() {
+            let bytes = output.read_bounded(normalize(o.kept_marks_path), 4_194_304) ?? []
+            let _ = output.remove_quiet(o.kept_marks_path)
+            decode_marks(bytes)
+        } else {
+            []
+        }
+        app.remember_kept_clip(mut a, o.kept_clip, clip.Range { start: o.kept_start, end: o.kept_end, count: o.kept_count }, o.kept_shot, list)
     }
     let keep = app.retained_clip_paths(a)
     if apply_outcome_state(mut a, outcome) is .Some(old) {
@@ -424,7 +470,7 @@ pub fn run_session(spec_path: str) needs { app.Running } fails { os.Failed } {
         scale,
         ink: spec.ink,
         settings: prefs,
-        settings_path: spec.settings_path.clone(),
+        settings_path: "",
     }
     app.restore_tool_prefs(mut a)
     a.ink = spec.ink
@@ -484,7 +530,11 @@ pub fn run_session(spec_path: str) needs { app.Running } fails { os.Failed } {
     let kept_clip = a.kept_clip.clone()
     let kept_range = if a.kept_clip_draft is .Some(d) { d.range } else { clip.Range { start: 0, end: 0, count: 0 } }
     let kept_shot = if a.kept_clip_draft is .Some(d) { d.shot } else { geo.Rect { x: 0, y: 0, w: 0, h: 0 } }
-    let kept_marks = if a.kept_clip_draft is .Some(d) { format_marks(d.marks) } else { "" }
+    let kept_marks_path = ""
+    if a.kept_clip_draft is .Some(d) && !d.marks.is_empty() && !spec.result_path.is_empty() {
+        let mp = "${spec.result_path}.marks"
+        if (try std.sys.Fs.write(normalize(mp), encode_marks(d.marks))).is_ok() { kept_marks_path = mp }
+    }
     app.close(mut a)
     save_outcome(spec.result_path, Outcome {
         ink: a.ink,
@@ -496,6 +546,6 @@ pub fn run_session(spec_path: str) needs { app.Running } fails { os.Failed } {
         kept_end: kept_range.end,
         kept_count: kept_range.count,
         kept_shot,
-        kept_marks,
+        kept_marks_path,
     })
 }
