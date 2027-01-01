@@ -142,6 +142,7 @@ pub struct App {
     done_close: bool = false
     card_saved: bool = false
     hover_since: i64 = 0
+    pressed_at: i64 = 0
     before_range: clip.Range = clip.Range { start: 0, end: 0, count: 0 }
     export_float: bool = false
     taken_shortcuts: Vec<settings.Shortcut> = []
@@ -153,9 +154,10 @@ pub struct App {
 
 pub bundle Running = { os.Backend, std.sys.Fs, std.sys.Process, std.sys.Threads }
 
-const DONE_TIME: i64 = 4_500_000
+const DONE_TIME: i64 = 8_000_000
 const PULSE_TIME: i64 = 9_000_000
 const TIP_DELAY: i64 = 4_000_000
+const PRESS_HOLD_TIME: i64 = 2_400_000
 const TOOLS: [ui.Action; 13] = [.Select, .Pen, .Highlighter, .Eraser, .Shapes, .Text, .Blur, .Crop, .Line, .Color, .Size, .Undo, .Redo]
 
 priv fn tool_name(t: Option<ui.Action>) -> str {
@@ -316,8 +318,11 @@ pub fn finish_action(mut a: App, action: ui.Action) needs { Running } {
         close(mut a)
         return
     }
-    let min_w = ui.px(48, a.scale)
-    let br = if raw_br.w < min_w { geo.Rect { x: raw_br.x - (min_w - raw_br.w) / 2, w: min_w, ..raw_br } } else { raw_br }
+    let min_w = ui.px(56, a.scale)
+    let min_h = ui.px(38, a.scale)
+    let bw = std.num.max(raw_br.w, min_w)
+    let bh = std.num.max(raw_br.h, min_h)
+    let br = geo.Rect { x: raw_br.x - (bw - raw_br.w) / 2, y: raw_br.y - (bh - raw_br.h) / 2, w: bw, h: bh }
     let pad = ui.px(8, a.scale)
     let rim = ui.px(4, a.scale)
     let frame = br.inset(-rim)
@@ -345,21 +350,22 @@ pub fn finish_action(mut a: App, action: ui.Action) needs { Running } {
     if a.overlay is .Some(surf) { os.Overlay.show_quietly(surf) }
 }
 
-pub fn dismiss_edit(mut a: App) needs { Running } {
-    if a.mode is .Edit | .Trim { dismiss(mut a) }
+pub fn dismiss_edit(mut a: App) -> bool needs { Running } {
+    if a.mode is .Edit | .Trim { dismiss(mut a) } else { true }
 }
 
-priv fn dismiss(mut a: App) needs { Running } {
+priv fn dismiss(mut a: App) -> bool needs { Running } {
     if a.mode == .Edit && !preserve_dismissed(mut a) {
         a.read.outcome = .Error
         a.read.toast = ""
         a.read.toast_at = toast_anchor(a, .Edit)
         a.read.toast_until = os.Clock.now() + TOAST_TIME
         a.dirty = true
-        return
+        return false
     }
     if a.mode == .Trim { preserve_dismissed_clip(mut a) }
     close(mut a)
+    true
 }
 
 pub fn track_clipboard(mut a: App, temp_path: str) needs { Running } {
@@ -417,7 +423,18 @@ pub fn tick(mut a: App) -> u32 needs { Running } fails { os.Failed } {
         }
     }
     let tip_wait = os.FOREVER
-    if a.hover is .Some(over) && !ui.tip(over).is_empty() && a.hover_since > 0 && a.down.is_none() && !a.size_sliding {
+    if a.pressed is .Some(p) && (p is .Shapes | .Eraser | .Blur) && a.pressed_at > 0 && a.hover == .Some(p) {
+        let now = os.Clock.now()
+        let left = a.pressed_at + PRESS_HOLD_TIME - now
+        if left <= 0 {
+            a.pressed = .None
+            a.pressed_at = 0
+            a.submode_corner = false
+            open_submode(mut a, p)
+        } else {
+            tip_wait = std.num.clamp(left / 10_000 + 1, 1, 40).to_u32()
+        }
+    } else if a.hover is .Some(over) && !ui.tip(over).is_empty() && a.hover_since > 0 && a.down.is_none() && !a.size_sliding {
         let now = os.Clock.now()
         let left = a.hover_since + TIP_DELAY - now
         if left <= 0 {
@@ -913,6 +930,7 @@ priv fn press_down(mut a: App) needs { Running } {
     }
     if a.hover is .Some(h) {
         a.pressed = .Some(h)
+        a.pressed_at = os.Clock.now()
         a.submode_corner = is_in_submode_corner(a)
         return
     }
@@ -1043,6 +1061,7 @@ priv fn let_up(mut a: App) needs { Running } fails { os.Failed } {
     }
     if a.pressed is .Some(p) {
         a.pressed = .None
+        a.pressed_at = 0
         let corner = a.submode_corner
         a.submode_corner = false
         if a.hover == .Some(p) {
@@ -1528,7 +1547,7 @@ pub fn copy(mut a: App) -> bool needs { Running } {
         let png = output.png(image)?
         os.Clipboard.copy_image(a.overlay, image, png)?
         track_clipboard(mut a, "")
-        let draft = build_shot_draft(a)
+        let draft: Option<Draft> = match build_shot_draft(a) { .Saved { draft } => .Some(draft), _ => .None }
         remember_with_draft(mut a, move png, move draft)
         a.clipboard_has_shot = true
         a.clipboard_shot_id = if !a.recent_ids.is_empty() { a.recent_ids[0] } else { 0 }
@@ -1637,7 +1656,7 @@ pub fn key(mut a: App, code: u32, mods: u32) needs { Running } fails { os.Failed
             a.tool = .None
             layout(mut a)
         } else {
-            dismiss(mut a)
+            let _ = dismiss(mut a)
         }
     } else if code == 9 {
         a.focus = ui.next_focus(a.panels, a.focus, mods & settings.SHIFT != 0)
@@ -1663,6 +1682,16 @@ pub fn key(mut a: App, code: u32, mods: u32) needs { Running } fails { os.Failed
         }
     } else if ctrl && a.mode == .Recent && code == 90 {
         act(mut a, .Undo)?
+    } else if a.mode == .Pick && a.down.is_none() && !is_text_busy(a) {
+        if ctrl && code == 90 && !a.recent.is_empty() {
+            reopen(mut a, 0)?
+        } else if mods == 0 && code == 82 {
+            act(mut a, .Record)?
+        } else if mods == 0 && code == 84 {
+            act(mut a, .CopyText)?
+        } else if mods == 0 && code == 72 {
+            act(mut a, .Recent)?
+        }
     } else if ctrl && is_editing(a) {
         let trim = a.mode == .Trim
         if code == 67 {

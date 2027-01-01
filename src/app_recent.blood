@@ -78,18 +78,20 @@ priv fn remember_with_draft(mut a: App, move png: Vec<u8>, move draft: Option<Dr
     a.copied_shot = a.shot
 }
 
-priv fn build_shot_draft(a: App) -> Option<Draft> needs { Running } {
-    if a.picture == 0 || a.shot.is_empty() { return .None }
-    if a.marks.is_empty() && a.shot == a.bounds { return .None }
+priv enum DraftBuild { NotNeeded, Saved { draft: Draft }, Failed }
+
+priv fn build_shot_draft(a: App) -> DraftBuild needs { Running } {
+    if a.picture == 0 || a.shot.is_empty() { return .NotNeeded }
+    if a.marks.is_empty() && a.shot == a.bounds { return .NotNeeded }
     let redacted = has_blackout(a.marks)
     let solid_only = [m.clone() for m in a.marks if m is .Blur { solid: true, .. }]
     let editable = [m.clone() for m in a.marks if !(m is .Blur { solid: true, .. })]
-    if redacted && editable.is_empty() && a.shot == a.bounds { return .None }
+    if redacted && editable.is_empty() && a.shot == a.bounds { return .NotNeeded }
     let history = if redacted { [] } else { a.history.clone() }
     if (try { output.png(output.render(a.g, a.picture, a.bounds, solid_only, 1.0)?)? }) is .Ok(src) {
-        .Some(.Shot { draft: SavedDraft { source_png: src, bounds: a.bounds, shot: a.shot, marks: editable, history } })
+        .Saved { draft: .Shot { draft: SavedDraft { source_png: src, bounds: a.bounds, shot: a.shot, marks: editable, history } } }
     } else {
-        .None
+        .Failed
     }
 }
 
@@ -103,11 +105,19 @@ priv fn preserve_dismissed(mut a: App) -> bool needs { Running } {
     if a.marks.is_empty() && !(a.kept.is_some() && is_modified(a)) { return true }
     let rendered = (try output.render(a.g, a.picture, a.shot, a.marks, unit(a))).ok() ?? return false
     let flattened = (try output.png(rendered)).ok() ?? return false
+    let draft: Option<Draft> = match build_shot_draft(a) {
+        .NotNeeded => .None
+        .Saved { draft } => .Some(draft)
+        .Failed => return false
+    }
     let redacted = has_blackout(a.marks)
     if redacted && a.clipboard_has_shot && a.overlay.is_some() {
-        if (try os.Clipboard.copy_image(a.overlay, rendered, flattened)).is_ok() { track_clipboard(mut a, "") }
+        if (try os.Clipboard.copy_image(a.overlay, rendered, flattened)).is_ok() {
+            track_clipboard(mut a, "")
+        } else {
+            return false
+        }
     }
-    let draft = build_shot_draft(a)
     remember_with_draft(mut a, move flattened, move draft)
     true
 }
@@ -157,16 +167,29 @@ pub fn remember_kept_clip(mut a: App, path: str, range: clip.Range, shot: geo.Re
 priv fn keep_edited(mut a: App) needs { Running } {
     if a.kept.is_none() || !is_modified(a) { return }
     let sync = should_sync_clipboard(a)
+    let redacted = has_blackout(a.marks)
+    let sync_failed = false
     if (try {
         let image = output.render(a.g, a.picture, a.shot, a.marks, unit(a))?
         let png = output.png(image)?
         if sync && a.overlay.is_some() {
-            if (try os.Clipboard.copy_image(a.overlay, image, png)).is_ok() { track_clipboard(mut a, "") }
+            if (try os.Clipboard.copy_image(a.overlay, image, png)).is_ok() {
+                track_clipboard(mut a, "")
+            } else if redacted {
+                sync_failed = true
+            }
         }
         png
     }) is .Ok(png) {
-        let draft = build_shot_draft(a)
+        let draft: Option<Draft> = match build_shot_draft(a) { .Saved { draft } => .Some(draft), _ => .None }
         remember_with_draft(mut a, move png, move draft)
+        if sync_failed {
+            a.read.outcome = .Error
+            a.read.toast = ""
+            a.read.toast_at = toast_anchor(a, .Edit)
+            a.read.toast_until = os.Clock.now() + TOAST_TIME
+            a.dirty = true
+        }
     }
 }
 

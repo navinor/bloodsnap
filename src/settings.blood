@@ -286,7 +286,7 @@ priv fn parse(text: str) -> Values {
                 if c <= 0xffffff { out.last_ink = c }
             }
             "last_thickness" => {
-                out.last_thickness = std.num.clamp(std.num.parse_i32(value) ?? out.last_thickness, 1, 5)
+                out.last_thickness = std.num.clamp(std.num.parse_i32(value) ?? out.last_thickness, 1, 20)
             }
             "last_shape" => {
                 match value {

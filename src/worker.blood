@@ -394,7 +394,6 @@ priv fn handle_stop(mut a: app.App, mut stop_after_export: bool) -> bool needs {
         false
     } else if a.mode == .Trim {
         app.dismiss_edit(mut a)
-        true
     } else if a.mode == .Done {
         app.close(mut a)
         true
@@ -421,6 +420,8 @@ pub fn run_session(spec_path: str) needs { app.Running } fails { os.Failed } {
         settings: prefs,
         settings_path: spec.settings_path.clone(),
     }
+    app.restore_tool_prefs(mut a)
+    a.ink = spec.ink
     let dismissed_by_stop = false
     let stop_after_export = false
     try {

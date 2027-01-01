@@ -346,7 +346,7 @@ priv fn paint_edit(a: App, keep_shot: bool) needs { Running } fails { os.Failed 
         os.Draw.line(g, from, to, std.num.max(a.scale, 1.0), 0xff4fa3, 1.0)
     }
     paint_measure(a)?
-    if (a.grip.is_some() || (a.tool == .Some(.Crop) && a.down.is_some())) && !ui.covers(a.panels, a.pointer) && a.area.contains(a.pointer) {
+    if (a.grip.is_some() || (a.tool is .Some(.Crop) | .Some(.Blur) && a.down.is_some())) && !ui.covers(a.panels, a.pointer) && a.area.contains(a.pointer) {
         magnifier(a, a.g.accent)
     }
     if a.tool == .Some(.Eraser) && !ui.covers(a.panels, a.pointer) {

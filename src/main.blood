@@ -41,9 +41,10 @@ priv fn handle(mut a: app.App, mut child: Option<worker.Child>, mut pending: Opt
             } else if a.mode == .Idle {
                 start(mut a, capture)?
             } else if a.mode == .Edit || (a.mode == .Trim && !app.is_exporting(a)) {
-                app.dismiss_edit(mut a)
-                os.Desktop.settle()
-                start(mut a, capture)?
+                if app.dismiss_edit(mut a) {
+                    os.Desktop.settle()
+                    start(mut a, capture)?
+                }
             } else if a.mode is .Pick | .Recent | .Settings {
                 if capture == .Screen {
                     app.close(mut a)

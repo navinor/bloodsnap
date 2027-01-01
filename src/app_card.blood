@@ -193,7 +193,7 @@ priv fn paint_card(a: App) needs { Running } fails { os.Failed } {
         os.Draw.outline(a.g, pic.inset(1), 5.0 * s, 2.0 * s, 0xffffff, 1.0)
     }
     let show_pills = ui.covers(a.panels, a.pointer) || a.focus.is_some() || (a.read.target == .Card && is_text_busy(a)) || a.read.outcome != .None
-    if !(show_pills && a.card_saved) {
+    if !(show_pills && a.card_saved) && a.read.outcome != .Copied {
         let inset = ui.px(7, s)
         let badge_s = ui.px(28, s)
         let badge = geo.Rect { x: pic.x + inset, y: pic.y + inset, w: badge_s, h: badge_s }
