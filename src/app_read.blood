@@ -82,20 +82,27 @@ priv fn start_scan(mut a: App, image: output.Image) -> bool needs { Running } {
     false
 }
 
-priv fn poll_scan(mut a: App) -> Option<Vec<os.Word>> needs { Running } {
+priv enum ScanPoll { Pending, Done { words: Vec<os.Word> }, Failed }
+
+priv fn poll_scan(mut a: App) -> ScanPoll needs { Running } {
     if a.read.paddle.take() is .Some(s) {
-        if os.Worker.is_done(s.child) { return .Some(s.finish() ?? []) }
+        if os.Worker.is_done(s.child) {
+            return match s.finish() {
+                .Some(words) => .Done { words }
+                .None => .Failed
+            }
+        }
         a.read.paddle = .Some(s)
     }
     if a.read.scan.take() is .Some(s) {
         let scan = s
         match try os.Reading.poll(mut scan) {
-            .Ok(.Some(words)) => return .Some(words)
+            .Ok(.Some(words)) => return .Done { words }
             .Ok(.None) => a.read.scan = .Some(scan)
-            .Err(_) => return .Some([])
+            .Err(_) => return .Failed
         }
     }
-    .None
+    .Pending
 }
 
 pub fn read_copy_text(mut a: App, target: ReadTarget) needs { Running } fails { os.Failed } {
@@ -133,10 +140,10 @@ pub fn read_copy_text(mut a: App, target: ReadTarget) needs { Running } fails { 
     }
     a.read.target = target
     a.read.waiting_download = false
-    start_text_scan(mut a)?
+    start_text_scan(mut a)
 }
 
-pub fn start_text_scan(mut a: App) needs { Running } fails { os.Failed } {
+pub fn start_text_scan(mut a: App) needs { Running } {
     if a.picture == 0 || a.shot.is_empty() {
         a.read.target = .None
         return
@@ -149,9 +156,20 @@ pub fn start_text_scan(mut a: App) needs { Running } fails { os.Failed } {
         false
     }
     if !started {
-        finish_text_scan(mut a, [])?
+        fail_text_scan(mut a)
         return
     }
+    layout(mut a)
+}
+
+priv fn fail_text_scan(mut a: App) needs { Running } {
+    let target = a.read.target
+    a.read.target = .None
+    a.read.waiting_download = false
+    a.read.outcome = .Error
+    a.read.toast_preview = ""
+    show_read_toast(mut a, target, "Text scan failed", EMPTY_TIME)
+    if target == .Card { a.card_until = os.Clock.now() + EMPTY_TIME }
     layout(mut a)
 }
 
@@ -264,9 +282,13 @@ pub fn read_tick(mut a: App) -> u32 needs { Running } fails { os.Failed } {
         if a.done_action == .Some(.CopyText) { a.done_action = .None }
         a.dirty = true
     }
-    if poll_scan(mut a) is .Some(words) {
-        finish_text_scan(mut a, words)?
-        if a.mode == .Card && is_text_card(a) { return os.FOREVER }
+    match poll_scan(mut a) {
+        .Done { words } => {
+            finish_text_scan(mut a, words)?
+            if a.mode == .Card && is_text_card(a) { return os.FOREVER }
+        }
+        .Failed => fail_text_scan(mut a)
+        .Pending => {}
     }
     if is_text_busy(a) { a.dirty = true }
     let wait = os.FOREVER
@@ -547,6 +569,17 @@ priv fn paint_toast(a: App) needs { Running } fails { os.Failed } {
             let hi_x = std.num.max(a.area.right() - gap - w, lo_x)
             let hi_y = std.num.max(a.area.bottom() - gap - h, lo_y)
             let r = geo.Rect { x: std.num.clamp(a.read.toast_at.x - w / 2, lo_x, hi_x), y: std.num.clamp(a.read.toast_at.y - h / 2, lo_y, hi_y), w, h }
+            if a.mode == .Edit && !a.panels.is_empty() {
+                let bar = a.panels[0].rect
+                let beside = geo.Rect { x: bar.x - gap - w, y: bar.y + (bar.h - h) / 2, w, h }
+                if beside.x >= lo_x && !(a.panels.any { o => !geo.intersect(o.rect, beside).is_empty() }) {
+                    r = beside
+                } else {
+                    let shot_view = a.fit.to_view(a.shot)
+                    let max_x = std.num.max(std.num.min(shot_view.right() - w, hi_x), lo_x)
+                    r = geo.Rect { x: std.num.clamp(bar.right() - w, lo_x, max_x), y: r.y, w, h }
+                }
+            }
             os.Draw.fill_round(a.g, r, 7.0 * s, ui.SURFACE, 1.0)
             os.Draw.outline(a.g, r, 7.0 * s, 1.0, ui.GREEN, 0.55)
             let br = geo.Rect { x: r.x + ui.px(8, s), y: r.y + (r.h - badge) / 2, w: badge, h: badge }
@@ -604,6 +637,9 @@ pub fn read_paint(a: App) needs { Running } fails { os.Failed } {
             os.Draw.fill_round(a.g, r, 8.0 * s, ui.SURFACE, 1.0)
             os.Draw.outline(a.g, r, 8.0 * s, 1.5 * s, a.g.accent, 0.85)
             ui.draw_copy_text_icon(a.g, r, s * 0.95, a.g.accent)
+        } else if a.read.outcome is .Empty | .Error && !a.shot.is_empty() && a.down.is_none() {
+            os.Draw.image(a.g, a.picture, draw.rectf(a.shot), draw.rectf(a.shot), false)
+            os.Draw.outline(a.g, a.shot, 0.0, (2.0 * s).round(), ui.RED, 0.85)
         }
         paint_toast(a)?
         return

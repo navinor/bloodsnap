@@ -42,7 +42,7 @@ priv fn clip_room(a: App) -> geo.Rect {
 
 pub fn trim_buttons(a: App) -> Vec<ui.Action> {
     if is_exporting(a) { return [.Progress, .Close] }
-    [if a.playing { .Pause } else { .Play }, .Strip, .Time, .Line, .CopyVideo, .CopyGif, .Gif, .Export, .Close]
+    [if a.playing { .Pause } else { .Play }, .Strip, .Time, .Line, .FormatMp4, .CopyVideo, .Export, .Line, .FormatGif, .CopyGif, .Gif, .Line, .Close]
 }
 
 pub fn copy_video(mut a: App) needs { Running } {
@@ -153,15 +153,9 @@ priv fn finish_export(mut a: App) needs { Running } {
         let pinned = if temp { out } else { "" }
         track_clipboard(mut a, pinned)
     }
-    if is_gif && !temp {
-        a.saved_gif = true
-        show_task(mut a, "", 0)
-        if !copied { complain(a, "Saved, but could not copy to the clipboard.") }
-        return
-    }
     show_task(mut a, "", 0)
     if !copied { complain(a, "Saved, but could not copy to the clipboard.") }
-    let action: ui.Action = if is_gif { .CopyGif } else if temp { .CopyVideo } else { .Export }
+    let action: ui.Action = if is_gif { if temp { .CopyGif } else { .Gif } } else if temp { .CopyVideo } else { .Export }
     finish_action(mut a, action)
 }
 
@@ -264,10 +258,19 @@ priv fn paint_strip(a: App) needs { Running } {
     let end = clip.x_of(c.range.end, r, c.range.count)
     os.Draw.fill(g, geo.Rect { w: x - r.x, ..r }, 0x141414, 0.8)
     os.Draw.fill(g, geo.Rect { x: end, w: r.right() - end, ..r }, 0x141414, 0.8)
-    let side = ui.px(7, u)
+    let side = ui.px(9, u)
     let edge = ui.px(2, u)
     os.Draw.fill(g, geo.Rect { x, w: side, ..r }, g.accent, 1.0)
     os.Draw.fill(g, geo.Rect { x: end - side, w: side, ..r }, g.accent, 1.0)
+    let grip_h = std.num.max(r.h / 3, ui.px(8, u))
+    let grip_y = r.y + (r.h - grip_h) / 2
+    let gw = std.num.max(ui.px(1, u), 1)
+    let gx0 = ui.px(3, u)
+    let gx1 = ui.px(6, u)
+    os.Draw.fill(g, geo.Rect { x: x + gx0, y: grip_y, w: gw, h: grip_h }, 0x001a2b, 0.72)
+    os.Draw.fill(g, geo.Rect { x: x + gx1, y: grip_y, w: gw, h: grip_h }, 0x001a2b, 0.72)
+    os.Draw.fill(g, geo.Rect { x: end - side + gx0, y: grip_y, w: gw, h: grip_h }, 0x001a2b, 0.72)
+    os.Draw.fill(g, geo.Rect { x: end - side + gx1, y: grip_y, w: gw, h: grip_h }, 0x001a2b, 0.72)
     os.Draw.fill(g, geo.Rect { x, w: end - x, h: edge, ..r }, g.accent, 1.0)
     os.Draw.fill(g, geo.Rect { x, y: r.bottom() - edge, w: end - x, h: edge }, g.accent, 1.0)
     let head = clip.x_of(std.num.clamp(c.at, c.range.start, c.range.end), r, c.range.count)

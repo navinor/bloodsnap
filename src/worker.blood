@@ -21,6 +21,12 @@ pub struct Outcome {
     ink: u32
     clipboard_changed: bool
     clipboard_file: str
+    kept_clip: str = ""
+    kept_start: i64 = 0
+    kept_end: i64 = 0
+    kept_count: i64 = 0
+    kept_shot: geo.Rect = geo.Rect { x: 0, y: 0, w: 0, h: 0 }
+    kept_marks: str = ""
 }
 
 pub struct Child {
@@ -88,15 +94,172 @@ pub fn parse_spec(text: str) -> Option<Spec> {
     .Some(s)
 }
 
+priv fn hex_val(b: u8) -> Option<u8> {
+    if b >= '0' && b <= '9' { .Some(b - '0') }
+    else if b >= 'a' && b <= 'f' { .Some(b - 'a' + 10) }
+    else if b >= 'A' && b <= 'F' { .Some(b - 'A' + 10) }
+    else { .None }
+}
+
+priv fn decode_hex_str(s: str) -> str {
+    if s.len() % 2 != 0 { return "" }
+    let out: Vec<u8> = []
+    let i: u64 = 0
+    while i + 1 < s.len() {
+        let hi = hex_val(s.byte(i)) ?? return ""
+        let lo = hex_val(s.byte(i + 1)) ?? return ""
+        out.push(hi * 16 + lo)
+        i += 2
+    }
+    std.text.from_utf8(out) ?? ""
+}
+
+priv fn show_points(pts: Vec<geo.Point>) -> str {
+    let out = ""
+    for i in 0..pts.len() {
+        if i > 0 { out.push("|") }
+        out.push("${pts[i].x}:${pts[i].y}")
+    }
+    out
+}
+
+priv fn parse_points(s: str) -> Vec<geo.Point> {
+    let pts: Vec<geo.Point> = []
+    if s.is_empty() { return pts }
+    for part in s.split("|") {
+        let pair = std.text.split_once(part, ":") ?? continue
+        let x = std.num.parse_i32(pair.before) ?? continue
+        let y = std.num.parse_i32(pair.after) ?? continue
+        pts.push(geo.Point { x, y })
+    }
+    pts
+}
+
+priv fn f_to_i(v: f32) -> i64 { (v * 100.0).round().to_i64() }
+
+priv fn i_to_f(s: str) -> Option<f32> {
+    let n = std.num.parse_i64(s) ?? return .None
+    .Some(n.to_f32() / 100.0)
+}
+
+pub fn format_marks(list: Vec<marks.Mark>) -> str {
+    let out = ""
+    for i in 0..list.len() {
+        if i > 0 { out.push(";") }
+        match list[i] {
+            .Stroke { points, color, highlight, width } => {
+                let h: i32 = if highlight { 1 } else { 0 }
+                out.push("S,$color,$h,${f_to_i(width)},${show_points(points)}")
+            }
+            .Segment { from, to, color, width } => out.push("L,${from.x},${from.y},${to.x},${to.y},$color,${f_to_i(width)}")
+            .Arrow { from, to, color, width } => out.push("A,${from.x},${from.y},${to.x},${to.y},$color,${f_to_i(width)}")
+            .Box { rect, color, width, angle } => out.push("B,${rect.x},${rect.y},${rect.w},${rect.h},$color,${f_to_i(width)},${f_to_i(angle)}")
+            .Oval { rect, color, width, angle } => out.push("O,${rect.x},${rect.y},${rect.w},${rect.h},$color,${f_to_i(width)},${f_to_i(angle)}")
+            .Text { at, text, color, size, angle, w, h, look } => {
+                let lk: i32 = match look { .Plain => 0, .Label => 1, .Outline => 2 }
+                let hex = std.enc.hex_str(std.bytes.of_str(text))
+                out.push("T,${at.x},${at.y},$color,${f_to_i(size)},${f_to_i(angle)},$w,$h,$lk,$hex")
+            }
+            .Blur { rect, solid } => {
+                let sol: i32 = if solid { 1 } else { 0 }
+                out.push("U,${rect.x},${rect.y},${rect.w},${rect.h},$sol")
+            }
+            .Erase { points, width } => out.push("E,${f_to_i(width)},${show_points(points)}")
+        }
+    }
+    out
+}
+
+pub fn parse_marks(s: str) -> Vec<marks.Mark> {
+    let out: Vec<marks.Mark> = []
+    if s.is_empty() { return out }
+    for item in s.split(";") {
+        let p = item.split(",")
+        if p.is_empty() { continue }
+        match p[0] {
+            "S" if p.len() == 5 => {
+                let color = std.num.parse_u32(p[1]) ?? continue
+                let highlight = p[2] == "1"
+                let width = i_to_f(p[3]) ?? continue
+                out.push(.Stroke { points: parse_points(p[4]), color, highlight, width })
+            }
+            "L" if p.len() == 7 => {
+                let x1 = std.num.parse_i32(p[1]) ?? continue
+                let y1 = std.num.parse_i32(p[2]) ?? continue
+                let x2 = std.num.parse_i32(p[3]) ?? continue
+                let y2 = std.num.parse_i32(p[4]) ?? continue
+                let color = std.num.parse_u32(p[5]) ?? continue
+                let width = i_to_f(p[6]) ?? continue
+                out.push(.Segment { from: geo.Point { x: x1, y: y1 }, to: geo.Point { x: x2, y: y2 }, color, width })
+            }
+            "A" if p.len() == 7 => {
+                let x1 = std.num.parse_i32(p[1]) ?? continue
+                let y1 = std.num.parse_i32(p[2]) ?? continue
+                let x2 = std.num.parse_i32(p[3]) ?? continue
+                let y2 = std.num.parse_i32(p[4]) ?? continue
+                let color = std.num.parse_u32(p[5]) ?? continue
+                let width = i_to_f(p[6]) ?? continue
+                out.push(.Arrow { from: geo.Point { x: x1, y: y1 }, to: geo.Point { x: x2, y: y2 }, color, width })
+            }
+            "B" | "O" if p.len() == 8 => {
+                let x = std.num.parse_i32(p[1]) ?? continue
+                let y = std.num.parse_i32(p[2]) ?? continue
+                let w = std.num.parse_i32(p[3]) ?? continue
+                let h = std.num.parse_i32(p[4]) ?? continue
+                let color = std.num.parse_u32(p[5]) ?? continue
+                let width = i_to_f(p[6]) ?? continue
+                let angle = i_to_f(p[7]) ?? continue
+                let rect = geo.Rect { x, y, w, h }
+                if p[0] == "B" { out.push(.Box { rect, color, width, angle }) } else { out.push(.Oval { rect, color, width, angle }) }
+            }
+            "T" if p.len() == 10 => {
+                let x = std.num.parse_i32(p[1]) ?? continue
+                let y = std.num.parse_i32(p[2]) ?? continue
+                let color = std.num.parse_u32(p[3]) ?? continue
+                let size = i_to_f(p[4]) ?? continue
+                let angle = i_to_f(p[5]) ?? continue
+                let w = std.num.parse_i32(p[6]) ?? continue
+                let h = std.num.parse_i32(p[7]) ?? continue
+                let look: marks.TextLook = match p[8] { "1" => .Label, "2" => .Outline, _ => .Plain }
+                out.push(.Text { at: geo.Point { x, y }, text: decode_hex_str(p[9]), color, size, angle, w, h, look })
+            }
+            "U" if p.len() == 6 => {
+                let x = std.num.parse_i32(p[1]) ?? continue
+                let y = std.num.parse_i32(p[2]) ?? continue
+                let w = std.num.parse_i32(p[3]) ?? continue
+                let h = std.num.parse_i32(p[4]) ?? continue
+                out.push(.Blur { rect: geo.Rect { x, y, w, h }, solid: p[5] == "1" })
+            }
+            "E" if p.len() == 3 => {
+                let width = i_to_f(p[1]) ?? continue
+                out.push(.Erase { points: parse_points(p[2]), width })
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
 pub fn format_outcome(o: Outcome) -> str {
     let changed = if o.clipboard_changed { "1" } else { "0" }
-    "ink=${o.ink}\nclipboard_changed=$changed\nclipboard_file=${o.clipboard_file}\n"
+    let text = "ink=${o.ink}\nclipboard_changed=$changed\nclipboard_file=${o.clipboard_file}\n"
+    if !o.kept_clip.is_empty() {
+        text.push("kept_clip=${o.kept_clip}\nkept_range=${o.kept_start} ${o.kept_end} ${o.kept_count}\nkept_shot=${show_rect(o.kept_shot)}\n")
+        if !o.kept_marks.is_empty() { text.push("kept_marks=${o.kept_marks}\n") }
+    }
+    text
 }
 
 pub fn parse_outcome(text: str) -> Option<Outcome> {
     let ink: u32 = 0xff5140
     let clipboard_changed = false
     let clipboard_file = ""
+    let kept_clip = ""
+    let kept_start: i64 = 0
+    let kept_end: i64 = 0
+    let kept_count: i64 = 0
+    let kept_shot = geo.Rect { x: 0, y: 0, w: 0, h: 0 }
+    let kept_marks = ""
     let has_ink = false
     for line in text.lines() {
         let pair = std.text.split_once(line, "=") ?? continue
@@ -109,11 +272,22 @@ pub fn parse_outcome(text: str) -> Option<Outcome> {
             }
             "clipboard_changed" => clipboard_changed = val == "1"
             "clipboard_file" => clipboard_file = val.clone()
+            "kept_clip" => kept_clip = val.clone()
+            "kept_range" => {
+                let parts = val.split(" ")
+                if parts.len() == 3 {
+                    kept_start = std.num.parse_i64(parts[0]) ?? 0
+                    kept_end = std.num.parse_i64(parts[1]) ?? 0
+                    kept_count = std.num.parse_i64(parts[2]) ?? 0
+                }
+            }
+            "kept_shot" => kept_shot = parse_rect(val) ?? kept_shot
+            "kept_marks" => kept_marks = val.clone()
             _ => {}
         }
     }
     if !has_ink { return .None }
-    .Some(Outcome { ink, clipboard_changed, clipboard_file })
+    .Some(Outcome { ink, clipboard_changed, clipboard_file, kept_clip, kept_start, kept_end, kept_count, kept_shot, kept_marks })
 }
 
 priv fn normalize(path: str) -> str { std.text.replace(path, "\\", "/") }
@@ -193,10 +367,13 @@ pub fn apply_outcome_state(mut a: app.App, outcome: Option<Outcome>) -> Option<s
 }
 
 pub fn apply_outcome(mut a: app.App, outcome: Option<Outcome>) needs { app.Running } {
-    if apply_outcome_state(mut a, outcome) is .Some(old) {
-        let _ = output.remove_quiet(old)
+    if outcome is .Some(o) && !o.kept_clip.is_empty() {
+        app.remember_kept_clip(mut a, o.kept_clip, clip.Range { start: o.kept_start, end: o.kept_end, count: o.kept_count }, o.kept_shot, parse_marks(o.kept_marks))
     }
-    let _ = output.cleanup_other_temp(a.clipboard_file)
+    if apply_outcome_state(mut a, outcome) is .Some(old) {
+        if old != a.kept_clip { let _ = output.remove_quiet(old) }
+    }
+    let _ = output.cleanup_other_temp_keep(a.clipboard_file, a.kept_clip)
 }
 
 priv fn handle_stop(mut a: app.App) needs { app.Running } fails { os.Failed } {
@@ -257,10 +434,20 @@ pub fn run_session(spec_path: str) needs { app.Running } fails { os.Failed } {
             app.complain(a, "Could not write to $path.")
         }
     }
+    let kept_clip = a.kept_clip.clone()
+    let kept_range = if a.kept_clip_draft is .Some(d) { d.range } else { clip.Range { start: 0, end: 0, count: 0 } }
+    let kept_shot = if a.kept_clip_draft is .Some(d) { d.shot } else { geo.Rect { x: 0, y: 0, w: 0, h: 0 } }
+    let kept_marks = if a.kept_clip_draft is .Some(d) { format_marks(d.marks) } else { "" }
     app.close(mut a)
     save_outcome(spec.result_path, Outcome {
         ink: a.ink,
         clipboard_changed: a.clipboard_touched,
         clipboard_file: a.clipboard_file.clone(),
+        kept_clip,
+        kept_start: kept_range.start,
+        kept_end: kept_range.end,
+        kept_count: kept_range.count,
+        kept_shot,
+        kept_marks,
     })
 }

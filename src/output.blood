@@ -194,12 +194,16 @@ pub fn copied_temp() -> str needs { os.Desktop, os.Clipboard, std.sys.Fs } {
 }
 
 pub fn cleanup_other_temp(keep: str) -> bool needs { os.Desktop, std.sys.Fs } {
+    cleanup_other_temp_keep(keep, "")
+}
+
+pub fn cleanup_other_temp_keep(keep_a: str, keep_b: str) -> bool needs { os.Desktop, std.sys.Fs } {
     try {
         let dir = temp_dir()?
         if !std.sys.Fs.exists(dir)? { return true }
         for entry in std.sys.Fs.list(dir)? {
             let full = os.join(dir, entry.name)
-            if full != keep { let _ = remove_quiet(full) }
+            if full != keep_a && full != keep_b { let _ = remove_quiet(full) }
         }
         true
     } catch {

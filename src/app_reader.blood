@@ -20,7 +20,7 @@ pub fn answer_offer(mut a: App, yes: bool) needs { Running } fails { os.Failed }
     }
     choose_reader(mut a, true)
     if a.reading_status.is_empty() && a.read.target != .None {
-        start_text_scan(mut a)?
+        start_text_scan(mut a)
         return
     }
     if a.getting_reader.is_some() && a.read.target != .None {
@@ -61,7 +61,7 @@ pub fn reader_tick(mut a: App) -> u32 needs { Running } fails { os.Failed } {
     if a.read.waiting_download {
         a.read.waiting_download = false
         if a.reading_status.is_empty() && a.read.target != .None {
-            start_text_scan(mut a)?
+            start_text_scan(mut a)
             return SCAN_POLL_MS
         }
         let target = a.read.target

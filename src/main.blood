@@ -85,11 +85,11 @@ priv fn turn(mut a: app.App, mut child: Option<worker.Child>, mut qr_job: Option
             app.finish_quick_shot(mut a)?
         } else {
             app.paint(mut a)?
-            let _ = app.copy(mut a)
+            if app.copy(mut a) { app.pulse_copied(mut a) }
         }
     } else if a.dirty && a.mode != .Idle {
         app.paint(mut a)?
-    } else if a.page.is_some() || a.mode == .Card || app.is_exporting(a) || ((a.mode is .Pick | .Edit) && edit_wait != os.FOREVER) {
+    } else if a.page.is_some() || a.mode == .Card || a.done_until > 0 || app.is_exporting(a) || ((a.mode is .Pick | .Edit) && edit_wait != os.FOREVER) {
         os.Desktop.wait(edit_wait)
     } else if a.mode == .Idle {
         if qr_wait != os.FOREVER {
@@ -154,6 +154,7 @@ priv fn run() needs { app.Running, update.Online, std.sys.Threads, std.sys.Env }
     app.close(mut a)
     if move qr_job is .Some(j) { let _ = j.finish() }
     app.unpin_all(mut a)
+    if !a.kept_clip.is_empty() && a.kept_clip != a.clipboard_file { let _ = output.remove_quiet(a.kept_clip) }
     let _ = output.cleanup_other_temp(a.clipboard_file)
     os.Desktop.close_tray(a.tray)
     u.close(next == .Restart)

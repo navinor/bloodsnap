@@ -194,11 +194,21 @@ priv fn paint_card(a: App) needs { Running } fails { os.Failed } {
     let inset = ui.px(6, s)
     let badge_s = ui.px(24, s)
     let badge = geo.Rect { x: pic.x + inset, y: pic.y + inset, w: badge_s, h: badge_s }
-    let badge_bg: u32 = if a.card_saved { ui.GREEN } else { ui.SURFACE }
-    let badge_fg: u32 = if a.card_saved { 0x062012 } else { a.g.accent }
-    os.Draw.fill_round(a.g, badge, 7.0 * s, badge_bg, if a.card_saved { 0.96 } else { 0.88 })
-    os.Draw.outline(a.g, badge, 7.0 * s, 1.0, if a.card_saved { ui.GREEN } else { a.g.accent }, 0.8)
-    ui.draw_check_icon(a.g, badge, s * 0.78, badge_fg)
+    if a.card_saved {
+        os.Draw.fill_round(a.g, badge, 7.0 * s, ui.GREEN, 0.96)
+        ui.draw_check_icon(a.g, badge, s * 0.78, 0x062012)
+    } else {
+        os.Draw.fill_round(a.g, badge, 7.0 * s, ui.SURFACE, 0.90)
+        os.Draw.outline(a.g, badge, 7.0 * s, 1.2 * s, a.g.accent, 0.9)
+        ui.draw_copy_icon(a.g, badge, s * 0.78, a.g.accent, ui.SURFACE)
+    }
+    if a.hover == .Some(.Kept { index: 0 }) {
+        let edit_s = ui.px(34, s)
+        let edit_r = geo.Rect { x: pic.x + (pic.w - edit_s) / 2, y: pic.y + (pic.h - edit_s) / 2, w: edit_s, h: edit_s }
+        os.Draw.fill_round(a.g, edit_r, edit_s.to_f32() / 2.0, ui.SURFACE, 0.86)
+        os.Draw.outline(a.g, edit_r, edit_s.to_f32() / 2.0, 1.0, 0xffffff, 0.30)
+        os.Draw.icon(a.g, ui.icon(.Pen), edit_r, 14.0 * s, 0xffffff)?
+    }
     let show_pills = ui.covers(a.panels, a.pointer) || a.focus.is_some() || a.card_saved || (a.read.target == .Card && is_text_busy(a)) || a.read.outcome != .None
     if !show_pills { return }
     for b in panel.buttons {

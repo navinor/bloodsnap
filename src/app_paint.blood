@@ -45,7 +45,7 @@ priv fn covers_view(fit: geo.Fit, bounds: geo.Rect, view: geo.Rect) -> bool {
 
 pub fn scene(a: App, fade: f32) needs { Running } fails { os.Failed } {
     match a.mode {
-        .Countdown | .Record | .Card => os.Draw.clear(a.g, 0, 0.0)
+        .Countdown | .Record | .Card | .Done => os.Draw.clear(a.g, 0, 0.0)
         _ if a.mode == .Trim || a.is_reopened => {
             os.Draw.clear(a.g, DIM, 0.72 * fade)
             let view = a.fit.to_view(a.bounds)
@@ -291,10 +291,13 @@ priv fn paint_edit(a: App, keep_shot: bool) needs { Running } fails { os.Failed 
     }
     os.Draw.place(g, 1.0, 0.0, 0.0)
     let view = a.fit.to_view(r)
-    let frame_color = if a.done_action is .Some(.Save) | .Some(.Export) | .Some(.Gif) | .Some(.Copy) | .Some(.CopyVideo) | .Some(.CopyGif) { ui.GREEN } else { g.accent }
-    let frame_w = if a.done_action.is_some() { (3.0 * a.scale).round() } else { (2.0 * a.scale).round() }
+    let is_save_done = a.done_action is .Some(.Save) | .Some(.Export) | .Some(.Gif)
+    let is_copy_done = a.done_action is .Some(.Copy) | .Some(.CopyVideo) | .Some(.CopyGif)
+    let frame_color = if is_save_done { ui.GREEN } else { g.accent }
+    let frame_w = if is_save_done || is_copy_done { (3.0 * a.scale).round() } else { (2.0 * a.scale).round() }
     os.Draw.outline(g, view, 0.0, frame_w, frame_color, 1.0)
-    if a.selected.is_none() && !is_exporting(a) && a.done_action.is_none() && a.tool is .None | .Some(.Crop) {
+    if is_copy_done { os.Draw.outline(g, view.inset(ui.px(2, a.scale)), 0.0, (1.5 * a.scale).round(), 0xffffff, 0.75) }
+    if a.selected.is_none() && !is_exporting(a) && !(is_save_done || is_copy_done) && a.tool is .None | .Some(.Crop) {
         for grip in geo.grips(view) {
             os.Draw.dot(g, draw.center(grip.1), 6.0 * a.scale, ui.SURFACE, 1.0)
             os.Draw.dot(g, draw.center(grip.1), 4.0 * a.scale, g.accent, 1.0)
