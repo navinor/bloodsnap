@@ -295,7 +295,7 @@ priv fn qr_wait(mut a: App, now: i64) -> u32 {
 }
 
 pub fn read_tick(mut a: App) -> u32 needs { Running } fails { os.Failed } {
-    if !(a.mode is .Pick | .Edit | .Card) { return os.FOREVER }
+    if !(a.mode is .Pick | .Edit | .Card | .Trim | .Recent) { return os.FOREVER }
     let now = os.Clock.now()
     if (!a.read.toast.is_empty() || a.read.outcome != .None) && now >= a.read.toast_until {
         a.read.toast = ""
@@ -707,10 +707,26 @@ pub fn read_paint(a: App) needs { Running } fails { os.Failed } {
     if a.mode == .Pick {
         if a.pick == .Text && !a.shot.is_empty() && a.down.is_none() && !(a.read.target == .Pick && is_text_busy(a)) {
             os.Draw.image(a.g, a.picture, draw.rectf(a.shot), draw.rectf(a.shot), false)
-            let fc = if a.read.outcome == .Error || a.read.last_outcome == .Error { ui.RED } else if a.read.outcome == .Empty || a.read.last_outcome == .Empty { ui.AMBER } else { a.g.accent }
+            let is_err = a.read.outcome == .Error || a.read.last_outcome == .Error
+            let is_empty = a.read.outcome == .Empty || a.read.last_outcome == .Empty
+            let fc = if is_err { ui.RED } else if is_empty { ui.AMBER } else { a.g.accent }
             let bw = (2.0 * s).round()
             os.Draw.outline(a.g, a.shot, 0.0, bw + 2.0 * s, 0x000000, 0.6)
             os.Draw.outline(a.g, a.shot, 0.0, bw, fc, 0.95)
+            if a.read.toast.is_empty() && (is_err || is_empty) {
+                let bs = ui.px(24, s)
+                let pad = ui.px(6, s)
+                let bx = std.num.clamp(a.shot.right() - bs - pad, a.area.x + pad, std.num.max(a.area.right() - bs - pad, a.area.x))
+                let by = std.num.clamp(a.shot.y + pad, a.area.y + pad, std.num.max(a.area.bottom() - bs - pad, a.area.y))
+                let br = geo.Rect { x: bx, y: by, w: bs, h: bs }
+                os.Draw.fill_round(a.g, br, bs.to_f32() / 2.0, if is_err { ui.RED } else { ui.SURFACE }, 0.96)
+                os.Draw.outline(a.g, br, bs.to_f32() / 2.0, 1.4 * s, fc, 0.95)
+                if is_err {
+                    ui.draw_error_icon(a.g, br, s * 0.80, 0x2d0500)
+                } else {
+                    ui.draw_empty_text_icon(a.g, br, s * 0.72, 0xd6d6d6)
+                }
+            }
         }
         if a.read.target == .Pick && is_text_busy(a) {
             let text = if a.read.waiting_download { "Downloading 6 MB..." } else { "Reading..." }
@@ -730,9 +746,13 @@ pub fn read_paint(a: App) needs { Running } fails { os.Failed } {
         paint_toast(a)?
         return
     }
+    if a.mode is .Trim | .Recent {
+        paint_toast(a)?
+        return
+    }
     if a.mode != .Edit { return }
     let shot_view = a.fit.to_view(a.shot)
-    let show_qr = !is_typing(a) && a.draft.is_none() && a.handle.is_none() && a.grip.is_none() && !a.moving_frame
+    let show_qr = a.tool.is_none() && !is_typing(a) && a.draft.is_none() && a.handle.is_none() && a.grip.is_none() && !a.moving_frame
     if show_qr && !a.read.codes.is_empty() && !shot_view.is_empty() {
         os.Draw.clip(a.g, shot_view)
         for i in 0..a.read.codes.len() {

@@ -74,7 +74,7 @@ pub fn scene(a: App, fade: f32) needs { Running } fails { os.Failed } {
             }
         }
     }
-    if a.mode is .Pick | .Edit { read_paint(a)? }
+    if a.mode is .Pick | .Edit | .Trim | .Recent { read_paint(a)? }
     if a.mode == .Card {
         paint_card(a)?
     } else {

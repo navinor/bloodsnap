@@ -56,12 +56,12 @@ pub fn copy_video(mut a: App) needs { Running } {
     }
     let path = c.path.clone()
     if !os.Clipboard.copy_file(a.overlay, path) {
-        complain(a, "Could not copy the MP4 to the clipboard.")
+        fail_edit_msg(mut a, "Couldn't copy")
         return
     }
     let pinned = if path == a.temp_clip { path } else { "" }
     track_clipboard(mut a, pinned)
-    preserve_dismissed_clip(mut a)
+    let _ = preserve_dismissed_clip(mut a)
     finish_action(mut a, .CopyVideo)
 }
 
@@ -178,7 +178,7 @@ priv fn stop_export(mut a: App, why: str) needs { Running } {
     a.task = ""
     a.progress = 0
     if a.export_float { restore_trim_overlay(mut a) } else { show_task(mut a, "", 0) }
-    if !why.is_empty() { complain(a, why) }
+    if !why.is_empty() { fail_edit_msg(mut a, "Couldn't export") }
 }
 
 priv fn finish_export(mut a: App) needs { Running } {

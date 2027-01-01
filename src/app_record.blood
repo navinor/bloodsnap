@@ -212,8 +212,14 @@ priv fn follow(mut a: App, h: u64) needs { Running } {
     }
     let dx = now.x - a.shot.x
     let dy = now.y - a.shot.y
+    a.shot = now
     os.Overlay.move_to(border, border.area.offset(dx, dy))
     os.Overlay.show_quietly(border)
+    if a.overlay is .Some(win) {
+        let to = geo.at_least(win.area.offset(dx, dy), 0, 0, a.screen)
+        os.Overlay.move_to(win, to)
+        a.overlay = .Some(os.Surface { area: to, ..win })
+    }
 }
 
 pub fn stop_recording(mut a: App) needs { Running } fails { os.Failed } {
@@ -244,7 +250,7 @@ pub fn stop_recording(mut a: App) needs { Running } fails { os.Failed } {
     open_recorded_clip(mut a, done)?
 }
 
-pub fn stop_recording_for_quit(mut a: App) needs { Running } {
+pub fn stop_recording_for_quit(mut a: App, to_disk: bool) needs { Running } {
     let .Some(held) = a.recorder.take() else { return }
     let r = held
     close_surfaces(mut a)
@@ -254,8 +260,18 @@ pub fn stop_recording_for_quit(mut a: App) needs { Running } {
         return
     }
     if (try r.finish(a.g)) is .Ok(done) {
+        if to_disk {
+            let saved_ok = (try {
+                let dest = output.new_path(true)?
+                output.copy_file(done.path, dest)?
+                true
+            }).ok() ?? false
+            if saved_ok {
+                let _ = output.remove_quiet(done.path)
+                return
+            }
+        }
         let bounds = geo.Rect { x: 0, y: 0, w: done.w, h: done.h }
-        if os.Clipboard.copy_file(.None, done.path) { track_clipboard(mut a, done.path) }
         a.kept_clip = done.path.clone()
         a.kept_clip_draft = .Some(SavedClip {
             path: done.path,

@@ -141,9 +141,13 @@ priv fn preserve_dismissed(mut a: App) -> bool needs { Running } {
 }
 
 /// Preserves a dismissed recording clip so it stays recoverable from Recent instead of being deleted.
-priv fn preserve_dismissed_clip(mut a: App) needs { Running } {
-    let .Some(c) = a.clip else { return }
-    if a.temp_clip.is_empty() { return }
+priv fn preserve_dismissed_clip(mut a: App) -> bool needs { Running } {
+    let .Some(c) = a.clip else { return true }
+    if a.temp_clip.is_empty() { return true }
+    if !a.marks_out.is_empty() && !a.marks.is_empty() {
+        let p = std.text.replace(a.marks_out, "\\", "/")
+        if (try std.sys.Fs.write(p, worker.encode_marks(a.marks))).is_err() { return false }
+    }
     a.kept_clip = a.temp_clip.clone()
     let saved = SavedClip { path: a.temp_clip.clone(), bounds: a.bounds, shot: a.shot, range: c.range, fps: c.fps, marks: a.marks.clone() }
     a.kept_clip_draft = .Some(saved.clone())
@@ -153,6 +157,7 @@ priv fn preserve_dismissed_clip(mut a: App) needs { Running } {
         []
     }
     remember_with_draft(mut a, move png, .Some(.Clip { clip: saved }))
+    true
 }
 
 pub fn remember_kept_clip(mut a: App, path: str, range: clip.Range, shot: geo.Rect, saved_marks: Vec<marks.Mark>) needs { Running } {
@@ -236,10 +241,14 @@ priv fn recent_size(n: i32, s: f32) -> geo.Rect {
     geo.Rect { x: 0, y: 0, w: COLUMNS * (t.w + gap) - gap + 2 * pad, h: head + rows * (t.h + gap) - gap + pad }
 }
 
+priv fn recent_top(a: App) -> i32 {
+    if !a.panels.is_empty() { a.panels[0].rect.bottom() + ui.px(6, a.scale) } else { ui.px(RECENT_TOP, a.scale) }
+}
+
 /// The largest scale at which the list fits on the screen.
 priv fn recent_scale(a: App) -> f32 {
     let n = a.recent.len().to_i32()
-    let room = geo.Rect { x: 0, y: 0, w: a.area.w - ui.px(16, a.scale), h: a.area.h - ui.px(RECENT_TOP + 8, a.scale) }
+    let room = geo.Rect { x: 0, y: 0, w: a.area.w - ui.px(16, a.scale), h: std.num.max(a.area.h - recent_top(a) - ui.px(8, a.scale), 120) }
     let s = a.scale
     while (recent_size(n, s).w > room.w || recent_size(n, s).h > room.h) && s > 0.3 { s *= 0.97 }
     s
@@ -272,7 +281,8 @@ priv fn recent_panel(a: App) -> ui.Panel {
         buttons.push(ui.Button { action: .KeptPin { index: i }, rect: pin_r })
         buttons.push(ui.Button { action: .Kept { index: i }, rect: box })
     }
-    ui.Panel { rect, buttons, column: false, scale: s }.at((a.area.w - rect.w) / 2, ui.px(RECENT_TOP, a.scale))
+    let y = std.num.clamp(recent_top(a), a.area.y + ui.px(8, a.scale), std.num.max(a.area.bottom() - rect.h - ui.px(8, a.scale), a.area.y))
+    ui.Panel { rect, buttons, column: false, scale: s }.at((a.area.w - rect.w) / 2, y)
 }
 
 priv fn tile_is_active(action: Option<ui.Action>, index: u64) -> bool {
@@ -286,7 +296,7 @@ priv fn paint_recent(a: App) needs { Running } fails { os.Failed } {
     os.Draw.caption(a.g, "Recent", geo.Rect { x: r.x + pad, y: r.y + ui.px(8, s), w: ui.px(120, s), h: ui.px(28, s) }, 14.0 * s, 600, 0xf2f2f2)?
     if a.recent.is_empty() {
         let body = geo.Rect { x: r.x + pad, y: r.y + ui.px(42, s), w: r.w - 2 * pad, h: r.h - ui.px(50, s) }
-        os.Draw.label(a.g, "No screenshots yet", body, 13.0 * s, 450, 0x9a9094)?
+        os.Draw.label(a.g, "No captures yet", body, 13.0 * s, 450, 0x9a9094)?
         return
     }
     for i in 0..a.recent.len() {
@@ -388,12 +398,12 @@ priv fn copy_recent(mut a: App, index: u64) needs { Running } {
                 track_clipboard(mut a, sc.path)
                 finish_action(mut a, .KeptCopy { index })
             } else {
-                complain(a, "Could not copy the MP4 to the clipboard.")
+                fail_edit_msg(mut a, "Couldn't copy")
             }
         } else if (try reopen_clip(mut a, sc.clone(), index)).is_ok() {
             export(mut a, true, "mp4")
         } else {
-            complain(a, "Could not export the edited MP4.")
+            fail_edit_msg(mut a, "Couldn't export")
         }
         return
     }
@@ -408,8 +418,8 @@ priv fn copy_recent(mut a: App, index: u64) needs { Running } {
         a.clipboard_rev = os.Clipboard.revision()
         true
     } catch {
-        os.Failed { what, code } => {
-            complain(a, "Could not copy screenshot: ${os.reason(what, code)}")
+        os.Failed { .. } => {
+            fail_edit_msg(mut a, "Couldn't copy")
             false
         }
     }

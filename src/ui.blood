@@ -115,7 +115,6 @@ pub const RED: u32 = 0xff6b5e
 pub const GREEN: u32 = 0x3fd07f
 pub const AMBER: u32 = 0xffb900
 const PAD: i32 = 4
-const EXAMPLE: settings.Shortcut = settings.Shortcut { mods: settings.CTRL | settings.SHIFT, key: 0x53 }
 
 pub fn px(n: i32, scale: f32) -> i32 { (n.to_f32() * scale).round().to_i32() }
 
@@ -260,10 +259,10 @@ priv fn width(a: Action) -> i32 {
         .Save => 76
         .Copy => 82
         .Stop => 74
-        .CopyVideo | .Export => 94
-        .CopyGif | .Gif => 88
-        .Time => 72
-        .Strip => 260
+        .CopyVideo | .Export => 96
+        .CopyGif | .Gif => 90
+        .Time => 64
+        .Strip => 220
         .Progress => 200
         .Line => 9
         .Ink(_) => 32
@@ -297,6 +296,24 @@ pub fn column(actions: Vec<Action>, scale: f32) -> Panel {
         y += h + gap
     }
     Panel { rect: geo.Rect { x: 0, y: 0, w: w + 2 * pad, h: y - gap + pad }, buttons, column: true, scale }
+}
+
+pub fn grid(actions: Vec<Action>, scale: f32) -> Panel {
+    let pad = px(PAD, scale)
+    let gap = px(2, scale)
+    let w = px(37, scale)
+    let h = px(31, scale)
+    let buttons: Vec<Button> = []
+    let idx: i32 = 0
+    for a in actions {
+        if a == .Line { continue }
+        let col = idx % 2
+        let row = idx / 2
+        buttons.push(Button { action: a, rect: geo.Rect { x: pad + col * (w + gap), y: pad + row * (h + gap), w, h } })
+        idx += 1
+    }
+    let rows = (idx + 1) / 2
+    Panel { rect: geo.Rect { x: 0, y: 0, w: 2 * w + gap + 2 * pad, h: rows * h + std.num.max(rows - 1, 0) * gap + 2 * pad }, buttons, column: true, scale }
 }
 
 pub fn size_panel(scale: f32) -> Panel {
@@ -418,13 +435,16 @@ priv fn submode_mark(g: os.Device, r: geo.Rect, s: f32, color: u32, lit: bool) n
 pub fn draw_blackout_icon(g: os.Device, r: geo.Rect, s: f32, color: u32) needs { os.Draw } {
     let cx = r.x.to_f32() + r.w.to_f32() / 2.0
     let cy = r.y.to_f32() + r.h.to_f32() / 2.0
-    let lx = cx - 6.8 * s
-    os.Draw.line(g, draw.PointF { x: lx, y: cy - 5.0 * s }, draw.PointF { x: cx + 6.4 * s, y: cy - 5.0 * s }, 1.2 * s, color, 0.45)
-    os.Draw.line(g, draw.PointF { x: lx, y: cy + 5.0 * s }, draw.PointF { x: cx + 3.0 * s, y: cy + 5.0 * s }, 1.2 * s, color, 0.45)
-    let bw = px(15, s)
-    let bh = px(6, s)
-    let bar = geo.Rect { x: r.x + (r.w - bw) / 2, y: r.y + (r.h - bh) / 2, w: bw, h: bh }
-    os.Draw.fill_round(g, bar, 1.2 * s, color, 1.0)
+    let lx = cx - 7.0 * s
+    os.Draw.line(g, draw.PointF { x: lx, y: cy - 6.0 * s }, draw.PointF { x: lx + 13.0 * s, y: cy - 6.0 * s }, 1.5 * s, color, 0.72)
+    os.Draw.line(g, draw.PointF { x: lx, y: cy }, draw.PointF { x: lx + 3.4 * s, y: cy }, 1.5 * s, color, 0.72)
+    os.Draw.line(g, draw.PointF { x: lx, y: cy + 6.0 * s }, draw.PointF { x: lx + 9.5 * s, y: cy + 6.0 * s }, 1.5 * s, color, 0.72)
+    let bx = (lx + 5.0 * s).round().to_i32()
+    let bw = std.num.max(px(10, s), 6)
+    let bh = std.num.max(px(6, s), 4)
+    let bar = geo.Rect { x: bx, y: r.y + (r.h - bh) / 2, w: bw, h: bh }
+    os.Draw.fill_round(g, bar, 1.0 * s, 0x050204, 1.0)
+    os.Draw.outline(g, bar, 1.0 * s, 1.3 * s, color, 0.96)
 }
 
 pub fn draw_blur_icon(g: os.Device, r: geo.Rect, s: f32, color: u32) needs { os.Draw } {
@@ -650,7 +670,7 @@ priv fn button(g: os.Device, b: Button, column: bool, s: f32, look: Look) needs 
                 os.Draw.fill_round(g, badge, 8.0 * s, RED, 0.95)
                 draw_error_icon(g, badge, s * 0.62, 0x2d0500)
             }
-            os.Draw.label(g, if active { "Press keys, like ${settings.shortcut_name(EXAMPLE)}" } else { label(b.action) }, r, 13.0 * s, 600, if active { 0x101820 } else if conflict { 0xffd6d2 } else { 0xf2f2f2 })?
+            os.Draw.label(g, if active { "Press keys" } else { label(b.action) }, r, 13.0 * s, 600, if active { 0x101820 } else if conflict { 0xffd6d2 } else { 0xf2f2f2 })?
         }
         .Volume => {}
         .Kept(index) => {
@@ -755,7 +775,8 @@ priv fn button(g: os.Device, b: Button, column: bool, s: f32, look: Look) needs 
                 draw_save_done_icon(g, r, s * 0.95, fg)?
             } else {
                 if hover { os.Draw.outline(g, r, radius, 1.5 * s, 0xffffff, 0.72) }
-                os.Draw.label(g, label(b.action), r, 13.0 * s, 600, fg)?
+                os.Draw.icon(g, icon(.Save), geo.Rect { x: r.x + px(4, s), w: px(22, s), ..r }, 13.5 * s, fg)?
+                os.Draw.label(g, label(b.action), geo.Rect { x: r.x + px(24, s), w: r.w - px(28, s), ..r }, 12.5 * s, 600, fg)?
             }
         }
         .GetReader => {
@@ -771,7 +792,9 @@ priv fn button(g: os.Device, b: Button, column: bool, s: f32, look: Look) needs 
                 draw_copy_done_icon(g, r, s * 0.92, 0x001a2b, g.accent)
             } else {
                 os.Draw.fill_round(g, r, radius, 0xffffff, if hover { 0.14 } else { 0.08 })
-                os.Draw.label(g, label(b.action), r, 13.0 * s, 500, if hover { 0xffffff } else { 0xe8e8e8 })?
+                let fg: u32 = if hover { 0xffffff } else { 0xe8e8e8 }
+                draw_copy_icon(g, geo.Rect { x: r.x + px(4, s), w: px(22, s), ..r }, s * 0.82, fg, SURFACE)
+                os.Draw.label(g, label(b.action), geo.Rect { x: r.x + px(24, s), w: r.w - px(28, s), ..r }, 12.5 * s, 500, fg)?
             }
         }
         .Gif => {
@@ -781,7 +804,9 @@ priv fn button(g: os.Device, b: Button, column: bool, s: f32, look: Look) needs 
                 draw_save_done_icon(g, r, s * 1.0, 0x062012)?
             } else {
                 os.Draw.fill_round(g, r, radius, 0xffffff, if hover { 0.14 } else { 0.08 })
-                os.Draw.label(g, label(b.action), r, 13.0 * s, 500, if hover { 0xffffff } else { 0xe8e8e8 })?
+                let fg: u32 = if hover { 0xffffff } else { 0xe8e8e8 }
+                os.Draw.icon(g, icon(.Save), geo.Rect { x: r.x + px(4, s), w: px(22, s), ..r }, 13.5 * s, fg)?
+                os.Draw.label(g, label(b.action), geo.Rect { x: r.x + px(24, s), w: r.w - px(28, s), ..r }, 12.5 * s, 500, fg)?
             }
         }
         .CopyText => {
@@ -851,17 +876,19 @@ priv fn button(g: os.Device, b: Button, column: bool, s: f32, look: Look) needs 
                 .Oval => os.Draw.oval(g, box, 1.5 * s, color, 1.0)
                 .Segment => os.Draw.line(g, draw.PointF { x: mid.x - 6.0 * s, y: mid.y - 6.0 * s }, draw.PointF { x: mid.x + 6.0 * s, y: mid.y + 6.0 * s }, 1.8 * s, color, 1.0)
                 .Size => {
-                    let t = std.num.clamp(look.thickness, 1, 20).to_f32()
-                    let r_max = (1.8 + (t - 1.0) * 4.2 / 19.0) * s
-                    let r_min = 0.9 * s
-                    let x0 = mid.x - 7.5 * s
-                    let x1 = mid.x + 6.0 * s
-                    let ink = if look.ink == 0x111111 { 0xd6d6d6 } else { look.ink }
-                    for i in 0i32..=12 {
-                        let frac = i.to_f32() / 12.0
-                        let cx = x0 + (x1 - x0) * frac
-                        let rad = r_min + (r_max - r_min) * frac
-                        os.Draw.dot(g, draw.PointF { x: cx, y: mid.y }, rad, ink, 0.98)
+                    let t = std.num.clamp(look.thickness, 1, 20)
+                    let tier: i32 = if t <= 4 { 0 } else if t <= 10 { 1 } else { 2 }
+                    let ink = if look.ink == 0x111111 { 0xffffff } else { look.ink }
+                    let x0 = mid.x - 7.0 * s
+                    let x1 = mid.x + 7.0 * s
+                    let ys: [f32; 3] = [-5.0, -0.5, 5.0]
+                    let ws: [f32; 3] = [1.5, 3.0, 4.6]
+                    for i in 0i32..3 {
+                        let y = mid.y + ys[i.to_u64()] * s
+                        let w = ws[i.to_u64()] * s
+                        let c = if i == tier { ink } else { color }
+                        let a: f32 = if i == tier { 1.0 } else { 0.55 }
+                        os.Draw.line(g, draw.PointF { x: x0, y }, draw.PointF { x: x1, y }, w, c, a)
                     }
                 }
                 _ => {}

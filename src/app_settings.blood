@@ -58,15 +58,21 @@ priv fn push_segment(mut buttons: Vec<ui.Button>, actions: Vec<ui.Action>, r: ge
 priv fn ocr_note(a: App) -> str { if a.tab == .General { a.reading_status.clone() } else { "" } }
 
 pub fn settings_panel(a: App) -> ui.Panel {
-    let s = a.scale
-    let w = ui.px(PANEL_W, s)
-    let top = ui.px(62, s)
-    let first = ui.px(ROWS_Y, s)
-    let below = ui.px(10, s)
-    let footer = if ocr_note(a).is_empty() { 0 } else { ui.px(28, s) }
+    let top = if !a.panels.is_empty() { a.panels[0].rect.bottom() + ui.px(6, a.scale) } else { ui.px(62, a.scale) }
     let list = rows(a)
     let n = list.len().to_i32()
-    let row = std.num.min(ui.px(ROW_H, s), (a.area.h - top - first - below - footer - ui.px(8, s)) / n)
+    let has_footer = !ocr_note(a).is_empty()
+    let need_h = ROWS_Y + ROW_H * n + 10 + (if has_footer { 28 } else { 0 })
+    let avail_h = std.num.max(a.area.h - top - ui.px(8, a.scale), 160)
+    let avail_w = std.num.max(a.area.w - ui.px(16, a.scale), 240)
+    let s = std.num.min(a.scale, std.num.min(avail_h.to_f32() / need_h.to_f32(), avail_w.to_f32() / PANEL_W.to_f32()))
+    s = std.num.max(s, 0.5)
+    let w = ui.px(PANEL_W, s)
+    let first = ui.px(ROWS_Y, s)
+    let below = ui.px(10, s)
+    let footer = if has_footer { ui.px(28, s) } else { 0 }
+    let row = std.num.min(ui.px(ROW_H, s), (avail_h - first - below - footer) / n)
+    let gap = row / (if s < a.scale { 6 } else { 5 })
     let buttons: Vec<ui.Button> = []
     let x = ui.px(20, s)
     for (tab, tab_w) in TABS {
@@ -76,14 +82,17 @@ pub fn settings_panel(a: App) -> ui.Panel {
     for i in 0..list.len() {
         let left = ui.px(if list[i].name.is_empty() { 10 } else { 160 }, s)
         let right = ui.px(if list[i].name.is_empty() { 10 } else { 20 }, s)
-        push_segment(mut buttons, list[i].actions, geo.Rect { x: left, y: first + row * i.to_i32(), w: w - left - right, h: row - row / (if row < ui.px(ROW_H, s) { 12 } else { 5 }) }, ui.px(4, s))
+        push_segment(mut buttons, list[i].actions, geo.Rect { x: left, y: first + row * i.to_i32(), w: w - left - right, h: row - gap }, ui.px(4, s))
     }
-    ui.Panel { rect: geo.Rect { x: 0, y: 0, w, h: first + row * n + footer + below }, buttons, column: false }.at((a.area.w - w) / 2, top)
+    let h = if has_footer && s < a.scale { avail_h } else { first + row * n + footer + below }
+    let y = std.num.clamp(top, a.area.y + ui.px(8, a.scale), std.num.max(a.area.bottom() - h - ui.px(8, a.scale), a.area.y))
+    ui.Panel { rect: geo.Rect { x: 0, y: 0, w, h }, buttons, column: false, scale: s }.at((a.area.w - w) / 2, y)
 }
 
 pub fn paint_settings(a: App) needs { Running } fails { os.Failed } {
-    let s = a.scale
-    let r = a.panels[a.panels.len() - 1].rect
+    let p = a.panels[a.panels.len() - 1]
+    let s = if p.scale > 0.0 { p.scale } else { a.scale }
+    let r = p.rect
     let left = r.x + ui.px(20, s)
     let right = r.right() - ui.px(20, s)
     if !a.update.is_empty() {

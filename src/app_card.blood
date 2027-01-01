@@ -3,9 +3,9 @@ namespace app
 /// How long the preview stays after a quick copy, or after the pointer leaves it.
 const CARD_TIME: i64 = 30_000_000
 const CARD_SAVED_TIME: i64 = 14_000_000
-const TEXT_CARD_TIME: i64 = 35_000_000
+const TEXT_CARD_TIME: i64 = 22_000_000
 const CARD_TICK: i64 = 100
-const TEXT_CARD_LINE_MAX: u64 = 42
+const TEXT_CARD_LINE_MAX: u64 = 26
 
 pub struct Pin {
     surface: os.Surface
@@ -38,11 +38,9 @@ priv fn text_card_lines(text: str) -> (Vec<str>, u64) {
 priv fn card_panel(a: App) -> ui.Panel {
     let s = a.scale
     if is_text_card(a) {
-        let (lines, _) = text_card_lines(a.read.copied_text)
-        let w = ui.px(300, s)
-        let h = ui.px(if lines.len() > 1 { 56 } else { 40 }, s)
-        let rect = geo.Rect { x: 0, y: 0, w, h }
-        return ui.Panel { rect, buttons: [ui.Button { action: .Close, rect }], column: false }
+        let w = ui.px(236, s)
+        let h = ui.px(38, s)
+        return ui.Panel { rect: geo.Rect { x: 0, y: 0, w, h }, buttons: [], column: false }
     }
     let pad = ui.px(6, s)
     let max_w = ui.px(220, s)
@@ -55,13 +53,21 @@ priv fn card_panel(a: App) -> ui.Panel {
     let img_w = std.num.clamp((sw * k).round().to_i32(), min_w, max_w)
     let img_h = std.num.clamp((sh * k).round().to_i32(), min_h, max_h)
     let picture = geo.Rect { x: pad, y: pad, w: img_w, h: img_h }
-    let pill = ui.px(30, s)
     let inset = ui.px(6, s)
     let gap = ui.px(4, s)
-    let close_r = geo.Rect { x: picture.right() - inset - pill, y: picture.y + inset, w: pill, h: pill }
-    let pin_r = geo.Rect { x: picture.right() - inset - pill, y: picture.bottom() - inset - pill, w: pill, h: pill }
-    let save_r = geo.Rect { x: pin_r.x - gap - pill, y: pin_r.y, w: pill, h: pill }
-    let text_r = geo.Rect { x: save_r.x - gap - pill, y: pin_r.y, w: pill, h: pill }
+    let close_s = ui.px(28, s)
+    let close_r = geo.Rect { x: picture.right() - inset - close_s, y: picture.y + inset, w: close_s, h: close_s }
+    let labeled = img_w >= ui.px(208, s)
+    let pill_h = ui.px(if labeled { 28 } else { 30 }, s)
+    let pin_w = ui.px(if labeled { 50 } else { 30 }, s)
+    let save_w = ui.px(if labeled { 58 } else { 30 }, s)
+    let text_w = ui.px(if labeled { 92 } else { 30 }, s)
+    let row_y = picture.bottom() - inset - pill_h
+    let row_w = text_w + gap + save_w + gap + pin_w
+    let row_x = if labeled { picture.x + (picture.w - row_w) / 2 } else { picture.right() - inset - row_w }
+    let text_r = geo.Rect { x: row_x, y: row_y, w: text_w, h: pill_h }
+    let save_r = geo.Rect { x: text_r.right() + gap, y: row_y, w: save_w, h: pill_h }
+    let pin_r = geo.Rect { x: save_r.right() + gap, y: row_y, w: pin_w, h: pill_h }
     let buttons: Vec<ui.Button> = [
         ui.Button { action: .Close, rect: close_r },
         ui.Button { action: .CopyText, rect: text_r },
@@ -99,7 +105,7 @@ pub fn open_text_card(mut a: App, text: str) needs { Running } fails { os.Failed
     a.read = ReadState { copied_text: text.clone() }
     let size = card_panel(a).rect
     let at = size.offset(a.screen.right() - size.w - ui.px(16, a.scale), a.screen.bottom() - size.h - ui.px(64, a.scale))
-    let s = os.Overlay.open(a.g, at.inset(-card_edge(a)), false)?
+    let s = os.Overlay.open(a.g, at.inset(-card_edge(a)), true)?
     a.overlay = .Some(s)
     a.seen = []
     a.mode = .Card
@@ -109,7 +115,7 @@ pub fn open_text_card(mut a: App, text: str) needs { Running } fails { os.Failed
     a.card_until = os.Clock.now() + TEXT_CARD_TIME
     layout(mut a)
     paint(mut a)?
-    if a.overlay is .Some(s) { os.Overlay.float(s) }
+    if a.overlay is .Some(s) { os.Overlay.show_quietly(s) }
 }
 
 priv fn card_tick(mut a: App) -> u32 needs { Running } fails { os.Failed } {
@@ -121,7 +127,7 @@ priv fn card_tick(mut a: App) -> u32 needs { Running } fails { os.Failed } {
     if now_hovered != was { a.dirty = true }
     let now = os.Clock.now()
     let keep = if is_text_card(a) { TEXT_CARD_TIME } else { CARD_TIME }
-    if now_hovered || is_text_busy(a) { a.card_until = now + keep }
+    if (!is_text_card(a) && now_hovered) || is_text_busy(a) { a.card_until = now + keep }
     if now >= a.card_until {
         close(mut a)
         return 0
@@ -154,21 +160,14 @@ priv fn edit_card(mut a: App) needs { Running } fails { os.Failed } {
 priv fn paint_text_card(a: App, r: geo.Rect) needs { Running } fails { os.Failed } {
     let s = a.scale
     let (lines, _) = text_card_lines(a.read.copied_text)
-    let badge_s = ui.px(26, s)
-    let badge = geo.Rect { x: r.x + ui.px(10, s), y: r.y + (r.h - badge_s) / 2, w: badge_s, h: badge_s }
+    let badge_s = ui.px(24, s)
+    let badge = geo.Rect { x: r.x + ui.px(8, s), y: r.y + (r.h - badge_s) / 2, w: badge_s, h: badge_s }
     os.Draw.fill_round(a.g, badge, badge_s.to_f32() / 2.0, a.g.accent, 1.0)
-    ui.draw_copy_text_done_icon(a.g, badge, s * 0.84, 0x001a2b)
-    if ui.covers(a.panels, a.pointer) {
-        let close_r = geo.Rect { x: r.right() - ui.px(24, s), y: r.y + ui.px(6, s), w: ui.px(18, s), h: ui.px(18, s) }
-        os.Draw.icon(a.g, ui.icon(.Close), close_r, 10.5 * s, 0xbcbcbc)?
-    }
-    let text_x = badge.right() + ui.px(10, s)
-    let text_w = r.right() - text_x - ui.px(24, s)
-    let line_h = ui.px(18, s)
-    let start_y = r.y + (r.h - line_h * lines.len().to_i32()) / 2
-    for i in 0..lines.len() {
-        let y = start_y + i.to_i32() * line_h
-        os.Draw.caption(a.g, lines[i], geo.Rect { x: text_x, y, w: text_w, h: line_h }, 12.5 * s, if i == 0 { 600 } else { 450 }, if i == 0 { 0xffffff } else { 0xc8c0c4 })?
+    ui.draw_copy_text_done_icon(a.g, badge, s * 0.80, 0x001a2b)
+    if !lines.is_empty() {
+        let text_x = badge.right() + ui.px(8, s)
+        let text_w = std.num.max(r.right() - text_x - ui.px(10, s), 1)
+        os.Draw.caption(a.g, lines[0], geo.Rect { x: text_x, y: r.y, w: text_w, h: r.h }, 12.5 * s, 600, 0xffffff)?
     }
 }
 
@@ -194,15 +193,14 @@ priv fn paint_card(a: App) needs { Running } fails { os.Failed } {
     if !(show_pills && a.card_saved) && a.read.outcome != .Copied {
         let inset = ui.px(7, s)
         let badge_s = ui.px(28, s)
-        let badge = geo.Rect { x: pic.x + inset, y: pic.y + inset, w: badge_s, h: badge_s }
+        let bw = ui.px(36, s)
+        let br = geo.Rect { x: pic.x + inset, y: pic.y + inset, w: bw, h: badge_s }
         if a.card_saved {
-            let bw = ui.px(36, s)
-            let br = geo.Rect { x: pic.x + inset, y: pic.y + inset, w: bw, h: badge_s }
             os.Draw.fill_round(a.g, br, badge_s.to_f32() / 2.0, ui.GREEN, 0.97)
             ui.draw_save_done_icon(a.g, br, s * 0.9, 0x062012)?
         } else {
-            os.Draw.fill_round(a.g, badge, badge_s.to_f32() / 2.0, a.g.accent, 0.97)
-            ui.draw_copy_done_icon(a.g, badge, s * 0.9, 0x001a2b, a.g.accent)
+            os.Draw.fill_round(a.g, br, badge_s.to_f32() / 2.0, a.g.accent, 0.97)
+            ui.draw_copy_done_icon(a.g, br, s * 0.9, 0x001a2b, a.g.accent)
         }
     }
     if a.hover == .Some(.Kept { index: 0 }) {
@@ -229,6 +227,7 @@ priv fn paint_card(a: App) needs { Running } fails { os.Failed } {
         let ring_c: u32 = if is_text_scan || is_text_done { a.g.accent } else if is_save_done { ui.GREEN } else if is_text_err { ui.RED } else if is_text_empty { ui.AMBER } else { 0xffffff }
         os.Draw.outline(a.g, b.rect, rad, if is_text_scan { 1.8 * s } else { 1.0 }, ring_c, if is_text_scan || is_save_done || is_text_done || is_text_err || is_text_empty { 0.95 } else if hovered { 0.36 } else { 0.22 })
         let color: u32 = if is_save_done { 0x062012 } else if is_text_done { 0x001a2b } else if is_text_err { 0x2d0500 } else if is_text_scan { a.g.accent } else if hovered { 0xffffff } else { 0xe6e6e6 }
+        let named = b.rect.w > ui.px(40, s)
         if is_save_done {
             ui.draw_save_done_icon(a.g, b.rect, s * 0.72, color)?
         } else if is_text_done {
@@ -238,7 +237,12 @@ priv fn paint_card(a: App) needs { Running } fails { os.Failed } {
         } else if is_text_empty {
             ui.draw_empty_text_icon(a.g, b.rect, s * 0.84, 0xd6d6d6)
         } else if b.action == .CopyText {
-            ui.draw_copy_text_icon(a.g, b.rect, s * 0.88, color)
+            if named {
+                ui.draw_copy_text_icon(a.g, geo.Rect { x: b.rect.x + ui.px(4, s), w: ui.px(22, s), ..b.rect }, s * 0.78, color)
+                os.Draw.label(a.g, ui.label(.CopyText), geo.Rect { x: b.rect.x + ui.px(24, s), w: b.rect.w - ui.px(28, s), ..b.rect }, 11.5 * s, 500, color)?
+            } else {
+                ui.draw_copy_text_icon(a.g, b.rect, s * 0.88, color)
+            }
             if is_text_scan {
                 let pad = ui.px(4, s).to_f32()
                 let track_l = b.rect.x.to_f32() + pad
@@ -252,8 +256,11 @@ priv fn paint_card(a: App) needs { Running } fails { os.Failed } {
                 let pos = track_l + frac * (span - seg)
                 os.Draw.line(a.g, draw.PointF { x: pos, y: track_y }, draw.PointF { x: pos + seg, y: track_y }, 2.0 * s, a.g.accent, 1.0)
             }
+        } else if named && (b.action is .Save | .Pin) {
+            os.Draw.icon(a.g, ui.icon(b.action), geo.Rect { x: b.rect.x + ui.px(4, s), w: ui.px(20, s), ..b.rect }, 12.0 * s, color)?
+            os.Draw.label(a.g, ui.label(b.action), geo.Rect { x: b.rect.x + ui.px(22, s), w: b.rect.w - ui.px(26, s), ..b.rect }, 11.5 * s, 500, color)?
         } else {
-            os.Draw.icon(a.g, ui.icon(b.action), b.rect, 14.0 * s, color)?
+            os.Draw.icon(a.g, ui.icon(b.action), b.rect, 13.5 * s, color)?
         }
         if a.focus == .Some(b.action) { os.Draw.outline(a.g, b.rect.inset(1), rad, 2.0 * s, 0xffffff, 1.0) }
     }

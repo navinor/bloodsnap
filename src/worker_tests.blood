@@ -45,10 +45,11 @@ test "spec and outcome round-trip including negative multi-monitor coordinates" 
         kept_shot: geo.Rect { x: 0, y: 0, w: 640, h: 360 }, kept_marks_path: "C:\\temp\\res.marks",
     }
     assert parse_outcome(format_outcome(kept)) == .Some(kept)
-    let back = decode_marks(encoded)
+    let .Some(back) = decode_marks(encoded) else { assert false; return }
     assert back.len() == 4
     assert back[1] is .Text { text: "hi, =; test", look: .Label, .. }
     assert back[2] is .Blur { solid: true, .. }
+    assert decode_marks([1, 0, 0, 0]).is_none()
 }
 
 @tag("windows")

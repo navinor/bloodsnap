@@ -137,6 +137,7 @@ pub struct App {
     esc_tool: Option<ui.Action> = .None
     kept_clip: str = ""
     kept_clip_draft: Option<SavedClip> = .None
+    marks_out: str = ""
     submode_corner: bool = false
     done_action: Option<ui.Action> = .None
     done_until: i64 = 0
@@ -293,6 +294,7 @@ pub fn close(mut a: App) needs { Running } {
     let pins = std.mem.replace(mut a.pins, [])
     let kept_clip = a.kept_clip.clone()
     let kept_clip_draft = a.kept_clip_draft.take()
+    let marks_out = a.marks_out.clone()
     let raw_tool = if a.tool.is_some() { a.tool } else { a.esc_tool }
     let tool = if was_trim {
         tool_from_name(a.settings.last_tool)
@@ -308,7 +310,7 @@ pub fn close(mut a: App) needs { Running } {
         clipboard_file, clipboard_touched: a.clipboard_touched, desktop_sets_keys: a.desktop_sets_keys, update: a.update.clone(),
         recent, drafts, recent_ids, cleared_recent, cleared_drafts, cleared_recent_ids, taken_shortcuts,
         next_recent_id: a.next_recent_id, clipboard_shot_id: a.clipboard_shot_id, clipboard_rev: a.clipboard_rev,
-        pins, getting_reader: a.getting_reader, kept_clip, kept_clip_draft,
+        pins, getting_reader: a.getting_reader, kept_clip, kept_clip_draft, marks_out,
     }
 }
 
@@ -364,13 +366,15 @@ pub fn dismiss_edit(mut a: App) -> bool needs { Running } {
     if a.mode is .Edit | .Trim { dismiss(mut a) } else { true }
 }
 
-priv fn fail_edit(mut a: App) needs { Running } {
+priv fn fail_edit_msg(mut a: App, msg: str) needs { Running } {
     a.read.outcome = .Error
-    a.read.toast = "Couldn't save"
+    a.read.toast = msg.clone()
     a.read.toast_at = toast_anchor(a, .Edit)
     a.read.toast_until = os.Clock.now() + TOAST_TIME
     a.dirty = true
 }
+
+priv fn fail_edit(mut a: App) needs { Running } { fail_edit_msg(mut a, "Couldn't save") }
 
 priv fn dismiss(mut a: App) -> bool needs { Running } {
     finish_draft(mut a)
@@ -378,7 +382,10 @@ priv fn dismiss(mut a: App) -> bool needs { Running } {
         fail_edit(mut a)
         return false
     }
-    if a.mode == .Trim { preserve_dismissed_clip(mut a) }
+    if a.mode == .Trim && !preserve_dismissed_clip(mut a) {
+        fail_edit(mut a)
+        return false
+    }
     close(mut a)
     true
 }
@@ -499,8 +506,11 @@ pub fn layout(mut a: App) {
                         bs *= 0.97
                         p = ui.row([.Shot, .Record, .CopyText, .Line, .Full, .Recent, .Settings, .Close], bs)
                     }
-                    let x = std.num.clamp((a.area.w - p.rect.w) / 2 + a.bar.x, 0, std.num.max(a.area.w - p.rect.w, 0))
-                    a.panels.push(p.at(x, ui.px(12, s) + a.bar.y))
+                    let bx = if a.mode == .Pick { a.bar.x } else { 0 }
+                    let by = if a.mode == .Pick { a.bar.y } else { 0 }
+                    let x = std.num.clamp((a.area.w - p.rect.w) / 2 + bx, 0, std.num.max(a.area.w - p.rect.w, 0))
+                    let y = std.num.clamp(ui.px(12, s) + by, 0, std.num.max(a.area.h - p.rect.h, 0))
+                    a.panels.push(p.at(x, y))
                     if a.mode == .Pick && a.pick == .Record { add_sound(mut a) }
                 }
                 if a.mode == .Recent { a.panels.push(recent_panel(a)) }
@@ -537,6 +547,15 @@ pub fn layout(mut a: App) {
                     bottom = move side_bar
                     b = left_r
                 }
+            }
+            if a.shot == a.area && (a.bar.x != 0 || a.bar.y != 0) {
+                let lim = room.inset(gap)
+                let moved = geo.Rect {
+                    x: std.num.clamp(b.x + a.bar.x, lim.x, std.num.max(lim.right() - b.w, lim.x)),
+                    y: std.num.clamp(b.y + a.bar.y, lim.y, std.num.max(lim.bottom() - b.h, lim.y)),
+                    w: b.w, h: b.h,
+                }
+                if !hits_any_grip(moved, view, a.area, s) { b = moved }
             }
             a.panels.push(bottom.at(b.x, b.y))
             add_tools(mut a, view, b, room)
@@ -680,6 +699,22 @@ priv fn add_tools(mut a: App, view: geo.Rect, bottom: geo.Rect, room: geo.Rect) 
         tools = ui.column(TOOLS.to_vec(), s)
         at = geo.place_side(tools.rect.w, tools.rect.h, view, room, gap, bottom)
     }
+    if s < a.scale * 0.72 {
+        let gs = a.scale
+        let g = ui.grid(TOOLS.to_vec(), gs)
+        let gat = geo.place_side(g.rect.w, g.rect.h, view, room, gap, bottom)
+        let max_side = std.num.max(view.x - room.x - 2 * gap, room.right() - view.right() - 2 * gap)
+        let fit_outside = max_side >= ui.px(96, 1.0)
+        while (g.rect.h > room.h - 2 * gap || !geo.intersect(gat, bottom.inset(-gap)).is_empty() || (fit_outside && g.rect.w > max_side)) && gs > s {
+            gs *= 0.97
+            g = ui.grid(TOOLS.to_vec(), gs)
+            gat = geo.place_side(g.rect.w, g.rect.h, view, room, gap, bottom)
+        }
+        if gs > s && geo.intersect(gat, bottom.inset(-gap)).is_empty() && geo.intersect(gat, room) == gat {
+            tools = move g
+            at = gat
+        }
+    }
     a.panels.push(tools.at(at.x, at.y))
     match a.popover {
         .Some(.Shapes) => {
@@ -767,10 +802,17 @@ priv fn cancel_drag(mut a: App) {
 priv fn is_in_submode_corner(a: App) -> bool {
     let .Some(h) = a.hover else { return false }
     if !(h is .Shapes | .Eraser | .Blur) { return false }
-    let .Some(r) = ui.rect_of(a.panels, h) else { return false }
-    let corner_w = ui.px(16, a.scale)
-    let corner_h = ui.px(14, a.scale)
-    a.pointer.x >= r.right() - corner_w && a.pointer.y >= r.bottom() - corner_h
+    for panel in a.panels {
+        let ps = if panel.scale > 0.0 { panel.scale } else { a.scale }
+        for b in panel.buttons {
+            if b.action == h {
+                let corner_w = ui.px(16, ps)
+                let corner_h = ui.px(14, ps)
+                return a.pointer.x >= b.rect.right() - corner_w && a.pointer.y >= b.rect.bottom() - corner_h
+            }
+        }
+    }
+    false
 }
 
 priv fn track_pointer(mut a: App, p: geo.Point) {
@@ -834,19 +876,34 @@ priv fn over_mark(a: App) -> bool {
     if a.down.is_none() && is_editing(a) { a.hover_mark.is_some() } else { mark_under_pointer(a).is_some() }
 }
 
-priv fn has_movable_bar(a: App) -> bool { a.mode is .Pick | .Countdown | .Record }
+priv fn has_movable_bar(a: App) -> bool { a.mode is .Pick | .Countdown | .Record || (a.mode == .Edit && a.shot == a.area) }
+
+priv fn panels_overlap(panels: Vec<ui.Panel>) -> bool {
+    for i in 0..panels.len() {
+        for j in (i + 1)..panels.len() {
+            if !geo.intersect(panels[i].rect, panels[j].rect).is_empty() { return true }
+        }
+    }
+    false
+}
 
 priv fn move_bar(mut a: App, from: geo.Point) needs { Running } {
     a.bar_moving = true
     a.pressed = .None
-    if a.mode == .Pick {
+    if a.mode is .Pick | .Edit {
+        let old_bar = a.bar
         let was = a.panels[0].rect
         let now = geo.at_least(was.offset(a.pointer.x - from.x, a.pointer.y - from.y), 0, 0, a.area)
         let dx = now.x - was.x
         let dy = now.y - was.y
         a.bar = geo.Point { x: a.bar.x + dx, y: a.bar.y + dy }
-        a.bar_from = .Some(geo.Point { x: from.x + dx, y: from.y + dy })
         layout(mut a)
+        if a.mode == .Edit && panels_overlap(a.panels) {
+            a.bar = old_bar
+            layout(mut a)
+            return
+        }
+        a.bar_from = .Some(geo.Point { x: from.x + dx, y: from.y + dy })
         return
     }
     let .Some(s) = a.overlay else { return }
@@ -1063,10 +1120,6 @@ priv fn press_down(mut a: App) needs { Running } {
                 return
             }
         }
-        if a.mode == .Edit && hit_qr(a, spot(a)).is_some() {
-            a.down = .Some(a.pointer)
-            return
-        }
         if marks.start(.Text, spot(a), a.ink, a.thickness, a.text_look) is .Some(m) { begin_text(mut a, m, .None) }
         return
     }
@@ -1194,14 +1247,7 @@ priv fn let_up(mut a: App) needs { Running } fails { os.Failed } {
             a.shot = big_enough(a, r)
             layout(mut a)
         }
-    } else if a.tool == .Some(.Text) && a.draft.is_none() {
-        if a.mode == .Edit && !is_drag(a, from) && read_click_qr(mut a) { return }
-        if marks.start(.Text, a.fit.to_source(from), a.ink, a.thickness, a.text_look) is .Some(m) { begin_text(mut a, m, .None) }
     } else if !(a.draft is .Some(.Text { .. })) {
-        if a.mode == .Edit && !is_drag(a, from) && a.tool.is_some() && read_click_qr(mut a) {
-            a.draft = .None
-            return
-        }
         finish_draft(mut a)
     }
 }
@@ -1531,7 +1577,7 @@ pub fn act(mut a: App, action: ui.Action) needs { Running } fails { os.Failed } 
         }
         .Save => {
             finish_draft(mut a)
-            if save(a) {
+            if save(mut a) {
                 if !keep_edited(mut a) { return }
                 if a.mode == .Card {
                     a.card_saved = true
@@ -1598,6 +1644,10 @@ pub fn copy(mut a: App) -> bool needs { Running } {
         track_clipboard(mut a, "")
         a.clipboard_has_shot = true
         a.clipboard_rev = os.Clipboard.revision()
+        if !a.quick_shot && a.mode == .Edit {
+            a.done_action = .Some(.Copy)
+            let _ = try paint(mut a)
+        }
         let draft_ok = true
         let draft: Option<Draft> = match build_shot_draft(a) {
             .NotNeeded => .None
@@ -1610,13 +1660,19 @@ pub fn copy(mut a: App) -> bool needs { Running } {
         remember_with_draft(mut a, move png, move draft)
         a.clipboard_shot_id = if !a.recent_ids.is_empty() { a.recent_ids[0] } else { 0 }
         if !draft_ok && !a.quick_shot {
+            a.done_action = .None
             fail_edit(mut a)
             return false
         }
         true
     } catch {
         os.Failed { what, code } => {
-            complain(a, "Could not copy screenshot: ${os.reason(what, code)}")
+            a.done_action = .None
+            if a.mode == .Edit && a.overlay.is_some() {
+                fail_edit_msg(mut a, "Couldn't copy")
+            } else {
+                complain(a, "Could not copy screenshot: ${os.reason(what, code)}")
+            }
             false
         }
     }
@@ -1627,7 +1683,7 @@ pub fn finish_quick_shot(mut a: App) needs { Running } fails { os.Failed } {
     if copy(mut a) && a.settings.show_card { open_card(mut a)? } else { close(mut a) }
 }
 
-priv fn save(a: App) -> bool needs { Running } {
+priv fn save(mut a: App) -> bool needs { Running } {
     try {
         let bytes = if a.hdr_still != 0 {
             output.png_hdr(a.g, a.hdr_still, a.shot, a.marks, unit(a))?
@@ -1638,11 +1694,11 @@ priv fn save(a: App) -> bool needs { Running } {
         true
     } catch {
         os.Failed { what, code } => {
-            complain(a, "Could not save screenshot: ${os.reason(what, code)}")
+            if a.mode == .Edit && a.overlay.is_some() { fail_edit(mut a) } else { complain(a, "Could not save screenshot: ${os.reason(what, code)}") }
             false
         }
         std.sys.IoError { path, .. } => {
-            complain(a, "Could not write to $path.")
+            if a.mode == .Edit && a.overlay.is_some() { fail_edit(mut a) } else { complain(a, "Could not write to $path.") }
             false
         }
     }
@@ -1674,7 +1730,7 @@ pub fn key(mut a: App, code: u32, mods: u32) needs { Running } fails { os.Failed
         a.dirty = true
         return
     }
-    if code == 27 && !typing && is_editing(a) && a.down.is_some() && a.handle.is_none() {
+    if code == 27 && !typing && is_editing(a) && a.down.is_some() {
         cancel_drag(mut a)
         a.draft = .None
         a.down = .None

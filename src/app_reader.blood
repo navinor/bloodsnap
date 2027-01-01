@@ -1,11 +1,11 @@
 namespace app
 
 const DOWNLOAD_POLL_MS: u32 = 250
-const FAILED: str = "Could not download PaddleOCR. Try again in Settings."
+const FAILED: str = "Could not download text reader. Try again in Settings."
 
 /// Why text can't be read, or empty if it can.
 pub fn reader_status(a: App) -> str needs { Running } {
-    if a.getting_reader.is_some() { return "Downloading PaddleOCR (6 MB)..." }
+    if a.getting_reader.is_some() { return "Downloading text reader (6 MB)..." }
     if !a.settings.paddle { return os.Reading.status() }
     if paddle.is_ready() { "" } else { FAILED }
 }
@@ -77,14 +77,14 @@ pub fn reader_tick(mut a: App) -> u32 needs { Running } fails { os.Failed } {
 pub fn offer_panel(a: App) -> ui.Panel {
     let margin = ui.px(8, a.scale)
     let s = a.scale
-    let total_base = 330
+    let total_base = 272
     while ui.px(total_base, s) > a.area.w - 2 * margin && s > 0.3 { s *= 0.97 }
     let pad = ui.px(8, s)
     let gap = ui.px(6, s)
     let h = ui.px(44, s)
     let bh = ui.px(32, s)
     let by = (h - bh) / 2
-    let label_w = ui.px(194, s)
+    let label_w = ui.px(136, s)
     let dl_w = ui.px(80, s)
     let x_w = ui.px(28, s)
     let w = pad + label_w + gap + dl_w + gap + x_w + pad
@@ -142,5 +142,5 @@ pub fn paint_offer(a: App) needs { Running } fails { os.Failed } {
     let s = if p.scale > 0.0 { p.scale } else { a.scale }
     let pad = ui.px(10, s)
     let line = geo.Rect { x: p.rect.x + pad, y: dl.y, w: std.num.max(dl.x - p.rect.x - pad - ui.px(4, s), 1), h: dl.h }
-    os.Draw.caption(a.g, "Download text reader (6 MB)", line, 13.0 * s, 600, 0xf2f2f2)?
+    os.Draw.caption(a.g, "Text reader (6 MB)", line, 13.0 * s, 600, 0xf2f2f2)?
 }

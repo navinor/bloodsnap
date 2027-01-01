@@ -473,9 +473,11 @@ test "Esc and Delete mid-drag restore the mark before it changes" {
             pointer_move(mut a, geo.Point { x: 220, y: 179 })
             assert !marks.same_mark(a.marks[0], box)
             key(mut a, 27, 0)?
-            assert marks.same_mark(a.marks[0], box) && a.selected.is_none() && a.down.is_none() && a.handle.is_none()
+            assert marks.same_mark(a.marks[0], box) && a.selected == .Some(0) && a.down.is_none() && a.handle.is_none()
             pointer_up(mut a)?
             assert marks.same_mark(a.marks[0], box) && a.history.is_empty()
+            key(mut a, 27, 0)?
+            assert a.selected.is_none()
 
             a.selected = .Some(0)
             pointer_move(mut a, geo.Point { x: 140, y: 179 })

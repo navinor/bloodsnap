@@ -42,7 +42,10 @@ priv fn handle(mut a: app.App, mut child: Option<worker.Child>, mut pending: Opt
         .Shortcut { capture, keys } => {
             collect_if_done(mut a, mut child, mut pending, mut pending_tray)?
             app.dismiss_card(mut a)
-            if child is .Some(c) && !c.is_exporting() {
+            if child is .Some(c) && c.is_recording() {
+                if capture == .Full { os.Worker.stop(c.process) }
+                return true
+            } else if child is .Some(c) && !c.is_exporting() {
                 pending = .Some(capture)
                 pending_tray = .None
                 os.Worker.stop(c.process)
@@ -81,6 +84,10 @@ priv fn handle(mut a: app.App, mut child: Option<worker.Child>, mut pending: Opt
                 return true
             }
             if command == .RestartAsAdmin { return !os.Desktop.restart_as_admin(mut a.tray, a.settings)? }
+            if child is .Some(c) && c.is_recording() {
+                if command is .Capture | .Record { os.Worker.stop(c.process) }
+                return true
+            }
             if child is .Some(c) && !c.is_exporting() {
                 pending_tray = .Some(command)
                 pending = .None
@@ -158,6 +165,11 @@ priv fn turn(mut a: app.App, mut child: Option<worker.Child>, mut pending: Optio
     .Go
 }
 
+priv fn is_quiet_launch() -> bool needs { std.sys.Env } {
+    for arg in std.os.args() { if arg == "--startup" || arg == "--updated" { return true } }
+    false
+}
+
 priv fn run() needs { app.Running, update.Online, std.sys.Threads, std.sys.Env } fails { os.Failed } {
     if worker.session_arg() is .Some(spec_path) {
         let _ = os.Desktop.start(true)?
@@ -174,7 +186,7 @@ priv fn run() needs { app.Running, update.Online, std.sys.Threads, std.sys.Env }
     let a = app.App { g, settings: settings.load(settings_path), settings_path, clipboard_file, tray: os.Desktop.open_tray(instance)? }
     app.restore_tool_prefs(mut a)
     app.start_shortcuts(mut a, std.sys.Env.var("XDG_CURRENT_DESKTOP") ?? "")
-    if is_new && (try settings.save(a.settings_path, a.settings)).is_ok() {
+    if is_new && !is_quiet_launch() && (try settings.save(a.settings_path, a.settings)).is_ok() {
         try { start(mut a, .Full)? } catch { os.Failed { .. } => app.close(mut a) }
     }
     let child: Option<worker.Child> = .None
