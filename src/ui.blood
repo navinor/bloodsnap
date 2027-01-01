@@ -107,6 +107,8 @@ pub struct Look {
     recording: bool = false
     paused: bool = false
     submode_hover: bool = false
+    offer: bool = false
+    taken: Vec<settings.Shortcut> = []
 }
 
 pub const INKS: [u32; 6] = [0xff5140, 0xffb900, 0x3fd07f, 0x4cc2ff, 0xffffff, 0x111111]
@@ -632,9 +634,17 @@ priv fn button(g: os.Device, b: Button, column: bool, look: Look) needs { os.Dra
             if hover { os.Draw.fill_round(g, r, radius, 0xffffff, 0.13) }
             os.Draw.icon(g, icon(.Close), r, 13.5 * s, if hover { 0xffffff } else { 0xbcbcbc })?
         }
-        .Shortcut { .. } => {
-            os.Draw.fill_round(g, r, radius, if active { g.accent } else { 0xffffff }, if active { 1.0 } else if hover { 0.14 } else { 0.065 })
-            os.Draw.label(g, if active { "Press keys, like ${settings.shortcut_name(EXAMPLE)}" } else { label(b.action) }, r, 13.0 * s, 600, if active { 0x101820 } else { 0xf2f2f2 })?
+        .Shortcut { keys, .. } => {
+            let conflict = !active && keys.key != 0 && look.taken.contains(keys)
+            if active {
+                os.Draw.fill_round(g, r, radius, g.accent, 1.0)
+            } else if conflict {
+                os.Draw.fill_round(g, r, radius, RED, if hover { 0.24 } else { 0.16 })
+                os.Draw.outline(g, r.inset(1), radius, 1.2 * s, RED, 0.92)
+            } else {
+                os.Draw.fill_round(g, r, radius, 0xffffff, if hover { 0.14 } else { 0.065 })
+            }
+            os.Draw.label(g, if active { "Press keys, like ${settings.shortcut_name(EXAMPLE)}" } else { label(b.action) }, r, 13.0 * s, 600, if active { 0x101820 } else if conflict { 0xffd6d2 } else { 0xf2f2f2 })?
         }
         .Volume => {}
         .Kept(index) => {
@@ -719,14 +729,19 @@ priv fn button(g: os.Device, b: Button, column: bool, look: Look) needs { os.Dra
         }
         .Copy => {
             let is_done = look.done == .Some(.Copy)
-            let fill = g.accent
-            let fg: u32 = 0x001a2b
-            os.Draw.fill_round(g, r, radius, fill, if hover && !is_done { 0.88 } else { 1.0 })
-            if is_done {
-                os.Draw.outline(g, r, radius, 1.5 * s, 0xffffff, 0.85)
-                draw_copy_done_icon(g, r, s * 0.95, fg, fill)
+            if look.offer && !is_done {
+                os.Draw.fill_round(g, r, radius, 0xffffff, if hover { 0.14 } else { 0.08 })
+                draw_copy_icon(g, r, s * 1.02, if hover { 0xffffff } else { 0xe8e8e8 }, SURFACE)
             } else {
-                draw_copy_icon(g, r, s * 1.05, fg, fill)
+                let fill = g.accent
+                let fg: u32 = 0x001a2b
+                os.Draw.fill_round(g, r, radius, fill, if hover && !is_done { 0.88 } else { 1.0 })
+                if is_done {
+                    os.Draw.outline(g, r, radius, 1.5 * s, 0xffffff, 0.85)
+                    draw_copy_done_icon(g, r, s * 0.95, fg, fill)
+                } else {
+                    draw_copy_icon(g, r, s * 1.05, fg, fill)
+                }
             }
         }
         .Export => {

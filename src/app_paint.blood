@@ -46,6 +46,7 @@ priv fn covers_view(fit: geo.Fit, bounds: geo.Rect, view: geo.Rect) -> bool {
 pub fn scene(a: App, fade: f32) needs { Running } fails { os.Failed } {
     match a.mode {
         .Countdown | .Record | .Card | .Done => os.Draw.clear(a.g, 0, 0.0)
+        .Trim if a.export_float => os.Draw.clear(a.g, 0, 0.0)
         _ if a.mode == .Trim || a.is_reopened => {
             os.Draw.clear(a.g, DIM, 0.72 * fade)
             let view = a.fit.to_view(a.bounds)
@@ -83,6 +84,7 @@ pub fn scene(a: App, fade: f32) needs { Running } fails { os.Failed } {
             thickness: a.thickness, idle: idle(a),
             shape_tool: a.shape_tool, erases_pixels: a.erases_pixels, blacks_out: a.blacks_out, task: a.task.clone(), progress: a.progress,
             done: a.done_action, recording: a.mode == .Record, paused, submode_hover: is_in_submode_corner(a),
+            offer: a.read.offer, taken: a.taken_shortcuts.clone(),
         }
         let hide_pick_bar = a.mode == .Pick && a.down.is_some()
         if !hide_pick_bar {
@@ -110,6 +112,7 @@ priv fn paint_tip(a: App) needs { Running } fails { os.Failed } {
     let .Some(over) = a.hover else { return }
     let text = ui.tip(over)
     if text.is_empty() || a.down.is_some() || a.size_sliding { return }
+    if a.hover_since > 0 && os.Clock.now() - a.hover_since < TIP_DELAY { return }
     let s = a.scale
     let gap = ui.px(8, s)
     for panel in a.panels {
@@ -323,7 +326,7 @@ priv fn paint_edit(a: App, keep_shot: bool) needs { Running } fails { os.Failed 
     os.Draw.outline(g, view, 0.0, frame_w + 2.0 * a.scale, 0x000000, 0.55)
     os.Draw.outline(g, view, 0.0, frame_w, frame_color, 1.0)
     if is_copy_done { os.Draw.outline(g, view.inset(ui.px(2, a.scale)), 0.0, (1.5 * a.scale).round(), 0xffffff, 0.75) }
-    if a.selected.is_none() && !is_exporting(a) && !(is_save_done || is_copy_done) {
+    if a.selected.is_none() && !is_exporting(a) {
         for grip in geo.grips(view) {
             let at = handle_point(grip.1, a.area, a.scale)
             os.Draw.dot(g, at, 6.0 * a.scale, ui.SURFACE, 1.0)

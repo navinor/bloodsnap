@@ -141,13 +141,89 @@ pub struct App {
     done_until: i64 = 0
     done_close: bool = false
     card_saved: bool = false
+    hover_since: i64 = 0
+    before_range: clip.Range = clip.Range { start: 0, end: 0, count: 0 }
+    export_float: bool = false
+    taken_shortcuts: Vec<settings.Shortcut> = []
+    recent_ids: Vec<u64> = []
+    cleared_recent_ids: Vec<u64> = []
+    next_recent_id: u64 = 1
+    clipboard_shot_id: u64 = 0
 }
 
 pub bundle Running = { os.Backend, std.sys.Fs, std.sys.Process, std.sys.Threads }
 
 const DONE_TIME: i64 = 4_500_000
 const PULSE_TIME: i64 = 9_000_000
+const TIP_DELAY: i64 = 4_000_000
 const TOOLS: [ui.Action; 13] = [.Select, .Pen, .Highlighter, .Eraser, .Shapes, .Text, .Blur, .Crop, .Line, .Color, .Size, .Undo, .Redo]
+
+priv fn tool_name(t: Option<ui.Action>) -> str {
+    match t {
+        .Some(.Pen) => "Pen"
+        .Some(.Highlighter) => "Highlighter"
+        .Some(.Eraser) => "Eraser"
+        .Some(.Box) => "Box"
+        .Some(.Oval) => "Oval"
+        .Some(.Segment) => "Segment"
+        .Some(.Arrow) => "Arrow"
+        .Some(.Text) => "Text"
+        .Some(.Blur) => "Blur"
+        .Some(.Crop) => "Crop"
+        _ => ""
+    }
+}
+
+priv fn tool_from_name(name: str) -> Option<ui.Action> {
+    match name {
+        "Pen" => .Some(.Pen)
+        "Highlighter" => .Some(.Highlighter)
+        "Eraser" => .Some(.Eraser)
+        "Box" => .Some(.Box)
+        "Oval" => .Some(.Oval)
+        "Segment" => .Some(.Segment)
+        "Arrow" => .Some(.Arrow)
+        "Text" => .Some(.Text)
+        "Blur" => .Some(.Blur)
+        "Crop" => .Some(.Crop)
+        _ => .None
+    }
+}
+
+priv fn shape_from_name(name: str) -> ui.Action {
+    match name {
+        "Oval" => .Oval
+        "Segment" => .Segment
+        "Arrow" => .Arrow
+        _ => .Box
+    }
+}
+
+pub fn restore_tool_prefs(mut a: App) {
+    a.tool = tool_from_name(a.settings.last_tool)
+    a.ink = a.settings.last_ink
+    a.thickness = marks.clamp_thickness(a.settings.last_thickness)
+    a.shape_tool = shape_from_name(a.settings.last_shape)
+    a.blacks_out = a.settings.last_blacks_out
+    a.erases_pixels = a.settings.last_erases_pixels
+}
+
+priv fn save_tool_prefs(mut a: App, tool: Option<ui.Action>) needs { Running } {
+    if a.settings_path.is_empty() { return }
+    let t_name = tool_name(tool)
+    let s_name = tool_name(.Some(a.shape_tool))
+    if a.settings.last_tool == t_name && a.settings.last_ink == a.ink && a.settings.last_thickness == a.thickness && a.settings.last_shape == s_name && a.settings.last_blacks_out == a.blacks_out && a.settings.last_erases_pixels == a.erases_pixels {
+        return
+    }
+    let v = a.settings.clone()
+    v.last_tool = t_name
+    v.last_ink = a.ink
+    v.last_thickness = a.thickness
+    v.last_shape = s_name
+    v.last_blacks_out = a.blacks_out
+    v.last_erases_pixels = a.erases_pixels
+    if (try settings.save(a.settings_path, v)).is_ok() { a.settings = v }
+}
 
 pub fn open(mut a: App) needs { Running } fails { os.Failed } {
     freeze(mut a)?
@@ -204,17 +280,23 @@ pub fn close(mut a: App) needs { Running } {
     let clipboard_file = a.clipboard_file.clone()
     let recent = std.mem.replace(mut a.recent, [])
     let drafts = std.mem.replace(mut a.drafts, [])
+    let recent_ids = std.mem.replace(mut a.recent_ids, [])
     let cleared_recent = std.mem.replace(mut a.cleared_recent, [])
     let cleared_drafts = std.mem.replace(mut a.cleared_drafts, [])
+    let cleared_recent_ids = std.mem.replace(mut a.cleared_recent_ids, [])
+    let taken_shortcuts = std.mem.replace(mut a.taken_shortcuts, [])
     let pins = std.mem.replace(mut a.pins, [])
     let kept_clip = a.kept_clip.clone()
     let kept_clip_draft = a.kept_clip_draft.take()
     let tool = if a.tool.is_some() { a.tool } else { a.esc_tool }
+    save_tool_prefs(mut a, tool)
     a = App {
         g: a.g, tool, ink: a.ink, shape_tool: a.shape_tool, thickness: a.thickness, erases_pixels: a.erases_pixels, blacks_out: a.blacks_out, text_look: a.text_look, settings: a.settings,
         settings_path: a.settings_path.clone(), tray: a.tray,
         clipboard_file, clipboard_touched: a.clipboard_touched, desktop_sets_keys: a.desktop_sets_keys, update: a.update.clone(),
-        recent, drafts, cleared_recent, cleared_drafts, pins, getting_reader: a.getting_reader, kept_clip, kept_clip_draft,
+        recent, drafts, recent_ids, cleared_recent, cleared_drafts, cleared_recent_ids, taken_shortcuts,
+        next_recent_id: a.next_recent_id, clipboard_shot_id: a.clipboard_shot_id,
+        pins, getting_reader: a.getting_reader, kept_clip, kept_clip_draft,
     }
 }
 
@@ -268,7 +350,14 @@ pub fn dismiss_edit(mut a: App) needs { Running } {
 }
 
 priv fn dismiss(mut a: App) needs { Running } {
-    if a.mode == .Edit { preserve_dismissed(mut a) }
+    if a.mode == .Edit && !preserve_dismissed(mut a) {
+        a.read.outcome = .Error
+        a.read.toast = ""
+        a.read.toast_at = toast_anchor(a, .Edit)
+        a.read.toast_until = os.Clock.now() + TOAST_TIME
+        a.dirty = true
+        return
+    }
     if a.mode == .Trim { preserve_dismissed_clip(mut a) }
     close(mut a)
 }
@@ -327,6 +416,17 @@ pub fn tick(mut a: App) -> u32 needs { Running } fails { os.Failed } {
             pulse_wait = std.num.clamp((a.done_until - now) / 10_000 + 1, 1, 50).to_u32()
         }
     }
+    let tip_wait = os.FOREVER
+    if a.hover is .Some(over) && !ui.tip(over).is_empty() && a.hover_since > 0 && a.down.is_none() && !a.size_sliding {
+        let now = os.Clock.now()
+        let left = a.hover_since + TIP_DELAY - now
+        if left <= 0 {
+            a.hover_since = 0
+            a.dirty = true
+        } else {
+            tip_wait = std.num.clamp(left / 10_000 + 1, 1, 100).to_u32()
+        }
+    }
     let next = match a.mode {
         .Pick | .Edit => read_tick(mut a)?
         .Countdown => countdown_tick(mut a)?
@@ -337,7 +437,8 @@ pub fn tick(mut a: App) -> u32 needs { Running } fails { os.Failed } {
         .Card => card_tick(mut a)?
         _ => 0
     }
-    if pulse_wait != os.FOREVER && (next == 0 || pulse_wait < next) { pulse_wait } else { next }
+    let extra = std.num.min(pulse_wait, tip_wait)
+    if extra != os.FOREVER && (next == 0 || extra < next) { extra } else { next }
 }
 
 priv fn is_editing(a: App) -> bool { a.mode is .Edit | .Trim }
@@ -399,21 +500,26 @@ pub fn layout(mut a: App) {
             a.panels.push(ui.row(record_buttons(a), s).at(m, m))
         }
         .Trim => {
-            let view = a.fit.to_view(a.bounds)
-            let bs = s
-            let bottom = ui.row(trim_buttons(a), bs)
-            while bottom.rect.w > a.area.w - 2 * gap && bs > 0.3 {
-                bs *= 0.97
-                bottom = ui.row(trim_buttons(a), bs)
-            }
-            let x = std.num.clamp((a.area.w - bottom.rect.w) / 2, gap, std.num.max(a.area.w - gap - bottom.rect.w, gap))
-            let below = view.bottom() + gap
-            let y = if below + bottom.rect.h + gap <= a.area.h { below } else { a.area.h - gap - bottom.rect.h }
-            let b = geo.Rect { x, y, ..bottom.rect }
-            a.panels.push(bottom.at(b.x, b.y))
-            if !is_exporting(a) {
-                add_tools(mut a, view, b, a.area)
-                add_looks(mut a)
+            if a.export_float {
+                let m = ui.px(8, s)
+                a.panels.push(ui.row([.Progress, .Close], s).at(m, m))
+            } else {
+                let view = a.fit.to_view(a.bounds)
+                let bs = s
+                let bottom = ui.row(trim_buttons(a), bs)
+                while bottom.rect.w > a.area.w - 2 * gap && bs > 0.3 {
+                    bs *= 0.97
+                    bottom = ui.row(trim_buttons(a), bs)
+                }
+                let x = std.num.clamp((a.area.w - bottom.rect.w) / 2, gap, std.num.max(a.area.w - gap - bottom.rect.w, gap))
+                let below = view.bottom() + gap
+                let y = if below + bottom.rect.h + gap <= a.area.h { below } else { a.area.h - gap - bottom.rect.h }
+                let b = geo.Rect { x, y, ..bottom.rect }
+                a.panels.push(bottom.at(b.x, b.y))
+                if !is_exporting(a) {
+                    add_tools(mut a, view, b, a.area)
+                    add_looks(mut a)
+                }
             }
         }
     }
@@ -461,6 +567,46 @@ priv fn hit_grip(a: App, view: geo.Rect) -> Option<geo.Grip> {
     .None
 }
 
+priv fn hits_any_grip(r: geo.Rect, view: geo.Rect, area: geo.Rect, scale: f32) -> bool {
+    let pad = ui.px(8, scale)
+    for grip in geo.grips(view) {
+        let at = handle_point(grip.1, area, scale)
+        let gx = at.x.round().to_i32()
+        let gy = at.y.round().to_i32()
+        let gr = geo.Rect { x: gx - pad, y: gy - pad, w: 2 * pad, h: 2 * pad }
+        if !geo.intersect(r, gr).is_empty() { return true }
+    }
+    false
+}
+
+priv fn place_popover_clear(w: i32, h: i32, button: geo.Rect, at: geo.Rect, view: geo.Rect, room: geo.Rect, gap: i32, bottom: geo.Rect, area: geo.Rect, scale: f32) -> geo.Rect {
+    let p = geo.place_inks(w, h, button, at, view, room, gap, bottom)
+    if !hits_any_grip(p, view, area, scale) { return p }
+    let avoid_b = if bottom.is_empty() { bottom } else { bottom.inset(-gap) }
+    let avoid_t = at.inset(-gap)
+    let lo_x = room.x + gap
+    let hi_x = std.num.max(room.right() - gap - w, lo_x)
+    let lo_y = room.y + gap
+    let hi_y = std.num.max(room.bottom() - gap - h, lo_y)
+    let clear = ui.px(12, scale)
+    let mid_y = view.y + view.h / 2
+    let tries: [geo.Rect; 6] = [
+        geo.Rect { x: view.x + clear, y: p.y, w, h },
+        geo.Rect { x: view.right() - clear - w, y: p.y, w, h },
+        geo.Rect { x: p.x, y: mid_y - clear - h, w, h },
+        geo.Rect { x: p.x, y: mid_y + clear, w, h },
+        geo.Rect { x: view.x + clear, y: mid_y - clear - h, w, h },
+        geo.Rect { x: view.x + clear, y: mid_y + clear, w, h },
+    ]
+    for cand in tries {
+        if cand.x < lo_x || cand.x > hi_x || cand.y < lo_y || cand.y > hi_y { continue }
+        if !geo.intersect(cand, avoid_t).is_empty() { continue }
+        if !avoid_b.is_empty() && !geo.intersect(cand, avoid_b).is_empty() { continue }
+        if !hits_any_grip(cand, view, area, scale) { return cand }
+    }
+    p
+}
+
 priv fn add_tools(mut a: App, view: geo.Rect, bottom: geo.Rect, room: geo.Rect) {
     let gap = ui.px(8, a.scale)
     let s = a.scale
@@ -480,31 +626,31 @@ priv fn add_tools(mut a: App, view: geo.Rect, bottom: geo.Rect, room: geo.Rect) 
         .Some(.Shapes) => {
             let .Some(button) = ui.rect_of(a.panels, .Shapes) else { return }
             let shapes = ui.column([.Box, .Oval, .Segment, .Arrow], a.scale)
-            let p = geo.place_inks(shapes.rect.w, shapes.rect.h, button, at, view, room, gap, bottom)
+            let p = place_popover_clear(shapes.rect.w, shapes.rect.h, button, at, view, room, gap, bottom, a.area, a.scale)
             a.panels.push(shapes.at(p.x, p.y))
         }
         .Some(.Eraser) => {
             let .Some(button) = ui.rect_of(a.panels, .Eraser) else { return }
             let modes = ui.column([.EraseMarks, .ErasePixels], a.scale)
-            let p = geo.place_inks(modes.rect.w, modes.rect.h, button, at, view, room, gap, bottom)
+            let p = place_popover_clear(modes.rect.w, modes.rect.h, button, at, view, room, gap, bottom, a.area, a.scale)
             a.panels.push(modes.at(p.x, p.y))
         }
         .Some(.Blur) => {
             let .Some(button) = ui.rect_of(a.panels, .Blur) else { return }
             let modes = ui.column([.BlurSoft, .BlackOut], a.scale)
-            let p = geo.place_inks(modes.rect.w, modes.rect.h, button, at, view, room, gap, bottom)
+            let p = place_popover_clear(modes.rect.w, modes.rect.h, button, at, view, room, gap, bottom, a.area, a.scale)
             a.panels.push(modes.at(p.x, p.y))
         }
         .Some(.Color) => {
             let .Some(button) = ui.rect_of(a.panels, .Color) else { return }
             let inks = ui.column([.Ink(0), .Ink(1), .Ink(2), .Ink(3), .Ink(4), .Ink(5)], a.scale)
-            let p = geo.place_inks(inks.rect.w, inks.rect.h, button, at, view, room, gap, bottom)
+            let p = place_popover_clear(inks.rect.w, inks.rect.h, button, at, view, room, gap, bottom, a.area, a.scale)
             a.panels.push(inks.at(p.x, p.y))
         }
         .Some(.Size) => {
             let .Some(button) = ui.rect_of(a.panels, .Size) else { return }
             let size = ui.size_panel(a.scale)
-            let p = geo.place_inks(size.rect.w, size.rect.h, button, at, view, a.area, gap, bottom)
+            let p = place_popover_clear(size.rect.w, size.rect.h, button, at, view, a.area, gap, bottom, a.area, a.scale)
             a.panels.push(size.at(p.x, p.y))
         }
         _ => {}
@@ -580,7 +726,9 @@ priv fn track_pointer(mut a: App, p: geo.Point) {
 
 pub fn pointer_move(mut a: App, p: geo.Point) needs { Running } {
     let last = a.pointer
+    let prev_hover = a.hover
     track_pointer(mut a, p)
+    if a.hover != prev_hover { a.hover_since = if a.hover.is_some() { os.Clock.now() } else { 0 } }
     if a.size_sliding {
         slide_thickness(mut a)
     } else if has_movable_bar(a) && a.bar_from is .Some(from) {
@@ -982,6 +1130,10 @@ priv fn let_up(mut a: App) needs { Running } fails { os.Failed } {
             layout(mut a)
         }
     } else if !(a.draft is .Some(.Text { .. })) {
+        if a.mode == .Edit && !is_drag(a, from) && a.tool.is_some() && read_click_qr(mut a) {
+            a.draft = .None
+            return
+        }
         finish_draft(mut a)
     }
 }
@@ -1379,6 +1531,7 @@ pub fn copy(mut a: App) -> bool needs { Running } {
         let draft = build_shot_draft(a)
         remember_with_draft(mut a, move png, move draft)
         a.clipboard_has_shot = true
+        a.clipboard_shot_id = if !a.recent_ids.is_empty() { a.recent_ids[0] } else { 0 }
         true
     } catch {
         os.Failed { what, code } => {
@@ -1431,6 +1584,15 @@ pub fn key(mut a: App, code: u32, mods: u32) needs { Running } fails { os.Failed
         begin_recording(mut a)?
         return
     }
+    if code == 27 && a.grab.is_some() {
+        cancel_trim_drag(mut a)
+        return
+    }
+    if code == 27 && a.mode == .Pick && a.down.is_some() {
+        a.down = .None
+        a.dirty = true
+        return
+    }
     if code == 27 && !typing && is_editing(a) && a.down.is_some() && a.handle.is_none() {
         cancel_drag(mut a)
         a.draft = .None
@@ -1481,6 +1643,8 @@ pub fn key(mut a: App, code: u32, mods: u32) needs { Running } fails { os.Failed
         a.focus = ui.next_focus(a.panels, a.focus, mods & settings.SHIFT != 0)
     } else if (code == 13 || code == 32) && a.focus.is_some() {
         if a.focus is .Some(f) { act(mut a, f)? }
+    } else if code == 13 && a.mode == .Recent && a.focus.is_none() && !a.recent.is_empty() {
+        reopen(mut a, 0)?
     } else if (code == 37 || code == 39) && a.focus == .Some(.Volume) {
         set_volume(mut a, a.settings.microphone_volume + if code == 37 { -10 } else { 10 })
         let _ = store(mut a, a.settings.clone())

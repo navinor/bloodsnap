@@ -14,6 +14,7 @@ pub struct SavedDraft {
     bounds: geo.Rect
     shot: geo.Rect
     marks: Vec<marks.Mark>
+    history: Vec<marks.Snapshot> = []
 }
 
 /// A dismissed recording clip kept in session Recent so accidental close never destroys work.
@@ -54,17 +55,25 @@ pub fn retained_clip_paths(a: App) -> Vec<str> {
 }
 
 priv fn remember_with_draft(mut a: App, move png: Vec<u8>, move draft: Option<Draft>) {
+    let id = a.next_recent_id
+    a.next_recent_id += 1
     if a.kept is .Some(i) {
+        if i < a.recent_ids.len() { id = a.recent_ids[i] }
         let _ = try a.recent.remove(i)
         if i < a.drafts.len() { let _ = try a.drafts.remove(i) }
+        if i < a.recent_ids.len() { let _ = try a.recent_ids.remove(i) }
     }
     while a.drafts.len() < a.recent.len() { a.drafts.push(.None) }
+    while a.recent_ids.len() < a.recent.len() { a.recent_ids.push(0) }
     let _ = try a.recent.insert(0, png)
     let _ = try a.drafts.insert(0, move draft)
+    let _ = try a.recent_ids.insert(0, id)
     a.recent.truncate(RECENT_MAX)
     a.drafts.truncate(RECENT_MAX)
+    a.recent_ids.truncate(RECENT_MAX)
     a.cleared_recent = []
     a.cleared_drafts = []
+    a.cleared_recent_ids = []
     a.kept = .Some(0)
     a.copied_shot = a.shot
 }
@@ -76,8 +85,9 @@ priv fn build_shot_draft(a: App) -> Option<Draft> needs { Running } {
     let solid_only = [m.clone() for m in a.marks if m is .Blur { solid: true, .. }]
     let editable = [m.clone() for m in a.marks if !(m is .Blur { solid: true, .. })]
     if redacted && editable.is_empty() && a.shot == a.bounds { return .None }
+    let history = if redacted { [] } else { a.history.clone() }
     if (try { output.png(output.render(a.g, a.picture, a.bounds, solid_only, 1.0)?)? }) is .Ok(src) {
-        .Some(.Shot { draft: SavedDraft { source_png: src, bounds: a.bounds, shot: a.shot, marks: editable } })
+        .Some(.Shot { draft: SavedDraft { source_png: src, bounds: a.bounds, shot: a.shot, marks: editable, history } })
     } else {
         .None
     }
@@ -88,17 +98,18 @@ priv fn is_modified(a: App) -> bool { !a.marks.is_empty() || a.shot != a.copied_
 priv fn should_sync_clipboard(a: App) -> bool { a.kept.is_some() && a.clipboard_has_shot && is_modified(a) }
 
 /// Preserves edited work in Recent on Esc/Close. Solid black-outs are baked irreversibly and synced if the clipboard still holds this shot.
-priv fn preserve_dismissed(mut a: App) needs { Running } {
-    if a.picture == 0 || a.shot.is_empty() { return }
-    if a.marks.is_empty() && !(a.kept.is_some() && is_modified(a)) { return }
-    let rendered = (try output.render(a.g, a.picture, a.shot, a.marks, unit(a))).ok() ?? return
-    let flattened = (try output.png(rendered)).ok() ?? return
+priv fn preserve_dismissed(mut a: App) -> bool needs { Running } {
+    if a.picture == 0 || a.shot.is_empty() { return true }
+    if a.marks.is_empty() && !(a.kept.is_some() && is_modified(a)) { return true }
+    let rendered = (try output.render(a.g, a.picture, a.shot, a.marks, unit(a))).ok() ?? return false
+    let flattened = (try output.png(rendered)).ok() ?? return false
     let redacted = has_blackout(a.marks)
     if redacted && a.clipboard_has_shot && a.overlay.is_some() {
         if (try os.Clipboard.copy_image(a.overlay, rendered, flattened)).is_ok() { track_clipboard(mut a, "") }
     }
     let draft = build_shot_draft(a)
     remember_with_draft(mut a, move flattened, move draft)
+    true
 }
 
 /// Preserves a dismissed recording clip so it stays recoverable from Recent instead of being deleted.
@@ -280,6 +291,7 @@ priv fn thumb(a: App, png: Vec<u8>) -> Thumb needs { Running } fails { os.Failed
 priv fn clear_recent(mut a: App) needs { Running } {
     a.cleared_recent = std.mem.replace(mut a.recent, [])
     a.cleared_drafts = std.mem.replace(mut a.drafts, [])
+    a.cleared_recent_ids = std.mem.replace(mut a.recent_ids, [])
     a.kept = .None
     a.kept_clip = ""
     a.kept_clip_draft = .None
@@ -294,6 +306,7 @@ priv fn undo_clear_recent(mut a: App) needs { Running } {
     if a.cleared_recent.is_empty() { return }
     a.recent = std.mem.replace(mut a.cleared_recent, [])
     a.drafts = std.mem.replace(mut a.cleared_drafts, [])
+    a.recent_ids = std.mem.replace(mut a.cleared_recent_ids, [])
     for t in a.thumbs { os.Gpu.release(t.picture) }
     a.thumbs = []
     a.focus = .None
@@ -328,6 +341,7 @@ priv fn copy_recent(mut a: App, index: u64) needs { Running } {
         let pixels = os.Gpu.read(a.g, full.texture, full.area.w, full.area.h)?
         os.Clipboard.copy_image(a.overlay, output.Image { pixels, w: full.area.w, h: full.area.h }, png)?
         track_clipboard(mut a, "")
+        a.clipboard_shot_id = if index < a.recent_ids.len() { a.recent_ids[index] } else { 0 }
         true
     } catch {
         os.Failed { what, code } => {
@@ -340,6 +354,25 @@ priv fn copy_recent(mut a: App, index: u64) needs { Running } {
 
 priv fn pin_recent(mut a: App, index: u64) needs { Running } fails { os.Failed } {
     if index >= a.recent.len() { return }
+    if index < a.drafts.len() && a.drafts[index] is .Some(.Clip { .. }) {
+        let full = os.Gpu.load(a.g, a.recent[index].clone())?
+        let made = try os.Gpu.picture(a.g, full.texture)
+        if made is .Err(_) { os.Gpu.release(full.texture) }
+        let picture = made?
+        release_pictures(mut a)
+        a.still = full.texture
+        a.picture = picture
+        a.bounds = full.area
+        a.shot = full.area
+        a.marks = []
+        a.fit = geo.fit(full.area.w, full.area.h, clip_room(a))
+        a.is_reopened = true
+        a.kept = .Some(index)
+        a.copied_shot = a.shot
+        a.mode = .Edit
+        pin(mut a)?
+        return
+    }
     reopen(mut a, index)?
     pin(mut a)?
 }
@@ -368,13 +401,17 @@ priv fn reopen(mut a: App, index: u64) needs { Running } fails { os.Failed } {
         a.shot = geo.intersect(d.shot, full.area)
         if a.shot.is_empty() { a.shot = full.area }
         a.marks = d.marks.clone()
+        a.history = d.history.clone()
     } else {
         a.shot = full.area
         a.marks = []
+        a.history = []
     }
+    a.future = []
     a.fit = geo.fit(full.area.w, full.area.h, clip_room(a))
     a.is_reopened = true
     a.kept = .Some(index)
+    a.clipboard_has_shot = a.clipboard_shot_id != 0 && index < a.recent_ids.len() && a.recent_ids[index] == a.clipboard_shot_id
     a.copied_shot = a.shot
     a.focus = .None
     a.mode = .Edit

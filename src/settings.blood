@@ -41,6 +41,12 @@ pub struct Values {
     full_key: Shortcut = default_key(.Full)
     screen_key: Shortcut = default_key(.Screen)
     text_key: Shortcut = default_key(.Text)
+    last_tool: str = ""
+    last_ink: u32 = 0xff5140
+    last_thickness: i32 = 3
+    last_shape: str = "Box"
+    last_blacks_out: bool = false
+    last_erases_pixels: bool = false
 }
 
 pub const MAX_VOLUME: i32 = 200
@@ -209,6 +215,7 @@ pub fn save(path: str, v: Values) needs { std.sys.Fs } fails { std.sys.IoError }
     text.push("agent_capture=${switch_text(v.agent_capture)}\nauto_update=${switch_text(v.auto_update)}\nshow_card=${switch_text(v.show_card)}\n")
     text.push("paddle=${switch_text(v.paddle)}\n")
     text.push("quick_key=${shortcut_name(v.quick_key)}\nfull_key=${shortcut_name(v.full_key)}\nscreen_key=${shortcut_name(v.screen_key)}\ntext_key=${shortcut_name(v.text_key)}\n")
+    text.push("last_tool=${v.last_tool}\nlast_ink=${v.last_ink}\nlast_thickness=${v.last_thickness}\nlast_shape=${v.last_shape}\nlast_blacks_out=${switch_text(v.last_blacks_out)}\nlast_erases_pixels=${switch_text(v.last_erases_pixels)}\n")
     if (try std.path.parent(normalized)) is .Ok(dir) { std.sys.Fs.make_dir_all(dir)? }
     std.sys.Fs.write(normalized, std.bytes.of_str(text))?
 }
@@ -268,6 +275,25 @@ priv fn parse(text: str) -> Values {
             "full_key" => out.full_key = parse_shortcut(value) ?? out.full_key
             "screen_key" => out.screen_key = parse_shortcut(value) ?? out.screen_key
             "text_key" => out.text_key = parse_shortcut(value) ?? out.text_key
+            "last_tool" => {
+                match value {
+                    "" | "Pen" | "Highlighter" | "Eraser" | "Box" | "Oval" | "Segment" | "Arrow" | "Text" | "Blur" | "Crop" => out.last_tool = value
+                    _ => {}
+                }
+            }
+            "last_ink" => {
+                let c = std.num.parse_u32(value) ?? out.last_ink
+                if c <= 0xffffff { out.last_ink = c }
+            }
+            "last_thickness" => {
+                out.last_thickness = std.num.clamp(std.num.parse_i32(value) ?? out.last_thickness, 1, 5)
+            }
+            "last_shape" => {
+                match value {
+                    "Box" | "Oval" | "Segment" | "Arrow" => out.last_shape = value
+                    _ => {}
+                }
+            }
             _ => {
                 if value != "on" && value != "off" { continue }
                 let on = value == "on"
@@ -282,6 +308,8 @@ priv fn parse(text: str) -> Values {
                     "auto_update" => out.auto_update = on
                     "show_card" => out.show_card = on
                     "paddle" => out.paddle = on
+                    "last_blacks_out" => out.last_blacks_out = on
+                    "last_erases_pixels" => out.last_erases_pixels = on
                     _ => {}
                 }
             }

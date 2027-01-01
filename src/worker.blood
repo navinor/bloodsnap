@@ -382,14 +382,17 @@ pub fn apply_outcome(mut a: app.App, outcome: Option<Outcome>) needs { app.Runni
     let _ = output.cleanup_other_temp_keeping(app.retained_clip_paths(a))
 }
 
-priv fn handle_stop(mut a: app.App) -> bool needs { app.Running } fails { os.Failed } {
+priv fn handle_stop(mut a: app.App, mut stop_after_export: bool) -> bool needs { app.Running } fails { os.Failed } {
     if a.mode == .Countdown {
         app.close(mut a)
         false
     } else if a.mode == .Record {
         app.stop_recording(mut a)?
         false
-    } else if a.mode == .Trim && !app.is_exporting(a) {
+    } else if a.mode == .Trim && app.is_exporting(a) {
+        stop_after_export = true
+        false
+    } else if a.mode == .Trim {
         app.dismiss_edit(mut a)
         true
     } else if a.mode == .Done {
@@ -419,6 +422,7 @@ pub fn run_session(spec_path: str) needs { app.Running } fails { os.Failed } {
         settings_path: spec.settings_path.clone(),
     }
     let dismissed_by_stop = false
+    let stop_after_export = false
     try {
         app.start_recording(mut a, spec.source, spec.wanted)?
         let running = true
@@ -431,14 +435,14 @@ pub fn run_session(spec_path: str) needs { app.Running } fails { os.Failed } {
                 app.handle_input(mut a, e)?
             }
             if !running || a.mode == .Idle { break }
-            if stop != 0 && os.Worker.wait_stop(stop, 0) { dismissed_by_stop = handle_stop(mut a)? }
+            if stop != 0 && os.Worker.wait_stop(stop, 0) { dismissed_by_stop = handle_stop(mut a, mut stop_after_export)? }
             if a.mode == .Idle { break }
             let wait = app.tick(mut a)?
             if a.mode == .Idle { break }
             if a.dirty {
                 app.paint(mut a)?
             } else if os.Worker.wait_stop(stop, wait) {
-                dismissed_by_stop = handle_stop(mut a)?
+                dismissed_by_stop = handle_stop(mut a, mut stop_after_export)?
             }
         }
     } catch {
@@ -460,7 +464,7 @@ pub fn run_session(spec_path: str) needs { app.Running } fails { os.Failed } {
         ink: a.ink,
         clipboard_changed: a.clipboard_touched,
         clipboard_file: a.clipboard_file.clone(),
-        dismissed_by_stop,
+        dismissed_by_stop: dismissed_by_stop || stop_after_export,
         kept_clip,
         kept_start: kept_range.start,
         kept_end: kept_range.end,

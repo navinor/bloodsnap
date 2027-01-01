@@ -413,25 +413,35 @@ pub fn read_hover(mut a: App) {
     }
 }
 
-pub fn read_down(mut a: App) -> bool needs { Running } {
-    if a.mode != .Edit || a.tool.is_some() || is_typing(a) { return false }
+pub fn read_click_qr(mut a: App) -> bool needs { Running } {
+    if a.mode != .Edit || is_typing(a) { return false }
     if hit_qr(a, spot(a)) is .Some(i) {
         let text = a.read.codes[i].text.clone()
+        let c = a.fit.to_view_point(geo.rect_center(a.read.codes[i].rect))
+        a.read.toast_at = geo.Point { x: c.x.round().to_i32(), y: c.y.round().to_i32() }
+        a.read.toast_preview = ""
+        a.read.toast_until = os.Clock.now() + TOAST_TIME
         if os.Clipboard.copy_text(a.overlay, text) {
             a.clipboard_has_shot = false
+            a.clipboard_shot_id = 0
             track_clipboard(mut a, "")
-            let c = a.fit.to_view_point(geo.rect_center(a.read.codes[i].rect))
             a.read.outcome = .Copied
             a.read.copied_qr = .Some(i)
             a.read.toast = "Copied"
-            a.read.toast_preview = ""
-            a.read.toast_at = geo.Point { x: c.x.round().to_i32(), y: c.y.round().to_i32() }
-            a.read.toast_until = os.Clock.now() + TOAST_TIME
-            a.dirty = true
+        } else {
+            a.read.outcome = .Error
+            a.read.copied_qr = .None
+            a.read.toast = ""
         }
+        a.dirty = true
         return true
     }
     false
+}
+
+pub fn read_down(mut a: App) -> bool needs { Running } {
+    if a.tool.is_some() { return false }
+    read_click_qr(mut a)
 }
 
 pub fn truncate_preview(text: str, max_chars: u64) -> str {
@@ -701,7 +711,7 @@ pub fn read_paint(a: App) needs { Running } fails { os.Failed } {
     }
     if a.mode != .Edit { return }
     let shot_view = a.fit.to_view(a.shot)
-    let show_qr = a.tool.is_none() && !is_typing(a) && a.draft.is_none() && a.handle.is_none() && a.grip.is_none() && !a.moving_frame
+    let show_qr = !is_typing(a) && a.draft.is_none() && a.handle.is_none() && a.grip.is_none() && !a.moving_frame
     if show_qr && !a.read.codes.is_empty() && !shot_view.is_empty() {
         os.Draw.clip(a.g, shot_view)
         for i in 0..a.read.codes.len() {

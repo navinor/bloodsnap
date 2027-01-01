@@ -195,16 +195,16 @@ priv fn paint_card(a: App) needs { Running } fails { os.Failed } {
     let show_pills = ui.covers(a.panels, a.pointer) || a.focus.is_some() || (a.read.target == .Card && is_text_busy(a)) || a.read.outcome != .None
     if !(show_pills && a.card_saved) {
         let inset = ui.px(7, s)
-        let badge_s = ui.px(24, s)
+        let badge_s = ui.px(28, s)
         let badge = geo.Rect { x: pic.x + inset, y: pic.y + inset, w: badge_s, h: badge_s }
         if a.card_saved {
-            let bw = ui.px(32, s)
+            let bw = ui.px(36, s)
             let br = geo.Rect { x: pic.x + inset, y: pic.y + inset, w: bw, h: badge_s }
-            os.Draw.fill_round(a.g, br, badge_s.to_f32() / 2.0, ui.GREEN, 0.96)
-            ui.draw_save_done_icon(a.g, br, s * 0.72, 0x062012)?
+            os.Draw.fill_round(a.g, br, badge_s.to_f32() / 2.0, ui.GREEN, 0.97)
+            ui.draw_save_done_icon(a.g, br, s * 0.9, 0x062012)?
         } else {
-            os.Draw.fill_round(a.g, badge, badge_s.to_f32() / 2.0, a.g.accent, 0.95)
-            ui.draw_copy_done_icon(a.g, badge, s * 0.72, 0x001a2b, a.g.accent)
+            os.Draw.fill_round(a.g, badge, badge_s.to_f32() / 2.0, a.g.accent, 0.97)
+            ui.draw_copy_done_icon(a.g, badge, s * 0.9, 0x001a2b, a.g.accent)
         }
     }
     if a.hover == .Some(.Kept { index: 0 }) {
@@ -240,6 +240,19 @@ priv fn paint_card(a: App) needs { Running } fails { os.Failed } {
             ui.draw_empty_text_icon(a.g, b.rect, s * 0.84, 0xbcbcbc)
         } else if b.action == .CopyText {
             ui.draw_copy_text_icon(a.g, b.rect, s * 0.88, color)
+            if is_text_scan {
+                let pad = ui.px(4, s).to_f32()
+                let track_l = b.rect.x.to_f32() + pad
+                let track_r = b.rect.right().to_f32() - pad
+                let track_y = b.rect.bottom().to_f32() - 3.5 * s
+                let span = std.num.max(track_r - track_l, 1.0)
+                os.Draw.line(a.g, draw.PointF { x: track_l, y: track_y }, draw.PointF { x: track_r, y: track_y }, 2.0 * s, 0xffffff, 0.2)
+                let elapsed = std.num.max(os.Clock.now() - a.read.started_at, 0) % PROGRESS_PERIOD
+                let frac = elapsed.to_f32() / PROGRESS_PERIOD.to_f32()
+                let seg = span * 0.42
+                let pos = track_l + frac * (span - seg)
+                os.Draw.line(a.g, draw.PointF { x: pos, y: track_y }, draw.PointF { x: pos + seg, y: track_y }, 2.0 * s, a.g.accent, 1.0)
+            }
         } else {
             os.Draw.icon(a.g, ui.icon(b.action), b.rect, 14.0 * s, color)?
         }
