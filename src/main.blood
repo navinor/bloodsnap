@@ -121,7 +121,7 @@ priv fn turn(mut a: app.App, mut child: Option<worker.Child>, mut pending: Optio
         }
     }
     collect_if_done(mut a, mut child, mut pending, mut pending_tray)?
-    if a.mode == .Idle && child.is_none() && a.pins.is_empty() && a.recent.is_empty() && a.cleared_recent.is_empty() && u.step(mut a) { return .Restart }
+    if a.mode == .Idle && child.is_none() && a.pins.is_empty() && u.step(mut a) { return .Restart }
     let wait = app.tick(mut a)?
     if child.is_none() && (a.mode is .Idle | .Done) && pending.take() is .Some(cap) {
         app.dismiss_card(mut a)
@@ -158,11 +158,6 @@ priv fn turn(mut a: app.App, mut child: Option<worker.Child>, mut pending: Optio
     .Go
 }
 
-priv fn is_startup() -> bool needs { std.sys.Env } {
-    for arg in std.os.args() { if arg == "--startup" || arg == "--updated" { return true } }
-    false
-}
-
 priv fn run() needs { app.Running, update.Online, std.sys.Threads, std.sys.Env } fails { os.Failed } {
     if worker.session_arg() is .Some(spec_path) {
         let _ = os.Desktop.start(true)?
@@ -174,11 +169,12 @@ priv fn run() needs { app.Running, update.Online, std.sys.Threads, std.sys.Env }
     let _ = output.cleanup_other_temp(clipboard_file)
     paddle.clean()
     let settings_path = output.app_dir("settings.ini")?
+    let is_new = !(std.sys.Fs.exists(settings_path.replace("\\", "/")) ?? true)
     let g = os.Gpu.open()?
     let a = app.App { g, settings: settings.load(settings_path), settings_path, clipboard_file, tray: os.Desktop.open_tray(instance)? }
     app.restore_tool_prefs(mut a)
     app.start_shortcuts(mut a, std.sys.Env.var("XDG_CURRENT_DESKTOP") ?? "")
-    if !is_startup() {
+    if is_new && (try settings.save(settings_path, a.settings)).is_ok() {
         try { start(mut a, .Full)? } catch { os.Failed { .. } => app.close(mut a) }
     }
     let child: Option<worker.Child> = .None
