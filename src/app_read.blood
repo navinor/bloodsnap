@@ -146,18 +146,19 @@ pub fn read_copy_text(mut a: App, target: ReadTarget) needs { Running } fails { 
     start_text_scan(mut a)
 }
 
+priv fn render_masked_shot(a: App) -> Option<output.Image> needs { Running } {
+    if a.picture == 0 || a.shot.is_empty() { return .None }
+    let masks = [m.clone() for m in a.marks if m is .Blur { solid: true, .. }]
+    (try output.render(a.g, a.picture, a.shot, masks, unit(a))).ok()
+}
+
 pub fn start_text_scan(mut a: App) needs { Running } {
     if a.picture == 0 || a.shot.is_empty() {
         a.read.target = .None
         return
     }
     a.read.started_at = os.Clock.now()
-    let masks = [m.clone() for m in a.marks if m is .Blur { solid: true, .. }]
-    let started = if (try output.render(a.g, a.picture, a.shot, masks, unit(a))) is .Ok(image) {
-        start_scan(mut a, image)
-    } else {
-        false
-    }
+    let started = if render_masked_shot(a) is .Some(image) { start_scan(mut a, image) } else { false }
     if !started {
         fail_text_scan(mut a)
         return
@@ -165,18 +166,20 @@ pub fn start_text_scan(mut a: App) needs { Running } {
     layout(mut a)
 }
 
+priv fn finish_read_status(mut a: App, target: ReadTarget, outcome: ReadOutcome, msg: str, extend_card: bool) needs { Running } {
+    a.read.outcome = outcome
+    a.read.last_outcome = outcome
+    a.read.toast_preview = ""
+    show_read_toast(mut a, target, msg, EMPTY_TIME)
+    if extend_card && target == .Card { a.card_until = os.Clock.now() + EMPTY_TIME }
+    layout(mut a)
+}
+
 priv fn fail_text_scan(mut a: App) needs { Running } {
     let target = a.read.target
     a.read.target = .None
     a.read.waiting_download = false
-    a.read.outcome = .Error
-    a.read.last_outcome = .Error
-    a.read.toast = "Scan failed"
-    a.read.toast_preview = ""
-    a.read.toast_at = toast_anchor(a, target)
-    a.read.toast_until = os.Clock.now() + EMPTY_TIME
-    if target == .Card { a.card_until = os.Clock.now() + EMPTY_TIME }
-    layout(mut a)
+    finish_read_status(mut a, target, .Error, "Scan failed", true)
 }
 
 priv fn finish_text_scan(mut a: App, words: Vec<os.Word>) needs { Running } fails { os.Failed } {
@@ -189,9 +192,8 @@ priv fn finish_text_scan(mut a: App, words: Vec<os.Word>) needs { Running } fail
         if is_visible_rect(a, r) { picked.push(os.Word { text: w.text.clone(), rect: r, line: w.line }) }
     }
     let text = os.join_words(picked).trim()
-    if text.is_empty() && a.picture != 0 && !a.shot.is_empty() {
-        let masks = [m.clone() for m in a.marks if m is .Blur { solid: true, .. }]
-        if (try output.render(a.g, a.picture, a.shot, masks, unit(a))) is .Ok(img) {
+    if text.is_empty() {
+        if render_masked_shot(a) is .Some(img) {
             for f in qr.scan(qr.to_gray(img)) {
                 let r = f.rect.offset(a.shot.x, a.shot.y)
                 if is_visible_rect(a, r) && !f.text.trim().is_empty() {
@@ -202,20 +204,11 @@ priv fn finish_text_scan(mut a: App, words: Vec<os.Word>) needs { Running } fail
         }
     }
     if text.is_empty() {
-        a.read.outcome = .Empty
-        a.read.last_outcome = .Empty
-        a.read.toast_preview = ""
-        show_read_toast(mut a, target, "No text found", EMPTY_TIME)
-        if target == .Card { a.card_until = os.Clock.now() + EMPTY_TIME }
-        layout(mut a)
+        finish_read_status(mut a, target, .Empty, "No text found", true)
         return
     }
     if !os.Clipboard.copy_text(a.overlay, text) {
-        a.read.outcome = .Error
-        a.read.last_outcome = .Error
-        a.read.toast_preview = ""
-        show_read_toast(mut a, target, "Could not copy text", EMPTY_TIME)
-        layout(mut a)
+        finish_read_status(mut a, target, .Error, "Could not copy text", false)
         return
     }
     a.clipboard_has_shot = false
@@ -281,10 +274,6 @@ priv fn is_in_qr_canvas(a: App) -> bool {
         !ui.covers(a.panels, a.pointer) && a.hover_mark.is_none() && a.selected.is_none() && !over_frame(a)
 }
 
-priv fn is_hovering_qr_area(a: App) -> bool {
-    is_in_qr_canvas(a)
-}
-
 priv fn qr_wait(mut a: App, now: i64) -> u32 {
     if !is_in_qr_canvas(a) || !a.shot.contains(spot(a)) { return os.FOREVER }
     if a.pointer != a.read.still {
@@ -319,13 +308,7 @@ pub fn read_tick(mut a: App) -> u32 needs { Running } fails { os.Failed } {
     let wait = os.FOREVER
     if a.mode == .Edit {
         if a.read.qr_started && a.down.is_none() && a.grip.is_none() && !a.moving_frame && !a.shot.is_empty() && geo.intersect(a.shot, a.read.qr_scanned) != a.shot {
-            a.read.qr_started = false
-            a.read.qr_pending = .None
-            a.read.qr_active = false
-            a.read.qr_scanned = geo.Rect { x: 0, y: 0, w: 0, h: 0 }
-            a.read.codes = []
-            a.read.qr_widths = []
-            a.read.hover_qr = .None
+            reset_qr_cache(mut a)
         }
         wait = if a.read.qr_started || a.picture == 0 || a.shot.is_empty() || a.copy_soon { os.FOREVER } else { qr_wait(mut a, now) }
         if wait == 0 {
@@ -333,10 +316,7 @@ pub fn read_tick(mut a: App) -> u32 needs { Running } fails { os.Failed } {
             a.read.qr_started = true
             a.read.qr_origin = geo.Point { x: a.shot.x, y: a.shot.y }
             a.read.qr_scanned = a.shot
-            let masks = [m.clone() for m in a.marks if m is .Blur { solid: true, .. }]
-            if (try output.render(a.g, a.picture, a.shot, masks, unit(a))) is .Ok(image) {
-                a.read.qr_pending = .Some(qr.to_gray(image))
-            }
+            if render_masked_shot(a) is .Some(image) { a.read.qr_pending = .Some(qr.to_gray(image)) }
         }
     }
     let next = if is_text_busy(a) || a.read.qr_active {
@@ -479,7 +459,7 @@ pub fn read_hover(mut a: App) {
             h: std.num.max(vr.bottom(), pr.bottom()) - std.num.min(vr.y, pr.y),
         }
         if bridge.contains(a.pointer) { .Some(i) } else { hit_qr(a, spot(a)) }
-    } else if is_hovering_qr_area(a) {
+    } else if is_in_qr_canvas(a) {
         hit_qr(a, spot(a))
     } else {
         .None
@@ -600,6 +580,16 @@ priv fn paint_qr_pill(a: App, i: u64) needs { Running } fails { os.Failed } {
     os.Draw.caption(a.g, preview, geo.Rect { x: r.x + ui.px(10, s) + icon_w, y: r.y, w: std.num.max(r.w - ui.px(14, s) - icon_w, 1), h: r.h }, 12.5 * s, 600, 0xffffff)?
 }
 
+pub fn paint_progress_track(a: App, x0: f32, x1: f32, y: f32, width: f32, seg_frac: f32, bg_alpha: f32) needs { Running } {
+    let span = std.num.max(x1 - x0, 1.0)
+    os.Draw.line(a.g, draw.PointF { x: x0, y }, draw.PointF { x: x1, y }, width, 0xffffff, bg_alpha)
+    let elapsed = std.num.max(os.Clock.now() - a.read.started_at, 0) % PROGRESS_PERIOD
+    let frac = elapsed.to_f32() / PROGRESS_PERIOD.to_f32()
+    let seg = span * seg_frac
+    let pos = x0 + frac * (span - seg)
+    os.Draw.line(a.g, draw.PointF { x: pos, y }, draw.PointF { x: pos + seg, y }, width, a.g.accent, 1.0)
+}
+
 priv fn paint_status_pill(a: App, anchor: geo.Point, label: str) needs { Running } fails { os.Failed } {
     let s = a.scale
     let pad = ui.px(12, s)
@@ -624,33 +614,42 @@ priv fn paint_status_pill(a: App, anchor: geo.Point, label: str) needs { Running
         ui.draw_copy_text_icon(a.g, geo.Rect { x: r.x + pad, y: row_y, w: icon_w, h: row_h }, s * 0.9, a.g.accent)
         os.Draw.caption(a.g, label, geo.Rect { x: r.x + pad + icon_w + ui.px(6, s), y: row_y, w: text_w + ui.px(4, s), h: row_h }, 13.0 * s, 600, 0xffffff)?
     }
-    let track_l = (r.x + pad).to_f32()
-    let track_r = (r.right() - pad).to_f32()
-    let track_y = (r.bottom() - ui.px(6, s)).to_f32()
-    let span = std.num.max(track_r - track_l, 1.0)
-    os.Draw.line(a.g, draw.PointF { x: track_l, y: track_y }, draw.PointF { x: track_r, y: track_y }, 2.2 * s, 0xffffff, 0.16)
-    let elapsed = std.num.max(os.Clock.now() - a.read.started_at, 0) % PROGRESS_PERIOD
-    let frac = elapsed.to_f32() / PROGRESS_PERIOD.to_f32()
-    let seg = span * 0.36
-    let pos = track_l + frac * (span - seg)
-    os.Draw.line(a.g, draw.PointF { x: pos, y: track_y }, draw.PointF { x: pos + seg, y: track_y }, 2.2 * s, a.g.accent, 1.0)
+    paint_progress_track(a, (r.x + pad).to_f32(), (r.right() - pad).to_f32(), (r.bottom() - ui.px(6, s)).to_f32(), 2.2 * s, 0.36, 0.16)
+}
+
+priv fn toast_rect(a: App, anchor: geo.Point, w: i32, h: i32, clamp_shot: bool) -> geo.Rect {
+    let gap = ui.px(8, a.scale)
+    let lo_x = a.area.x + gap
+    let lo_y = a.area.y + gap
+    let hi_x = std.num.max(a.area.right() - gap - w, lo_x)
+    let hi_y = std.num.max(a.area.bottom() - gap - h, lo_y)
+    let r = geo.Rect { x: std.num.clamp(anchor.x - w / 2, lo_x, hi_x), y: std.num.clamp(anchor.y - h / 2, lo_y, hi_y), w, h }
+    if a.mode == .Edit && !a.panels.is_empty() {
+        let bar = a.panels[0].rect
+        let beside = geo.Rect { x: bar.x - gap - w, y: bar.y + (bar.h - h) / 2, w, h }
+        if beside.x >= lo_x && !(a.panels.any { o => !geo.intersect(o.rect, beside).is_empty() }) {
+            return beside
+        }
+        if clamp_shot {
+            let shot_view = a.fit.to_view(a.shot)
+            let max_x = std.num.max(std.num.min(shot_view.right() - w, hi_x), lo_x)
+            return geo.Rect { x: std.num.clamp(bar.right() - w, lo_x, max_x), y: r.y, w, h }
+        }
+    }
+    r
 }
 
 priv fn paint_toast(a: App) needs { Running } fails { os.Failed } {
     if a.read.toast.is_empty() && a.read.outcome == .None { return }
     let s = a.scale
-    let gap = ui.px(8, s)
-    let lo_x = a.area.x + gap
-    let lo_y = a.area.y + gap
+    let h = ui.px(32, s)
+    let pick_anchor = if a.mode == .Pick && !a.shot.is_empty() { pick_status_anchor(a) } else { a.read.toast_at }
     match a.read.outcome {
         .Copied => {
             if a.read.toast_preview.is_empty() {
-                let side = ui.px(32, s)
-                let hi_x = std.num.max(a.area.right() - gap - side, lo_x)
-                let hi_y = std.num.max(a.area.bottom() - gap - side, lo_y)
-                let r = geo.Rect { x: std.num.clamp(a.read.toast_at.x - side / 2, lo_x, hi_x), y: std.num.clamp(a.read.toast_at.y - side / 2, lo_y, hi_y), w: side, h: side }
-                os.Draw.fill_round(a.g, r, side.to_f32() / 2.0, a.g.accent, 0.96)
-                os.Draw.outline(a.g, r, side.to_f32() / 2.0, 1.2 * s, 0xffffff, 0.85)
+                let r = toast_rect(a, a.read.toast_at, h, h, false)
+                os.Draw.fill_round(a.g, r, h.to_f32() / 2.0, a.g.accent, 0.96)
+                os.Draw.outline(a.g, r, h.to_f32() / 2.0, 1.2 * s, 0xffffff, 0.85)
                 ui.draw_copy_text_done_icon(a.g, r, s * 0.84, 0x001a2b)
                 return
             }
@@ -658,22 +657,7 @@ priv fn paint_toast(a: App) needs { Running } fails { os.Failed } {
             let docked = a.mode == .Edit && !a.panels.is_empty() && a.done_action == .Some(.CopyText)
             let badge = if docked { 0 } else { ui.px(22, s) }
             let left_pad = if docked { ui.px(14, s) } else { ui.px(8, s) + badge + ui.px(8, s) }
-            let w = left_pad + text_w + ui.px(12, s)
-            let h = ui.px(32, s)
-            let hi_x = std.num.max(a.area.right() - gap - w, lo_x)
-            let hi_y = std.num.max(a.area.bottom() - gap - h, lo_y)
-            let r = geo.Rect { x: std.num.clamp(a.read.toast_at.x - w / 2, lo_x, hi_x), y: std.num.clamp(a.read.toast_at.y - h / 2, lo_y, hi_y), w, h }
-            if a.mode == .Edit && !a.panels.is_empty() {
-                let bar = a.panels[0].rect
-                let beside = geo.Rect { x: bar.x - gap - w, y: bar.y + (bar.h - h) / 2, w, h }
-                if beside.x >= lo_x && !(a.panels.any { o => !geo.intersect(o.rect, beside).is_empty() }) {
-                    r = beside
-                } else {
-                    let shot_view = a.fit.to_view(a.shot)
-                    let max_x = std.num.max(std.num.min(shot_view.right() - w, hi_x), lo_x)
-                    r = geo.Rect { x: std.num.clamp(bar.right() - w, lo_x, max_x), y: r.y, w, h }
-                }
-            }
+            let r = toast_rect(a, a.read.toast_at, left_pad + text_w + ui.px(12, s), h, true)
             os.Draw.fill_round(a.g, r, 7.0 * s, ui.SURFACE, 1.0)
             os.Draw.outline(a.g, r, 7.0 * s, 1.0, a.g.accent, 0.75)
             if docked {
@@ -691,17 +675,7 @@ priv fn paint_toast(a: App) needs { Running } fails { os.Failed } {
             let label = "No text"
             let icon_w = ui.px(24, s)
             let text_w = os.Draw.measure(a.g, label, 12.5 * s, 600)?.x.ceil().to_i32()
-            let w = ui.px(10, s) + icon_w + ui.px(4, s) + text_w + ui.px(12, s)
-            let h = ui.px(32, s)
-            let hi_x = std.num.max(a.area.right() - gap - w, lo_x)
-            let hi_y = std.num.max(a.area.bottom() - gap - h, lo_y)
-            let anchor = if a.mode == .Pick && !a.shot.is_empty() { pick_status_anchor(a) } else { a.read.toast_at }
-            let r = geo.Rect { x: std.num.clamp(anchor.x - w / 2, lo_x, hi_x), y: std.num.clamp(anchor.y - h / 2, lo_y, hi_y), w, h }
-            if a.mode == .Edit && !a.panels.is_empty() {
-                let bar = a.panels[0].rect
-                let beside = geo.Rect { x: bar.x - gap - w, y: bar.y + (bar.h - h) / 2, w, h }
-                if beside.x >= lo_x && !(a.panels.any { o => !geo.intersect(o.rect, beside).is_empty() }) { r = beside }
-            }
+            let r = toast_rect(a, pick_anchor, ui.px(10, s) + icon_w + ui.px(4, s) + text_w + ui.px(12, s), h, false)
             os.Draw.fill_round(a.g, r, 7.0 * s, ui.SURFACE, 1.0)
             os.Draw.outline(a.g, r, 7.0 * s, 1.0, ui.AMBER, 0.85)
             ui.draw_empty_text_icon(a.g, geo.Rect { x: r.x + ui.px(6, s), y: r.y, w: icon_w, h: r.h }, s * 0.84, 0xd6d6d6)
@@ -712,16 +686,7 @@ priv fn paint_toast(a: App) needs { Running } fails { os.Failed } {
             let badge = ui.px(20, s)
             let text_w = if a.read.toast.is_empty() { 0 } else { os.Draw.measure(a.g, a.read.toast, 12.5 * s, 600)?.x.ceil().to_i32() }
             let w = if text_w == 0 { ui.px(38, s) } else { ui.px(8, s) + badge + ui.px(8, s) + text_w + ui.px(12, s) }
-            let h = ui.px(32, s)
-            let hi_x = std.num.max(a.area.right() - gap - w, lo_x)
-            let hi_y = std.num.max(a.area.bottom() - gap - h, lo_y)
-            let anchor = if a.mode == .Pick && !a.shot.is_empty() { pick_status_anchor(a) } else { a.read.toast_at }
-            let r = geo.Rect { x: std.num.clamp(anchor.x - w / 2, lo_x, hi_x), y: std.num.clamp(anchor.y - h / 2, lo_y, hi_y), w, h }
-            if a.mode == .Edit && !a.panels.is_empty() {
-                let bar = a.panels[0].rect
-                let beside = geo.Rect { x: bar.x - gap - w, y: bar.y + (bar.h - h) / 2, w, h }
-                if beside.x >= lo_x && !(a.panels.any { o => !geo.intersect(o.rect, beside).is_empty() }) { r = beside }
-            }
+            let r = toast_rect(a, pick_anchor, w, h, false)
             os.Draw.fill_round(a.g, r, 7.0 * s, ui.SURFACE, 1.0)
             os.Draw.outline(a.g, r, 7.0 * s, 1.2 * s, ui.RED, 0.85)
             let bx = if text_w == 0 { r.x + (r.w - badge) / 2 } else { r.x + ui.px(7, s) }
@@ -737,12 +702,7 @@ priv fn paint_toast(a: App) needs { Running } fails { os.Failed } {
     }
     if a.read.toast.is_empty() { return }
     let w = os.Draw.measure(a.g, a.read.toast, 12.5 * s, 600)?.x.ceil().to_i32() + ui.px(20, s)
-    let h = ui.px(28, s)
-    let hi_x = std.num.max(a.area.right() - gap - w, lo_x)
-    let hi_y = std.num.max(a.area.bottom() - gap - h, lo_y)
-    let x = std.num.clamp(a.read.toast_at.x - w / 2, lo_x, hi_x)
-    let y = std.num.clamp(a.read.toast_at.y - h / 2, lo_y, hi_y)
-    chip(a, geo.Rect { x, y, w, h }, a.read.toast)?
+    chip(a, toast_rect(a, a.read.toast_at, w, ui.px(28, s), false), a.read.toast)?
 }
 
 priv fn pick_status_anchor(a: App) -> geo.Point {

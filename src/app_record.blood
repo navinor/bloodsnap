@@ -207,6 +207,13 @@ priv fn follow(mut a: App, h: u64) needs { Running } {
             a.border = .Some(os.Surface { area: around, ..border })
             let _ = try paint_border(a, if a.mode == .Countdown { a.countdown_shown } else { 0 })
             if a.border is .Some(b) { os.Overlay.show_quietly(b) }
+            if a.overlay is .Some(win) {
+                let bar = ui.row(record_buttons(a), a.scale)
+                let at = geo.place_bottom(bar.rect.w, bar.rect.h, now, a.area, ui.px(8, a.scale))
+                let to = geo.at_least(at.offset(a.screen.x, a.screen.y).inset(-ui.px(8, a.scale)), 0, 0, a.screen)
+                os.Overlay.move_to(win, to)
+                a.overlay = .Some(os.Surface { area: to, ..win })
+            }
         }
         return
     }
@@ -250,6 +257,27 @@ pub fn stop_recording(mut a: App) needs { Running } fails { os.Failed } {
     open_recorded_clip(mut a, done)?
 }
 
+priv fn save_clip_to_videos(path: str) -> bool needs { Running } {
+    (try {
+        let dest = output.new_path(true)?
+        output.copy_file(path, dest)?
+        true
+    }).ok() ?? false
+}
+
+pub fn save_trim_for_quit(mut a: App) needs { Running } {
+    if a.mode != .Trim || a.temp_clip.is_empty() || a.temp_clip == a.clipboard_file { return }
+    let .Some(c) = a.clip else { return }
+    if !is_untouched(a, c) { return }
+    let path = a.temp_clip.clone()
+    if save_clip_to_videos(path) {
+        let _ = output.remove_quiet(path)
+        a.temp_clip = ""
+        a.kept_clip = ""
+        a.kept_clip_draft = .None
+    }
+}
+
 pub fn stop_recording_for_quit(mut a: App, to_disk: bool) needs { Running } {
     let .Some(held) = a.recorder.take() else { return }
     let r = held
@@ -260,16 +288,9 @@ pub fn stop_recording_for_quit(mut a: App, to_disk: bool) needs { Running } {
         return
     }
     if (try r.finish(a.g)) is .Ok(done) {
-        if to_disk {
-            let saved_ok = (try {
-                let dest = output.new_path(true)?
-                output.copy_file(done.path, dest)?
-                true
-            }).ok() ?? false
-            if saved_ok {
-                let _ = output.remove_quiet(done.path)
-                return
-            }
+        if to_disk && save_clip_to_videos(done.path) {
+            let _ = output.remove_quiet(done.path)
+            return
         }
         let bounds = geo.Rect { x: 0, y: 0, w: done.w, h: done.h }
         a.kept_clip = done.path.clone()

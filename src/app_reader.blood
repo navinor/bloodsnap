@@ -10,7 +10,7 @@ pub fn reader_status(a: App) -> str needs { Running } {
     if paddle.is_ready() { "" } else { FAILED }
 }
 
-pub fn answer_offer(mut a: App, yes: bool) needs { Running } fails { os.Failed } {
+pub fn answer_offer(mut a: App, yes: bool) needs { Running } {
     a.read.offer = false
     if !yes {
         a.read.target = .None
@@ -52,7 +52,7 @@ pub fn choose_reader(mut a: App, wants_paddle: bool) needs { Running } {
 }
 
 /// Notices the end of the download. The result is how long the app can sleep until it has to look again.
-pub fn reader_tick(mut a: App) -> u32 needs { Running } fails { os.Failed } {
+pub fn reader_tick(mut a: App) -> u32 needs { Running } {
     let .Some(job) = a.getting_reader else { return os.FOREVER }
     if !os.Worker.is_done(job) { return DOWNLOAD_POLL_MS }
     os.Worker.close(job)
@@ -108,24 +108,19 @@ pub fn offer_panel(a: App) -> ui.Panel {
             geo.Rect { x: std.num.clamp((a.area.w - w) / 2, lo_x, hi_x), y: lo_y, w, h },
             geo.Rect { x: hi_x, y: lo_y, w, h },
         ]
-        let placed = false
+        let fallback: Option<geo.Rect> = .None
         for cand in tries {
             if cand.x < lo_x || cand.x > hi_x || cand.y < lo_y || cand.y > hi_y { continue }
             if (a.panels.any { o => !geo.intersect(o.rect, cand).is_empty() }) { continue }
-            if hits_any_grip(cand, view, a.area, a.scale) { continue }
-            x = cand.x
-            y = cand.y
-            placed = true
-            break
-        }
-        if !placed {
-            for cand in tries {
-                if cand.x < lo_x || cand.x > hi_x || cand.y < lo_y || cand.y > hi_y { continue }
-                if (a.panels.any { o => !geo.intersect(o.rect, cand).is_empty() }) { continue }
-                x = cand.x
-                y = cand.y
+            if fallback.is_none() { fallback = .Some(cand) }
+            if !hits_any_grip(cand, view, a.area, a.scale) {
+                fallback = .Some(cand)
                 break
             }
+        }
+        if fallback is .Some(best) {
+            x = best.x
+            y = best.y
         }
     } else if a.mode == .Pick && !a.shot.is_empty() {
         let anchor = pick_status_anchor(a)

@@ -38,8 +38,8 @@ priv fn text_card_lines(text: str) -> (Vec<str>, u64) {
 priv fn card_panel(a: App) -> ui.Panel {
     let s = a.scale
     if is_text_card(a) {
-        let w = ui.px(236, s)
-        let h = ui.px(38, s)
+        let w = ui.px(244, s)
+        let h = ui.px(42, s)
         return ui.Panel { rect: geo.Rect { x: 0, y: 0, w, h }, buttons: [], column: false }
     }
     let pad = ui.px(6, s)
@@ -78,24 +78,28 @@ priv fn card_panel(a: App) -> ui.Panel {
     ui.Panel { rect: geo.Rect { x: 0, y: 0, w: img_w + 2 * pad, h: img_h + 2 * pad }, buttons, column: false }
 }
 
-/// Swaps the overlay for a small preview in the corner. The picture stays, so the editor can still open it.
-priv fn open_card(mut a: App) needs { Running } fails { os.Failed } {
-    close_surfaces(mut a)
-    a.read.copied_text = ""
+priv fn open_card_surface(mut a: App, click_through: bool, duration: i64) needs { Running } fails { os.Failed } {
     let size = card_panel(a).rect
     // Above the taskbar or the dock.
     let at = size.offset(a.screen.right() - size.w - ui.px(16, a.scale), a.screen.bottom() - size.h - ui.px(64, a.scale))
-    let s = os.Overlay.open(a.g, at.inset(-card_edge(a)), false)?
+    let s = os.Overlay.open(a.g, at.inset(-card_edge(a)), click_through)?
     a.overlay = .Some(s)
     a.seen = []
     a.mode = .Card
     a.down = .None
     a.pointer = geo.Point { x: -1, y: -1 }
     a.opened = os.Clock.now() - FADE
-    a.card_until = os.Clock.now() + CARD_TIME
+    a.card_until = os.Clock.now() + duration
     layout(mut a)
     paint(mut a)?
-    if a.overlay is .Some(s) { os.Overlay.float(s) }
+    if a.overlay is .Some(w) { if click_through { os.Overlay.show_quietly(w) } else { os.Overlay.float(w) } }
+}
+
+/// Swaps the overlay for a small preview in the corner. The picture stays, so the editor can still open it.
+priv fn open_card(mut a: App) needs { Running } fails { os.Failed } {
+    close_surfaces(mut a)
+    a.read.copied_text = ""
+    open_card_surface(mut a, false, CARD_TIME)?
 }
 
 /// Shows a brief floating confirmation in the corner after copying text directly from the screen.
@@ -103,19 +107,7 @@ pub fn open_text_card(mut a: App, text: str) needs { Running } fails { os.Failed
     close_surfaces(mut a)
     release_pictures(mut a)
     a.read = ReadState { copied_text: text.clone() }
-    let size = card_panel(a).rect
-    let at = size.offset(a.screen.right() - size.w - ui.px(16, a.scale), a.screen.bottom() - size.h - ui.px(64, a.scale))
-    let s = os.Overlay.open(a.g, at.inset(-card_edge(a)), true)?
-    a.overlay = .Some(s)
-    a.seen = []
-    a.mode = .Card
-    a.down = .None
-    a.pointer = geo.Point { x: -1, y: -1 }
-    a.opened = os.Clock.now() - FADE
-    a.card_until = os.Clock.now() + TEXT_CARD_TIME
-    layout(mut a)
-    paint(mut a)?
-    if a.overlay is .Some(s) { os.Overlay.show_quietly(s) }
+    open_card_surface(mut a, true, TEXT_CARD_TIME)?
 }
 
 priv fn card_tick(mut a: App) -> u32 needs { Running } fails { os.Failed } {
@@ -160,10 +152,10 @@ priv fn edit_card(mut a: App) needs { Running } fails { os.Failed } {
 priv fn paint_text_card(a: App, r: geo.Rect) needs { Running } fails { os.Failed } {
     let s = a.scale
     let (lines, _) = text_card_lines(a.read.copied_text)
-    let badge_s = ui.px(24, s)
+    let badge_s = ui.px(28, s)
     let badge = geo.Rect { x: r.x + ui.px(8, s), y: r.y + (r.h - badge_s) / 2, w: badge_s, h: badge_s }
     os.Draw.fill_round(a.g, badge, badge_s.to_f32() / 2.0, a.g.accent, 1.0)
-    ui.draw_copy_text_done_icon(a.g, badge, s * 0.80, 0x001a2b)
+    ui.draw_copy_text_done_icon(a.g, badge, s * 0.90, 0x001a2b)
     if !lines.is_empty() {
         let text_x = badge.right() + ui.px(8, s)
         let text_w = std.num.max(r.right() - text_x - ui.px(10, s), 1)
@@ -245,16 +237,7 @@ priv fn paint_card(a: App) needs { Running } fails { os.Failed } {
             }
             if is_text_scan {
                 let pad = ui.px(4, s).to_f32()
-                let track_l = b.rect.x.to_f32() + pad
-                let track_r = b.rect.right().to_f32() - pad
-                let track_y = b.rect.bottom().to_f32() - 3.5 * s
-                let span = std.num.max(track_r - track_l, 1.0)
-                os.Draw.line(a.g, draw.PointF { x: track_l, y: track_y }, draw.PointF { x: track_r, y: track_y }, 2.0 * s, 0xffffff, 0.2)
-                let elapsed = std.num.max(os.Clock.now() - a.read.started_at, 0) % PROGRESS_PERIOD
-                let frac = elapsed.to_f32() / PROGRESS_PERIOD.to_f32()
-                let seg = span * 0.42
-                let pos = track_l + frac * (span - seg)
-                os.Draw.line(a.g, draw.PointF { x: pos, y: track_y }, draw.PointF { x: pos + seg, y: track_y }, 2.0 * s, a.g.accent, 1.0)
+                paint_progress_track(a, b.rect.x.to_f32() + pad, b.rect.right().to_f32() - pad, b.rect.bottom().to_f32() - 3.5 * s, 2.0 * s, 0.42, 0.2)
             }
         } else if named && (b.action is .Save | .Pin) {
             os.Draw.icon(a.g, ui.icon(b.action), geo.Rect { x: b.rect.x + ui.px(4, s), w: ui.px(20, s), ..b.rect }, 12.0 * s, color)?

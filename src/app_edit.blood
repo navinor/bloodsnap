@@ -12,6 +12,7 @@ priv fn reset_qr_cache(mut a: App) {
     a.read.qr_active = false
     a.read.qr_scanned = geo.Rect { x: 0, y: 0, w: 0, h: 0 }
     a.read.codes = []
+    a.read.qr_widths = []
     a.read.hover_qr = .None
     a.read.copied_qr = .None
 }
@@ -240,27 +241,23 @@ priv fn add_looks(mut a: App) {
     }
     let view = a.fit.to_view(a.shot)
     let ys: [i32; 4] = [below_y, above_y, std.num.clamp(box.y, lo_y, hi_y), lo_y]
+    let clear_panel: Option<geo.Rect> = .None
     for y in ys {
         if y < lo_y || y > hi_y { continue }
         for x in xs {
             if x < lo_x || x > hi_x { continue }
             let cand = geo.Rect { x, y, w, h }
-            if !(a.panels.any { o => !geo.intersect(o.rect.inset(-gap / 2), cand).is_empty() }) && !hits_any_grip(cand, view, a.area, a.scale) {
+            if (a.panels.any { o => !geo.intersect(o.rect.inset(-gap / 2), cand).is_empty() }) { continue }
+            if !hits_any_grip(cand, view, a.area, a.scale) {
                 a.panels.push(p.at(x, y))
                 return
             }
+            if clear_panel.is_none() { clear_panel = .Some(cand) }
         }
     }
-    for y in ys {
-        if y < lo_y || y > hi_y { continue }
-        for x in xs {
-            if x < lo_x || x > hi_x { continue }
-            let cand = geo.Rect { x, y, w, h }
-            if !(a.panels.any { o => !geo.intersect(o.rect.inset(-gap / 2), cand).is_empty() }) {
-                a.panels.push(p.at(x, y))
-                return
-            }
-        }
+    if clear_panel is .Some(cand) {
+        a.panels.push(p.at(cand.x, cand.y))
+        return
     }
     let y = std.num.clamp(below_y, lo_y, hi_y)
     let fallback = geo.place_side(w, h, box, a.area, gap, if !a.panels.is_empty() { a.panels[0].rect } else { geo.Rect { x: 0, y: 0, w: 0, h: 0 } })

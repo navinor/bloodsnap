@@ -44,6 +44,7 @@ pub enum Action {
     Strip
     Export
     Line
+    Grip
     Settings
     Recent
     ClearRecent
@@ -135,9 +136,6 @@ pub fn icon(a: Action) -> u32 {
         .Recent => 0xe81c
         .Pin => 0xe718
         .Listen => 0xe7f6
-        .CopyVideo => 0xe16b
-        .CopyGif => 0xe7c4
-        .Gif => 0xe7c4
         .Undo => 0xe7a7
         .Redo => 0xe7a6
         .Eraser => 0xe75c
@@ -189,12 +187,13 @@ pub fn label(a: Action) -> str {
         .ShowCard => "Quick copy preview"
         .Reader { paddle } => if paddle { "PaddleOCR" } else { "Windows" }
         .GetReader => "Download"
-        .NotNow => "Cancel"
         .MicrophonePage => "Microphone"
         .Shortcut { keys, .. } => if keys.key == 0 { "Set in desktop settings" } else { settings.shortcut_name(keys) }
         _ => ""
     }
 }
+
+priv fn key_tip(name: str, mods: u32, key: u32) -> str { "$name (${settings.shortcut_name(settings.Shortcut { mods, key })})" }
 
 /// What a tool is called, and its key.
 pub fn tip(a: Action) -> str {
@@ -224,9 +223,9 @@ pub fn tip(a: Action) -> str {
         .KeptCopy { .. } => "Copy"
         .KeptPin { .. } => "Pin on top"
         .Pin => "Pin on top"
-        .Save => "Save (${settings.shortcut_name(settings.Shortcut { mods: settings.CTRL, key: 0x53 })})"
-        .Copy => "Copy (${settings.shortcut_name(settings.Shortcut { mods: settings.CTRL, key: 0x43 })})"
-        .CopyText => "Copy text (${settings.shortcut_name(settings.Shortcut { mods: settings.CTRL | settings.SHIFT, key: 0x43 })})"
+        .Save => key_tip("Save", settings.CTRL, 0x53)
+        .Copy => key_tip("Copy", settings.CTRL, 0x43)
+        .CopyText => key_tip("Copy text", settings.CTRL | settings.SHIFT, 0x43)
         .CopyVideo => "Copy MP4"
         .CopyGif => "Copy GIF"
         .Gif => "Save GIF"
@@ -239,8 +238,8 @@ pub fn tip(a: Action) -> str {
         .Crop => "Crop (C)"
         .Color => "Color"
         .Size => "Size"
-        .Undo => "Undo (${settings.shortcut_name(settings.Shortcut { mods: settings.CTRL, key: 0x5a })})"
-        .Redo => "Redo (${settings.shortcut_name(settings.Shortcut { mods: settings.CTRL, key: 0x59 })})"
+        .Undo => key_tip("Undo", settings.CTRL, 0x5a)
+        .Redo => key_tip("Redo", settings.CTRL, 0x59)
         .Look(look) => match look {
             .Plain => "Plain text"
             .Label => "Text with background"
@@ -265,6 +264,7 @@ priv fn width(a: Action) -> i32 {
         .Strip => 220
         .Progress => 200
         .Line => 9
+        .Grip => 14
         .Ink(_) => 32
         _ => 38
     }
@@ -291,7 +291,7 @@ pub fn column(actions: Vec<Action>, scale: f32) -> Panel {
     let y = pad
     let buttons: Vec<Button> = []
     for a in actions {
-        let h = px(if a == .Line { 9 } else { 31 }, scale)
+        let h = px(if a == .Line { 9 } else if a == .Grip { 14 } else { 31 }, scale)
         buttons.push(Button { action: a, rect: geo.Rect { x: pad, y, w, h } })
         y += h + gap
     }
@@ -304,16 +304,23 @@ pub fn grid(actions: Vec<Action>, scale: f32) -> Panel {
     let w = px(37, scale)
     let h = px(31, scale)
     let buttons: Vec<Button> = []
+    let top = pad
     let idx: i32 = 0
     for a in actions {
         if a == .Line { continue }
+        if a == .Grip {
+            let gh = px(14, scale)
+            buttons.push(Button { action: .Grip, rect: geo.Rect { x: pad, y: top, w: 2 * w + gap, h: gh } })
+            top += gh + gap
+            continue
+        }
         let col = idx % 2
         let row = idx / 2
-        buttons.push(Button { action: a, rect: geo.Rect { x: pad + col * (w + gap), y: pad + row * (h + gap), w, h } })
+        buttons.push(Button { action: a, rect: geo.Rect { x: pad + col * (w + gap), y: top + row * (h + gap), w, h } })
         idx += 1
     }
     let rows = (idx + 1) / 2
-    Panel { rect: geo.Rect { x: 0, y: 0, w: 2 * w + gap + 2 * pad, h: rows * h + std.num.max(rows - 1, 0) * gap + 2 * pad }, buttons, column: true, scale }
+    Panel { rect: geo.Rect { x: 0, y: 0, w: 2 * w + gap + 2 * pad, h: top + rows * h + std.num.max(rows - 1, 0) * gap + pad }, buttons, column: true, scale }
 }
 
 pub fn size_panel(scale: f32) -> Panel {
@@ -363,7 +370,7 @@ pub fn next_focus(panels: Vec<Panel>, now: Option<Action>, back: bool) -> Option
     let order: Vec<Action> = []
     for panel in panels {
         for b in panel.buttons {
-            if !(b.action is .Line | .Time | .Strip | .Progress) { order.push(b.action) }
+            if !(b.action is .Line | .Grip | .Time | .Strip | .Progress) { order.push(b.action) }
         }
     }
     let n = order.len()
@@ -435,15 +442,15 @@ priv fn submode_mark(g: os.Device, r: geo.Rect, s: f32, color: u32, lit: bool) n
 pub fn draw_blackout_icon(g: os.Device, r: geo.Rect, s: f32, color: u32) needs { os.Draw } {
     let cx = r.x.to_f32() + r.w.to_f32() / 2.0
     let cy = r.y.to_f32() + r.h.to_f32() / 2.0
-    let lx = cx - 7.0 * s
-    os.Draw.line(g, draw.PointF { x: lx, y: cy - 6.0 * s }, draw.PointF { x: lx + 13.0 * s, y: cy - 6.0 * s }, 1.4 * s, color, 0.45)
-    os.Draw.line(g, draw.PointF { x: lx, y: cy }, draw.PointF { x: lx + 3.2 * s, y: cy }, 1.4 * s, color, 0.45)
-    os.Draw.line(g, draw.PointF { x: lx, y: cy + 6.0 * s }, draw.PointF { x: lx + 9.5 * s, y: cy + 6.0 * s }, 1.4 * s, color, 0.45)
-    let bx = (lx + 4.8 * s).round().to_i32()
+    let lx = cx - 7.2 * s
+    os.Draw.line(g, draw.PointF { x: lx, y: cy - 5.2 * s }, draw.PointF { x: lx + 3.0 * s, y: cy - 5.2 * s }, 1.5 * s, color, 0.45)
+    os.Draw.line(g, draw.PointF { x: lx, y: cy - 0.8 * s }, draw.PointF { x: lx + 3.0 * s, y: cy - 0.8 * s }, 1.5 * s, color, 0.45)
+    os.Draw.line(g, draw.PointF { x: lx, y: cy + 5.6 * s }, draw.PointF { x: lx + 11.5 * s, y: cy + 5.6 * s }, 1.5 * s, color, 0.50)
+    let bx = (lx + 4.4 * s).round().to_i32()
+    let by = (cy - 7.2 * s).round().to_i32()
     let bw = std.num.max(px(10, s), 6)
-    let bh = std.num.max(px(6, s), 4)
-    let bar = geo.Rect { x: bx, y: r.y + (r.h - bh) / 2, w: bw, h: bh }
-    os.Draw.fill_round(g, bar, 1.2 * s, color, 1.0)
+    let bh = std.num.max(px(9, s), 6)
+    os.Draw.fill_round(g, geo.Rect { x: bx, y: by, w: bw, h: bh }, 1.4 * s, color, 1.0)
 }
 
 pub fn draw_blur_icon(g: os.Device, r: geo.Rect, s: f32, color: u32) needs { os.Draw } {
@@ -532,19 +539,25 @@ pub fn draw_stop_icon(g: os.Device, r: geo.Rect, s: f32, color: u32) needs { os.
     os.Draw.fill_round(g, box, 2.5 * s, color, 1.0)
 }
 
-pub fn draw_empty_text_icon(g: os.Device, r: geo.Rect, s: f32, color: u32) needs { os.Draw } {
+priv fn draw_scan_brackets(g: os.Device, r: geo.Rect, s: f32, color: u32, arm_u: f32, w_u: f32, alpha: f32) needs { os.Draw } {
     let cx = r.x.to_f32() + r.w.to_f32() / 2.0
     let cy = r.y.to_f32() + r.h.to_f32() / 2.0
     let h = 6.5 * s
-    let arm = 3.0 * s
-    let w = 1.4 * s
+    let arm = arm_u * s
+    let w = w_u * s
     for sx in [-1.0f32, 1.0] {
         for sy in [-1.0f32, 1.0] {
             let corner = draw.PointF { x: cx + sx * h, y: cy + sy * h }
-            os.Draw.line(g, corner, draw.PointF { x: corner.x - sx * arm, y: corner.y }, w, color, 0.9)
-            os.Draw.line(g, corner, draw.PointF { x: corner.x, y: corner.y - sy * arm }, w, color, 0.9)
+            os.Draw.line(g, corner, draw.PointF { x: corner.x - sx * arm, y: corner.y }, w, color, alpha)
+            os.Draw.line(g, corner, draw.PointF { x: corner.x, y: corner.y - sy * arm }, w, color, alpha)
         }
     }
+}
+
+pub fn draw_empty_text_icon(g: os.Device, r: geo.Rect, s: f32, color: u32) needs { os.Draw } {
+    draw_scan_brackets(g, r, s, color, 3.0, 1.4, 0.9)
+    let cx = r.x.to_f32() + r.w.to_f32() / 2.0
+    let cy = r.y.to_f32() + r.h.to_f32() / 2.0
     let d = 5.4 * s
     let p0 = draw.PointF { x: cx - d, y: cy + d }
     let p1 = draw.PointF { x: cx + d, y: cy - d }
@@ -553,42 +566,59 @@ pub fn draw_empty_text_icon(g: os.Device, r: geo.Rect, s: f32, color: u32) needs
 }
 
 pub fn draw_copy_text_done_icon(g: os.Device, r: geo.Rect, s: f32, color: u32) needs { os.Draw } {
-    let cx = r.x.to_f32() + r.w.to_f32() / 2.0
-    let cy = r.y.to_f32() + r.h.to_f32() / 2.0
-    let h = 6.5 * s
-    let arm = 3.0 * s
-    let w = 1.5 * s
-    let l = cx - h
-    let t = cy - h
-    let rr = cx + h
-    let b = cy + h
-    os.Draw.line(g, draw.PointF { x: l, y: t }, draw.PointF { x: l + arm, y: t }, w, color, 1.0)
-    os.Draw.line(g, draw.PointF { x: l, y: t }, draw.PointF { x: l, y: t + arm }, w, color, 1.0)
-    os.Draw.line(g, draw.PointF { x: rr - arm, y: t }, draw.PointF { x: rr, y: t }, w, color, 1.0)
-    os.Draw.line(g, draw.PointF { x: rr, y: t }, draw.PointF { x: rr, y: t + arm }, w, color, 1.0)
-    os.Draw.line(g, draw.PointF { x: l, y: b }, draw.PointF { x: l + arm, y: b }, w, color, 1.0)
-    os.Draw.line(g, draw.PointF { x: l, y: b - arm }, draw.PointF { x: l, y: b }, w, color, 1.0)
-    os.Draw.line(g, draw.PointF { x: rr - arm, y: b }, draw.PointF { x: rr, y: b }, w, color, 1.0)
-    os.Draw.line(g, draw.PointF { x: rr, y: b - arm }, draw.PointF { x: rr, y: b }, w, color, 1.0)
+    draw_scan_brackets(g, r, s, color, 3.0, 1.5, 1.0)
     draw_check_icon(g, r, s * 0.65, color)
 }
 
 pub fn draw_copy_text_icon(g: os.Device, r: geo.Rect, s: f32, color: u32) needs { os.Draw } {
+    draw_scan_brackets(g, r, s, color, 3.2, 1.4, 1.0)
     let cx = r.x.to_f32() + r.w.to_f32() / 2.0
     let cy = r.y.to_f32() + r.h.to_f32() / 2.0
-    let h = 6.5 * s
-    let arm = 3.2 * s
     let w = 1.4 * s
-    for sx in [-1.0f32, 1.0] {
-        for sy in [-1.0f32, 1.0] {
-            let corner = draw.PointF { x: cx + sx * h, y: cy + sy * h }
-            os.Draw.line(g, corner, draw.PointF { x: corner.x - sx * arm, y: corner.y }, w, color, 1.0)
-            os.Draw.line(g, corner, draw.PointF { x: corner.x, y: corner.y - sy * arm }, w, color, 1.0)
-        }
-    }
     os.Draw.line(g, draw.PointF { x: cx - 3.3 * s, y: cy - 2.6 * s }, draw.PointF { x: cx + 3.3 * s, y: cy - 2.6 * s }, w, color, 1.0)
     os.Draw.line(g, draw.PointF { x: cx - 3.3 * s, y: cy }, draw.PointF { x: cx + 3.3 * s, y: cy }, w, color, 1.0)
     os.Draw.line(g, draw.PointF { x: cx - 3.3 * s, y: cy + 2.6 * s }, draw.PointF { x: cx + 1.2 * s, y: cy + 2.6 * s }, w, color, 1.0)
+}
+
+priv fn draw_shape_glyph(g: os.Device, action: Action, box: geo.Rect, mid: draw.PointF, r: geo.Rect, s: f32, color: u32) needs { os.Draw } fails { os.Failed } {
+    match action {
+        .Oval => os.Draw.oval(g, box, 1.5 * s, color, 1.0)
+        .Segment => os.Draw.line(g, draw.PointF { x: mid.x - 6.0 * s, y: mid.y - 6.0 * s }, draw.PointF { x: mid.x + 6.0 * s, y: mid.y + 6.0 * s }, 1.8 * s, color, 1.0)
+        .Arrow => os.Draw.icon(g, icon(.Arrow), r, 16.0 * s, color)?
+        _ => os.Draw.outline(g, box, 1.5 * s, 1.5 * s, color, 1.0)
+    }
+}
+
+priv fn draw_io_pill(g: os.Device, b: Button, r: geo.Rect, radius: f32, s: f32, hover: bool, primary: bool, is_save: bool, is_done: bool, compact: bool) needs { os.Draw } fails { os.Failed } {
+    if is_done {
+        let fill = if is_save { GREEN } else { g.accent }
+        let fg: u32 = if is_save { 0x062012 } else { 0x001a2b }
+        os.Draw.fill_round(g, r, radius, fill, 1.0)
+        if !is_save { os.Draw.outline(g, r, radius, (if primary { 1.5 } else { 1.2 }) * s, 0xffffff, 0.85) }
+        if is_save {
+            draw_save_done_icon(g, r, s * (if primary { 0.95 } else { 1.0 }), fg)?
+        } else {
+            draw_copy_done_icon(g, r, s * (if primary { 1.05 } else { 0.92 }), fg, fill)
+        }
+        return
+    }
+    let fill = if primary { g.accent } else { 0xffffff }
+    let bg_alpha: f32 = if primary { if hover { 0.9 } else { 1.0 } } else if b.action == .Save { if hover { 0.13 } else { 0.0 } } else { if hover { 0.14 } else { 0.08 } }
+    if bg_alpha > 0.0 { os.Draw.fill_round(g, r, radius, fill, bg_alpha) }
+    if primary && hover { os.Draw.outline(g, r, radius, 1.5 * s, 0xffffff, 0.72) }
+    let fg: u32 = if primary { 0x001a2b } else if hover { 0xffffff } else if b.action == .Save { 0xd6d6d6 } else { 0xe8e8e8 }
+    let ix = px(if b.action == .Save { 2 } else if compact { 4 } else { 6 }, s)
+    let iw = px(if b.action == .Save { 28 } else if compact { 22 } else { 24 }, s)
+    let lx = px(if b.action == .Save { 26 } else if compact { 24 } else { 28 }, s)
+    let lr = px(if b.action == .Save { 32 } else if compact { 28 } else { 34 }, s)
+    if is_save {
+        os.Draw.icon(g, icon(.Save), geo.Rect { x: r.x + ix, w: iw, ..r }, (if b.action == .Save { 15.0 } else { 13.5 }) * s, fg)?
+    } else {
+        draw_copy_icon(g, geo.Rect { x: r.x + ix, w: iw, ..r }, s * (if compact { 0.82 } else { 0.92 }), fg, if primary { g.accent } else { SURFACE })
+    }
+    let font_s = (if compact { 12.5 } else { 13.5 }) * s
+    let weight: u32 = if primary || b.action == .Copy { 600 } else { 500 }
+    os.Draw.label(g, label(b.action), geo.Rect { x: r.x + lx, w: r.w - lr, ..r }, font_s, weight, fg)?
 }
 
 priv fn button(g: os.Device, b: Button, column: bool, s: f32, look: Look) needs { os.Draw } fails { os.Failed } {
@@ -605,6 +635,20 @@ priv fn button(g: os.Device, b: Button, column: bool, s: f32, look: Look) needs 
                 geo.Rect { x: r.x + r.w / 2, y: r.y + r.h / 4, w: 1, h: r.h / 2 }
             }
             os.Draw.fill(g, line, 0xffffff, 0.14)
+            return
+        }
+        .Grip => {
+            if hover { os.Draw.fill_round(g, r, radius, 0xffffff, 0.10) }
+            let alpha: f32 = if hover { 0.88 } else { 0.42 }
+            let dot_r = 1.25 * s
+            let step = 3.8 * s
+            for row in 0i32..2 {
+                for col in 0i32..3 {
+                    let dx = if column { (col.to_f32() - 1.0) * step } else { (row.to_f32() - 0.5) * step }
+                    let dy = if column { (row.to_f32() - 0.5) * step } else { (col.to_f32() - 1.0) * step }
+                    os.Draw.dot(g, draw.PointF { x: mid.x + dx, y: mid.y + dy }, dot_r, 0xffffff, alpha)
+                }
+            }
             return
         }
         .Time => {
@@ -746,68 +790,17 @@ priv fn button(g: os.Device, b: Button, column: bool, s: f32, look: Look) needs 
         }
         .Copy => {
             let is_done = look.done == .Some(.Copy)
-            if (look.offer || look.done == .Some(.CopyText)) && !is_done {
-                os.Draw.fill_round(g, r, radius, 0xffffff, if hover { 0.14 } else { 0.08 })
-                let fg: u32 = if hover { 0xffffff } else { 0xe8e8e8 }
-                draw_copy_icon(g, geo.Rect { x: r.x + px(6, s), w: px(24, s), ..r }, s * 0.92, fg, SURFACE)
-                os.Draw.label(g, label(b.action), geo.Rect { x: r.x + px(28, s), w: r.w - px(34, s), ..r }, 13.5 * s, 600, fg)?
-            } else {
-                let fill = g.accent
-                let fg: u32 = 0x001a2b
-                os.Draw.fill_round(g, r, radius, fill, if hover && !is_done { 0.9 } else { 1.0 })
-                if is_done {
-                    os.Draw.outline(g, r, radius, 1.5 * s, 0xffffff, 0.85)
-                    draw_copy_done_icon(g, r, s * 1.05, fg, fill)
-                } else {
-                    if hover { os.Draw.outline(g, r, radius, 1.5 * s, 0xffffff, 0.72) }
-                    draw_copy_icon(g, geo.Rect { x: r.x + px(6, s), w: px(24, s), ..r }, s * 0.92, fg, fill)
-                    os.Draw.label(g, label(b.action), geo.Rect { x: r.x + px(28, s), w: r.w - px(34, s), ..r }, 13.5 * s, 600, fg)?
-                }
-            }
+            let primary = !((look.offer || look.done == .Some(.CopyText)) && !is_done)
+            draw_io_pill(g, b, r, radius, s, hover, primary, false, is_done, false)?
         }
-        .Export => {
-            let is_done = look.done == .Some(.Export)
-            let fill = if is_done { GREEN } else { g.accent }
-            let fg: u32 = if is_done { 0x062012 } else { 0x001a2b }
-            os.Draw.fill_round(g, r, radius, fill, if hover && !is_done { 0.9 } else { 1.0 })
-            if is_done {
-                draw_save_done_icon(g, r, s * 0.95, fg)?
-            } else {
-                if hover { os.Draw.outline(g, r, radius, 1.5 * s, 0xffffff, 0.72) }
-                os.Draw.icon(g, icon(.Save), geo.Rect { x: r.x + px(4, s), w: px(22, s), ..r }, 13.5 * s, fg)?
-                os.Draw.label(g, label(b.action), geo.Rect { x: r.x + px(24, s), w: r.w - px(28, s), ..r }, 12.5 * s, 600, fg)?
-            }
-        }
+        .Export => draw_io_pill(g, b, r, radius, s, hover, true, true, look.done == .Some(.Export), true)?
         .GetReader => {
             os.Draw.fill_round(g, r, radius, g.accent, if hover { 0.9 } else { 1.0 })
             if hover { os.Draw.outline(g, r, radius, 1.5 * s, 0xffffff, 0.72) }
             os.Draw.label(g, label(b.action), r, 13.0 * s, 600, 0x001a2b)?
         }
-        .CopyVideo | .CopyGif => {
-            let is_done = look.done == .Some(b.action)
-            if is_done {
-                os.Draw.fill_round(g, r, radius, g.accent, 1.0)
-                os.Draw.outline(g, r, radius, 1.2 * s, 0xffffff, 0.85)
-                draw_copy_done_icon(g, r, s * 0.92, 0x001a2b, g.accent)
-            } else {
-                os.Draw.fill_round(g, r, radius, 0xffffff, if hover { 0.14 } else { 0.08 })
-                let fg: u32 = if hover { 0xffffff } else { 0xe8e8e8 }
-                draw_copy_icon(g, geo.Rect { x: r.x + px(4, s), w: px(22, s), ..r }, s * 0.82, fg, SURFACE)
-                os.Draw.label(g, label(b.action), geo.Rect { x: r.x + px(24, s), w: r.w - px(28, s), ..r }, 12.5 * s, 500, fg)?
-            }
-        }
-        .Gif => {
-            let is_done = look.done == .Some(.Gif) || active
-            if is_done {
-                os.Draw.fill_round(g, r, radius, GREEN, 1.0)
-                draw_save_done_icon(g, r, s * 1.0, 0x062012)?
-            } else {
-                os.Draw.fill_round(g, r, radius, 0xffffff, if hover { 0.14 } else { 0.08 })
-                let fg: u32 = if hover { 0xffffff } else { 0xe8e8e8 }
-                os.Draw.icon(g, icon(.Save), geo.Rect { x: r.x + px(4, s), w: px(22, s), ..r }, 13.5 * s, fg)?
-                os.Draw.label(g, label(b.action), geo.Rect { x: r.x + px(24, s), w: r.w - px(28, s), ..r }, 12.5 * s, 500, fg)?
-            }
-        }
+        .CopyVideo | .CopyGif => draw_io_pill(g, b, r, radius, s, hover, false, false, look.done == .Some(b.action), true)?
+        .Gif => draw_io_pill(g, b, r, radius, s, hover, false, true, look.done == .Some(.Gif) || active, true)?
         .CopyText => {
             let is_done = look.done == .Some(.CopyText)
             if is_done {
@@ -822,18 +815,7 @@ priv fn button(g: os.Device, b: Button, column: bool, s: f32, look: Look) needs 
                 if active { active_bar(g, r, column, s) }
             }
         }
-        .Save => {
-            let is_done = look.done == .Some(.Save)
-            if is_done {
-                os.Draw.fill_round(g, r, radius, GREEN, 1.0)
-                draw_save_done_icon(g, r, s * 1.0, 0x062012)?
-            } else {
-                if hover { os.Draw.fill_round(g, r, radius, 0xffffff, 0.13) }
-                let color: u32 = if hover { 0xffffff } else { 0xd6d6d6 }
-                os.Draw.icon(g, icon(.Save), geo.Rect { x: r.x + px(2, s), w: px(28, s), ..r }, 15.0 * s, color)?
-                os.Draw.label(g, label(b.action), geo.Rect { x: r.x + px(26, s), w: r.w - px(32, s), ..r }, 13.5 * s, 500, color)?
-            }
-        }
+        .Save => draw_io_pill(g, b, r, radius, s, hover, false, true, look.done == .Some(.Save), false)?
         .Shapes | .Box | .Oval | .Segment | .Size | .Select | .Eraser | .EraseMarks | .ErasePixels | .Blur | .BlurSoft | .BlackOut | .Look(_) => {
             if active { os.Draw.fill_round(g, r, radius, 0xffffff, 0.16) } else if hover { os.Draw.fill_round(g, r, radius, 0xffffff, 0.13) }
             let color: u32 = if look.off.contains(b.action) { 0x8a8a8a } else if active || hover { 0xffffff } else { 0xd6d6d6 }
@@ -841,14 +823,10 @@ priv fn button(g: os.Device, b: Button, column: bool, s: f32, look: Look) needs 
             let box = geo.Rect { x: r.x + (r.w - side) / 2, y: r.y + (r.h - side) / 2, w: side, h: side }
             match b.action {
                 .Shapes => {
-                    match look.shape_tool {
-                        .Oval => os.Draw.oval(g, box, 1.5 * s, color, 1.0)
-                        .Segment => os.Draw.line(g, draw.PointF { x: mid.x - 6.0 * s, y: mid.y - 6.0 * s }, draw.PointF { x: mid.x + 6.0 * s, y: mid.y + 6.0 * s }, 1.8 * s, color, 1.0)
-                        .Arrow => os.Draw.icon(g, icon(.Arrow), r, 16.0 * s, color)?
-                        _ => os.Draw.outline(g, box, 1.5 * s, 1.5 * s, color, 1.0)
-                    }
+                    draw_shape_glyph(g, look.shape_tool, box, mid, r, s, color)?
                     submode_mark(g, r, s, color, hover && look.submode_hover)
                 }
+                .Box | .Oval | .Segment => draw_shape_glyph(g, b.action, box, mid, r, s, color)?
                 .Select => {
                     let tip = draw.PointF { x: mid.x - 4.5 * s, y: mid.y - 7.0 * s }
                     let steps: [(f32, f32); 8] = [(0.0, 0.0), (0.0, 12.0), (3.0, 9.4), (5.2, 14.0), (7.2, 13.0), (5.1, 8.6), (8.9, 8.6), (0.0, 0.0)]
@@ -871,22 +849,20 @@ priv fn button(g: os.Device, b: Button, column: bool, s: f32, look: Look) needs 
                     os.Draw.label(g, "A", box.inset(-px(2, s)), if kind == .Plain { 16.0 * s } else { 13.0 * s }, 650, if kind == .Label { SURFACE } else { color })?
                 }
                 .BlackOut => draw_blackout_icon(g, r, s, color)
-                .Box => os.Draw.outline(g, box, 1.5 * s, 1.5 * s, color, 1.0)
-                .Oval => os.Draw.oval(g, box, 1.5 * s, color, 1.0)
-                .Segment => os.Draw.line(g, draw.PointF { x: mid.x - 6.0 * s, y: mid.y - 6.0 * s }, draw.PointF { x: mid.x + 6.0 * s, y: mid.y + 6.0 * s }, 1.8 * s, color, 1.0)
                 .Size => {
                     let t = std.num.clamp(look.thickness, 1, 20)
                     let tier: i32 = if t <= 4 { 0 } else if t <= 10 { 1 } else { 2 }
                     let ink = if look.ink == 0x111111 { 0xffffff } else { look.ink }
-                    let x0 = mid.x - 7.0 * s
-                    let x1 = mid.x + 7.0 * s
-                    let ys: [f32; 3] = [-5.0, -0.5, 5.0]
+                    let x0 = mid.x - 5.2 * s
+                    let x1 = mid.x + 7.2 * s
+                    let ys: [f32; 3] = [-5.2, -0.4, 5.2]
                     let ws: [f32; 3] = [1.5, 3.0, 4.6]
                     for i in 0i32..3 {
                         let y = mid.y + ys[i.to_u64()] * s
                         let w = ws[i.to_u64()] * s
                         let c = if i == tier { ink } else { color }
-                        let a: f32 = if i == tier { 1.0 } else { 0.55 }
+                        let a: f32 = if i == tier { 1.0 } else { 0.52 }
+                        if i == tier { os.Draw.dot(g, draw.PointF { x: mid.x - 8.2 * s, y }, 1.8 * s, ink, 1.0) }
                         os.Draw.line(g, draw.PointF { x: x0, y }, draw.PointF { x: x1, y }, w, c, a)
                     }
                 }

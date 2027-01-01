@@ -88,26 +88,24 @@ pub fn settings_panel(a: App) -> ui.Panel {
         buttons.push(ui.Button { action: .Tab { tab }, rect: geo.Rect { x, y: ui.px(10, s), w: ui.px(tab_w, s), h: ui.px(34, s) } })
         x += ui.px(tab_w + 2, s)
     }
-    if two_col {
-        let pad = ui.px(18, s)
-        let cw = ui.px(COL_W, s)
-        let cgap = ui.px(COL_GAP, s)
-        for i in 0..list.len() {
-            let idx = i.to_i32()
-            let col = if idx < left_n { 0 } else { 1 }
-            let ri = if col == 0 { idx } else { idx - left_n }
+    let pad = ui.px(18, s)
+    let cw = ui.px(COL_W, s)
+    let cgap = ui.px(COL_GAP, s)
+    for i in 0..list.len() {
+        let idx = i.to_i32()
+        let named = !list[i].name.is_empty()
+        let col = if two_col && idx >= left_n { 1 } else { 0 }
+        let ri = if col == 0 { idx } else { idx - left_n }
+        let (bx, bw) = if two_col {
             let cx = pad + col * (cw + cgap)
-            let named = !list[i].name.is_empty()
-            let bx = cx + (if named { ui.px(132, s) } else { 0 })
-            let bw = cw - (if named { ui.px(132, s) } else { 0 })
-            push_segment(mut buttons, list[i].actions, geo.Rect { x: bx, y: first + row * ri, w: bw, h: row - gap }, ui.px(4, s))
+            let off = if named { ui.px(132, s) } else { -ui.px(10, s) }
+            (cx + off, cw - off)
+        } else {
+            let left = ui.px(if named { 160 } else { 10 }, s)
+            let right = ui.px(if named { 20 } else { 10 }, s)
+            (left, w - left - right)
         }
-    } else {
-        for i in 0..list.len() {
-            let left = ui.px(if list[i].name.is_empty() { 10 } else { 160 }, s)
-            let right = ui.px(if list[i].name.is_empty() { 10 } else { 20 }, s)
-            push_segment(mut buttons, list[i].actions, geo.Rect { x: left, y: first + row * i.to_i32(), w: w - left - right, h: row - gap }, ui.px(4, s))
-        }
+        push_segment(mut buttons, list[i].actions, geo.Rect { x: bx, y: first + row * ri, w: bw, h: row - gap }, ui.px(4, s))
     }
     let h = if has_footer && s < a.scale && !two_col { avail_h } else { first + row * rows_tall + footer + below }
     let y = std.num.clamp(top, a.area.y + ui.px(8, a.scale), std.num.max(a.area.bottom() - h - ui.px(8, a.scale), a.area.y))

@@ -699,18 +699,18 @@ test "Shapes, Blur and Eraser activate without a popover; second click or right-
             assert a.tool == .Some(.Blur) && a.popover == .Some(.Blur)
 
             act(mut a, .Eraser)?
-            assert a.tool == .Some(.Eraser) && a.popover.is_none() && !a.erases_pixels
-            act(mut a, .Eraser)?
-            assert a.tool == .Some(.Eraser) && a.popover == .Some(.Eraser)
+            assert a.tool == .Some(.Eraser) && a.popover == .Some(.Eraser) && !a.erases_pixels
             act(mut a, .Eraser)?
             assert a.tool == .Some(.Eraser) && a.popover.is_none()
+            act(mut a, .Eraser)?
+            assert a.tool == .Some(.Eraser) && a.popover == .Some(.Eraser)
 
-            act(mut a, .Shapes)?
-            assert a.tool == .Some(.Box) && a.popover.is_none()
             act(mut a, .Shapes)?
             assert a.tool == .Some(.Box) && a.popover == .Some(.Shapes)
             act(mut a, .Shapes)?
             assert a.tool == .Some(.Box) && a.popover.is_none()
+            act(mut a, .Shapes)?
+            assert a.tool == .Some(.Box) && a.popover == .Some(.Shapes)
 
             let .Some(blur_r) = ui.rect_of(a.panels, .Blur) else { fail os.Failed { what: "no blur button", code: 0 } }
             let mid = geo.Point { x: blur_r.x + blur_r.w / 2, y: blur_r.y + blur_r.h / 2 }

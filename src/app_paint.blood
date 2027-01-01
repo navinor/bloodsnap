@@ -43,6 +43,11 @@ priv fn covers_view(fit: geo.Fit, bounds: geo.Rect, view: geo.Rect) -> bool {
         bounds.w.to_f64() * s > view.w.to_f64() - half && bounds.h.to_f64() * s > view.h.to_f64() - half
 }
 
+priv fn draw_frame_outline(g: os.Device, r: geo.Rect, w: f32, s: f32, color: u32) needs { os.Draw } {
+    os.Draw.outline(g, r, 0.0, w + 2.0 * s, 0x000000, 0.55)
+    os.Draw.outline(g, r, 0.0, w, color, 1.0)
+}
+
 pub fn scene(a: App, fade: f32) needs { Running } fails { os.Failed } {
     match a.mode {
         .Countdown | .Record | .Card | .Done => os.Draw.clear(a.g, 0, 0.0)
@@ -64,9 +69,7 @@ pub fn scene(a: App, fade: f32) needs { Running } fails { os.Failed } {
             if keep_shot || reading_pick { dim_outside(a.g, a.area, a.shot, 0.6 * fade) }
             else { os.Draw.fill(a.g, a.area, DIM, 0.6 * fade) }
             if reading_pick {
-                let bw = (2.0 * a.scale).round()
-                os.Draw.outline(a.g, a.shot, 0.0, bw + 2.0 * a.scale, 0x000000, 0.55)
-                os.Draw.outline(a.g, a.shot, 0.0, bw, a.g.accent, 1.0)
+                draw_frame_outline(a.g, a.shot, (2.0 * a.scale).round(), a.scale, a.g.accent)
             } else if a.mode == .Pick {
                 paint_pick(a)?
             } else if a.mode == .Edit {
@@ -74,7 +77,7 @@ pub fn scene(a: App, fade: f32) needs { Running } fails { os.Failed } {
             }
         }
     }
-    if a.mode is .Pick | .Edit | .Trim | .Recent { read_paint(a)? }
+    if a.mode is .Pick | .Edit { read_paint(a)? }
     if a.mode == .Card {
         paint_card(a)?
     } else {
@@ -96,6 +99,7 @@ pub fn scene(a: App, fade: f32) needs { Running } fails { os.Failed } {
     if a.mode == .Recent { paint_recent(a)? }
     if a.mode == .Settings { if a.page is .Some(p) { paint_microphones(a, p)? } else { paint_settings(a)? } }
     if a.mode == .Trim { paint_strip(a) }
+    if a.mode is .Trim | .Recent { read_paint(a)? }
 }
 
 /// Buttons that have nothing to do right now.
@@ -218,9 +222,7 @@ priv fn paint_pick(a: App) needs { Running } fails { os.Failed } {
     let color: u32 = if a.pick == .Record { 0xff6b5e } else { g.accent }
     if target(a) is .Some(r) {
         os.Draw.image(g, a.picture, draw.rectf(r), draw.rectf(r), false)
-        let bw = (2.0 * u).round()
-        os.Draw.outline(g, r, 0.0, bw + 2.0 * u, 0x000000, 0.55)
-        os.Draw.outline(g, r, 0.0, bw, color, 1.0)
+        draw_frame_outline(g, r, (2.0 * u).round(), u, color)
         size_label(a, r)?
     }
     if !ui.covers(a.panels, a.pointer) && a.area.contains(a.pointer) { magnifier(a, color) }
@@ -237,9 +239,7 @@ priv fn size_label(a: App, r: geo.Rect) needs { Running } fails { os.Failed } {
     let y = if below + h + gap <= a.area.h { below } else { r.bottom() - h - gap }
     let x = std.num.clamp(r.x, gap, a.area.w - w - gap)
     let box = geo.Rect { x, y, w, h }
-    os.Draw.fill_round(a.g, box, 6.0 * u, ui.SURFACE, 1.0)
-    os.Draw.outline(a.g, box, 6.0 * u, 1.0, 0xffffff, 0.16)
-    os.Draw.label(a.g, text, box, 13.0 * u, 600, 0xffffff)?
+    chip(a, box, text)?
 }
 
 priv fn magnifier(a: App, color: u32) needs { Running } {
@@ -323,8 +323,7 @@ priv fn paint_edit(a: App, keep_shot: bool) needs { Running } fails { os.Failed 
     let is_copy_done = a.done_action is .Some(.Copy) | .Some(.CopyVideo) | .Some(.CopyGif)
     let frame_color = if is_save_done { ui.GREEN } else { g.accent }
     let frame_w = if is_save_done || is_copy_done { (3.0 * a.scale).round() } else { (2.0 * a.scale).round() }
-    os.Draw.outline(g, view, 0.0, frame_w + 2.0 * a.scale, 0x000000, 0.55)
-    os.Draw.outline(g, view, 0.0, frame_w, frame_color, 1.0)
+    draw_frame_outline(g, view, frame_w, a.scale, frame_color)
     if is_copy_done { os.Draw.outline(g, view.inset(ui.px(2, a.scale)), 0.0, (1.5 * a.scale).round(), 0xffffff, 0.75) }
     if a.selected.is_none() && !is_exporting(a) {
         for grip in geo.grips(view) {

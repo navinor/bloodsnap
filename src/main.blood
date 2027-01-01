@@ -12,6 +12,16 @@ priv fn start(mut a: app.App, what: settings.Capture) needs { app.Running } fail
     if what == .Screen { app.copy_screen(mut a)? } else { app.open(mut a)? }
 }
 
+priv fn apply_tray_command(mut a: app.App, cmd: os.Command) needs { app.Running } fails { os.Failed } {
+    if a.mode != .Pick { return }
+    match cmd {
+        .Record => app.act(mut a, .Record)?
+        .Settings => app.act(mut a, .Settings)?
+        .Recent => app.act(mut a, .Recent)?
+        _ => {}
+    }
+}
+
 priv fn collect_if_done(mut a: app.App, mut child: Option<worker.Child>, mut pending: Option<settings.Capture>, mut pending_tray: Option<os.Command>) needs { app.Running } fails { os.Failed } {
     if child is .Some(c) && os.Worker.is_done(c.process) {
         if child.take() is .Some(done) {
@@ -27,9 +37,7 @@ priv fn collect_if_done(mut a: app.App, mut child: Option<worker.Child>, mut pen
                 } else if next_tray is .Some(cmd) {
                     os.Desktop.settle()
                     start(mut a, .Full)?
-                    if cmd == .Record && a.mode == .Pick { app.act(mut a, .Record)? }
-                    if cmd == .Settings && a.mode == .Pick { app.act(mut a, .Settings)? }
-                    if cmd == .Recent && a.mode == .Pick { app.act(mut a, .Recent)? }
+                    apply_tray_command(mut a, cmd)?
                 }
             }
         }
@@ -98,9 +106,7 @@ priv fn handle(mut a: app.App, mut child: Option<worker.Child>, mut pending: Opt
             if a.mode == .Idle {
                 start(mut a, .Full)?
             }
-            if command == .Record && a.mode == .Pick { app.act(mut a, .Record)? }
-            if command == .Settings && a.mode == .Pick { app.act(mut a, .Settings)? }
-            if command == .Recent && a.mode == .Pick { app.act(mut a, .Recent)? }
+            apply_tray_command(mut a, command)?
         }
         .Unpin { window } => app.unpin(mut a, window)
         .PinMove { window, at } => app.pin_move(mut a, window, at)?
@@ -137,7 +143,7 @@ priv fn turn(mut a: app.App, mut child: Option<worker.Child>, mut pending: Optio
     }
     let next_job = app.read_step_qr(mut a, move qr_job.take())
     if std.mem.replace(mut qr_job, move next_job) is .Some(old) { let _ = old.finish() }
-    let qr_wait = std.num.min(if qr_job.is_some() { app.SCAN_POLL_MS } else { os.FOREVER }, app.reader_tick(mut a)?)
+    let qr_wait = std.num.min(if qr_job.is_some() { app.SCAN_POLL_MS } else { os.FOREVER }, app.reader_tick(mut a))
     let edit_wait = std.num.min(wait, qr_wait)
     if a.copy_soon {
         a.copy_soon = false
@@ -170,6 +176,12 @@ priv fn is_quiet_launch() -> bool needs { std.sys.Env } {
     false
 }
 
+priv fn fail_turn(mut a: app.App, msg: str) needs { app.Running } {
+    let _ = app.dismiss_edit(mut a)
+    app.close(mut a)
+    app.complain(a, msg)
+}
+
 priv fn run() needs { app.Running, update.Online, std.sys.Threads, std.sys.Env } fails { os.Failed } {
     if worker.session_arg() is .Some(spec_path) {
         let _ = os.Desktop.start(true)?
@@ -197,16 +209,8 @@ priv fn run() needs { app.Running, update.Online, std.sys.Threads, std.sys.Env }
     let next: Next = .Go
     while next == .Go {
         try { next = turn(mut a, mut child, mut pending, mut pending_tray, mut qr_job, mut u)? } catch {
-            os.Failed { what, code } => {
-                let _ = app.dismiss_edit(mut a)
-                app.close(mut a)
-                app.complain(a, os.reason(what, code))
-            }
-            std.sys.IoError { path, .. } => {
-                let _ = app.dismiss_edit(mut a)
-                app.close(mut a)
-                app.complain(a, "Could not write to $path.")
-            }
+            os.Failed { what, code } => fail_turn(mut a, os.reason(what, code))
+            std.sys.IoError { path, .. } => fail_turn(mut a, "Could not write to $path.")
         }
     }
     if child.take() is .Some(c) {
@@ -221,7 +225,7 @@ priv fn run() needs { app.Running, update.Online, std.sys.Threads, std.sys.Env }
     if move qr_job is .Some(j) { let _ = j.finish() }
     app.unpin_all(mut a)
     if !a.kept_clip.is_empty() && a.kept_clip != a.clipboard_file { let _ = output.remove_quiet(a.kept_clip) }
-    let _ = output.cleanup_other_temp(a.clipboard_file)
+    let _ = output.cleanup_other_temp_keeping(app.retained_clip_paths(a))
     os.Desktop.close_tray(a.tray)
     u.close(next == .Restart)
 }

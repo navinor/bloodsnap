@@ -17,9 +17,13 @@ pub fn open_recorded_clip(mut a: App, done: record.Finished) needs { Running } f
     if a.overlay is .Some(s) { os.Overlay.show(s) }
 }
 
+priv fn clip_duration_text(frames: i64, fps: i64) -> str {
+    ui.clock_tenths(video.frame_time_at(std.num.max(frames, 0), fps))
+}
+
 pub fn show_clip(mut a: App, move c: clip.Clip) needs { Running } fails { os.Failed } {
     let p = c.player
-    let span = std.num.max(c.range.end - c.range.start, 0)
+    let span = c.range.end - c.range.start
     let fps = c.fps
     a.clip = .Some(c)
     a.picture = os.Gpu.picture(a.g, p.texture)?
@@ -33,7 +37,7 @@ pub fn show_clip(mut a: App, move c: clip.Clip) needs { Running } fails { os.Fai
     let_go(mut a)
     a.mode = .Trim
     a.fit = geo.fit(p.w, p.h, clip_room(a))
-    a.time = ui.clock_tenths(video.frame_time_at(span, fps))
+    a.time = clip_duration_text(span, fps)
     layout(mut a)
 }
 
@@ -265,8 +269,7 @@ priv fn trim_tick(mut a: App) -> u32 needs { Running } {
     }
     if at != c.at {
         c.at = at
-        let shown = if a.playing { std.num.max(at - c.range.start, 0) } else { std.num.max(c.range.end - c.range.start, 0) }
-        a.time = ui.clock_tenths(video.frame_time_at(shown, c.fps))
+        a.time = clip_duration_text(if a.playing { at - c.range.start } else { c.range.end - c.range.start }, c.fps)
         a.dirty = true
     }
     a.clip = .Some(c)
@@ -291,7 +294,7 @@ priv fn cancel_trim_drag(mut a: App) needs { Running } {
         let c = held
         c.range = a.before_range
         os.Playback.seek(c.player, c.range.start)
-        a.time = ui.clock_tenths(video.frame_time_at(std.num.max(c.range.end - c.range.start, 0), c.fps))
+        a.time = clip_duration_text(c.range.end - c.range.start, c.fps)
         a.clip = .Some(c)
     }
     layout(mut a)
@@ -307,7 +310,7 @@ priv fn nudge_trim(mut a: App, code: u32, shift: bool) needs { Running } {
     os.Playback.pause(c.player)
     a.playing = false
     os.Playback.seek(c.player, if which == .End { std.num.max(c.range.end - 1, 0) } else { c.range.start })
-    a.time = ui.clock_tenths(video.frame_time_at(std.num.max(c.range.end - c.range.start, 0), c.fps))
+    a.time = clip_duration_text(c.range.end - c.range.start, c.fps)
     a.clip = .Some(c)
 }
 
@@ -340,7 +343,7 @@ priv fn drag_strip(mut a: App, starting: bool) needs { Running } {
         a.playing = false
         if g is .Start | .End {
             os.Playback.seek(c.player, if g == .Start { c.range.start } else { std.num.max(c.range.end - 1, 0) })
-            a.time = ui.clock_tenths(video.frame_time_at(std.num.max(c.range.end - c.range.start, 0), c.fps))
+            a.time = clip_duration_text(c.range.end - c.range.start, c.fps)
             a.clip = .Some(c)
             layout(mut a)
             return
@@ -354,8 +357,7 @@ priv fn drag_strip(mut a: App, starting: bool) needs { Running } {
             .End => c.range.end - 1
             .Seek => std.num.clamp(at, c.range.start, c.range.end - 1)
         })
-        let shown = if grab == .Seek { std.num.max(at - c.range.start, 0) } else { std.num.max(c.range.end - c.range.start, 0) }
-        a.time = ui.clock_tenths(video.frame_time_at(shown, c.fps))
+        a.time = clip_duration_text(if grab == .Seek { at - c.range.start } else { c.range.end - c.range.start }, c.fps)
     }
     a.clip = .Some(c)
     layout(mut a)
@@ -373,22 +375,19 @@ priv fn paint_strip(a: App) needs { Running } {
     os.Draw.fill(g, geo.Rect { x: end, w: r.right() - end, ..r }, 0x141414, 0.8)
     let edge = ui.px(2, u)
     let (start_rect, end_rect) = trim_handle_rects(r, c.range, u)
-    let start_x = start_rect.x
-    let end_x = end_rect.x
-    let side = start_rect.w
-    os.Draw.fill(g, start_rect, g.accent, 1.0)
-    os.Draw.fill(g, end_rect, g.accent, 1.0)
     let grip_h = std.num.max(r.h / 3, ui.px(8, u))
     let grip_y = r.y + (r.h - grip_h) / 2
     let gw = std.num.max(ui.px(1, u), 1)
     let gx0 = ui.px(3, u)
     let gx1 = ui.px(6, u)
-    os.Draw.fill(g, geo.Rect { x: start_x + gx0, y: grip_y, w: gw, h: grip_h }, 0x001a2b, 0.72)
-    os.Draw.fill(g, geo.Rect { x: start_x + gx1, y: grip_y, w: gw, h: grip_h }, 0x001a2b, 0.72)
-    os.Draw.fill(g, geo.Rect { x: end_x + gx0, y: grip_y, w: gw, h: grip_h }, 0x001a2b, 0.72)
-    os.Draw.fill(g, geo.Rect { x: end_x + gx1, y: grip_y, w: gw, h: grip_h }, 0x001a2b, 0.72)
-    os.Draw.fill(g, geo.Rect { x: start_x, w: end_x + side - start_x, h: edge, ..r }, g.accent, 1.0)
-    os.Draw.fill(g, geo.Rect { x: start_x, y: r.bottom() - edge, w: end_x + side - start_x, h: edge }, g.accent, 1.0)
+    for hr in [start_rect, end_rect] {
+        os.Draw.fill(g, hr, g.accent, 1.0)
+        os.Draw.fill(g, geo.Rect { x: hr.x + gx0, y: grip_y, w: gw, h: grip_h }, 0x001a2b, 0.72)
+        os.Draw.fill(g, geo.Rect { x: hr.x + gx1, y: grip_y, w: gw, h: grip_h }, 0x001a2b, 0.72)
+    }
+    let span_w = end_rect.right() - start_rect.x
+    os.Draw.fill(g, geo.Rect { x: start_rect.x, w: span_w, h: edge, ..r }, g.accent, 1.0)
+    os.Draw.fill(g, geo.Rect { x: start_rect.x, y: r.bottom() - edge, w: span_w, h: edge }, g.accent, 1.0)
     let active_r = if a.trim_focus == .End { end_rect } else { start_rect }
     os.Draw.outline(g, active_r.inset(1), 1.5 * u, 1.5 * u, 0xffffff, 0.95)
     let head = clip.x_of(std.num.clamp(c.at, c.range.start, c.range.end), r, c.range.count)
