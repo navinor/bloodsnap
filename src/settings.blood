@@ -44,7 +44,7 @@ pub struct Values {
     last_tool: str = ""
     last_ink: u32 = 0xff5140
     last_thickness: i32 = 3
-    last_shape: str = "Box"
+    last_shape: str = "Arrow"
     last_blacks_out: bool = false
     last_erases_pixels: bool = false
 }

@@ -192,15 +192,13 @@ pub fn set_shortcut(mut a: App, keys: settings.Shortcut) needs { Running } {
     let v = settings.with_shortcut(old, capture, keys)
     let taken = os.Desktop.use_shortcuts(a.tray, v)
     if taken.contains(keys) {
-        a.taken_shortcuts = os.Desktop.use_shortcuts(a.tray, old)
-        complain(a, "${settings.shortcut_name(keys)} is already in use by another app.")
+        let kept = os.Desktop.use_shortcuts(a.tray, old)
+        a.taken_shortcuts = kept
+        if !a.taken_shortcuts.contains(old.key_of(capture)) { a.taken_shortcuts.push(old.key_of(capture)) }
     } else if !store(mut a, v) {
         a.taken_shortcuts = os.Desktop.use_shortcuts(a.tray, old)
     } else {
         a.taken_shortcuts = taken
-        if !a.taken_shortcuts.is_empty() && v.capture_of(a.taken_shortcuts[0]) is .Some(other) {
-            complain(a, "${settings.shortcut_name(a.taken_shortcuts[0])} is also in use by another app. Choose a different shortcut for ${settings.capture_name(other)} too.")
-        }
     }
     if a.focus.is_some() { a.focus = .Some(shortcut(a, capture)) }
     layout(mut a)

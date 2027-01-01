@@ -217,6 +217,7 @@ pub layer os.Clipboard.Windows: os.Clipboard needs { output.Saving } {
     fn copy_image(owner: Option<os.Surface>, image: output.Image, png: Vec<u8>) fails { os.Failed } { output.to_clipboard(hwnd_of(owner), image, png)? }
     fn copy_file(owner: Option<os.Surface>, path: str) -> bool { output.file_to_clipboard(hwnd_of(owner), path) }
     fn copied_file() -> str { output.copied_file() }
+    fn revision() -> u32 { Api.clipboard_seq() }
     fn copy_text(owner: Option<os.Surface>, text: str) -> bool { output.text_to_clipboard(hwnd_of(owner), text) }
     fn pasted_text(owner: Option<os.Surface>) -> str { output.pasted_text(hwnd_of(owner)) }
 }

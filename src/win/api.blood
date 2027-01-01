@@ -178,6 +178,7 @@ pub extern service Api {
     fn set_clipboard(format: u32, mem: u64) -> u64 = "SetClipboardData"
     fn get_clipboard(format: u32) -> u64 = "GetClipboardData"
     fn close_clipboard() -> i32 = "CloseClipboard"
+    fn clipboard_seq() -> u32 = "GetClipboardSequenceNumber"
     fn dropped_file(files: u64, i: u32, @ptr mut path: [u16], n: u32) -> u32 = "DragQueryFileW"
     fn clipboard_format(@ptr name: [u16]) -> u32 = "RegisterClipboardFormatW"
     fn global_alloc(flags: u32, n: u64) -> u64 = "GlobalAlloc"

@@ -193,13 +193,27 @@ priv fn follow(mut a: App, h: u64) needs { Running } {
     if now == a.before { return }
     a.before = now
     let .Some(border) = a.border else { return }
-    if now.w != a.shot.w || now.h != a.shot.h || os.Screen.is_minimized(h) {
+    if now.is_empty() || os.Screen.is_minimized(h) {
         os.Overlay.hide(border)
+        return
+    }
+    if now.w != a.shot.w || now.h != a.shot.h {
+        let edge = ui.px(3, a.scale)
+        let pad = edge + ui.px(2, a.scale)
+        let around = geo.intersect(now.inset(-pad), a.area).offset(a.screen.x, a.screen.y)
+        if !around.is_empty() {
+            a.shot = now
+            os.Overlay.move_to(border, around)
+            a.border = .Some(os.Surface { area: around, ..border })
+            let _ = try paint_border(a, 0)
+            if a.border is .Some(b) { os.Overlay.show_quietly(b) }
+        }
         return
     }
     let dx = now.x - a.shot.x
     let dy = now.y - a.shot.y
     os.Overlay.move_to(border, border.area.offset(dx, dy))
+    os.Overlay.show_quietly(border)
 }
 
 pub fn stop_recording(mut a: App) needs { Running } fails { os.Failed } {

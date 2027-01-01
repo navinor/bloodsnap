@@ -156,10 +156,10 @@ priv fn paint_text_card(a: App, r: geo.Rect) needs { Running } fails { os.Failed
     let bar = geo.Rect { x: r.x + ui.px(5, s), y: r.y + ui.px(8, s), w: ui.px(3, s), h: r.h - ui.px(16, s) }
     os.Draw.fill_round(a.g, bar, 1.5 * s, a.g.accent, 1.0)
     let (lines, _) = text_card_lines(a.read.copied_text)
-    let badge_s = ui.px(24, s)
+    let badge_s = ui.px(26, s)
     let badge = geo.Rect { x: r.x + ui.px(14, s), y: r.y + (r.h - badge_s) / 2, w: badge_s, h: badge_s }
     os.Draw.fill_round(a.g, badge, badge_s.to_f32() / 2.0, a.g.accent, 1.0)
-    ui.draw_copy_done_icon(a.g, badge, s * 0.72, 0x001a2b, a.g.accent)
+    ui.draw_copy_text_done_icon(a.g, badge, s * 0.84, 0x001a2b)
     if ui.covers(a.panels, a.pointer) {
         let close_r = geo.Rect { x: r.right() - ui.px(24, s), y: r.y + ui.px(6, s), w: ui.px(18, s), h: ui.px(18, s) }
         os.Draw.icon(a.g, ui.icon(.Close), close_r, 10.5 * s, 0xbcbcbc)?
@@ -227,17 +227,17 @@ priv fn paint_card(a: App) needs { Running } fails { os.Failed } {
         let bg: u32 = if is_save_done { ui.GREEN } else if is_text_done { a.g.accent } else if is_text_err { ui.RED } else if hovered && b.action == .Close { 0x6b2024 } else if hovered { 0x2e2126 } else { ui.SURFACE }
         let alpha: f32 = if is_save_done || is_text_done || is_text_err { 0.96 } else if hovered { 0.94 } else { 0.84 }
         os.Draw.fill_round(a.g, b.rect, rad, bg, alpha)
-        let ring_c: u32 = if is_text_scan || is_text_done { a.g.accent } else if is_save_done { ui.GREEN } else if is_text_err { ui.RED } else { 0xffffff }
-        os.Draw.outline(a.g, b.rect, rad, if is_text_scan { 1.8 * s } else { 1.0 }, ring_c, if is_text_scan || is_save_done || is_text_done || is_text_err { 0.95 } else if hovered { 0.36 } else { 0.22 })
+        let ring_c: u32 = if is_text_scan || is_text_done { a.g.accent } else if is_save_done { ui.GREEN } else if is_text_err { ui.RED } else if is_text_empty { ui.AMBER } else { 0xffffff }
+        os.Draw.outline(a.g, b.rect, rad, if is_text_scan { 1.8 * s } else { 1.0 }, ring_c, if is_text_scan || is_save_done || is_text_done || is_text_err || is_text_empty { 0.95 } else if hovered { 0.36 } else { 0.22 })
         let color: u32 = if is_save_done { 0x062012 } else if is_text_done { 0x001a2b } else if is_text_err { 0x2d0500 } else if is_text_scan { a.g.accent } else if hovered { 0xffffff } else { 0xe6e6e6 }
         if is_save_done {
             ui.draw_save_done_icon(a.g, b.rect, s * 0.72, color)?
         } else if is_text_done {
-            ui.draw_copy_done_icon(a.g, b.rect, s * 0.78, color, a.g.accent)
+            ui.draw_copy_text_done_icon(a.g, b.rect, s * 0.88, color)
         } else if is_text_err {
             ui.draw_error_icon(a.g, b.rect, s * 0.88, color)
         } else if is_text_empty {
-            ui.draw_empty_text_icon(a.g, b.rect, s * 0.84, 0xbcbcbc)
+            ui.draw_empty_text_icon(a.g, b.rect, s * 0.84, 0xd6d6d6)
         } else if b.action == .CopyText {
             ui.draw_copy_text_icon(a.g, b.rect, s * 0.88, color)
             if is_text_scan {
@@ -292,14 +292,20 @@ priv fn pin(mut a: App) needs { Running } fails { os.Failed } {
     }
     if made is .Err(_) { os.Gpu.release(texture) }
     let picture = made?
-    let window = pin_area(geo.Rect { w, h, ..view }, a.scale, a.area)
+    let shift = ui.px(8, a.scale)
+    let lifted = geo.Rect {
+        x: std.num.clamp(view.x + shift, a.area.x, std.num.max(a.area.right() - w, a.area.x)),
+        y: std.num.clamp(view.y + shift, a.area.y, std.num.max(a.area.bottom() - h, a.area.y)),
+        w, h,
+    }
+    let window = pin_area(lifted, a.scale, a.area)
     let opened = try os.Overlay.pin(a.g, window.offset(a.screen.x, a.screen.y))
     if opened is .Err(_) {
         os.Gpu.release(picture)
         os.Gpu.release(texture)
     }
     let surface = opened?
-    let p = Pin { surface, texture, picture, view: geo.Rect { x: 0, y: 0, w: window.w, h: window.h }, image: geo.Rect { x: view.x - window.x, y: view.y - window.y, w, h }, scale: os.Overlay.scale(surface) }
+    let p = Pin { surface, texture, picture, view: geo.Rect { x: 0, y: 0, w: window.w, h: window.h }, image: geo.Rect { x: lifted.x - window.x, y: lifted.y - window.y, w, h }, scale: os.Overlay.scale(surface) }
     let painted = try paint_pin(a.g, p)
     if painted is .Err(_) { release_pin(p) }
     os.pass(painted)?
@@ -308,23 +314,35 @@ priv fn pin(mut a: App) needs { Running } fails { os.Failed } {
     close(mut a)
 }
 
+priv fn draw_pin_content(g: os.Device, p: Pin) needs { Running } fails { os.Failed } {
+    let whole = p.view
+    let s = p.scale
+    os.Draw.clear(g, ui.SURFACE, 1.0)
+    os.Draw.image(g, p.picture, draw.rectf(p.image), draw.rectf(geo.Rect { x: 0, y: 0, ..p.image }), false)
+    os.Draw.outline(g, whole.inset(1), 0.0, (3.5 * s).round(), 0x000000, 0.82)
+    os.Draw.outline(g, whole.inset(2), 0.0, (2.0 * s).round(), g.accent, 1.0)
+    if p.hovered {
+        let r = pin_close_rect(p)
+        let rad = r.w.to_f32() / 2.0
+        let bg: u32 = if p.over_close { 0xb52d26 } else { ui.SURFACE }
+        let alpha: f32 = if p.over_close { 0.95 } else { 0.82 }
+        os.Draw.fill_round(g, r, rad, bg, alpha)
+        os.Draw.outline(g, r, rad, 1.0, 0xffffff, if p.over_close { 0.45 } else { 0.24 })
+        os.Draw.icon(g, ui.icon(.Close), r, 11.0 * s, 0xffffff)?
+    } else if whole.w >= ui.px(64, s) && whole.h >= ui.px(48, s) {
+        let inset = ui.px(6, s)
+        let sz = ui.px(22, s)
+        let badge = geo.Rect { x: inset, y: inset, w: sz, h: sz }
+        os.Draw.fill_round(g, badge, sz.to_f32() / 2.0, ui.SURFACE, 0.84)
+        os.Draw.outline(g, badge, sz.to_f32() / 2.0, 1.0, g.accent, 0.75)
+        os.Draw.icon(g, ui.icon(.Pin), badge, 10.5 * s, g.accent)?
+    }
+}
+
 priv fn paint_pin(g: os.Device, p: Pin) needs { Running } fails { os.Failed } {
     os.Overlay.begin(p.surface, g)?
     let whole = p.view
-    let drawn = try {
-        os.Draw.clear(g, ui.SURFACE, 1.0)
-        os.Draw.image(g, p.picture, draw.rectf(p.image), draw.rectf(geo.Rect { x: 0, y: 0, ..p.image }), false)
-        os.Draw.outline(g, whole.inset(1), 0.0, 1.0, g.accent, 1.0)
-        if p.hovered {
-            let r = pin_close_rect(p)
-            let rad = r.w.to_f32() / 2.0
-            let bg: u32 = if p.over_close { 0xb52d26 } else { ui.SURFACE }
-            let alpha: f32 = if p.over_close { 0.95 } else { 0.82 }
-            os.Draw.fill_round(g, r, rad, bg, alpha)
-            os.Draw.outline(g, r, rad, 1.0, 0xffffff, if p.over_close { 0.45 } else { 0.24 })
-            os.Draw.icon(g, ui.icon(.Close), r, 11.0 * p.scale, 0xffffff)?
-        }
-    }
+    let drawn = try draw_pin_content(g, p)
     os.Overlay.end(p.surface, g, true, [whole])?
     os.pass(drawn)?
 }

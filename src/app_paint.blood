@@ -269,8 +269,8 @@ priv fn magnifier(a: App, color: u32) needs { Running } {
         }
         os.Draw.unclip(a.g)
     }
-    os.Draw.outline(a.g, box, 0.0, 2.0 * u, ui.SURFACE, 1.0)
-    os.Draw.outline(a.g, box.inset(-ui.px(2, u)), 0.0, 1.0, 0xffffff, 0.3)
+    os.Draw.outline(a.g, box.inset(-ui.px(2, u)), 0.0, 2.0 * u, 0x000000, 0.72)
+    os.Draw.outline(a.g, box, 0.0, 1.5 * u, 0xffffff, 0.72)
     let mid = geo.Rect { x: x + cell * (n / 2), y: y + cell * (n / 2), w: cell, h: cell }
     os.Draw.outline(a.g, mid, 0.0, 2.0 * u, ui.SURFACE, 1.0)
     os.Draw.outline(a.g, mid, 0.0, 1.0 * u, color, 1.0)

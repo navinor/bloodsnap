@@ -211,6 +211,7 @@ priv fn finish_text_scan(mut a: App, words: Vec<os.Word>) needs { Running } fail
         return
     }
     a.clipboard_has_shot = false
+    a.clipboard_shot_id = 0
     track_clipboard(mut a, "")
     a.read.outcome = .Copied
     match target {
@@ -267,13 +268,17 @@ pub fn show_read_toast(mut a: App, target: ReadTarget, text: str, duration: i64)
     a.dirty = true
 }
 
-priv fn is_hovering_qr_area(a: App) -> bool {
-    a.mode == .Edit && a.tool.is_none() && !is_typing(a) && a.down.is_none() &&
+priv fn is_in_qr_canvas(a: App) -> bool {
+    a.mode == .Edit && !is_typing(a) && a.down.is_none() &&
         !ui.covers(a.panels, a.pointer) && a.hover_mark.is_none() && a.selected.is_none() && !over_frame(a)
 }
 
+priv fn is_hovering_qr_area(a: App) -> bool {
+    a.tool.is_none() && is_in_qr_canvas(a)
+}
+
 priv fn qr_wait(mut a: App, now: i64) -> u32 {
-    if !is_hovering_qr_area(a) || !a.shot.contains(spot(a)) { return os.FOREVER }
+    if !is_in_qr_canvas(a) || !a.shot.contains(spot(a)) { return os.FOREVER }
     if a.pointer != a.read.still {
         a.read.still = a.pointer
         a.read.still_since = now
@@ -699,9 +704,9 @@ pub fn read_paint(a: App) needs { Running } fails { os.Failed } {
             os.Draw.fill_round(a.g, r, 8.0 * s, ui.SURFACE, 1.0)
             os.Draw.outline(a.g, r, 8.0 * s, 1.5 * s, a.g.accent, 0.85)
             ui.draw_copy_text_icon(a.g, r, s * 0.95, a.g.accent)
-        } else if a.read.outcome is .Empty | .Error && !a.shot.is_empty() && a.down.is_none() {
+        } else if a.pick == .Text && !a.shot.is_empty() && a.down.is_none() {
             os.Draw.image(a.g, a.picture, draw.rectf(a.shot), draw.rectf(a.shot), false)
-            let fc = if a.read.outcome == .Empty { ui.AMBER } else { ui.RED }
+            let fc = if a.read.outcome == .Error { ui.RED } else if a.read.outcome == .Empty { ui.AMBER } else { a.g.accent }
             let bw = (2.0 * s).round()
             os.Draw.outline(a.g, a.shot, 0.0, bw + 2.0 * s, 0x000000, 0.6)
             os.Draw.outline(a.g, a.shot, 0.0, bw, fc, 0.95)

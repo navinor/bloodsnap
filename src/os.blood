@@ -285,6 +285,8 @@ pub service Clipboard {
     fn pasted_text(owner: Option<Surface>) -> str
     /// The file on the clipboard, on systems where a copied file has to outlive the app that copied it.
     fn copied_file() -> str { "" }
+    /// Monotonic OS clipboard revision (0 if unavailable).
+    fn revision() -> u32 { 0 }
 }
 
 pub service Reading {

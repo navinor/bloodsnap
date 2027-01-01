@@ -40,6 +40,8 @@ priv fn handle(mut a: app.App, mut child: Option<worker.Child>, mut pending: Opt
                 app.set_shortcut(mut a, keys)
             } else if a.mode == .Idle {
                 start(mut a, capture)?
+            } else if a.mode == .Trim && app.is_exporting(a) {
+                pending = .Some(capture)
             } else if a.mode == .Edit || (a.mode == .Trim && !app.is_exporting(a)) {
                 if app.dismiss_edit(mut a) {
                     os.Desktop.settle()
@@ -103,6 +105,11 @@ priv fn turn(mut a: app.App, mut child: Option<worker.Child>, mut pending: Optio
     collect_if_done(mut a, mut child, mut pending)?
     if a.mode == .Idle && child.is_none() && a.pins.is_empty() && a.recent.is_empty() && a.cleared_recent.is_empty() && u.step(mut a) { return .Restart }
     let wait = app.tick(mut a)?
+    if child.is_none() && (a.mode is .Idle | .Done) && pending.take() is .Some(cap) {
+        app.dismiss_card(mut a)
+        os.Desktop.settle()
+        start(mut a, cap)?
+    }
     let next_job = app.read_step_qr(mut a, move qr_job.take())
     if std.mem.replace(mut qr_job, move next_job) is .Some(old) { let _ = old.finish() }
     let qr_wait = std.num.min(if qr_job.is_some() { app.SCAN_POLL_MS } else { os.FOREVER }, app.reader_tick(mut a)?)

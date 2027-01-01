@@ -150,6 +150,7 @@ pub struct App {
     cleared_recent_ids: Vec<u64> = []
     next_recent_id: u64 = 1
     clipboard_shot_id: u64 = 0
+    clipboard_rev: u32 = 0
 }
 
 pub bundle Running = { os.Backend, std.sys.Fs, std.sys.Process, std.sys.Threads }
@@ -290,14 +291,15 @@ pub fn close(mut a: App) needs { Running } {
     let pins = std.mem.replace(mut a.pins, [])
     let kept_clip = a.kept_clip.clone()
     let kept_clip_draft = a.kept_clip_draft.take()
-    let tool = if a.tool.is_some() { a.tool } else { a.esc_tool }
+    let raw_tool = if a.tool.is_some() { a.tool } else { a.esc_tool }
+    let tool = if raw_tool is .Some(.Crop) | .Some(.Eraser) { Option<ui.Action>.None } else { raw_tool }
     save_tool_prefs(mut a, tool)
     a = App {
         g: a.g, tool, ink: a.ink, shape_tool: a.shape_tool, thickness: a.thickness, erases_pixels: a.erases_pixels, blacks_out: a.blacks_out, text_look: a.text_look, settings: a.settings,
         settings_path: a.settings_path.clone(), tray: a.tray,
         clipboard_file, clipboard_touched: a.clipboard_touched, desktop_sets_keys: a.desktop_sets_keys, update: a.update.clone(),
         recent, drafts, recent_ids, cleared_recent, cleared_drafts, cleared_recent_ids, taken_shortcuts,
-        next_recent_id: a.next_recent_id, clipboard_shot_id: a.clipboard_shot_id,
+        next_recent_id: a.next_recent_id, clipboard_shot_id: a.clipboard_shot_id, clipboard_rev: a.clipboard_rev,
         pins, getting_reader: a.getting_reader, kept_clip, kept_clip_draft,
     }
 }
@@ -372,6 +374,7 @@ pub fn track_clipboard(mut a: App, temp_path: str) needs { Running } {
     let old = a.clipboard_file.clone()
     a.clipboard_file = temp_path.clone()
     a.clipboard_touched = true
+    if !temp_path.is_empty() { a.clipboard_shot_id = 0 }
     let keep = retained_clip_paths(a)
     if !old.is_empty() && old != temp_path && !(keep.any { k => k == old }) {
         let _ = output.remove_quiet(old)
@@ -496,6 +499,16 @@ pub fn layout(mut a: App) {
                 bottom = ui.row([.CopyText, .Pin, .Save, .Copy, .Close], bs)
             }
             let b = geo.place_bottom(bottom.rect.w, bottom.rect.h, view, room, gap)
+            if !geo.intersect(b, view).is_empty() {
+                let beside_y = std.num.clamp(view.bottom() - bottom.rect.h, room.y + gap, std.num.max(room.bottom() - gap - bottom.rect.h, room.y + gap))
+                let right_r = geo.Rect { x: view.right() + gap, y: beside_y, ..bottom.rect }
+                let left_r = geo.Rect { x: view.x - gap - bottom.rect.w, y: beside_y, ..bottom.rect }
+                if geo.intersect(right_r, room.inset(gap)) == right_r {
+                    b = right_r
+                } else if geo.intersect(left_r, room.inset(gap)) == left_r {
+                    b = left_r
+                }
+            }
             a.panels.push(bottom.at(b.x, b.y))
             add_tools(mut a, view, b, room)
             add_looks(mut a)
@@ -1021,6 +1034,7 @@ priv fn press_down(mut a: App) needs { Running } {
                 return
             }
         }
+        if a.mode == .Edit && read_click_qr(mut a) { return }
         if marks.start(.Text, spot(a), a.ink, a.thickness, a.text_look) is .Some(m) { begin_text(mut a, m, .None) }
         return
     }
@@ -1477,13 +1491,13 @@ pub fn act(mut a: App, action: ui.Action) needs { Running } fails { os.Failed } 
         }
         .Pin => {
             finish_draft(mut a)
-            keep_edited(mut a)
+            if !keep_edited(mut a) { return }
             pin(mut a)?
         }
         .Save => {
             finish_draft(mut a)
             if save(a) {
-                keep_edited(mut a)
+                if !keep_edited(mut a) { return }
                 if a.mode == .Card {
                     a.card_saved = true
                     a.done_action = .Some(.Save)
@@ -1545,12 +1559,24 @@ pub fn copy(mut a: App) -> bool needs { Running } {
     try {
         let image = output.render(a.g, a.picture, a.shot, a.marks, unit(a))?
         let png = output.png(image)?
+        let draft: Option<Draft> = match build_shot_draft(a) {
+            .NotNeeded => .None
+            .Saved { draft } => .Some(draft)
+            .Failed => {
+                a.read.outcome = .Error
+                a.read.toast = ""
+                a.read.toast_at = toast_anchor(a, .Edit)
+                a.read.toast_until = os.Clock.now() + TOAST_TIME
+                a.dirty = true
+                return false
+            }
+        }
         os.Clipboard.copy_image(a.overlay, image, png)?
         track_clipboard(mut a, "")
-        let draft: Option<Draft> = match build_shot_draft(a) { .Saved { draft } => .Some(draft), _ => .None }
         remember_with_draft(mut a, move png, move draft)
         a.clipboard_has_shot = true
         a.clipboard_shot_id = if !a.recent_ids.is_empty() { a.recent_ids[0] } else { 0 }
+        a.clipboard_rev = os.Clipboard.revision()
         true
     } catch {
         os.Failed { what, code } => {
