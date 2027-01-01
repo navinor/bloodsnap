@@ -58,13 +58,20 @@ pub fn scene(a: App, fade: f32) needs { Running } fails { os.Failed } {
         _ => {
             let whole = draw.rectf(a.area)
             os.Draw.image(a.g, a.picture, whole, whole, false)
+            let reading_pick = a.mode == .Pick && a.read.target == .Pick && !a.shot.is_empty()
             let keep_shot = can_keep_shot(a)
-            if keep_shot { dim_outside(a.g, a.area, a.shot, 0.6 * fade) }
+            if keep_shot || reading_pick { dim_outside(a.g, a.area, a.shot, 0.6 * fade) }
             else { os.Draw.fill(a.g, a.area, DIM, 0.6 * fade) }
-            if a.mode == .Pick { paint_pick(a)? } else if a.mode == .Edit { paint_edit(a, keep_shot)? }
+            if reading_pick {
+                os.Draw.outline(a.g, a.shot, 0.0, (2.0 * a.scale).round(), a.g.accent, 1.0)
+            } else if a.mode == .Pick {
+                paint_pick(a)?
+            } else if a.mode == .Edit {
+                paint_edit(a, keep_shot)?
+            }
         }
     }
-    if a.mode == .Edit { read_paint(a)? }
+    if a.mode is .Pick | .Edit { read_paint(a)? }
     if a.mode == .Card {
         paint_card(a)?
     } else {
@@ -173,8 +180,15 @@ priv fn active(a: App) -> Vec<ui.Action> {
         on.push(.Reader { paddle: v.paddle })
         return on
     }
-    if a.mode == .Pick { return [if a.recording { .Record } else { .Shot }] }
+    if a.mode == .Pick {
+        return [match a.pick {
+            .Shot => .Shot
+            .Record => .Record
+            .Text => .CopyText
+        }]
+    }
     let out: Vec<ui.Action> = []
+    if a.mode == .Edit && a.read.target == .Edit && is_text_busy(a) { out.push(.CopyText) }
     out.push(if a.erases_pixels { .ErasePixels } else { .EraseMarks })
     out.push(if a.blacks_out { .BlackOut } else { .BlurSoft })
     if a.draft is .Some(.Text { look, .. }) { out.push(.Look(look)) } else if selected_mark(a) is .Some(.Text { look, .. }) { out.push(.Look(look)) }
@@ -191,7 +205,7 @@ priv fn active(a: App) -> Vec<ui.Action> {
 priv fn paint_pick(a: App) needs { Running } fails { os.Failed } {
     let g = a.g
     let u = a.scale
-    let color: u32 = if a.recording { 0xff6b5e } else { g.accent }
+    let color: u32 = if a.pick == .Record { 0xff6b5e } else { g.accent }
     if target(a) is .Some(r) {
         os.Draw.image(g, a.picture, draw.rectf(r), draw.rectf(r), false)
         os.Draw.outline(g, r, 0.0, (2.0 * u).round(), color, 1.0)

@@ -7,7 +7,8 @@ priv fn start(mut a: app.App, what: settings.Capture) needs { app.Running } fail
         os.Gpu.close(a.g)
         a.g = fresh
     }
-    a.quick_shot = what == .Quick
+    a.quick_shot = what is .Quick | .Text
+    a.pick = if what == .Text { .Text } else { .Shot }
     if what == .Screen { app.copy_screen(mut a)? } else { app.open(mut a)? }
 }
 
@@ -76,7 +77,7 @@ priv fn turn(mut a: app.App, mut child: Option<worker.Child>, mut qr_job: Option
     let wait = app.tick(mut a)?
     let next_job = app.read_step_qr(mut a, move qr_job.take())
     if std.mem.replace(mut qr_job, move next_job) is .Some(old) { let _ = old.finish() }
-    let qr_wait = std.num.min(if qr_job.is_some() { app.SCAN_POLL_MS } else { os.FOREVER }, app.reader_tick(mut a))
+    let qr_wait = std.num.min(if qr_job.is_some() { app.SCAN_POLL_MS } else { os.FOREVER }, app.reader_tick(mut a)?)
     let edit_wait = std.num.min(wait, qr_wait)
     if a.copy_soon {
         a.copy_soon = false
@@ -88,7 +89,7 @@ priv fn turn(mut a: app.App, mut child: Option<worker.Child>, mut qr_job: Option
         }
     } else if a.dirty && a.mode != .Idle {
         app.paint(mut a)?
-    } else if a.page.is_some() || a.mode == .Card || app.is_exporting(a) || (a.mode == .Edit && edit_wait != os.FOREVER) {
+    } else if a.page.is_some() || a.mode == .Card || app.is_exporting(a) || ((a.mode is .Pick | .Edit) && edit_wait != os.FOREVER) {
         os.Desktop.wait(edit_wait)
     } else if a.mode == .Idle {
         if qr_wait != os.FOREVER {

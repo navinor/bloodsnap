@@ -21,8 +21,6 @@ pub fn is_ready() -> bool needs { os.Desktop, std.sys.Fs } { std.sys.Fs.exists(f
 /// Starts the download. It goes on if Bloodsnap quits.
 pub fn get() -> Option<os.Child> needs { os.Worker, std.sys.Process } { (try os.Worker.launch([std.sys.Process.self_path() ?? return .None, GET])).ok() }
 
-pub fn remove() needs { os.Desktop, std.sys.Fs } { if (try folder()) is .Ok(f) { update.clear(f) } }
-
 /// Deletes pictures that a crash left behind.
 pub fn clean() needs { os.Desktop, std.sys.Fs } { if (try scans()) is .Ok(f) { update.clear(f) } }
 

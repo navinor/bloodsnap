@@ -40,7 +40,7 @@ test "delegated recording leaves pick mode and builds a record request without t
             let a = app.App {
                 g: os.Device { accent: 0 },
                 mode: .Pick,
-                recording: true,
+                pick: .Record,
                 monitor: 0x10001,
                 screen: geo.Rect { x: 0, y: 0, w: 1280, h: 720 },
                 area: geo.Rect { x: 0, y: 0, w: 1280, h: 720 },

@@ -34,6 +34,7 @@ pub enum Action {
     Redo
     Save
     Copy
+    CopyText
     Time
     Sound
     Mic
@@ -148,6 +149,7 @@ pub fn label(a: Action) -> str {
         .Record => "Record"
         .Save => "Save"
         .Copy => "Copy"
+        .CopyText => "Copy text"
         .Stop => "Stop"
         .Export => "Save MP4"
         .Pin => "Pin"
@@ -213,6 +215,7 @@ pub fn tip(a: Action) -> str {
         .KeptCopy { .. } => "Copy"
         .KeptPin { .. } => "Pin on top"
         .Pin => "Pin on top"
+        .CopyText => "Copy text (${settings.shortcut_name(settings.Shortcut { mods: settings.CTRL | settings.SHIFT, key: 0x43 })})"
         .Crop => "Crop (C)"
         .Color => "Color"
         .Size => "Size"
@@ -233,6 +236,7 @@ priv fn width(a: Action) -> i32 {
         .Record => 90
         .Save => 78
         .Copy => 72
+        .CopyText => 110
         .Export | .CopyVideo => 88
         .CopyGif | .Gif => 86
         .Stop => 56
@@ -394,6 +398,24 @@ priv fn draw_erase_pixels(g: os.Device, mid: draw.PointF, s: f32, color: u32) ne
     for i in 0i32..4 { os.Draw.fill(g, geo.Rect { x: (mid.x + (i.to_f32() * 4.0 - 7.5) * s).round().to_i32(), y: (mid.y + 6.0 * s).round().to_i32(), w: n, h: n }, RED, 1.0) }
 }
 
+pub fn draw_copy_text_icon(g: os.Device, r: geo.Rect, s: f32, color: u32) needs { os.Draw } {
+    let cx = r.x.to_f32() + r.w.to_f32() / 2.0
+    let cy = r.y.to_f32() + r.h.to_f32() / 2.0
+    let h = 6.5 * s
+    let arm = 3.2 * s
+    let w = 1.4 * s
+    for sx in [-1.0f32, 1.0] {
+        for sy in [-1.0f32, 1.0] {
+            let corner = draw.PointF { x: cx + sx * h, y: cy + sy * h }
+            os.Draw.line(g, corner, draw.PointF { x: corner.x - sx * arm, y: corner.y }, w, color, 1.0)
+            os.Draw.line(g, corner, draw.PointF { x: corner.x, y: corner.y - sy * arm }, w, color, 1.0)
+        }
+    }
+    os.Draw.line(g, draw.PointF { x: cx - 3.3 * s, y: cy - 2.6 * s }, draw.PointF { x: cx + 3.3 * s, y: cy - 2.6 * s }, w, color, 1.0)
+    os.Draw.line(g, draw.PointF { x: cx - 3.3 * s, y: cy }, draw.PointF { x: cx + 3.3 * s, y: cy }, w, color, 1.0)
+    os.Draw.line(g, draw.PointF { x: cx - 3.3 * s, y: cy + 2.6 * s }, draw.PointF { x: cx + 1.2 * s, y: cy + 2.6 * s }, w, color, 1.0)
+}
+
 priv fn button(g: os.Device, b: Button, column: bool, look: Look) needs { os.Draw } fails { os.Failed } {
     let s = look.scale
     let r = b.rect
@@ -503,6 +525,14 @@ priv fn button(g: os.Device, b: Button, column: bool, look: Look) needs { os.Dra
         .CopyVideo | .CopyGif | .Gif => {
             os.Draw.fill_round(g, r, radius, 0xffffff, if hover { 0.14 } else { 0.08 })
             os.Draw.label(g, if active { "GIF saved" } else { label(b.action) }, r, 13.0 * s, 600, if hover { 0xffffff } else { 0xe8e8e8 })?
+            if active { active_bar(g, r, column, s) }
+        }
+        .CopyText => {
+            if active { os.Draw.fill_round(g, r, radius, 0xffffff, 0.08) } else if hover { os.Draw.fill_round(g, r, radius, 0xffffff, 0.06) }
+            let color: u32 = if active || hover { 0xffffff } else { 0xd6d6d6 }
+            draw_copy_text_icon(g, geo.Rect { w: px(36, s), ..r }, s, color)
+            let rest = geo.Rect { x: r.x + px(30, s), w: r.w - px(36, s), ..r }
+            os.Draw.label(g, label(b.action), rest, 14.0 * s, 500, color)?
             if active { active_bar(g, r, column, s) }
         }
         .Shapes | .Box | .Oval | .Segment | .Size | .Select | .Eraser | .EraseMarks | .ErasePixels | .Blur | .BlackOut | .Look(_) => {

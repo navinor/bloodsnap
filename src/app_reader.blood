@@ -1,31 +1,37 @@
 namespace app
 
 const DOWNLOAD_POLL_MS: u32 = 250
-const FAILED: str = "Could not download PaddleOCR. Select it again to retry."
+const FAILED: str = "Could not download PaddleOCR. Try again in Settings."
 
-/// Why text can't be selected, or empty if it can.
-priv fn reader_status(a: App) -> str needs { Running } {
+/// Why text can't be read, or empty if it can.
+pub fn reader_status(a: App) -> str needs { Running } {
     if a.getting_reader.is_some() { return "Downloading PaddleOCR (6 MB)..." }
     if !a.settings.paddle { return os.Reading.status() }
     if paddle.is_ready() { "" } else { FAILED }
 }
 
-/// Asks once whether to download PaddleOCR if the system has nothing to read text with.
-priv fn offer_reader(mut a: App) needs { Running } {
-    if !paddle.is_offered() || a.settings.paddle || a.settings.asked_paddle || a.read.offer || !a.read.words.is_empty() || os.Reading.status().is_empty() { return }
-    a.read.offer = true
-    layout(mut a)
-}
-
-pub fn answer_offer(mut a: App, yes: bool) needs { Running } {
+pub fn answer_offer(mut a: App, yes: bool) needs { Running } fails { os.Failed } {
     a.read.offer = false
-    let v = a.settings.clone()
-    v.asked_paddle = true
-    let _ = store(mut a, v)
-    if yes {
-        choose_reader(mut a, true)
-        hint(mut a, a.reading_status)
+    if !yes {
+        a.read.target = .None
+        a.read.waiting_download = false
+        layout(mut a)
+        return
     }
+    choose_reader(mut a, true)
+    if a.reading_status.is_empty() && a.read.target != .None {
+        start_text_scan(mut a)?
+        return
+    }
+    if a.getting_reader.is_some() && a.read.target != .None {
+        a.read.waiting_download = true
+        a.read.started_at = os.Clock.now()
+        layout(mut a)
+        return
+    }
+    let target = a.read.target
+    a.read.target = .None
+    show_read_toast(mut a, target, a.reading_status, HINT_TIME)
     layout(mut a)
 }
 
@@ -35,29 +41,33 @@ pub fn choose_reader(mut a: App, wants_paddle: bool) needs { Running } {
     if !store(mut a, v) { return }
     if wants_paddle {
         if a.getting_reader.is_none() && !paddle.is_ready() { a.getting_reader = paddle.get() }
-    } else {
-        if a.getting_reader.take() is .Some(job) {
-            os.Worker.kill(job)
-            let _ = os.Worker.wait_exit(job, 1000)
-            os.Worker.close(job)
-        }
-        paddle.remove()
+    } else if a.getting_reader.take() is .Some(job) {
+        os.Worker.kill(job)
+        let _ = os.Worker.wait_exit(job, 1000)
+        os.Worker.close(job)
     }
     a.reading_status = reader_status(a)
     layout(mut a)
 }
 
 /// Notices the end of the download. The result is how long the app can sleep until it has to look again.
-pub fn reader_tick(mut a: App) -> u32 needs { Running } {
+pub fn reader_tick(mut a: App) -> u32 needs { Running } fails { os.Failed } {
     let .Some(job) = a.getting_reader else { return os.FOREVER }
     if !os.Worker.is_done(job) { return DOWNLOAD_POLL_MS }
     os.Worker.close(job)
     a.getting_reader = .None
     a.reading_status = reader_status(a)
     if a.mode == .Settings { layout(mut a) }
-    if a.mode == .Edit {
-        a.read.started = false
-        hint(mut a, if a.reading_status.is_empty() { "PaddleOCR is ready. Drag over text to select it." } else { a.reading_status })
+    if a.read.waiting_download {
+        a.read.waiting_download = false
+        if a.reading_status.is_empty() && a.read.target != .None {
+            start_text_scan(mut a)?
+            return SCAN_POLL_MS
+        }
+        let target = a.read.target
+        a.read.target = .None
+        show_read_toast(mut a, target, a.reading_status, HINT_TIME)
+        layout(mut a)
     }
     os.FOREVER
 }
@@ -74,7 +84,7 @@ pub fn paint_offer(a: App) needs { Running } fails { os.Failed } {
     let .Some(button) = ui.rect_of(a.panels, .NotNow) else { return }
     let s = a.scale
     let line = geo.Rect { x: button.x, y: button.y - ui.px(86, s), w: ui.px(368, s), h: ui.px(24, s) }
-    os.Draw.caption(a.g, "Select text in screenshots?", line, 15.0 * s, 600, 0xffffff)?
+    os.Draw.caption(a.g, "Copy text from screenshots?", line, 15.0 * s, 600, 0xffffff)?
     os.Draw.caption(a.g, "Windows can't read text yet. Download PaddleOCR (6 MB)", line.offset(0, ui.px(28, s)), 12.5 * s, 450, 0xbcbcbc)?
     os.Draw.caption(a.g, "to read it locally. Your screenshots never leave this PC.", line.offset(0, ui.px(48, s)), 12.5 * s, 450, 0xbcbcbc)?
 }

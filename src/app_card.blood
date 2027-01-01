@@ -2,7 +2,9 @@ namespace app
 
 /// How long the preview stays after a quick copy, or after the pointer leaves it.
 const CARD_TIME: i64 = 30_000_000
+const TEXT_CARD_TIME: i64 = 35_000_000
 const CARD_TICK: i64 = 100
+const TEXT_CARD_LINE_MAX: u64 = 42
 
 pub struct Pin {
     surface: os.Surface
@@ -16,10 +18,31 @@ pub struct Pin {
     over_close: bool = false
 }
 
+pub fn is_text_card(a: App) -> bool { a.still == 0 && !a.read.copied_text.is_empty() }
+
 priv fn card_edge(a: App) -> i32 { ui.px(8, a.scale) }
+
+priv fn text_card_lines(text: str) -> (Vec<str>, u64) {
+    let shown: Vec<str> = []
+    let total: u64 = 0
+    for raw in text.lines() {
+        let line = raw.trim()
+        if line.is_empty() { continue }
+        total += 1
+        if shown.len() < 2 { shown.push(truncate_preview(line, TEXT_CARD_LINE_MAX)) }
+    }
+    (shown, total)
+}
 
 priv fn card_panel(a: App) -> ui.Panel {
     let s = a.scale
+    if is_text_card(a) {
+        let (lines, _) = text_card_lines(a.read.copied_text)
+        let w = ui.px(320, s)
+        let h = ui.px(if lines.len() > 1 { 78 } else { 60 }, s)
+        let rect = geo.Rect { x: 0, y: 0, w, h }
+        return ui.Panel { rect, buttons: [ui.Button { action: .Close, rect }], column: false }
+    }
     let pad = ui.px(6, s)
     let max_w = ui.px(220, s)
     let max_h = ui.px(150, s)
@@ -37,8 +60,10 @@ priv fn card_panel(a: App) -> ui.Panel {
     let close_r = geo.Rect { x: picture.right() - inset - pill, y: picture.y + inset, w: pill, h: pill }
     let pin_r = geo.Rect { x: picture.right() - inset - pill, y: picture.bottom() - inset - pill, w: pill, h: pill }
     let save_r = geo.Rect { x: pin_r.x - gap - pill, y: pin_r.y, w: pill, h: pill }
+    let text_r = geo.Rect { x: save_r.x - gap - pill, y: pin_r.y, w: pill, h: pill }
     let buttons: Vec<ui.Button> = [
         ui.Button { action: .Close, rect: close_r },
+        ui.Button { action: .CopyText, rect: text_r },
         ui.Button { action: .Save, rect: save_r },
         ui.Button { action: .Pin, rect: pin_r },
         ui.Button { action: .Kept { index: 0 }, rect: picture },
@@ -49,6 +74,7 @@ priv fn card_panel(a: App) -> ui.Panel {
 /// Swaps the overlay for a small preview in the corner. The picture stays, so the editor can still open it.
 priv fn open_card(mut a: App) needs { Running } fails { os.Failed } {
     close_surfaces(mut a)
+    a.read.copied_text = ""
     let size = card_panel(a).rect
     // Above the taskbar or the dock.
     let at = size.offset(a.screen.right() - size.w - ui.px(16, a.scale), a.screen.bottom() - size.h - ui.px(64, a.scale))
@@ -65,18 +91,42 @@ priv fn open_card(mut a: App) needs { Running } fails { os.Failed } {
     if a.overlay is .Some(s) { os.Overlay.float(s) }
 }
 
-priv fn card_tick(mut a: App) -> u32 needs { Running } {
+/// Shows a brief floating confirmation in the corner after copying text directly from the screen.
+pub fn open_text_card(mut a: App, text: str) needs { Running } fails { os.Failed } {
+    close_surfaces(mut a)
+    release_pictures(mut a)
+    a.read = ReadState { copied_text: text.clone() }
+    let size = card_panel(a).rect
+    let at = size.offset(a.screen.right() - size.w - ui.px(16, a.scale), a.screen.bottom() - size.h - ui.px(64, a.scale))
+    let s = os.Overlay.open(a.g, at.inset(-card_edge(a)), false)?
+    a.overlay = .Some(s)
+    a.seen = []
+    a.mode = .Card
+    a.down = .None
+    a.pointer = geo.Point { x: -1, y: -1 }
+    a.opened = os.Clock.now() - FADE
+    a.card_until = os.Clock.now() + TEXT_CARD_TIME
+    layout(mut a)
+    paint(mut a)?
+    if a.overlay is .Some(s) { os.Overlay.float(s) }
+}
+
+priv fn card_tick(mut a: App) -> u32 needs { Running } fails { os.Failed } {
+    let read_wait = read_tick(mut a)?
+    if a.mode != .Card { return 0 }
     let was = ui.covers(a.panels, a.pointer)
     update_bar_hover(mut a)
     let now_hovered = ui.covers(a.panels, a.pointer)
     if now_hovered != was { a.dirty = true }
     let now = os.Clock.now()
-    if now_hovered { a.card_until = now + CARD_TIME }
+    let keep = if is_text_card(a) { TEXT_CARD_TIME } else { CARD_TIME }
+    if now_hovered || is_text_busy(a) { a.card_until = now + keep }
     if now >= a.card_until {
         close(mut a)
         return 0
     }
-    std.num.min((a.card_until - now) / 10_000 + 1, CARD_TICK).to_u32()
+    let card_wait = std.num.min((a.card_until - now) / 10_000 + 1, CARD_TICK).to_u32()
+    std.num.min(card_wait, read_wait)
 }
 
 /// Takes the preview off the screen, so that the next capture doesn't show it.
@@ -99,6 +149,28 @@ priv fn edit_card(mut a: App) needs { Running } fails { os.Failed } {
     if a.overlay is .Some(s) { os.Overlay.show(s) }
 }
 
+priv fn paint_text_card(a: App, r: geo.Rect) needs { Running } fails { os.Failed } {
+    let s = a.scale
+    let bar = geo.Rect { x: r.x + ui.px(5, s), y: r.y + ui.px(10, s), w: ui.px(3, s), h: r.h - ui.px(20, s) }
+    os.Draw.fill_round(a.g, bar, 1.5 * s, a.g.accent, 1.0)
+    let (lines, total) = text_card_lines(a.read.copied_text)
+    let header = if total > 1 { "Copied $total lines" } else { "Copied text" }
+    let left = r.x + ui.px(14, s)
+    let icon_r = geo.Rect { x: left, y: r.y + ui.px(9, s), w: ui.px(20, s), h: ui.px(20, s) }
+    ui.draw_copy_text_icon(a.g, icon_r, s * 0.9, a.g.accent)
+    os.Draw.caption(a.g, header, geo.Rect { x: icon_r.right() + ui.px(6, s), y: r.y + ui.px(9, s), w: r.right() - icon_r.right() - ui.px(34, s), h: ui.px(20, s) }, 13.5 * s, 600, 0xffffff)?
+    if ui.covers(a.panels, a.pointer) {
+        let close_r = geo.Rect { x: r.right() - ui.px(26, s), y: r.y + ui.px(8, s), w: ui.px(18, s), h: ui.px(18, s) }
+        os.Draw.icon(a.g, ui.icon(.Close), close_r, 11.0 * s, 0xbcbcbc)?
+    }
+    let text_x = left + ui.px(2, s)
+    let text_w = r.right() - text_x - ui.px(12, s)
+    for i in 0..lines.len() {
+        let y = r.y + ui.px(33 + i.to_i32() * 18, s)
+        os.Draw.caption(a.g, lines[i], geo.Rect { x: text_x, y, w: text_w, h: ui.px(18, s) }, 12.0 * s, 450, 0xc8c0c4)?
+    }
+}
+
 priv fn paint_card(a: App) needs { Running } fails { os.Failed } {
     if a.panels.is_empty() { return }
     let panel = a.panels[0]
@@ -107,22 +179,44 @@ priv fn paint_card(a: App) needs { Running } fails { os.Failed } {
     os.Draw.fill_round(a.g, r.offset(0, ui.px(3, s)).inset(-ui.px(2, s)), 10.0 * s, 0, 0.28)
     os.Draw.fill_round(a.g, r, 8.0 * s, ui.SURFACE, 1.0)
     os.Draw.outline(a.g, r, 8.0 * s, 1.0, 0xffffff, 0.16)
+    if is_text_card(a) {
+        paint_text_card(a, r)?
+        return
+    }
     let .Some(pic) = ui.rect_of(a.panels, .Kept { index: 0 }) else { return }
     let to = geo.fit(a.shot.w, a.shot.h, pic).to_view(geo.Rect { x: 0, y: 0, ..a.shot })
     os.Draw.image(a.g, a.picture, draw.rectf(to), draw.rectf(a.shot), true)
     if a.focus == .Some(.Kept { index: 0 }) {
         os.Draw.outline(a.g, pic.inset(1), 5.0 * s, 2.0 * s, 0xffffff, 1.0)
     }
+    if a.read.target == .Card && is_text_busy(a) {
+        let msg = if a.read.waiting_download { "Downloading..." } else { "Reading..." }
+        let w = os.Draw.measure(a.g, msg, 12.0 * s, 600)?.x.ceil().to_i32() + ui.px(18, s)
+        let h = ui.px(24, s)
+        chip(a, geo.Rect { x: r.x + (r.w - w) / 2, y: r.bottom() - h - ui.px(10, s), w, h }, msg)?
+        return
+    }
+    if !a.read.toast.is_empty() {
+        let w = os.Draw.measure(a.g, a.read.toast, 12.0 * s, 600)?.x.ceil().to_i32() + ui.px(18, s)
+        let h = ui.px(24, s)
+        chip(a, geo.Rect { x: r.x + (r.w - w) / 2, y: r.bottom() - h - ui.px(10, s), w, h }, a.read.toast)?
+        return
+    }
     if !(ui.covers(a.panels, a.pointer) || a.focus.is_some()) { return }
     for b in panel.buttons {
-        if !(b.action is .Close | .Save | .Pin) { continue }
+        if !(b.action is .Close | .CopyText | .Save | .Pin) { continue }
         let hovered = a.hover == .Some(b.action)
         let rad = 8.0 * s
         let bg: u32 = if hovered && b.action == .Close { 0x6b2024 } else if hovered { 0x2e2126 } else { ui.SURFACE }
         let alpha: f32 = if hovered { 0.94 } else { 0.82 }
         os.Draw.fill_round(a.g, b.rect, rad, bg, alpha)
         os.Draw.outline(a.g, b.rect, rad, 1.0, 0xffffff, if hovered { 0.36 } else { 0.22 })
-        os.Draw.icon(a.g, ui.icon(b.action), b.rect, 14.0 * s, if hovered { 0xffffff } else { 0xe6e6e6 })?
+        let color: u32 = if hovered { 0xffffff } else { 0xe6e6e6 }
+        if b.action == .CopyText {
+            ui.draw_copy_text_icon(a.g, b.rect, s * 0.88, color)
+        } else {
+            os.Draw.icon(a.g, ui.icon(b.action), b.rect, 14.0 * s, color)?
+        }
         if a.focus == .Some(b.action) { os.Draw.outline(a.g, b.rect.inset(1), rad, 2.0 * s, 0xffffff, 1.0) }
     }
 }

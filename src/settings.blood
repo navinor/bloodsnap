@@ -11,9 +11,9 @@ pub struct Shortcut { mods: u32, key: u32 }
 
 /// What a global shortcut does.
 @derive(Copy, Eq, Show)
-pub enum Capture { Quick, Full, Screen }
+pub enum Capture { Quick, Full, Screen, Text }
 
-pub const CAPTURES: [Capture; 3] = [.Quick, .Full, .Screen]
+pub const CAPTURES: [Capture; 4] = [.Quick, .Full, .Screen, .Text]
 
 @derive(Eq, Show)
 pub struct Values {
@@ -37,10 +37,10 @@ pub struct Values {
     show_card: bool = true
     /// Read text with the PaddleOCR download instead of the system.
     paddle: bool = false
-    asked_paddle: bool = false
     quick_key: Shortcut = default_key(.Quick)
     full_key: Shortcut = default_key(.Full)
     screen_key: Shortcut = default_key(.Screen)
+    text_key: Shortcut = default_key(.Text)
 }
 
 pub const MAX_VOLUME: i32 = 200
@@ -53,8 +53,8 @@ pub const PRINT_SCREEN: u32 = 0x2c
 
 priv fn default_key(c: Capture) -> Shortcut {
     match std.os.target() {
-        .MacOs => Shortcut { mods: CTRL | SHIFT, key: match c { .Quick => 0x31, .Full => 0x32, .Screen => 0x30 } }
-        _ => Shortcut { mods: match c { .Quick => 0, .Full => CTRL, .Screen => ALT }, key: PRINT_SCREEN }
+        .MacOs => Shortcut { mods: CTRL | SHIFT, key: match c { .Quick => 0x31, .Full => 0x32, .Screen => 0x30, .Text => 0x36 } }
+        _ => Shortcut { mods: match c { .Quick => 0, .Full => CTRL, .Screen => ALT, .Text => SHIFT }, key: PRINT_SCREEN }
     }
 }
 
@@ -63,6 +63,7 @@ pub fn capture_name(c: Capture) -> str {
         .Quick => "quick copy"
         .Full => "full capture"
         .Screen => "whole screen"
+        .Text => "copy text"
     }
 }
 
@@ -71,6 +72,7 @@ pub fn Values.key_of(v: Values, c: Capture) -> Shortcut {
         .Quick => v.quick_key
         .Full => v.full_key
         .Screen => v.screen_key
+        .Text => v.text_key
     }
 }
 
@@ -79,6 +81,7 @@ priv fn Values.set_key(mut v: Values, c: Capture, keys: Shortcut) {
         .Quick => v.quick_key = keys
         .Full => v.full_key = keys
         .Screen => v.screen_key = keys
+        .Text => v.text_key = keys
     }
 }
 
@@ -147,6 +150,7 @@ priv fn spare_key(v: Values, c: Capture) -> Option<Shortcut> {
         .Quick => [Shortcut { mods: 0, key: PRINT_SCREEN }, Shortcut { mods: CTRL | SHIFT, key: PRINT_SCREEN }, Shortcut { mods: CTRL | SHIFT, key: 0x31 }]
         .Full => [Shortcut { mods: CTRL, key: PRINT_SCREEN }, Shortcut { mods: CTRL | SHIFT, key: 0x32 }]
         .Screen => [Shortcut { mods: ALT, key: PRINT_SCREEN }, Shortcut { mods: ALT | SHIFT, key: PRINT_SCREEN }, Shortcut { mods: CTRL | SHIFT, key: 0x30 }]
+        .Text => [Shortcut { mods: SHIFT, key: PRINT_SCREEN }, Shortcut { mods: CTRL | SHIFT, key: 0x33 }, Shortcut { mods: CTRL | SHIFT, key: 0x36 }, Shortcut { mods: CTRL | SHIFT, key: 0x39 }]
     }
     let found = false
     for k in keys {
@@ -203,8 +207,8 @@ pub fn save(path: str, v: Values) needs { std.sys.Fs } fails { std.sys.IoError }
     text.push("microphone_id=${v.microphone_id}\nmicrophone_volume=${v.microphone_volume}\n")
     text.push("copy_video=${switch_text(v.copy_video)}\ncopy_shot=${switch_text(v.copy_shot)}\n")
     text.push("agent_capture=${switch_text(v.agent_capture)}\nauto_update=${switch_text(v.auto_update)}\nshow_card=${switch_text(v.show_card)}\n")
-    text.push("paddle=${switch_text(v.paddle)}\nasked_paddle=${switch_text(v.asked_paddle)}\n")
-    text.push("quick_key=${shortcut_name(v.quick_key)}\nfull_key=${shortcut_name(v.full_key)}\nscreen_key=${shortcut_name(v.screen_key)}\n")
+    text.push("paddle=${switch_text(v.paddle)}\n")
+    text.push("quick_key=${shortcut_name(v.quick_key)}\nfull_key=${shortcut_name(v.full_key)}\nscreen_key=${shortcut_name(v.screen_key)}\ntext_key=${shortcut_name(v.text_key)}\n")
     if (try std.path.parent(normalized)) is .Ok(dir) { std.sys.Fs.make_dir_all(dir)? }
     std.sys.Fs.write(normalized, std.bytes.of_str(text))?
 }
@@ -263,6 +267,7 @@ priv fn parse(text: str) -> Values {
             "quick_key" => out.quick_key = parse_shortcut(value) ?? out.quick_key
             "full_key" => out.full_key = parse_shortcut(value) ?? out.full_key
             "screen_key" => out.screen_key = parse_shortcut(value) ?? out.screen_key
+            "text_key" => out.text_key = parse_shortcut(value) ?? out.text_key
             _ => {
                 if value != "on" && value != "off" { continue }
                 let on = value == "on"
@@ -277,13 +282,13 @@ priv fn parse(text: str) -> Values {
                     "auto_update" => out.auto_update = on
                     "show_card" => out.show_card = on
                     "paddle" => out.paddle = on
-                    "asked_paddle" => out.asked_paddle = on
                     _ => {}
                 }
             }
         }
     }
-    // Settings from before this shortcut existed can use its default for another action.
+    // Settings from before a shortcut existed can use its default for another action.
     if out.capture_of(out.screen_key) != .Some(.Screen) { out.screen_key = spare_key(out, .Screen) ?? out.screen_key }
+    if out.capture_of(out.text_key) != .Some(.Text) { out.text_key = spare_key(out, .Text) ?? out.text_key }
     out
 }

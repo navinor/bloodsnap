@@ -1,36 +1,38 @@
 namespace app
 
 const TOAST_TIME: i64 = 12_000_000
+const COPY_TIME: i64 = 24_000_000
+const EMPTY_TIME: i64 = 22_000_000
 const HINT_TIME: i64 = 30_000_000
-/// How long the pointer rests on the picture before its text is read. Whoever only draws or copies never waits for it.
+/// How long the pointer rests on the picture before QR codes are looked for.
 const REST_TIME: i64 = 3_000_000
 pub const SCAN_POLL_MS: u32 = 25
 const TOAST_TICK_MS: i64 = 100
 const QR_PREVIEW_MAX: u64 = 42
+const COPY_PREVIEW_MAX: u64 = 34
+const PROGRESS_PERIOD: i64 = 9_000_000
+
+@derive(Copy, Eq)
+pub enum ReadTarget { None, Pick, Edit, Card }
 
 pub struct ReadState {
-    started: bool = false
-    still: geo.Point = geo.Point { x: 0, y: 0 }
-    still_since: i64 = 0
-    /// Ctrl+A was pressed before the text was there.
-    select_all: bool = false
-    origin: geo.Point = geo.Point { x: 0, y: 0 }
-    scanned: geo.Rect = geo.Rect { x: 0, y: 0, w: 0, h: 0 }
-    scan: Option<os.Scan> = .None
-    paddle: Option<paddle.Scan> = .None
+    target: ReadTarget = .None
+    started_at: i64 = 0
+    waiting_download: bool = false
     /// Asks whether to download PaddleOCR, because the system can't read text.
     offer: bool = false
+    scan: Option<os.Scan> = .None
+    paddle: Option<paddle.Scan> = .None
+    copied_text: str = ""
+    qr_started: bool = false
+    still: geo.Point = geo.Point { x: 0, y: 0 }
+    still_since: i64 = 0
+    qr_origin: geo.Point = geo.Point { x: 0, y: 0 }
+    qr_scanned: geo.Rect = geo.Rect { x: 0, y: 0, w: 0, h: 0 }
     qr_pending: Option<qr.Gray> = .None
     qr_active: bool = false
-    words: Vec<os.Word> = []
     codes: Vec<qr.Found> = []
-    anchor: Option<u64> = .None
-    caret: Option<u64> = .None
-    dragging: bool = false
-    drag_start: geo.Point = geo.Point { x: 0, y: 0 }
-    drag_moved: bool = false
     hover_qr: Option<u64> = .None
-    hover_word: Option<u64> = .None
     toast: str = ""
     toast_at: geo.Point = geo.Point { x: 0, y: 0 }
     toast_until: i64 = 0
@@ -46,17 +48,34 @@ priv fn cancel_scan(mut a: App) needs { Running } {
     if a.read.paddle.take() is .Some(s) { s.cancel() }
 }
 
-priv fn is_scanning(a: App) -> bool { a.read.scan.is_some() || a.read.paddle.is_some() }
+pub fn is_scanning(a: App) -> bool { a.read.scan.is_some() || a.read.paddle.is_some() }
 
-priv fn start_scan(mut a: App, image: output.Image) needs { Running } {
-    if a.settings.paddle && paddle.is_ready() {
-        a.read.paddle = paddle.start(image)
-    } else if (try os.Reading.start(image)) is .Ok(.Some(s)) {
-        a.read.scan = .Some(s)
-    }
+pub fn is_text_busy(a: App) -> bool { is_scanning(a) || a.read.waiting_download }
+
+pub fn read_cancel_text(mut a: App) needs { Running } {
+    cancel_scan(mut a)
+    a.read.target = .None
+    a.read.waiting_download = false
+    a.read.offer = false
+    layout(mut a)
 }
 
-/// The words, once they are there.
+pub fn read_invalidate_text(mut a: App) needs { Running } {
+    if a.read.target == .Edit && is_text_busy(a) { read_cancel_text(mut a) }
+}
+
+priv fn start_scan(mut a: App, image: output.Image) -> bool needs { Running } {
+    if a.settings.paddle && paddle.is_ready() {
+        a.read.paddle = paddle.start(image)
+        return a.read.paddle.is_some()
+    }
+    if (try os.Reading.start(image)) is .Ok(.Some(s)) {
+        a.read.scan = .Some(s)
+        return true
+    }
+    false
+}
+
 priv fn poll_scan(mut a: App) -> Option<Vec<os.Word>> needs { Running } {
     if a.read.paddle.take() is .Some(s) {
         if os.Worker.is_done(s.child) { return .Some(s.finish() ?? []) }
@@ -67,22 +86,147 @@ priv fn poll_scan(mut a: App) -> Option<Vec<os.Word>> needs { Running } {
         match try os.Reading.poll(mut scan) {
             .Ok(.Some(words)) => return .Some(words)
             .Ok(.None) => a.read.scan = .Some(scan)
-            .Err(_) => {}
+            .Err(_) => return .Some([])
         }
     }
     .None
 }
 
-/// Whether the pointer is on the picture and could select text there.
-priv fn is_reading(a: App) -> bool {
-    a.mode == .Edit && a.tool.is_none() && !is_typing(a) && a.down.is_none() && !a.read.dragging &&
+pub fn read_copy_text(mut a: App, target: ReadTarget) needs { Running } fails { os.Failed } {
+    if a.picture == 0 || a.shot.is_empty() { return }
+    cancel_scan(mut a)
+    a.read.toast = ""
+    a.read.toast_until = 0
+    if a.getting_reader.is_some() {
+        a.read.target = target
+        a.read.waiting_download = true
+        a.read.started_at = os.Clock.now()
+        layout(mut a)
+        return
+    }
+    a.reading_status = reader_status(a)
+    if !a.reading_status.is_empty() {
+        if paddle.is_offered() && !a.settings.paddle {
+            if target == .Card {
+                edit_card(mut a)?
+                a.read.target = .Edit
+            } else {
+                a.read.target = target
+            }
+            a.read.offer = true
+            layout(mut a)
+            return
+        }
+        a.read.target = .None
+        show_read_toast(mut a, target, a.reading_status, HINT_TIME)
+        layout(mut a)
+        return
+    }
+    a.read.target = target
+    a.read.waiting_download = false
+    start_text_scan(mut a)?
+}
+
+pub fn start_text_scan(mut a: App) needs { Running } fails { os.Failed } {
+    if a.picture == 0 || a.shot.is_empty() {
+        a.read.target = .None
+        return
+    }
+    a.read.started_at = os.Clock.now()
+    let masks = [m.clone() for m in a.marks if m is .Blur { solid: true, .. }]
+    let started = if (try output.render(a.g, a.picture, a.shot, masks, unit(a))) is .Ok(image) {
+        start_scan(mut a, image)
+    } else {
+        false
+    }
+    if !started {
+        finish_text_scan(mut a, [])?
+        return
+    }
+    layout(mut a)
+}
+
+priv fn finish_text_scan(mut a: App, words: Vec<os.Word>) needs { Running } fails { os.Failed } {
+    let target = a.read.target
+    a.read.target = .None
+    a.read.waiting_download = false
+    let picked: Vec<os.Word> = []
+    for w in words {
+        let r = w.rect.offset(a.shot.x, a.shot.y)
+        if is_visible_rect(a, r) { picked.push(os.Word { text: w.text.clone(), rect: r, line: w.line }) }
+    }
+    let text = os.join_words(picked).trim()
+    if text.is_empty() {
+        show_read_toast(mut a, target, "No text found", EMPTY_TIME)
+        if target == .Card { a.card_until = os.Clock.now() + EMPTY_TIME }
+        layout(mut a)
+        return
+    }
+    if !os.Clipboard.copy_text(a.overlay, text) {
+        show_read_toast(mut a, target, "Could not copy text", EMPTY_TIME)
+        layout(mut a)
+        return
+    }
+    a.clipboard_has_shot = false
+    track_clipboard(mut a, "")
+    match target {
+        .Pick => open_text_card(mut a, text)?
+        .Edit => {
+            let preview = truncate_preview(text, COPY_PREVIEW_MAX)
+            let msg = if preview.is_empty() { "Copied text" } else { "Copied  ·  $preview" }
+            show_read_toast(mut a, .Edit, msg, COPY_TIME)
+            layout(mut a)
+        }
+        .Card => {
+            a.card_until = os.Clock.now() + COPY_TIME
+            show_read_toast(mut a, .Card, "Copied text", COPY_TIME)
+            a.dirty = true
+        }
+        .None => {}
+    }
+}
+
+priv fn toast_anchor(a: App, target: ReadTarget) -> geo.Point {
+    let s = a.scale
+    match target {
+        .Edit => {
+            if !a.panels.is_empty() {
+                let bar = a.panels[0].rect
+                return geo.Point { x: bar.x + bar.w / 2, y: bar.y - ui.px(30, s) }
+            }
+            let v = a.fit.to_view(a.shot)
+            geo.Point { x: v.x + v.w / 2, y: v.bottom() - ui.px(24, s) }
+        }
+        .Pick => {
+            if !a.shot.is_empty() { return geo.Point { x: a.shot.x + a.shot.w / 2, y: a.shot.y + a.shot.h / 2 } }
+            geo.Point { x: a.area.w / 2, y: ui.px(80, s) }
+        }
+        .Card => {
+            if !a.panels.is_empty() {
+                let r = a.panels[0].rect
+                return geo.Point { x: r.x + r.w / 2, y: r.bottom() - ui.px(22, s) }
+            }
+            geo.Point { x: a.area.w / 2, y: a.area.h / 2 }
+        }
+        .None => a.pointer
+    }
+}
+
+pub fn show_read_toast(mut a: App, target: ReadTarget, text: str, duration: i64) needs { Running } {
+    if text.is_empty() { return }
+    a.read.toast = text.clone()
+    a.read.toast_at = toast_anchor(a, target)
+    a.read.toast_until = os.Clock.now() + duration
+    a.dirty = true
+}
+
+priv fn is_hovering_qr_area(a: App) -> bool {
+    a.mode == .Edit && a.tool.is_none() && !is_typing(a) && a.down.is_none() &&
         !ui.covers(a.panels, a.pointer) && a.hover_mark.is_none() && a.selected.is_none() && !over_frame(a)
 }
 
-/// How many milliseconds are left until the text should be read.
-priv fn read_wait(mut a: App, now: i64) -> u32 {
-    if a.read.select_all { return 0 }
-    if !is_reading(a) || !a.shot.contains(spot(a)) { return os.FOREVER }
+priv fn qr_wait(mut a: App, now: i64) -> u32 {
+    if !is_hovering_qr_area(a) || !a.shot.contains(spot(a)) { return os.FOREVER }
     if a.pointer != a.read.still {
         a.read.still = a.pointer
         a.read.still_since = now
@@ -91,52 +235,41 @@ priv fn read_wait(mut a: App, now: i64) -> u32 {
     if left > 0 { (left / 10_000 + 1).to_u32() } else { 0 }
 }
 
-pub fn read_tick(mut a: App) -> u32 needs { Running } {
-    if a.mode != .Edit { return os.FOREVER }
+pub fn read_tick(mut a: App) -> u32 needs { Running } fails { os.Failed } {
+    if !(a.mode is .Pick | .Edit | .Card) { return os.FOREVER }
     let now = os.Clock.now()
     if !a.read.toast.is_empty() && now >= a.read.toast_until {
         a.read.toast = ""
         a.read.toast_until = 0
         a.dirty = true
     }
-    if a.read.started && a.down.is_none() && a.grip.is_none() && !a.moving_frame && !a.shot.is_empty() && geo.intersect(a.shot, a.read.scanned) != a.shot {
-        cancel_scan(mut a)
-        a.read.started = false
-        a.read.qr_pending = .None
-        a.read.qr_active = false
-        a.read.scanned = geo.Rect { x: 0, y: 0, w: 0, h: 0 }
-        a.read.words = []
-        a.read.codes = []
-        a.read.hover_qr = .None
-        a.read.hover_word = .None
-        read_clear_selection(mut a)
-    }
-    let wait = if a.read.started || a.picture == 0 || a.shot.is_empty() || a.copy_soon { os.FOREVER } else { read_wait(mut a, now) }
-    if wait == 0 {
-        if a.overlay.is_some() && (a.seen.is_empty() || a.dirty) { return SCAN_POLL_MS }
-        a.read.started = true
-        a.read.origin = geo.Point { x: a.shot.x, y: a.shot.y }
-        a.read.scanned = a.shot
-        if (try output.render(a.g, a.picture, a.shot, [], unit(a))) is .Ok(image) {
-            start_scan(mut a, image)
-            a.read.qr_pending = .Some(qr.to_gray(image))
-        }
-    }
     if poll_scan(mut a) is .Some(words) {
-        let ox = a.read.origin.x
-        let oy = a.read.origin.y
-        a.read.words = [os.Word { text: w.text.clone(), rect: w.rect.offset(ox, oy), line: w.line } for w in words]
-        if !a.read.words.is_empty() {
-            read_hover(mut a)
-            os.Desktop.set_cursor(cursor(a))
-            a.dirty = true
+        finish_text_scan(mut a, words)?
+        if a.mode == .Card && is_text_card(a) { return os.FOREVER }
+    }
+    if is_text_busy(a) { a.dirty = true }
+    let wait = os.FOREVER
+    if a.mode == .Edit {
+        if a.read.qr_started && a.down.is_none() && a.grip.is_none() && !a.moving_frame && !a.shot.is_empty() && geo.intersect(a.shot, a.read.qr_scanned) != a.shot {
+            a.read.qr_started = false
+            a.read.qr_pending = .None
+            a.read.qr_active = false
+            a.read.qr_scanned = geo.Rect { x: 0, y: 0, w: 0, h: 0 }
+            a.read.codes = []
+            a.read.hover_qr = .None
+        }
+        wait = if a.read.qr_started || a.picture == 0 || a.shot.is_empty() || a.copy_soon { os.FOREVER } else { qr_wait(mut a, now) }
+        if wait == 0 {
+            if a.overlay.is_some() && (a.seen.is_empty() || a.dirty) { return SCAN_POLL_MS }
+            a.read.qr_started = true
+            a.read.qr_origin = geo.Point { x: a.shot.x, y: a.shot.y }
+            a.read.qr_scanned = a.shot
+            if (try output.render(a.g, a.picture, a.shot, [], unit(a))) is .Ok(image) {
+                a.read.qr_pending = .Some(qr.to_gray(image))
+            }
         }
     }
-    if a.read.select_all && a.read.started && !is_scanning(a) {
-        a.read.select_all = false
-        let _ = read_select_all(mut a)
-    }
-    let next = if is_scanning(a) || a.read.qr_active {
+    let next = if is_text_busy(a) || a.read.qr_active {
         SCAN_POLL_MS
     } else if wait == 0 {
         os.FOREVER
@@ -153,8 +286,8 @@ pub fn read_tick(mut a: App) -> u32 needs { Running } {
 priv fn read_finish_qr(mut a: App, move found: Vec<qr.Found>) needs { Running } {
     if !a.read.qr_active || a.mode != .Edit { return }
     a.read.qr_active = false
-    let ox = a.read.origin.x
-    let oy = a.read.origin.y
+    let ox = a.read.qr_origin.x
+    let oy = a.read.qr_origin.y
     let ox_f = ox.to_f32()
     let oy_f = oy.to_f32()
     for f in mut found {
@@ -209,180 +342,24 @@ priv fn hit_qr(a: App, p: geo.Point) -> Option<u64> {
     .None
 }
 
-priv fn hit_word(a: App, p: geo.Point) -> Option<u64> {
-    if !a.shot.contains(p) { return .None }
-    for i in 0..a.read.words.len() {
-        let r = a.read.words[i].rect
-        if is_visible_rect(a, r) && r.contains(p) { return .Some(i) }
-    }
-    .None
-}
-
-priv fn nearest_word(a: App, p: geo.Point) -> Option<u64> {
-    if hit_word(a, p) is .Some(i) { return .Some(i) }
-    let best: Option<u64> = .None
-    let best_dy: i64 = std.i64.MAX
-    let best_dx: i64 = std.i64.MAX
-    let best_mid: i64 = std.i64.MAX
-    for i in 0..a.read.words.len() {
-        let r = a.read.words[i].rect
-        if !is_visible_rect(a, r) { continue }
-        let dy: i64 = (if p.y < r.y { r.y - p.y } else if p.y >= r.bottom() { p.y - r.bottom() + 1 } else { 0 }).to_i64()
-        let dx: i64 = (if p.x < r.x { r.x - p.x } else if p.x >= r.right() { p.x - r.right() + 1 } else { 0 }).to_i64()
-        let mid: i64 = (p.x - (r.x + r.w / 2)).abs().to_i64() + (p.y - (r.y + r.h / 2)).abs().to_i64()
-        let better = dy < best_dy || (dy == best_dy && (dx < best_dx || (dx == best_dx && mid < best_mid)))
-        if better {
-            best = .Some(i)
-            best_dy = dy
-            best_dx = dx
-            best_mid = mid
-        }
-    }
-    best
-}
-
-priv fn selected_range(a: App) -> Option<(u64, u64)> {
-    let (.Some(anchor), .Some(caret)) = (a.read.anchor, a.read.caret) else { return .None }
-    if a.read.words.is_empty() { return .None }
-    let last = a.read.words.len() - 1
-    let lo = std.num.min(std.num.min(anchor, caret), last)
-    let hi = std.num.min(std.num.max(anchor, caret), last)
-    .Some((lo, hi))
-}
-
-priv fn selected_text(a: App) -> str {
-    let .Some((lo, hi)) = selected_range(a) else { return "" }
-    let picked: Vec<os.Word> = []
-    for i in lo..=hi {
-        if is_visible_rect(a, a.read.words[i].rect) { picked.push(a.read.words[i].clone()) }
-    }
-    os.join_words(picked)
-}
-
-priv fn selection_toast_anchor(a: App) -> geo.Point {
-    let .Some((lo, hi)) = selected_range(a) else { return a.pointer }
-    let found = false
-    let min_x: i32 = 0
-    let min_y: i32 = 0
-    let max_x: i32 = 0
-    let max_y: i32 = 0
-    for i in lo..=hi {
-        let r = a.read.words[i].rect
-        if !is_visible_rect(a, r) { continue }
-        if !found {
-            min_x = r.x
-            min_y = r.y
-            max_x = r.right()
-            max_y = r.bottom()
-            found = true
-        } else {
-            min_x = std.num.min(min_x, r.x)
-            min_y = std.num.min(min_y, r.y)
-            max_x = std.num.max(max_x, r.right())
-            max_y = std.num.max(max_y, r.bottom())
-        }
-    }
-    if !found { return a.pointer }
-    let c = a.fit.to_view_point(geo.rect_center(geo.Rect { x: min_x, y: min_y, w: max_x - min_x, h: max_y - min_y }))
-    geo.Point { x: c.x.round().to_i32(), y: c.y.round().to_i32() }
-}
-
-pub fn read_has_selection(a: App) -> bool {
-    let .Some((lo, hi)) = selected_range(a) else { return false }
-    for i in lo..=hi {
-        if is_visible_rect(a, a.read.words[i].rect) { return true }
-    }
-    false
-}
-
-pub fn read_clear_selection(mut a: App) {
-    a.read.anchor = .None
-    a.read.caret = .None
-    a.read.dragging = false
-    a.read.drag_moved = false
-    a.read.select_all = false
-}
-
-pub fn read_select_all(mut a: App) -> bool needs { Running } {
-    if a.mode != .Edit { return false }
-    if !a.read.started || is_scanning(a) {
-        a.read.select_all = true
-        return false
-    }
-    let first: Option<u64> = .None
-    let last: Option<u64> = .None
-    for i in 0..a.read.words.len() {
-        if is_visible_rect(a, a.read.words[i].rect) {
-            if first.is_none() { first = .Some(i) }
-            last = .Some(i)
-        }
-    }
-    let (.Some(lo), .Some(hi)) = (first, last) else {
-        a.reading_status = reader_status(a)
-        offer_reader(mut a)
-        if !a.read.offer { hint(mut a, a.reading_status) }
-        return false
-    }
-    a.read.anchor = .Some(lo)
-    a.read.caret = .Some(hi)
-    a.read.dragging = false
-    a.read.drag_moved = false
-    a.dirty = true
-    true
-}
-
-priv fn hint(mut a: App, text: str) needs { Running } {
-    if text.is_empty() { return }
-    let v = a.fit.to_view(a.shot)
-    a.read.toast = text.clone()
-    a.read.toast_at = geo.Point { x: v.x + v.w / 2, y: v.bottom() - ui.px(24, a.scale) }
-    a.read.toast_until = os.Clock.now() + HINT_TIME
-    a.dirty = true
-}
-
-pub fn read_copy_selection(mut a: App) -> bool needs { Running } {
-    let text = selected_text(a)
-    if text.is_empty() { return false }
-    if !os.Clipboard.copy_text(a.overlay, text) { return false }
-    a.clipboard_has_shot = false
-    track_clipboard(mut a, "")
-    a.read.toast = "Copied"
-    a.read.toast_at = selection_toast_anchor(a)
-    a.read.toast_until = os.Clock.now() + TOAST_TIME
-    a.dirty = true
-    true
-}
-
 pub fn read_cursor(a: App) -> Option<os.Cursor> {
     if a.mode != .Edit || a.tool.is_some() || is_typing(a) { return .None }
-    if a.read.dragging { return .Some(.Text) }
     if a.selected.is_some() || a.hover_mark.is_some() || ui.covers(a.panels, a.pointer) || over_frame(a) { return .None }
-    let p = spot(a)
-    if hit_qr(a, p).is_some() { return .Some(.Hand) }
-    if hit_word(a, p).is_some() { return .Some(.Text) }
+    if hit_qr(a, spot(a)).is_some() { return .Some(.Hand) }
     .None
 }
 
 pub fn read_hover(mut a: App) {
-    let next_qr: Option<u64> = .None
-    let next_word: Option<u64> = .None
-    if is_reading(a) {
-        let p = spot(a)
-        next_qr = hit_qr(a, p)
-        if next_qr.is_none() { next_word = hit_word(a, p) }
-    }
+    let next_qr = if is_hovering_qr_area(a) { hit_qr(a, spot(a)) } else { Option<u64>.None }
     if next_qr != a.read.hover_qr {
         a.read.hover_qr = next_qr
         a.dirty = true
     }
-    a.read.hover_word = next_word
 }
 
 pub fn read_down(mut a: App) -> bool needs { Running } {
     if a.mode != .Edit || a.tool.is_some() || is_typing(a) { return false }
-    let p = spot(a)
-    if hit_qr(a, p) is .Some(i) {
-        read_clear_selection(mut a)
+    if hit_qr(a, spot(a)) is .Some(i) {
         let text = a.read.codes[i].text.clone()
         if os.Clipboard.copy_text(a.overlay, text) {
             a.clipboard_has_shot = false
@@ -395,79 +372,10 @@ pub fn read_down(mut a: App) -> bool needs { Running } {
         }
         return true
     }
-    if hit_word(a, p) is .Some(i) {
-        if a.clicks == 3 {
-            let line = a.read.words[i].line
-            let lo = i
-            let hi = i
-            for k in 0..a.read.words.len() {
-                if a.read.words[k].line == line && is_visible_rect(a, a.read.words[k].rect) {
-                    if k < lo { lo = k }
-                    if k > hi { hi = k }
-                }
-            }
-            a.read.anchor = .Some(lo)
-            a.read.caret = .Some(hi)
-            a.read.dragging = false
-            a.read.drag_moved = false
-            a.dirty = true
-            return true
-        }
-        if a.clicks == 2 {
-            a.read.anchor = .Some(i)
-            a.read.caret = .Some(i)
-            a.read.dragging = false
-            a.read.drag_moved = false
-            a.dirty = true
-            return true
-        }
-        a.read.anchor = .Some(i)
-        a.read.caret = .Some(i)
-        a.read.dragging = true
-        a.read.drag_start = a.pointer
-        a.read.drag_moved = false
-        a.dirty = true
-        return true
-    }
-    if read_has_selection(a) {
-        read_clear_selection(mut a)
-        a.dirty = true
-    }
     false
 }
 
-pub fn read_drag(mut a: App) -> bool {
-    if !a.read.dragging { return false }
-    if a.mode != .Edit || a.tool.is_some() {
-        a.read.dragging = false
-        return false
-    }
-    if is_drag(a, a.read.drag_start) { a.read.drag_moved = true }
-    if nearest_word(a, spot(a)) is .Some(j) {
-        if a.read.caret != .Some(j) {
-            a.read.caret = .Some(j)
-            a.read.drag_moved = true
-            a.dirty = true
-        } else if a.read.drag_moved {
-            a.dirty = true
-        }
-    }
-    true
-}
-
-pub fn read_up(mut a: App) -> bool {
-    if !a.read.dragging { return false }
-    a.read.dragging = false
-    if !a.read.drag_moved {
-        a.read.anchor = .None
-        a.read.caret = .None
-    }
-    a.read.drag_moved = false
-    a.dirty = true
-    true
-}
-
-priv fn truncate_preview(text: str, max_chars: u64) -> str {
+pub fn truncate_preview(text: str, max_chars: u64) -> str {
     let clean = ""
     let keep = ""
     let count: u64 = 0
@@ -548,11 +456,43 @@ priv fn paint_qr_pill(a: App, code: qr.Found) needs { Running } fails { os.Faile
     chip(a, geo.Rect { x, y, w, h }, label)?
 }
 
+priv fn paint_status_pill(a: App, anchor: geo.Point, label: str) needs { Running } fails { os.Failed } {
+    let s = a.scale
+    let pad = ui.px(12, s)
+    let icon_w = ui.px(22, s)
+    let text_w = os.Draw.measure(a.g, label, 13.0 * s, 600)?.x.ceil().to_i32()
+    let w = pad + icon_w + ui.px(6, s) + text_w + pad
+    let h = ui.px(40, s)
+    let gap = ui.px(10, s)
+    let lo_x = a.area.x + gap
+    let hi_x = std.num.max(a.area.right() - gap - w, lo_x)
+    let lo_y = a.area.y + gap
+    let hi_y = std.num.max(a.area.bottom() - gap - h, lo_y)
+    let r = geo.Rect { x: std.num.clamp(anchor.x - w / 2, lo_x, hi_x), y: std.num.clamp(anchor.y - h / 2, lo_y, hi_y), w, h }
+    os.Draw.fill_round(a.g, r.offset(0, ui.px(2, s)).inset(-ui.px(1, s)), 9.0 * s, 0, 0.28)
+    os.Draw.fill_round(a.g, r, 8.0 * s, ui.SURFACE, 1.0)
+    os.Draw.outline(a.g, r, 8.0 * s, 1.0, 0xffffff, 0.16)
+    let row_y = r.y + ui.px(4, s)
+    let row_h = ui.px(24, s)
+    ui.draw_copy_text_icon(a.g, geo.Rect { x: r.x + pad, y: row_y, w: icon_w, h: row_h }, s * 0.9, a.g.accent)
+    os.Draw.caption(a.g, label, geo.Rect { x: r.x + pad + icon_w + ui.px(6, s), y: row_y, w: text_w + ui.px(4, s), h: row_h }, 13.0 * s, 600, 0xffffff)?
+    let track_l = (r.x + pad).to_f32()
+    let track_r = (r.right() - pad).to_f32()
+    let track_y = (r.bottom() - ui.px(6, s)).to_f32()
+    let span = std.num.max(track_r - track_l, 1.0)
+    os.Draw.line(a.g, draw.PointF { x: track_l, y: track_y }, draw.PointF { x: track_r, y: track_y }, 2.2 * s, 0xffffff, 0.16)
+    let elapsed = std.num.max(os.Clock.now() - a.read.started_at, 0) % PROGRESS_PERIOD
+    let frac = elapsed.to_f32() / PROGRESS_PERIOD.to_f32()
+    let seg = span * 0.36
+    let pos = track_l + frac * (span - seg)
+    os.Draw.line(a.g, draw.PointF { x: pos, y: track_y }, draw.PointF { x: pos + seg, y: track_y }, 2.2 * s, a.g.accent, 1.0)
+}
+
 priv fn paint_toast(a: App) needs { Running } fails { os.Failed } {
     if a.read.toast.is_empty() { return }
     let s = a.scale
     let w = os.Draw.measure(a.g, a.read.toast, 12.5 * s, 600)?.x.ceil().to_i32() + ui.px(20, s)
-    let h = ui.px(26, s)
+    let h = ui.px(28, s)
     let gap = ui.px(8, s)
     let lo_x = a.area.x + gap
     let hi_x = std.num.max(a.area.right() - gap - w, lo_x)
@@ -563,19 +503,36 @@ priv fn paint_toast(a: App) needs { Running } fails { os.Failed } {
     chip(a, geo.Rect { x, y, w, h }, a.read.toast)?
 }
 
+priv fn pick_status_anchor(a: App) -> geo.Point {
+    let s = a.scale
+    let gap = ui.px(26, s)
+    let cx = a.shot.x + a.shot.w / 2
+    if a.shot.bottom() + gap + ui.px(18, s) <= a.area.bottom() {
+        geo.Point { x: cx, y: a.shot.bottom() + gap }
+    } else if a.shot.y - gap - ui.px(18, s) >= a.area.y {
+        geo.Point { x: cx, y: a.shot.y - gap }
+    } else {
+        geo.Point { x: cx, y: a.shot.bottom() - gap }
+    }
+}
+
 pub fn read_paint(a: App) needs { Running } fails { os.Failed } {
+    let s = a.scale
+    if a.mode == .Pick {
+        if a.read.target == .Pick && is_text_busy(a) {
+            let text = if a.read.waiting_download { "Downloading PaddleOCR (6 MB)..." } else { "Reading text..." }
+            paint_status_pill(a, pick_status_anchor(a), text)?
+        } else if a.pick == .Text && a.quick_shot && a.read.target == .None && a.down.is_none() && a.read.toast.is_empty() {
+            let label = "Copy text  ·  Drag over text"
+            let w = os.Draw.measure(a.g, label, 13.0 * s, 600)?.x.ceil().to_i32() + ui.px(22, s)
+            let h = ui.px(30, s)
+            chip(a, geo.Rect { x: (a.area.w - w) / 2, y: ui.px(16, s), w, h }, label)?
+        }
+        paint_toast(a)?
+        return
+    }
     if a.mode != .Edit { return }
     let shot_view = a.fit.to_view(a.shot)
-    if selected_range(a) is .Some((lo, hi)) && (!a.read.dragging || a.read.drag_moved) && !shot_view.is_empty() {
-        os.Draw.clip(a.g, shot_view)
-        for i in lo..=hi {
-            let r = a.read.words[i].rect
-            if !is_visible_rect(a, r) { continue }
-            let vr = a.fit.to_view(geo.intersect(r, a.shot))
-            if !vr.is_empty() { os.Draw.fill_round(a.g, vr, 3.0 * a.scale, a.g.accent, 0.34) }
-        }
-        os.Draw.unclip(a.g)
-    }
     let show_qr = a.tool.is_none() && !is_typing(a) && a.draft.is_none() && a.handle.is_none() && a.grip.is_none() && !a.moving_frame
     if show_qr && !a.read.codes.is_empty() && !shot_view.is_empty() {
         os.Draw.clip(a.g, shot_view)
@@ -585,10 +542,15 @@ pub fn read_paint(a: App) needs { Running } fails { os.Failed } {
             paint_qr_brackets(a, code, a.read.hover_qr == .Some(i))
         }
         os.Draw.unclip(a.g)
-        if a.read.toast.is_empty() && a.read.hover_qr is .Some(i) && i < a.read.codes.len() {
+        if a.read.toast.is_empty() && !is_text_busy(a) && a.read.hover_qr is .Some(i) && i < a.read.codes.len() {
             let code = a.read.codes[i]
             if is_visible_rect(a, code.rect) { paint_qr_pill(a, code)? }
         }
     }
-    paint_toast(a)?
+    if a.read.target == .Edit && is_text_busy(a) {
+        let text = if a.read.waiting_download { "Downloading PaddleOCR (6 MB)..." } else { "Reading text..." }
+        paint_status_pill(a, toast_anchor(a, .Edit), text)?
+    } else {
+        paint_toast(a)?
+    }
 }

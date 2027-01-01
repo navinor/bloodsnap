@@ -53,7 +53,9 @@ pub fn at_least(r: Rect, w: i32, h: i32, bounds: Rect) -> Rect {
 pub fn even(r: Rect) -> Rect { Rect { w: r.w - r.w % 2, h: r.h - r.h % 2, ..r } }
 
 pub fn place_bottom(w: i32, h: i32, shot: Rect, screen: Rect, gap: i32) -> Rect {
-    let x = std.num.clamp(shot.right() - w, screen.x + gap, screen.right() - gap - w)
+    let lo = screen.x + gap
+    let hi = std.num.max(screen.right() - gap - w, lo)
+    let x = std.num.clamp(shot.right() - w, lo, hi)
     let below = shot.bottom() + gap
     let above = shot.y - gap - h
     let y = if below + h + gap <= screen.bottom() {

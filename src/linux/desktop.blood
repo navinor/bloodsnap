@@ -176,6 +176,7 @@ priv fn asked(word: str) -> Option<os.Event> {
         "--copy" => .Some(.Shortcut { capture: .Quick, keys: settings.Shortcut { mods: 0, key: 0 } })
         "--capture" => .Some(.Shortcut { capture: .Full, keys: settings.Shortcut { mods: 0, key: 0 } })
         "--copy-screen" => .Some(.Shortcut { capture: .Screen, keys: settings.Shortcut { mods: 0, key: 0 } })
+        "--copy-text" => .Some(.Shortcut { capture: .Text, keys: settings.Shortcut { mods: 0, key: 0 } })
         "--screenshot" => .Some(.Tray { command: .Capture })
         "--record" => .Some(.Tray { command: .Record })
         "--recent" => .Some(.Tray { command: .Recent })
@@ -189,6 +190,7 @@ test "custom capture shortcuts skip the launcher menu delay" {
     assert asked("--capture") is .Some(.Shortcut { capture: .Full, .. })
     assert asked("--copy") is .Some(.Shortcut { capture: .Quick, .. })
     assert asked("--copy-screen") is .Some(.Shortcut { capture: .Screen, .. })
+    assert asked("--copy-text") is .Some(.Shortcut { capture: .Text, .. })
     assert asked("--screenshot") is .Some(.Tray { command: .Capture })
     assert asked("--recent") is .Some(.Tray { command: .Recent })
 }
@@ -244,7 +246,7 @@ pub fn start_desktop(session: bool) -> Option<u64> needs { Eventful, XCallbacks,
 pub fn use_shortcuts(v: settings.Values) -> Vec<settings.Shortcut> needs { Memory, Xlib } {
     let s = Memory.get()
     drop_shortcuts(s)
-    s.keys = [v.quick_key, v.full_key, v.screen_key]
+    s.keys = [v.quick_key, v.full_key, v.screen_key, v.text_key]
     Memory.set(s)
     let taken: Vec<settings.Shortcut> = []
     for k in s.keys { if !grab_key(s.x, mask_of(k.mods).to_u16(), sym_of(k.key)) { taken.push(k) } }

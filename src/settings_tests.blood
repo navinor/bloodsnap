@@ -37,10 +37,10 @@ test "all recording choices survive saving and reopening" {
             auto_update: false,
             show_card: false,
             paddle: true,
-            asked_paddle: true,
             quick_key: Shortcut { mods: CTRL | ALT | SHIFT, key: 0x53 },
             full_key: Shortcut { mods: 0, key: 0x78 },
             screen_key: Shortcut { mods: ALT, key: 0x4d },
+            text_key: Shortcut { mods: CTRL | SHIFT, key: 0x54 },
         }
         assert load(path) == Values {}
         save(path, v)?
@@ -102,11 +102,14 @@ test "choosing another action's shortcut swaps the two" {
     assert with_shortcut(v, .Full, f9) == Values { full_key: f9 }
 }
 
-test "the new whole-screen shortcut never takes one that older settings use" {
+test "the new whole-screen and copy-text shortcuts never take one that older settings use" {
     let v = Values {}
-    let old = parse("quick_key=${shortcut_name(v.screen_key)}\n")
-    assert old.quick_key == v.screen_key
-    if !(std.os.target() is .MacOs) { assert old.screen_key == Shortcut { mods: ALT | SHIFT, key: PRINT_SCREEN } }
+    let old = parse("quick_key=${shortcut_name(v.screen_key)}\nfull_key=${shortcut_name(v.text_key)}\nasked_paddle=on\n")
+    assert old.quick_key == v.screen_key && old.full_key == v.text_key
+    if !(std.os.target() is .MacOs) {
+        assert old.screen_key == Shortcut { mods: ALT | SHIFT, key: PRINT_SCREEN }
+        assert old.text_key == Shortcut { mods: CTRL | SHIFT, key: 0x33 }
+    }
 }
 
 test "invalid values for every field fall back to defaults" {

@@ -237,12 +237,12 @@ test "dragging the capture bar moves it, stays on screen, and never presses the 
             let was = a.panels[0].rect
             let .Some(r) = ui.rect_of(a.panels, .Record) else { fail os.Failed { what: "no record button", code: 0 } }
             drag(mut a, r.x + 5, r.y + 5, r.x + 45, r.y + 205)?
-            assert a.mode == .Pick && !a.recording
+            assert a.mode == .Pick && a.pick == .Shot
             assert a.panels[0].rect == was.offset(40, 200)
             drag(mut a, r.x + 45, r.y + 205, 5000, 5000)?
             assert a.panels[0].rect.right() == 900 && a.panels[0].rect.bottom() == 700
             press(mut a, .Record)?
-            assert a.recording
+            assert a.pick == .Record
         }
     }
 }
@@ -296,14 +296,14 @@ test "record drag and trim crop resize clamp live to at least 48x48" {
             let a = App { g: os.Device { accent: 0 }, area, bounds: area, mode: .Pick, scale: 1.5 }
             layout(mut a)
             a.windows = [windows.Window { handle: 1, rect: geo.Rect { x: 20, y: 20, w: 20, h: 15 } }]
-            a.recording = true
+            a.pick = .Record
             pointer_move(mut a, geo.Point { x: 25, y: 25 })
             assert target(a) == .Some(geo.Rect { x: 20, y: 20, w: 48, h: 48 })
 
-            a.recording = false
+            a.pick = .Shot
             assert target(a) == .Some(geo.Rect { x: 20, y: 20, w: 20, h: 15 })
 
-            a.recording = true
+            a.pick = .Record
             pointer_move(mut a, geo.Point { x: 200, y: 200 })
             pointer_down(mut a)
             pointer_move(mut a, geo.Point { x: 210, y: 210 })
@@ -771,17 +771,17 @@ test "top bar and bottom editor bar have the clean icon layout and button order"
     let a = App { g: os.Device { accent: 0 }, mode: .Pick, area, bounds: area, scale: 1.0 }
     layout(mut a)
     let top = [b.action for b in a.panels[0].buttons]
-    assert top == [.Shot, .Record, .Line, .Full, .Recent, .Settings, .Close]
+    assert top == [.Shot, .Record, .CopyText, .Line, .Full, .Recent, .Settings, .Close]
     let .Some(set_r) = ui.rect_of(a.panels, .Settings) else { assert false; return }
-    assert set_r.w == 38 && set_r.x + set_r.w / 2 == 769
-    let .Some(full_r) = ui.rect_of(a.panels, .Full) else { assert false; return }
-    assert full_r.x + full_r.w / 2 == 689
+    assert set_r.w == 38
+    let .Some(text_r) = ui.rect_of(a.panels, .CopyText) else { assert false; return }
+    assert text_r.w == 110
 
     a.mode = .Edit
     a.shot = geo.Rect { x: 200, y: 100, w: 500, h: 400 }
     layout(mut a)
     let bottom = [b.action for b in a.panels[0].buttons]
-    assert bottom == [.Pin, .Save, .Copy]
+    assert bottom == [.CopyText, .Pin, .Save, .Copy]
     let .Some(pin_r) = ui.rect_of(a.panels, .Pin) else { assert false; return }
     assert pin_r.w == 68
 }
