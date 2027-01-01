@@ -192,15 +192,20 @@ priv fn paint_card(a: App) needs { Running } fails { os.Failed } {
     if a.focus == .Some(.Kept { index: 0 }) {
         os.Draw.outline(a.g, pic.inset(1), 5.0 * s, 2.0 * s, 0xffffff, 1.0)
     }
-    let inset = ui.px(7, s)
-    let badge_s = ui.px(24, s)
-    let badge = geo.Rect { x: pic.x + inset, y: pic.y + inset, w: badge_s, h: badge_s }
-    if a.card_saved {
-        os.Draw.fill_round(a.g, badge, badge_s.to_f32() / 2.0, ui.GREEN, 0.96)
-        ui.draw_check_icon(a.g, badge, s * 0.78, 0x062012)
-    } else {
-        os.Draw.fill_round(a.g, badge, badge_s.to_f32() / 2.0, a.g.accent, 0.95)
-        ui.draw_copy_done_icon(a.g, badge, s * 0.72, 0x001a2b, a.g.accent)
+    let show_pills = ui.covers(a.panels, a.pointer) || a.focus.is_some() || (a.read.target == .Card && is_text_busy(a)) || a.read.outcome != .None
+    if !(show_pills && a.card_saved) {
+        let inset = ui.px(7, s)
+        let badge_s = ui.px(24, s)
+        let badge = geo.Rect { x: pic.x + inset, y: pic.y + inset, w: badge_s, h: badge_s }
+        if a.card_saved {
+            let bw = ui.px(32, s)
+            let br = geo.Rect { x: pic.x + inset, y: pic.y + inset, w: bw, h: badge_s }
+            os.Draw.fill_round(a.g, br, badge_s.to_f32() / 2.0, ui.GREEN, 0.96)
+            ui.draw_save_done_icon(a.g, br, s * 0.72, 0x062012)?
+        } else {
+            os.Draw.fill_round(a.g, badge, badge_s.to_f32() / 2.0, a.g.accent, 0.95)
+            ui.draw_copy_done_icon(a.g, badge, s * 0.72, 0x001a2b, a.g.accent)
+        }
     }
     if a.hover == .Some(.Kept { index: 0 }) {
         let edit_s = ui.px(34, s)
@@ -209,7 +214,6 @@ priv fn paint_card(a: App) needs { Running } fails { os.Failed } {
         os.Draw.outline(a.g, edit_r, edit_s.to_f32() / 2.0, 1.0, 0xffffff, 0.30)
         os.Draw.icon(a.g, ui.icon(.Pen), edit_r, 14.0 * s, 0xffffff)?
     }
-    let show_pills = ui.covers(a.panels, a.pointer) || a.focus.is_some() || a.card_saved || (a.read.target == .Card && is_text_busy(a)) || a.read.outcome != .None
     if !show_pills { return }
     for b in panel.buttons {
         if !(b.action is .Close | .CopyText | .Save | .Pin) { continue }
@@ -227,7 +231,7 @@ priv fn paint_card(a: App) needs { Running } fails { os.Failed } {
         os.Draw.outline(a.g, b.rect, rad, if is_text_scan { 1.8 * s } else { 1.0 }, ring_c, if is_text_scan || is_save_done || is_text_done || is_text_err { 0.95 } else if hovered { 0.36 } else { 0.22 })
         let color: u32 = if is_save_done { 0x062012 } else if is_text_done { 0x001a2b } else if is_text_err { 0x2d0500 } else if is_text_scan { a.g.accent } else if hovered { 0xffffff } else { 0xe6e6e6 }
         if is_save_done {
-            ui.draw_check_icon(a.g, b.rect, s * 0.85, color)
+            ui.draw_save_done_icon(a.g, b.rect, s * 0.72, color)?
         } else if is_text_done {
             ui.draw_copy_done_icon(a.g, b.rect, s * 0.78, color, a.g.accent)
         } else if is_text_err {

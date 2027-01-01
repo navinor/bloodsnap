@@ -183,6 +183,18 @@ priv fn finish_text_scan(mut a: App, words: Vec<os.Word>) needs { Running } fail
         if is_visible_rect(a, r) { picked.push(os.Word { text: w.text.clone(), rect: r, line: w.line }) }
     }
     let text = os.join_words(picked).trim()
+    if text.is_empty() && a.picture != 0 && !a.shot.is_empty() {
+        let masks = [m.clone() for m in a.marks if m is .Blur { solid: true, .. }]
+        if (try output.render(a.g, a.picture, a.shot, masks, unit(a))) is .Ok(img) {
+            for f in qr.scan(qr.to_gray(img)) {
+                let r = f.rect.offset(a.shot.x, a.shot.y)
+                if is_visible_rect(a, r) && !f.text.trim().is_empty() {
+                    text = f.text.trim()
+                    break
+                }
+            }
+        }
+    }
     if text.is_empty() {
         a.read.outcome = .Empty
         a.read.toast_preview = ""
@@ -610,7 +622,7 @@ priv fn paint_toast(a: App) needs { Running } fails { os.Failed } {
                 if beside.x >= lo_x && !(a.panels.any { o => !geo.intersect(o.rect, beside).is_empty() }) { r = beside }
             }
             os.Draw.fill_round(a.g, r, 7.0 * s, ui.SURFACE, 1.0)
-            os.Draw.outline(a.g, r, 7.0 * s, 1.0, ui.RED, 0.75)
+            os.Draw.outline(a.g, r, 7.0 * s, 1.0, ui.AMBER, 0.85)
             ui.draw_empty_text_icon(a.g, r, s * 0.9, 0xd6d6d6)
             return
         }
@@ -679,7 +691,10 @@ pub fn read_paint(a: App) needs { Running } fails { os.Failed } {
             ui.draw_copy_text_icon(a.g, r, s * 0.95, a.g.accent)
         } else if a.read.outcome is .Empty | .Error && !a.shot.is_empty() && a.down.is_none() {
             os.Draw.image(a.g, a.picture, draw.rectf(a.shot), draw.rectf(a.shot), false)
-            os.Draw.outline(a.g, a.shot, 0.0, (2.0 * s).round(), ui.RED, 0.85)
+            let fc = if a.read.outcome == .Empty { ui.AMBER } else { ui.RED }
+            let bw = (2.0 * s).round()
+            os.Draw.outline(a.g, a.shot, 0.0, bw + 2.0 * s, 0x000000, 0.6)
+            os.Draw.outline(a.g, a.shot, 0.0, bw, fc, 0.95)
         }
         paint_toast(a)?
         return

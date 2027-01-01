@@ -87,9 +87,11 @@ pub fn paint_settings(a: App) needs { Running } fails { os.Failed } {
     let r = a.panels[a.panels.len() - 1].rect
     let left = r.x + ui.px(20, s)
     let right = r.right() - ui.px(20, s)
-    let name = if a.update.is_empty() { "v${version.NUMBER}" } else { "v${a.update} available" }
-    let w = os.Draw.measure(a.g, name, 13.0 * s, 450)?.x.ceil().to_i32()
-    os.Draw.caption(a.g, name, geo.Rect { x: right - w, y: r.y + ui.px(10, s), w, h: ui.px(34, s) }, 13.0 * s, 450, 0xbcbcbc)?
+    if a.tab == .General || !a.update.is_empty() {
+        let name = if a.update.is_empty() { "v${version.NUMBER}" } else { "v${a.update} available" }
+        let w = os.Draw.measure(a.g, name, 13.0 * s, 450)?.x.ceil().to_i32()
+        os.Draw.caption(a.g, name, geo.Rect { x: right - w, y: r.y + ui.px(10, s), w, h: ui.px(34, s) }, 13.0 * s, 450, 0xbcbcbc)?
+    }
     os.Draw.fill(a.g, geo.Rect { x: left, y: r.y + ui.px(51, s), w: right - left, h: 1 }, 0xffffff, 0.12)
     for row in rows(a) {
         if row.name.is_empty() { continue }

@@ -31,7 +31,12 @@ const IDLE_AFTER: u32 = 5000
 const FIRST_HOTKEY: u64 = 1
 const NO_REPEAT: u32 = 0x4000
 
-pub fn start(session: bool) -> Option<u64> needs { com.Windows, Thunks } fails { os.Failed } {
+priv fn is_quiet_launch() -> bool needs { std.sys.Env } {
+    for arg in std.os.args() { if arg == "--startup" || arg == "--updated" { return true } }
+    false
+}
+
+pub fn start(session: bool) -> Option<u64> needs { com.Windows, Thunks, std.sys.Env } fails { os.Failed } {
     let _ = Api.dpi_aware(-4)
     let instance: u64 = 0
     if !session {
@@ -41,8 +46,10 @@ pub fn start(session: bool) -> Option<u64> needs { com.Windows, Thunks } fails {
         if instance == 0 { return .None }
         if Api.last_error() == 183 {
             let _ = Api.close_handle(instance)
-            let existing = Api.find_window(wide("BloodsnapTray"), 0)
-            if existing != 0 { let _ = Api.post(existing, TRAY_COMMAND, TRAY_OPEN, 0) }
+            if !is_quiet_launch() {
+                let existing = Api.find_window(wide("BloodsnapTray"), 0)
+                if existing != 0 { let _ = Api.post(existing, TRAY_COMMAND, TRAY_OPEN, 0) }
+            }
             return .None
         }
     }

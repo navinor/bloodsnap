@@ -54,6 +54,9 @@ pub fn to_gray(image: output.Image) -> Gray {
     Gray { pixels: gray, w: image.w, h: image.h }
 }
 
+/// Decodes all QR codes in a grayscale picture synchronously.
+pub fn scan(move g: Gray) -> Vec<Found> { read_gray(move g) }
+
 /// What the QR codes in a grayscale picture say, with their bounding boxes. Only the kanji mode and micro codes are missing.
 priv fn read_gray(move g: Gray) -> Vec<Found> {
     let Gray { pixels: gray, w, h } = move g

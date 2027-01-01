@@ -40,7 +40,7 @@ test "spec and outcome round-trip including negative multi-monitor coordinates" 
     ]
     let encoded = format_marks(sample_marks)
     let kept = Outcome {
-        ink: 0xff5140, clipboard_changed: false, clipboard_file: "",
+        ink: 0xff5140, clipboard_changed: false, clipboard_file: "", dismissed_by_stop: true,
         kept_clip: "C:\\temp\\kept.mp4", kept_start: 10, kept_end: 90, kept_count: 120,
         kept_shot: geo.Rect { x: 0, y: 0, w: 640, h: 360 }, kept_marks: encoded.clone(),
     }

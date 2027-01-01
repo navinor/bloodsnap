@@ -12,21 +12,29 @@ priv fn start(mut a: app.App, what: settings.Capture) needs { app.Running } fail
     if what == .Screen { app.copy_screen(mut a)? } else { app.open(mut a)? }
 }
 
-priv fn collect_if_done(mut a: app.App, mut child: Option<worker.Child>) needs { app.Running } {
+priv fn collect_if_done(mut a: app.App, mut child: Option<worker.Child>, mut pending: Option<settings.Capture>) needs { app.Running } fails { os.Failed } {
     if child is .Some(c) && os.Worker.is_done(c.process) {
         if child.take() is .Some(done) {
-            worker.apply_outcome(mut a, done.collect())
+            let outcome = done.collect()
+            let follow = outcome is .Some(o) && o.dismissed_by_stop
+            worker.apply_outcome(mut a, outcome)
+            let next_cap = pending.take()
+            if follow && next_cap is .Some(cap) {
+                os.Desktop.settle()
+                start(mut a, cap)?
+            }
         }
     }
 }
 
-priv fn handle(mut a: app.App, mut child: Option<worker.Child>, mut u: update.Updates, e: os.Event) -> bool needs { app.Running, update.Online } fails { os.Failed } {
+priv fn handle(mut a: app.App, mut child: Option<worker.Child>, mut pending: Option<settings.Capture>, mut u: update.Updates, e: os.Event) -> bool needs { app.Running, update.Online } fails { os.Failed } {
     match e {
         .Quit => return false
         .Shortcut { capture, keys } => {
-            collect_if_done(mut a, mut child)
+            collect_if_done(mut a, mut child, mut pending)?
             app.dismiss_card(mut a)
             if child is .Some(c) {
+                pending = .Some(capture)
                 os.Worker.stop(c.process)
             } else if a.listening.is_some() {
                 app.set_shortcut(mut a, keys)
@@ -34,14 +42,17 @@ priv fn handle(mut a: app.App, mut child: Option<worker.Child>, mut u: update.Up
                 start(mut a, capture)?
             } else if a.mode == .Edit || (a.mode == .Trim && !app.is_exporting(a)) {
                 app.dismiss_edit(mut a)
+                os.Desktop.settle()
                 start(mut a, capture)?
             } else if a.mode is .Pick | .Recent | .Settings {
                 if capture == .Screen {
                     app.close(mut a)
+                    os.Desktop.settle()
                     start(mut a, .Screen)?
                 } else {
+                    let toggle_record = capture == .Full && a.mode == .Pick && !a.quick_shot && a.pick == .Shot
                     a.quick_shot = capture is .Quick | .Text
-                    a.pick = if capture == .Text { .Text } else { .Shot }
+                    a.pick = if capture == .Text { .Text } else if toggle_record { .Record } else { .Shot }
                     a.mode = .Pick
                     a.down = .None
                     app.read_reset(mut a)
@@ -51,7 +62,7 @@ priv fn handle(mut a: app.App, mut child: Option<worker.Child>, mut u: update.Up
             }
         }
         .Tray(command) => {
-            collect_if_done(mut a, mut child)
+            collect_if_done(mut a, mut child, mut pending)?
             if child.is_some() { return true }
             app.dismiss_card(mut a)
             if command == .Update {
@@ -79,15 +90,16 @@ priv fn handle(mut a: app.App, mut child: Option<worker.Child>, mut u: update.Up
 @derive(Copy, Eq)
 priv enum Next { Go, Quit, Restart }
 
-priv fn turn(mut a: app.App, mut child: Option<worker.Child>, mut qr_job: Option<qr.Job>, mut u: update.Updates) -> Next needs { app.Running, update.Online, std.sys.Threads } fails { os.Failed, std.sys.IoError } {
-    collect_if_done(mut a, mut child)
+priv fn turn(mut a: app.App, mut child: Option<worker.Child>, mut pending: Option<settings.Capture>, mut qr_job: Option<qr.Job>, mut u: update.Updates) -> Next needs { app.Running, update.Online, std.sys.Threads } fails { os.Failed, std.sys.IoError } {
+    collect_if_done(mut a, mut child, mut pending)?
     while os.Desktop.next_event(a.mode == .Idle && child.is_none()) is .Some(e) {
-        if !handle(mut a, mut child, mut u, e)? { return .Quit }
+        if !handle(mut a, mut child, mut pending, mut u, e)? { return .Quit }
     }
     if a.record_request.take() is .Some(req) {
+        pending = .None
         child = .Some(worker.spawn(req, a.ink, a.settings_path)?)
     }
-    collect_if_done(mut a, mut child)
+    collect_if_done(mut a, mut child, mut pending)?
     if a.mode == .Idle && child.is_none() && a.pins.is_empty() && u.step(mut a) { return .Restart }
     let wait = app.tick(mut a)?
     let next_job = app.read_step_qr(mut a, move qr_job.take())
@@ -143,11 +155,12 @@ priv fn run() needs { app.Running, update.Online, std.sys.Threads, std.sys.Env }
         try { start(mut a, .Full)? } catch { os.Failed { .. } => app.close(mut a) }
     }
     let child: Option<worker.Child> = .None
+    let pending: Option<settings.Capture> = .None
     let qr_job: Option<qr.Job> = .None
     let u = update.start()
     let next: Next = .Go
     while next == .Go {
-        try { next = turn(mut a, mut child, mut qr_job, mut u)? } catch {
+        try { next = turn(mut a, mut child, mut pending, mut qr_job, mut u)? } catch {
             os.Failed { what, code } => {
                 app.close(mut a)
                 app.complain(a, os.reason(what, code))

@@ -58,6 +58,7 @@ pub fn copy_video(mut a: App) needs { Running } {
     }
     let pinned = if path == a.temp_clip { path } else { "" }
     track_clipboard(mut a, pinned)
+    preserve_dismissed_clip(mut a)
     finish_action(mut a, .CopyVideo)
 }
 
@@ -69,7 +70,6 @@ pub fn save_video(mut a: App) needs { Running } {
     }
     let path = c.path.clone()
     a.export_temp = false
-    show_task(mut a, "Saving MP4", 0)
     a.out = ""
     let why = try {
         a.out = output.new_path(true)?
@@ -152,7 +152,7 @@ priv fn finish_export(mut a: App) needs { Running } {
         }
         track_clipboard(mut a, out)
     }
-    if !temp { preserve_dismissed_clip(mut a) }
+    preserve_dismissed_clip(mut a)
     show_task(mut a, "", 0)
     let action: ui.Action = if is_gif { if temp { .CopyGif } else { .Gif } } else if temp { .CopyVideo } else { .Export }
     finish_action(mut a, action)

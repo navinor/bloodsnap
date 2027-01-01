@@ -80,7 +80,7 @@ pub fn offer_panel(a: App) -> ui.Panel {
     let bh = ui.px(32, s)
     let by = (h - bh) / 2
     let label_w = ui.px(124, s)
-    let dl_w = ui.px(82, s)
+    let dl_w = ui.px(40, s)
     let x_w = ui.px(30, s)
     let w = pad + label_w + gap + dl_w + gap + x_w + pad
     let dl = geo.Rect { x: pad + label_w + gap, y: by, w: dl_w, h: bh }

@@ -63,7 +63,9 @@ pub fn scene(a: App, fade: f32) needs { Running } fails { os.Failed } {
             if keep_shot || reading_pick { dim_outside(a.g, a.area, a.shot, 0.6 * fade) }
             else { os.Draw.fill(a.g, a.area, DIM, 0.6 * fade) }
             if reading_pick {
-                os.Draw.outline(a.g, a.shot, 0.0, (2.0 * a.scale).round(), a.g.accent, 1.0)
+                let bw = (2.0 * a.scale).round()
+                os.Draw.outline(a.g, a.shot, 0.0, bw + 2.0 * a.scale, 0x000000, 0.55)
+                os.Draw.outline(a.g, a.shot, 0.0, bw, a.g.accent, 1.0)
             } else if a.mode == .Pick {
                 paint_pick(a)?
             } else if a.mode == .Edit {
@@ -82,9 +84,12 @@ pub fn scene(a: App, fade: f32) needs { Running } fails { os.Failed } {
             shape_tool: a.shape_tool, erases_pixels: a.erases_pixels, blacks_out: a.blacks_out, task: a.task.clone(), progress: a.progress,
             done: a.done_action, recording: a.mode == .Record, paused, submode_hover: is_in_submode_corner(a),
         }
-        for p in a.panels { ui.draw(a.g, p, look)? }
-        if a.read.offer { paint_offer(a)? }
-        paint_tip(a)?
+        let hide_pick_bar = a.mode == .Pick && a.down.is_some()
+        if !hide_pick_bar {
+            for p in a.panels { ui.draw(a.g, p, look)? }
+            if a.read.offer { paint_offer(a)? }
+            paint_tip(a)?
+        }
     }
     if a.mode == .Recent { paint_recent(a)? }
     if a.mode == .Settings { if a.page is .Some(p) { paint_microphones(a, p)? } else { paint_settings(a)? } }
@@ -318,7 +323,7 @@ priv fn paint_edit(a: App, keep_shot: bool) needs { Running } fails { os.Failed 
     os.Draw.outline(g, view, 0.0, frame_w + 2.0 * a.scale, 0x000000, 0.55)
     os.Draw.outline(g, view, 0.0, frame_w, frame_color, 1.0)
     if is_copy_done { os.Draw.outline(g, view.inset(ui.px(2, a.scale)), 0.0, (1.5 * a.scale).round(), 0xffffff, 0.75) }
-    if a.selected.is_none() && !is_exporting(a) && !(is_save_done || is_copy_done) && a.tool is .None | .Some(.Crop) {
+    if a.selected.is_none() && !is_exporting(a) && !(is_save_done || is_copy_done) {
         for grip in geo.grips(view) {
             let at = handle_point(grip.1, a.area, a.scale)
             os.Draw.dot(g, at, 6.0 * a.scale, ui.SURFACE, 1.0)

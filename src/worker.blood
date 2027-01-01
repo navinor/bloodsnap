@@ -21,6 +21,7 @@ pub struct Outcome {
     ink: u32
     clipboard_changed: bool
     clipboard_file: str
+    dismissed_by_stop: bool = false
     kept_clip: str = ""
     kept_start: i64 = 0
     kept_end: i64 = 0
@@ -243,6 +244,7 @@ pub fn parse_marks(s: str) -> Vec<marks.Mark> {
 pub fn format_outcome(o: Outcome) -> str {
     let changed = if o.clipboard_changed { "1" } else { "0" }
     let text = "ink=${o.ink}\nclipboard_changed=$changed\nclipboard_file=${o.clipboard_file}\n"
+    if o.dismissed_by_stop { text.push("dismissed_by_stop=1\n") }
     if !o.kept_clip.is_empty() {
         text.push("kept_clip=${o.kept_clip}\nkept_range=${o.kept_start} ${o.kept_end} ${o.kept_count}\nkept_shot=${show_rect(o.kept_shot)}\n")
         if !o.kept_marks.is_empty() { text.push("kept_marks=${o.kept_marks}\n") }
@@ -254,6 +256,7 @@ pub fn parse_outcome(text: str) -> Option<Outcome> {
     let ink: u32 = 0xff5140
     let clipboard_changed = false
     let clipboard_file = ""
+    let dismissed_by_stop = false
     let kept_clip = ""
     let kept_start: i64 = 0
     let kept_end: i64 = 0
@@ -272,6 +275,7 @@ pub fn parse_outcome(text: str) -> Option<Outcome> {
             }
             "clipboard_changed" => clipboard_changed = val == "1"
             "clipboard_file" => clipboard_file = val.clone()
+            "dismissed_by_stop" => dismissed_by_stop = val == "1"
             "kept_clip" => kept_clip = val.clone()
             "kept_range" => {
                 let parts = val.split(" ")
@@ -287,7 +291,7 @@ pub fn parse_outcome(text: str) -> Option<Outcome> {
         }
     }
     if !has_ink { return .None }
-    .Some(Outcome { ink, clipboard_changed, clipboard_file, kept_clip, kept_start, kept_end, kept_count, kept_shot, kept_marks })
+    .Some(Outcome { ink, clipboard_changed, clipboard_file, dismissed_by_stop, kept_clip, kept_start, kept_end, kept_count, kept_shot, kept_marks })
 }
 
 priv fn normalize(path: str) -> str { std.text.replace(path, "\\", "/") }
@@ -378,13 +382,21 @@ pub fn apply_outcome(mut a: app.App, outcome: Option<Outcome>) needs { app.Runni
     let _ = output.cleanup_other_temp_keeping(app.retained_clip_paths(a))
 }
 
-priv fn handle_stop(mut a: app.App) needs { app.Running } fails { os.Failed } {
+priv fn handle_stop(mut a: app.App) -> bool needs { app.Running } fails { os.Failed } {
     if a.mode == .Countdown {
         app.close(mut a)
+        false
     } else if a.mode == .Record {
         app.stop_recording(mut a)?
+        false
     } else if a.mode == .Trim && !app.is_exporting(a) {
         app.dismiss_edit(mut a)
+        true
+    } else if a.mode == .Done {
+        app.close(mut a)
+        true
+    } else {
+        false
     }
 }
 
@@ -406,6 +418,7 @@ pub fn run_session(spec_path: str) needs { app.Running } fails { os.Failed } {
         settings: prefs,
         settings_path: spec.settings_path.clone(),
     }
+    let dismissed_by_stop = false
     try {
         app.start_recording(mut a, spec.source, spec.wanted)?
         let running = true
@@ -418,14 +431,14 @@ pub fn run_session(spec_path: str) needs { app.Running } fails { os.Failed } {
                 app.handle_input(mut a, e)?
             }
             if !running || a.mode == .Idle { break }
-            if stop != 0 && os.Worker.wait_stop(stop, 0) { handle_stop(mut a)? }
+            if stop != 0 && os.Worker.wait_stop(stop, 0) { dismissed_by_stop = handle_stop(mut a)? }
             if a.mode == .Idle { break }
             let wait = app.tick(mut a)?
             if a.mode == .Idle { break }
             if a.dirty {
                 app.paint(mut a)?
             } else if os.Worker.wait_stop(stop, wait) {
-                handle_stop(mut a)?
+                dismissed_by_stop = handle_stop(mut a)?
             }
         }
     } catch {
@@ -447,6 +460,7 @@ pub fn run_session(spec_path: str) needs { app.Running } fails { os.Failed } {
         ink: a.ink,
         clipboard_changed: a.clipboard_touched,
         clipboard_file: a.clipboard_file.clone(),
+        dismissed_by_stop,
         kept_clip,
         kept_start: kept_range.start,
         kept_end: kept_range.end,

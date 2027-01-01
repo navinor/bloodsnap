@@ -201,15 +201,11 @@ pub fn close(mut a: App) needs { Running } {
     if !a.temp_clip.is_empty() && !(keep.any { k => k == a.temp_clip }) {
         let _ = output.remove_quiet(a.temp_clip)
     }
-    for d in a.cleared_drafts {
-        if d is .Some(.Clip { clip: sc }) && !(keep.any { k => k == sc.path }) {
-            let _ = output.remove_quiet(sc.path)
-        }
-    }
-    drop_picture(mut a)
     let clipboard_file = a.clipboard_file.clone()
     let recent = std.mem.replace(mut a.recent, [])
     let drafts = std.mem.replace(mut a.drafts, [])
+    let cleared_recent = std.mem.replace(mut a.cleared_recent, [])
+    let cleared_drafts = std.mem.replace(mut a.cleared_drafts, [])
     let pins = std.mem.replace(mut a.pins, [])
     let kept_clip = a.kept_clip.clone()
     let kept_clip_draft = a.kept_clip_draft.take()
@@ -218,7 +214,7 @@ pub fn close(mut a: App) needs { Running } {
         g: a.g, tool, ink: a.ink, shape_tool: a.shape_tool, thickness: a.thickness, erases_pixels: a.erases_pixels, blacks_out: a.blacks_out, text_look: a.text_look, settings: a.settings,
         settings_path: a.settings_path.clone(), tray: a.tray,
         clipboard_file, clipboard_touched: a.clipboard_touched, desktop_sets_keys: a.desktop_sets_keys, update: a.update.clone(),
-        recent, drafts, pins, getting_reader: a.getting_reader, kept_clip, kept_clip_draft,
+        recent, drafts, cleared_recent, cleared_drafts, pins, getting_reader: a.getting_reader, kept_clip, kept_clip_draft,
     }
 }
 
@@ -567,8 +563,9 @@ priv fn is_in_submode_corner(a: App) -> bool {
     let .Some(h) = a.hover else { return false }
     if !(h is .Shapes | .Eraser | .Blur) { return false }
     let .Some(r) = ui.rect_of(a.panels, h) else { return false }
-    let corner = ui.px(22, a.scale)
-    a.pointer.x >= r.right() - corner && a.pointer.y >= r.bottom() - corner
+    let corner_w = ui.px(16, a.scale)
+    let corner_h = ui.px(14, a.scale)
+    a.pointer.x >= r.right() - corner_w && a.pointer.y >= r.bottom() - corner_h
 }
 
 priv fn track_pointer(mut a: App, p: geo.Point) {
@@ -713,7 +710,7 @@ priv fn cursor(a: App) -> os.Cursor {
     if a.tool.is_none() && over_mark(a) { return .Move }
     let grip = if a.grip.is_some() {
         a.grip
-    } else if a.tool is .None | .Some(.Crop) {
+    } else if !is_exporting(a) {
         hit_grip(a, a.fit.to_view(a.shot))
     } else {
         Option<geo.Grip>.None
@@ -835,10 +832,17 @@ priv fn press_down(mut a: App) needs { Running } {
         a.moving_frame = over_border
         return
     }
+    if hit_grip(a, a.fit.to_view(a.shot)) is .Some(grip) {
+        a.selected = .None
+        a.down = .Some(a.pointer)
+        a.grip = .Some(grip)
+        a.before = a.shot
+        return
+    }
     if a.tool == .Some(.Crop) {
         a.selected = .None
         a.down = .Some(a.pointer)
-        a.grip = hit_grip(a, a.fit.to_view(a.shot))
+        a.grip = .None
         a.before = a.shot
         return
     }

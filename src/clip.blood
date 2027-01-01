@@ -110,8 +110,8 @@ pub fn Clip.export_step(mut c: Clip, g: os.Device, unit: f32) -> bool needs { Cl
 pub fn Clip.progress(c: Clip) -> i64 {
     if c.job is .Some(j) { return j.done * 100 / std.num.max(j.range.end - j.range.start, 1) }
     if c.gif_job is .Some(j) {
-        if j.sampling { return 0 }
-        return j.done * 100 / std.num.max(j.range.end - j.range.start, 1)
+        if j.sampling { return j.at_sample * 35 / std.num.max(j.samples, 1) }
+        return 35 + j.done * 65 / std.num.max(j.range.end - j.range.start, 1)
     }
     100
 }

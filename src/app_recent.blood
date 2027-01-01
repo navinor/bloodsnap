@@ -47,6 +47,9 @@ pub fn retained_clip_paths(a: App) -> Vec<str> {
     for d in a.drafts {
         if d is .Some(.Clip { clip: sc }) && !sc.path.is_empty() { keep.push(sc.path.clone()) }
     }
+    for d in a.cleared_drafts {
+        if d is .Some(.Clip { clip: sc }) && !sc.path.is_empty() { keep.push(sc.path.clone()) }
+    }
     keep
 }
 

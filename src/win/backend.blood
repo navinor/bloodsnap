@@ -170,7 +170,7 @@ pub layer os.Audio.Windows: os.Audio needs { audio.Listening } {
     fn close(i: os.Input) { i.win.close() }
 }
 
-pub layer os.Desktop.Windows: os.Desktop needs { com.Windows, Thunks } {
+pub layer os.Desktop.Windows: os.Desktop needs { com.Windows, Thunks, std.sys.Env } {
     fn start(session: bool) -> Option<u64> fails { os.Failed } { start(session)? }
     fn next_event(idle: bool) -> Option<os.Event> { next_event(idle) }
     fn wait(ms: u32) { wait(ms) }

@@ -144,6 +144,9 @@ test "copying edited MP4 and GIF writes to temp, pins clipboard, deletes raw cli
                 assert a.mode == .Idle
                 assert a.clipboard_file == raw_unedited
                 assert std.sys.Fs.exists(raw_unedited)?
+                assert a.recent.len() == 1 && a.kept_clip == raw_unedited
+                clear_recent(mut a)
+                a.cleared_drafts = []
                 track_clipboard(mut a, "")
                 assert !std.sys.Fs.exists(raw_unedited)?
 
@@ -169,13 +172,16 @@ test "copying edited MP4 and GIF writes to temp, pins clipboard, deletes raw cli
                 assert a.mode == .Idle
                 assert a.clipboard_file == copied_mp4
                 assert std.sys.Fs.exists(copied_mp4)?
-                assert !std.sys.Fs.exists(raw_mp4)?
+                assert a.recent.len() == 1 && a.kept_clip == raw_mp4 && std.sys.Fs.exists(raw_mp4)?
                 let check = os.Video.open(g, copied_mp4)?
                 assert check.w == 120 && check.h == 80 && check.fps == 30
                 assert (check.length - 5_000_000).abs() < 400_000
                 os.Video.close(check)
                 track_clipboard(mut a, "")
                 assert !std.sys.Fs.exists(copied_mp4)?
+                clear_recent(mut a)
+                a.cleared_drafts = []
+                let _ = output.remove_quiet(raw_mp4)
 
                 let raw_gif = std.text.replace("${dir.path()}/raw_gif.mp4", "/", "\\")
                 write_video(g, raw_gif, 320, 180, 15, 30)?
@@ -193,7 +199,7 @@ test "copying edited MP4 and GIF writes to temp, pins clipboard, deletes raw cli
                 let copied_gif = a.clipboard_file.clone()
                 assert copied_gif.starts_with(temp_root) && copied_gif.ends_with(".gif")
                 assert std.sys.Fs.exists(copied_gif)?
-                assert !std.sys.Fs.exists(raw_gif)?
+                assert a.recent.len() == 1 && a.kept_clip == raw_gif && std.sys.Fs.exists(raw_gif)?
                 let bytes = std.sys.Fs.read(copied_gif)?
                 assert bytes[0] == 71 && bytes[1] == 73 && bytes[2] == 70
                 let stats = gif_stats(bytes)
@@ -201,6 +207,9 @@ test "copying edited MP4 and GIF writes to temp, pins clipboard, deletes raw cli
                 assert stats.2 == 5 && stats.3 == 50
                 track_clipboard(mut a, "")
                 assert !std.sys.Fs.exists(copied_gif)?
+                clear_recent(mut a)
+                a.cleared_drafts = []
+                let _ = output.remove_quiet(raw_gif)
 
                 let failed_gif = std.text.replace("${dir.path()}/failed_gif.mp4", "/", "\\")
                 for action in [ui.Action.CopyGif, ui.Action.CopyVideo] {
