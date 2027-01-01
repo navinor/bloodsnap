@@ -37,6 +37,7 @@ pub struct ReadState {
     qr_pending: Option<qr.Gray> = .None
     qr_active: bool = false
     codes: Vec<qr.Found> = []
+    qr_widths: Vec<i32> = []
     hover_qr: Option<u64> = .None
     copied_qr: Option<u64> = .None
     toast: str = ""
@@ -281,7 +282,7 @@ priv fn is_in_qr_canvas(a: App) -> bool {
 }
 
 priv fn is_hovering_qr_area(a: App) -> bool {
-    a.tool.is_none() && is_in_qr_canvas(a)
+    is_in_qr_canvas(a)
 }
 
 priv fn qr_wait(mut a: App, now: i64) -> u32 {
@@ -323,6 +324,7 @@ pub fn read_tick(mut a: App) -> u32 needs { Running } fails { os.Failed } {
             a.read.qr_active = false
             a.read.qr_scanned = geo.Rect { x: 0, y: 0, w: 0, h: 0 }
             a.read.codes = []
+            a.read.qr_widths = []
             a.read.hover_qr = .None
         }
         wait = if a.read.qr_started || a.picture == 0 || a.shot.is_empty() || a.copy_soon { os.FOREVER } else { qr_wait(mut a, now) }
@@ -362,7 +364,15 @@ priv fn read_finish_qr(mut a: App, move found: Vec<qr.Found>) needs { Running } 
         f.rect = f.rect.offset(ox, oy)
         for c in mut f.corners { c = draw.PointF { x: c.x + ox_f, y: c.y + oy_f } }
     }
+    let widths: Vec<i32> = []
+    for f in found {
+        let preview = truncate_preview(f.text, QR_PREVIEW_MAX)
+        let mw = (try os.Draw.measure(a.g, preview, 12.5, 600)).ok()
+        let w = if mw is .Some(m) { m.x.ceil().to_i32() } else { preview.len().to_i32() * 7 }
+        widths.push(w)
+    }
     a.read.codes = found
+    a.read.qr_widths = widths
     if !a.read.codes.is_empty() {
         read_hover(mut a)
         os.Desktop.set_cursor(cursor(a))
@@ -410,44 +420,107 @@ priv fn hit_qr(a: App, p: geo.Point) -> Option<u64> {
     .None
 }
 
+priv fn qr_pill_rect(a: App, i: u64) -> geo.Rect {
+    if i >= a.read.codes.len() { return geo.Rect { x: 0, y: 0, w: 0, h: 0 } }
+    let code = a.read.codes[i]
+    let preview = truncate_preview(code.text, QR_PREVIEW_MAX)
+    if preview.is_empty() { return geo.Rect { x: 0, y: 0, w: 0, h: 0 } }
+    let s = a.scale
+    let icon_w = ui.px(22, s)
+    let raw_w = if i < a.read.qr_widths.len() { a.read.qr_widths[i] } else { preview.len().to_i32() * 7 }
+    let text_w = ui.px(raw_w, s)
+    let w = ui.px(10, s) + icon_w + ui.px(4, s) + text_w + ui.px(10, s)
+    let h = ui.px(26, s)
+    let gap = ui.px(8, s)
+    let vr = a.fit.to_view(geo.intersect(code.rect, a.shot))
+    let lo_x = a.area.x + gap
+    let hi_x = std.num.max(a.area.right() - gap - w, lo_x)
+    let x = std.num.clamp(vr.x + (vr.w - w) / 2, lo_x, hi_x)
+    let below = vr.bottom() + gap
+    let above = vr.y - gap - h
+    let lo_y = a.area.y + gap
+    let hi_y = std.num.max(a.area.bottom() - gap - h, lo_y)
+    let y = if below + h + gap <= a.area.bottom() {
+        below
+    } else if above >= lo_y {
+        above
+    } else {
+        std.num.clamp(below, lo_y, hi_y)
+    }
+    geo.Rect { x, y, w, h }
+}
+
+priv fn hit_qr_pill(a: App) -> Option<u64> {
+    if a.mode != .Edit || is_typing(a) || a.selected.is_some() || is_text_busy(a) || !a.read.toast.is_empty() { return .None }
+    if a.read.hover_qr is .Some(i) && i < a.read.codes.len() {
+        if is_visible_rect(a, a.read.codes[i].rect) && qr_pill_rect(a, i).contains(a.pointer) { return .Some(i) }
+    }
+    .None
+}
+
 pub fn read_cursor(a: App) -> Option<os.Cursor> {
-    if a.mode != .Edit || a.tool.is_some() || is_typing(a) { return .None }
-    if a.selected.is_some() || a.hover_mark.is_some() || ui.covers(a.panels, a.pointer) || over_frame(a) { return .None }
+    if a.mode != .Edit || is_typing(a) || a.selected.is_some() || ui.covers(a.panels, a.pointer) { return .None }
+    if hit_qr_pill(a).is_some() { return .Some(.Hand) }
+    if a.tool.is_some() || a.hover_mark.is_some() || over_frame(a) { return .None }
     if hit_qr(a, spot(a)).is_some() { return .Some(.Hand) }
     .None
 }
 
 pub fn read_hover(mut a: App) {
-    let next_qr = if is_hovering_qr_area(a) { hit_qr(a, spot(a)) } else { Option<u64>.None }
+    let next_qr: Option<u64> = if hit_qr_pill(a) is .Some(i) {
+        .Some(i)
+    } else if a.read.hover_qr is .Some(i) && i < a.read.codes.len() && is_in_qr_canvas(a) && is_visible_rect(a, a.read.codes[i].rect) {
+        let vr = a.fit.to_view(geo.intersect(a.read.codes[i].rect, a.shot))
+        let pr = qr_pill_rect(a, i)
+        let bridge = geo.Rect {
+            x: std.num.min(vr.x, pr.x),
+            y: std.num.min(vr.y, pr.y),
+            w: std.num.max(vr.right(), pr.right()) - std.num.min(vr.x, pr.x),
+            h: std.num.max(vr.bottom(), pr.bottom()) - std.num.min(vr.y, pr.y),
+        }
+        if bridge.contains(a.pointer) { .Some(i) } else { hit_qr(a, spot(a)) }
+    } else if is_hovering_qr_area(a) {
+        hit_qr(a, spot(a))
+    } else {
+        .None
+    }
     if next_qr != a.read.hover_qr {
         a.read.hover_qr = next_qr
         a.dirty = true
     }
 }
 
+priv fn copy_qr_at(mut a: App, i: u64) -> bool needs { Running } {
+    if i >= a.read.codes.len() { return false }
+    let text = a.read.codes[i].text.clone()
+    let c = a.fit.to_view_point(geo.rect_center(a.read.codes[i].rect))
+    a.read.toast_at = geo.Point { x: c.x.round().to_i32(), y: c.y.round().to_i32() }
+    a.read.toast_preview = ""
+    a.read.toast_until = os.Clock.now() + TOAST_TIME
+    if os.Clipboard.copy_text(a.overlay, text) {
+        a.clipboard_has_shot = false
+        a.clipboard_shot_id = 0
+        track_clipboard(mut a, "")
+        a.read.outcome = .Copied
+        a.read.copied_qr = .Some(i)
+        a.read.toast = "Copied"
+    } else {
+        a.read.outcome = .Error
+        a.read.copied_qr = .None
+        a.read.toast = ""
+    }
+    a.dirty = true
+    true
+}
+
 pub fn read_click_qr(mut a: App) -> bool needs { Running } {
     if a.mode != .Edit || is_typing(a) { return false }
-    if hit_qr(a, spot(a)) is .Some(i) {
-        let text = a.read.codes[i].text.clone()
-        let c = a.fit.to_view_point(geo.rect_center(a.read.codes[i].rect))
-        a.read.toast_at = geo.Point { x: c.x.round().to_i32(), y: c.y.round().to_i32() }
-        a.read.toast_preview = ""
-        a.read.toast_until = os.Clock.now() + TOAST_TIME
-        if os.Clipboard.copy_text(a.overlay, text) {
-            a.clipboard_has_shot = false
-            a.clipboard_shot_id = 0
-            track_clipboard(mut a, "")
-            a.read.outcome = .Copied
-            a.read.copied_qr = .Some(i)
-            a.read.toast = "Copied"
-        } else {
-            a.read.outcome = .Error
-            a.read.copied_qr = .None
-            a.read.toast = ""
-        }
-        a.dirty = true
-        return true
-    }
+    if hit_qr(a, spot(a)) is .Some(i) { return copy_qr_at(mut a, i) }
+    false
+}
+
+pub fn read_click_qr_pill(mut a: App) -> bool needs { Running } {
+    if hit_qr_pill(a) is .Some(i) { return copy_qr_at(mut a, i) }
     false
 }
 
@@ -513,35 +586,18 @@ priv fn paint_qr_brackets(a: App, code: qr.Found, hovered: bool, copied: bool) n
     }
 }
 
-priv fn paint_qr_pill(a: App, code: qr.Found) needs { Running } fails { os.Failed } {
+priv fn paint_qr_pill(a: App, i: u64) needs { Running } fails { os.Failed } {
     let s = a.scale
+    let code = a.read.codes[i]
     let preview = truncate_preview(code.text, QR_PREVIEW_MAX)
     if preview.is_empty() { return }
+    let r = qr_pill_rect(a, i)
     let icon_w = ui.px(22, s)
-    let text_w = os.Draw.measure(a.g, preview, 12.5 * s, 600)?.x.ceil().to_i32()
-    let w = ui.px(10, s) + icon_w + ui.px(4, s) + text_w + ui.px(10, s)
-    let h = ui.px(26, s)
-    let gap = ui.px(8, s)
-    let vr = a.fit.to_view(geo.intersect(code.rect, a.shot))
-    let lo_x = a.area.x + gap
-    let hi_x = std.num.max(a.area.right() - gap - w, lo_x)
-    let x = std.num.clamp(vr.x + (vr.w - w) / 2, lo_x, hi_x)
-    let below = vr.bottom() + gap
-    let above = vr.y - gap - h
-    let lo_y = a.area.y + gap
-    let hi_y = std.num.max(a.area.bottom() - gap - h, lo_y)
-    let y = if below + h + gap <= a.area.bottom() {
-        below
-    } else if above >= lo_y {
-        above
-    } else {
-        std.num.clamp(below, lo_y, hi_y)
-    }
-    let r = geo.Rect { x, y, w, h }
-    os.Draw.fill_round(a.g, r, 6.0 * s, ui.SURFACE, 1.0)
-    os.Draw.outline(a.g, r, 6.0 * s, 1.0, 0xffffff, 0.16)
-    ui.draw_copy_icon(a.g, geo.Rect { x: r.x + ui.px(6, s), y: r.y, w: icon_w, h: r.h }, s * 0.82, a.g.accent, ui.SURFACE)
-    os.Draw.caption(a.g, preview, geo.Rect { x: r.x + ui.px(10, s) + icon_w, y: r.y, w: text_w + ui.px(4, s), h: r.h }, 12.5 * s, 600, 0xffffff)?
+    let hovered = r.contains(a.pointer)
+    os.Draw.fill_round(a.g, r, 6.0 * s, if hovered { 0x2e2126 } else { ui.SURFACE }, 1.0)
+    os.Draw.outline(a.g, r, 6.0 * s, 1.0, if hovered { a.g.accent } else { 0xffffff }, if hovered { 0.85 } else { 0.20 })
+    ui.draw_copy_icon(a.g, geo.Rect { x: r.x + ui.px(6, s), y: r.y, w: icon_w, h: r.h }, s * 0.82, a.g.accent, if hovered { 0x2e2126 } else { ui.SURFACE })
+    os.Draw.caption(a.g, preview, geo.Rect { x: r.x + ui.px(10, s) + icon_w, y: r.y, w: std.num.max(r.w - ui.px(14, s) - icon_w, 1), h: r.h }, 12.5 * s, 600, 0xffffff)?
 }
 
 priv fn paint_status_pill(a: App, anchor: geo.Point, label: str) needs { Running } fails { os.Failed } {
@@ -752,7 +808,7 @@ pub fn read_paint(a: App) needs { Running } fails { os.Failed } {
     }
     if a.mode != .Edit { return }
     let shot_view = a.fit.to_view(a.shot)
-    let show_qr = a.tool.is_none() && !is_typing(a) && a.draft.is_none() && a.handle.is_none() && a.grip.is_none() && !a.moving_frame
+    let show_qr = a.selected.is_none() && !is_typing(a) && a.draft.is_none() && a.handle.is_none() && a.grip.is_none() && !a.moving_frame
     if show_qr && !a.read.codes.is_empty() && !shot_view.is_empty() {
         os.Draw.clip(a.g, shot_view)
         for i in 0..a.read.codes.len() {
@@ -763,7 +819,7 @@ pub fn read_paint(a: App) needs { Running } fails { os.Failed } {
         os.Draw.unclip(a.g)
         if a.read.toast.is_empty() && !is_text_busy(a) && a.read.hover_qr is .Some(i) && i < a.read.codes.len() {
             let code = a.read.codes[i]
-            if is_visible_rect(a, code.rect) { paint_qr_pill(a, code)? }
+            if is_visible_rect(a, code.rect) { paint_qr_pill(a, i)? }
         }
     }
     if a.read.target == .Edit && is_text_busy(a) {

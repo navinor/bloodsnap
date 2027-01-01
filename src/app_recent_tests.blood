@@ -47,6 +47,26 @@ test "a copied screenshot opens again with the same pixels" {
 }
 
 @tag("windows")
+test "black-out flattens earlier marks underneath so reopening never reveals covered text" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { win.Backend, Upload } {
+            let _ = com.Call.ro_init(0)
+            let a = staged(os.Gpu.open()?, noise(400, 300), 400, 300)?
+            take(mut a, a.area)
+            let secret_text: marks.Mark = .Text { at: geo.Point { x: 100, y: 100 }, text: "TOP SECRET", color: 0xffffff, size: 20.0, angle: 0.0, w: 120, h: 28, look: .Label }
+            let cover: marks.Mark = .Blur { rect: geo.Rect { x: 80, y: 80, w: 160, h: 70 }, solid: true }
+            let after: marks.Mark = .Arrow { from: geo.Point { x: 10, y: 10 }, to: geo.Point { x: 60, y: 60 }, color: 0xff5140, width: 3.0 }
+            a.marks = [secret_text, cover, after]
+            assert preserve_dismissed(mut a)
+            assert a.drafts.len() == 1
+            let .Some(.Shot { draft }) = a.drafts[0] else { assert false; return }
+            assert draft.marks.len() == 1 && (draft.marks[0] is .Arrow { .. })
+            assert draft.history.is_empty() && draft.future.is_empty()
+        }
+    }
+}
+
+@tag("windows")
 test "the list keeps a screenshot as it was saved or pinned, not as it was captured" {
     provide { std.sys.Host, std.Unsafe } {
         provide { win.Backend, Upload } {

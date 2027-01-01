@@ -81,25 +81,27 @@ priv fn remember_with_draft(mut a: App, move png: Vec<u8>, move draft: Option<Dr
 
 priv enum DraftBuild { NotNeeded, Saved { draft: Draft }, Failed }
 
-priv fn sanitize_snapshots(list: Vec<marks.Snapshot>) -> Vec<marks.Snapshot> {
-    let out: Vec<marks.Snapshot> = []
-    for snap in list {
-        let kept = [m.clone() for m in snap.marks if !(m is .Blur { solid: true, .. })]
-        out.push(marks.Snapshot { marks: kept, shot: snap.shot })
-    }
-    out
-}
-
 priv fn build_shot_draft(a: App) -> DraftBuild needs { Running } {
     if a.picture == 0 || a.shot.is_empty() { return .NotNeeded }
     if a.marks.is_empty() && a.shot == a.bounds && a.future.is_empty() { return .NotNeeded }
-    let redacted = has_blackout(a.marks)
-    let solid_only = [m.clone() for m in a.marks if m is .Blur { solid: true, .. }]
-    let editable = [m.clone() for m in a.marks if !(m is .Blur { solid: true, .. })]
-    if redacted && editable.is_empty() && a.shot == a.bounds && a.future.is_empty() { return .NotNeeded }
-    let history = if redacted { sanitize_snapshots(a.history) } else { a.history.clone() }
-    let future = if redacted { sanitize_snapshots(a.future) } else { a.future.clone() }
-    if (try { output.png(output.render(a.g, a.picture, a.bounds, solid_only, 1.0)?)? }) is .Ok(src) {
+    let last_redacted: Option<u64> = .None
+    for i in 0..a.marks.len() {
+        if a.marks[i] is .Blur { solid: true, .. } { last_redacted = .Some(i) }
+    }
+    let baked: Vec<marks.Mark> = []
+    let editable: Vec<marks.Mark> = []
+    if last_redacted is .Some(cut) {
+        for i in 0..a.marks.len() {
+            if i <= cut { baked.push(a.marks[i].clone()) } else { editable.push(a.marks[i].clone()) }
+        }
+    } else {
+        editable = a.marks.clone()
+    }
+    let redacted = last_redacted.is_some()
+    if redacted && editable.is_empty() && a.shot == a.bounds { return .NotNeeded }
+    let history = if redacted { [] } else { a.history.clone() }
+    let future = if redacted { [] } else { a.future.clone() }
+    if (try { output.png(output.render(a.g, a.picture, a.bounds, baked, 1.0)?)? }) is .Ok(src) {
         .Saved { draft: .Shot { draft: SavedDraft { source_png: src, bounds: a.bounds, shot: a.shot, marks: editable, history, future } } }
     } else {
         .Failed

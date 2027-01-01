@@ -436,15 +436,14 @@ pub fn draw_blackout_icon(g: os.Device, r: geo.Rect, s: f32, color: u32) needs {
     let cx = r.x.to_f32() + r.w.to_f32() / 2.0
     let cy = r.y.to_f32() + r.h.to_f32() / 2.0
     let lx = cx - 7.0 * s
-    os.Draw.line(g, draw.PointF { x: lx, y: cy - 6.0 * s }, draw.PointF { x: lx + 13.0 * s, y: cy - 6.0 * s }, 1.5 * s, color, 0.72)
-    os.Draw.line(g, draw.PointF { x: lx, y: cy }, draw.PointF { x: lx + 3.4 * s, y: cy }, 1.5 * s, color, 0.72)
-    os.Draw.line(g, draw.PointF { x: lx, y: cy + 6.0 * s }, draw.PointF { x: lx + 9.5 * s, y: cy + 6.0 * s }, 1.5 * s, color, 0.72)
-    let bx = (lx + 5.0 * s).round().to_i32()
+    os.Draw.line(g, draw.PointF { x: lx, y: cy - 6.0 * s }, draw.PointF { x: lx + 13.0 * s, y: cy - 6.0 * s }, 1.4 * s, color, 0.45)
+    os.Draw.line(g, draw.PointF { x: lx, y: cy }, draw.PointF { x: lx + 3.2 * s, y: cy }, 1.4 * s, color, 0.45)
+    os.Draw.line(g, draw.PointF { x: lx, y: cy + 6.0 * s }, draw.PointF { x: lx + 9.5 * s, y: cy + 6.0 * s }, 1.4 * s, color, 0.45)
+    let bx = (lx + 4.8 * s).round().to_i32()
     let bw = std.num.max(px(10, s), 6)
     let bh = std.num.max(px(6, s), 4)
     let bar = geo.Rect { x: bx, y: r.y + (r.h - bh) / 2, w: bw, h: bh }
-    os.Draw.fill_round(g, bar, 1.0 * s, 0x050204, 1.0)
-    os.Draw.outline(g, bar, 1.0 * s, 1.3 * s, color, 0.96)
+    os.Draw.fill_round(g, bar, 1.2 * s, color, 1.0)
 }
 
 pub fn draw_blur_icon(g: os.Device, r: geo.Rect, s: f32, color: u32) needs { os.Draw } {

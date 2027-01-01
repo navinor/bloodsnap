@@ -692,11 +692,11 @@ test "Shapes, Blur and Eraser activate without a popover; second click or right-
             layout(mut a)
 
             act(mut a, .Blur)?
-            assert a.tool == .Some(.Blur) && a.popover.is_none() && !a.blacks_out
-            act(mut a, .Blur)?
-            assert a.tool == .Some(.Blur) && a.popover == .Some(.Blur)
+            assert a.tool == .Some(.Blur) && a.popover == .Some(.Blur) && !a.blacks_out
             act(mut a, .Blur)?
             assert a.tool == .Some(.Blur) && a.popover.is_none()
+            act(mut a, .Blur)?
+            assert a.tool == .Some(.Blur) && a.popover == .Some(.Blur)
 
             act(mut a, .Eraser)?
             assert a.tool == .Some(.Eraser) && a.popover.is_none() && !a.erases_pixels
@@ -850,8 +850,8 @@ test "Esc clears an active drawing tool first, preserves tool across Esc-Esc, an
             reopen(mut a, 0)?
             assert a.mode == .Edit && a.marks.len() == 1 && a.shot == geo.Rect { x: 60, y: 40, w: 320, h: 240 }
 
-            // Adding a black-out alongside the box bakes the black-out irreversibly while keeping the box editable.
-            a.marks.push(.Blur { rect: geo.Rect { x: 80, y: 60, w: 100, h: 40 }, solid: true })
+            // Adding a black-out before a new box bakes the black-out and earlier marks irreversibly while keeping the later box editable.
+            a.marks = [.Blur { rect: geo.Rect { x: 80, y: 60, w: 100, h: 40 }, solid: true }, .Box { rect: geo.Rect { x: 100, y: 80, w: 120, h: 80 }, color: 0xff5140, width: 3.0, angle: 0.0 }]
             key(mut a, 27, 0)?
             key(mut a, 27, 0)?
             assert a.mode == .Idle && a.recent.len() == 1 && a.drafts[0].is_some()

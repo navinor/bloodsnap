@@ -191,13 +191,14 @@ priv fn device_index(list: Vec<os.Microphone>, id: str) -> u64 {
 
 pub fn microphone_panel(a: App, list: Vec<os.Microphone>) -> ui.Panel {
     let top = if !a.panels.is_empty() { a.panels[0].rect.bottom() + ui.px(6, a.scale) } else { ui.px(66, a.scale) }
+    let n = std.num.min(list.len() + 1, DEVICES).to_i32()
     let avail_h = std.num.max(a.area.h - top - ui.px(8, a.scale), 160)
     let avail_w = std.num.max(a.area.w - ui.px(16, a.scale), 240)
-    let s = a.scale
-    while (ui.px(PAGE_H, s) > avail_h || ui.px(PANEL_W, s) > avail_w) && s > 0.5 { s *= 0.96 }
+    let want_h = std.num.clamp(136 + n * 40, 300, PAGE_H)
+    let s = std.num.min(a.scale, std.num.min(avail_h.to_f32() / want_h.to_f32(), avail_w.to_f32() / PANEL_W.to_f32()))
+    s = std.num.max(s, 0.5)
     let w = ui.px(PANEL_W, s)
-    let n = std.num.min(list.len() + 1, DEVICES).to_i32()
-    let h = std.num.min(ui.px(PAGE_H, s), avail_h)
+    let h = std.num.min(ui.px(want_h, s), avail_h)
     let left = ui.px(20, s)
     let split = ui.px(CHANNEL_X, s)
     let row = std.num.min(ui.px(40, s), (h - ui.px(120, s)) / n)

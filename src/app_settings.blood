@@ -1,6 +1,9 @@
 namespace app
 
 const PANEL_W: i32 = 480
+const PANEL_W2: i32 = 716
+const COL_W: i32 = 330
+const COL_GAP: i32 = 20
 const ROW_H: i32 = 40
 const ROWS_Y: i32 = 56
 const TABS: [(ui.Tab, i32); 3] = [(.General, 78), (.Recording, 92), (.Gif, 48)]
@@ -62,16 +65,22 @@ pub fn settings_panel(a: App) -> ui.Panel {
     let list = rows(a)
     let n = list.len().to_i32()
     let has_footer = !ocr_note(a).is_empty()
-    let need_h = ROWS_Y + ROW_H * n + 10 + (if has_footer { 28 } else { 0 })
+    let footer_u = if has_footer { 28 } else { 0 }
+    let need_h1 = ROWS_Y + ROW_H * n + 10 + footer_u
     let avail_h = std.num.max(a.area.h - top - ui.px(8, a.scale), 160)
     let avail_w = std.num.max(a.area.w - ui.px(16, a.scale), 240)
-    let s = std.num.min(a.scale, std.num.min(avail_h.to_f32() / need_h.to_f32(), avail_w.to_f32() / PANEL_W.to_f32()))
-    s = std.num.max(s, 0.5)
-    let w = ui.px(PANEL_W, s)
+    let s1 = std.num.min(a.scale, std.num.min(avail_h.to_f32() / need_h1.to_f32(), avail_w.to_f32() / PANEL_W.to_f32()))
+    let left_n = (n + 1) / 2
+    let need_h2 = ROWS_Y + ROW_H * left_n + 10 + footer_u
+    let s2 = std.num.min(a.scale, std.num.min(avail_h.to_f32() / need_h2.to_f32(), avail_w.to_f32() / PANEL_W2.to_f32()))
+    let two_col = a.tab == .General && n > 6 && s1 < a.scale * 0.78 && s2 > s1 + 0.12
+    let s = std.num.max(if two_col { s2 } else { s1 }, 0.5)
+    let w = ui.px(if two_col { PANEL_W2 } else { PANEL_W }, s)
     let first = ui.px(ROWS_Y, s)
     let below = ui.px(10, s)
     let footer = if has_footer { ui.px(28, s) } else { 0 }
-    let row = std.num.min(ui.px(ROW_H, s), (avail_h - first - below - footer) / n)
+    let rows_tall = if two_col { left_n } else { n }
+    let row = std.num.min(ui.px(ROW_H, s), (avail_h - first - below - footer) / rows_tall)
     let gap = row / (if s < a.scale { 6 } else { 5 })
     let buttons: Vec<ui.Button> = []
     let x = ui.px(20, s)
@@ -79,12 +88,28 @@ pub fn settings_panel(a: App) -> ui.Panel {
         buttons.push(ui.Button { action: .Tab { tab }, rect: geo.Rect { x, y: ui.px(10, s), w: ui.px(tab_w, s), h: ui.px(34, s) } })
         x += ui.px(tab_w + 2, s)
     }
-    for i in 0..list.len() {
-        let left = ui.px(if list[i].name.is_empty() { 10 } else { 160 }, s)
-        let right = ui.px(if list[i].name.is_empty() { 10 } else { 20 }, s)
-        push_segment(mut buttons, list[i].actions, geo.Rect { x: left, y: first + row * i.to_i32(), w: w - left - right, h: row - gap }, ui.px(4, s))
+    if two_col {
+        let pad = ui.px(18, s)
+        let cw = ui.px(COL_W, s)
+        let cgap = ui.px(COL_GAP, s)
+        for i in 0..list.len() {
+            let idx = i.to_i32()
+            let col = if idx < left_n { 0 } else { 1 }
+            let ri = if col == 0 { idx } else { idx - left_n }
+            let cx = pad + col * (cw + cgap)
+            let named = !list[i].name.is_empty()
+            let bx = cx + (if named { ui.px(132, s) } else { 0 })
+            let bw = cw - (if named { ui.px(132, s) } else { 0 })
+            push_segment(mut buttons, list[i].actions, geo.Rect { x: bx, y: first + row * ri, w: bw, h: row - gap }, ui.px(4, s))
+        }
+    } else {
+        for i in 0..list.len() {
+            let left = ui.px(if list[i].name.is_empty() { 10 } else { 160 }, s)
+            let right = ui.px(if list[i].name.is_empty() { 10 } else { 20 }, s)
+            push_segment(mut buttons, list[i].actions, geo.Rect { x: left, y: first + row * i.to_i32(), w: w - left - right, h: row - gap }, ui.px(4, s))
+        }
     }
-    let h = if has_footer && s < a.scale { avail_h } else { first + row * n + footer + below }
+    let h = if has_footer && s < a.scale && !two_col { avail_h } else { first + row * rows_tall + footer + below }
     let y = std.num.clamp(top, a.area.y + ui.px(8, a.scale), std.num.max(a.area.bottom() - h - ui.px(8, a.scale), a.area.y))
     ui.Panel { rect: geo.Rect { x: 0, y: 0, w, h }, buttons, column: false, scale: s }.at((a.area.w - w) / 2, y)
 }
@@ -93,18 +118,26 @@ pub fn paint_settings(a: App) needs { Running } fails { os.Failed } {
     let p = a.panels[a.panels.len() - 1]
     let s = if p.scale > 0.0 { p.scale } else { a.scale }
     let r = p.rect
-    let left = r.x + ui.px(20, s)
-    let right = r.right() - ui.px(20, s)
+    let two_col = r.w > ui.px(PANEL_W + 60, s)
+    let left = r.x + ui.px(if two_col { 18 } else { 20 }, s)
+    let right = r.right() - ui.px(if two_col { 18 } else { 20 }, s)
     if !a.update.is_empty() {
         let name = "v${a.update} available"
         let w = os.Draw.measure(a.g, name, 13.0 * s, 450)?.x.ceil().to_i32()
         os.Draw.caption(a.g, name, geo.Rect { x: right - w, y: r.y + ui.px(10, s), w, h: ui.px(34, s) }, 13.0 * s, 450, 0xbcbcbc)?
     }
     os.Draw.fill(a.g, geo.Rect { x: left, y: r.y + ui.px(51, s), w: right - left, h: 1 }, 0xffffff, 0.12)
+    let mid_x = r.x + r.w / 2
+    let col2_left = left + ui.px(COL_W + COL_GAP, s)
+    if two_col {
+        let foot_h = if ocr_note(a).is_empty() { ui.px(12, s) } else { ui.px(38, s) }
+        os.Draw.fill(a.g, geo.Rect { x: mid_x, y: r.y + ui.px(58, s), w: 1, h: std.num.max(r.h - ui.px(58, s) - foot_h, 1) }, 0xffffff, 0.08)
+    }
     for row in rows(a) {
         if row.name.is_empty() { continue }
         let .Some(first) = ui.rect_of(a.panels, row.actions[0]) else { continue }
-        os.Draw.caption(a.g, row.name, geo.Rect { x: left, w: first.x - left, ..first }, 14.0 * s, 450, 0xffffff)?
+        let label_x = if two_col && first.x >= mid_x { col2_left } else { left }
+        os.Draw.caption(a.g, row.name, geo.Rect { x: label_x, w: std.num.max(first.x - label_x - ui.px(6, s), 1), ..first }, 14.0 * s, 450, 0xffffff)?
     }
     let note = ocr_note(a)
     if !note.is_empty() {

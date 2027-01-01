@@ -427,8 +427,8 @@ pub fn apply_outcome_state(mut a: app.App, outcome: Option<Outcome>) -> Option<s
 
 pub fn apply_outcome(mut a: app.App, outcome: Option<Outcome>) needs { app.Running } {
     if outcome.is_none() { return }
+    let marks_ok = true
     if outcome is .Some(o) && !o.kept_clip.is_empty() {
-        let marks_ok = true
         let list: Vec<marks.Mark> = if !o.kept_marks_path.is_empty() {
             let decoded: Option<Vec<marks.Mark>> = match try std.sys.Fs.read(normalize(o.kept_marks_path)) {
                 .Ok(bytes) => decode_marks(bytes)
@@ -449,10 +449,11 @@ pub fn apply_outcome(mut a: app.App, outcome: Option<Outcome>) needs { app.Runni
         }
     }
     let keep = app.retained_clip_paths(a)
+    if !marks_ok && outcome is .Some(o) && !o.kept_clip.is_empty() { keep.push(o.kept_clip.clone()) }
     if apply_outcome_state(mut a, outcome) is .Some(old) {
         if !(keep.any { k => k == old }) { let _ = output.remove_quiet(old) }
     }
-    let _ = output.cleanup_other_temp_keeping(app.retained_clip_paths(a))
+    let _ = output.cleanup_other_temp_keeping(keep)
 }
 
 priv fn handle_stop(mut a: app.App, mut stop_after_export: bool) -> bool needs { app.Running } fails { os.Failed } {

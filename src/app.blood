@@ -699,7 +699,7 @@ priv fn add_tools(mut a: App, view: geo.Rect, bottom: geo.Rect, room: geo.Rect) 
         tools = ui.column(TOOLS.to_vec(), s)
         at = geo.place_side(tools.rect.w, tools.rect.h, view, room, gap, bottom)
     }
-    if s < a.scale * 0.72 {
+    if ui.px(31, s) < ui.px(24, a.scale) {
         let gs = a.scale
         let g = ui.grid(TOOLS.to_vec(), gs)
         let gat = geo.place_side(g.rect.w, g.rect.h, view, room, gap, bottom)
@@ -979,6 +979,7 @@ priv fn cursor(a: App) -> os.Cursor {
     } else {
         Option<geo.Grip>.None
     }
+    if a.mode == .Edit && read_cursor(a) is .Some(c) { return c }
     match grip {
         .Some(.NW) | .Some(.SE) => .NwSe
         .Some(.NE) | .Some(.SW) => .NeSw
@@ -990,8 +991,6 @@ priv fn cursor(a: App) -> os.Cursor {
             .Cross
         } else if is_over_border(a) {
             .Move
-        } else if a.mode == .Edit && read_cursor(a) is .Some(c) {
-            c
         } else {
             .Arrow
         }
@@ -1071,6 +1070,7 @@ priv fn press_down(mut a: App) needs { Running } {
             return
         }
     }
+    if a.mode == .Edit && a.selected.is_none() && read_click_qr_pill(mut a) { return }
     if a.tool.is_none() {
         let was_selected = a.selected.is_some()
         if a.shot.contains(spot(a)) && marks.hit_list(a.marks, a.pointer, a.fit, a.scale, unit(a)) is .Some(idx) {
@@ -1496,14 +1496,25 @@ pub fn act(mut a: App, action: ui.Action) needs { Running } fails { os.Failed } 
             a.esc_tool = .None
             layout(mut a)
         }
-        .Eraser | .Blur => {
+        .Eraser => {
             finish_draft(mut a)
-            if a.tool == .Some(action) {
-                a.popover = if a.popover == .Some(action) { .None } else { .Some(action) }
+            if a.tool == .Some(.Eraser) {
+                a.popover = if a.popover == .Some(.Eraser) { .None } else { .Some(.Eraser) }
             } else {
                 a.selected = .None
-                a.tool = .Some(action)
+                a.tool = .Some(.Eraser)
                 a.popover = .None
+            }
+            layout(mut a)
+        }
+        .Blur => {
+            finish_draft(mut a)
+            if a.tool == .Some(.Blur) {
+                a.popover = if a.popover == .Some(.Blur) { .None } else { .Some(.Blur) }
+            } else {
+                a.selected = .None
+                a.tool = .Some(.Blur)
+                a.popover = .Some(.Blur)
             }
             layout(mut a)
         }
