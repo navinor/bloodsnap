@@ -81,20 +81,23 @@ priv fn draw_border(a: App, around: geo.Rect, edge: i32, count: i64) needs { Run
     os.Draw.clear(a.g, 0, 0.0)
     let visible = if os.Screen.films_overlays() { a.shot } else { geo.intersect(a.shot, a.area.inset(edge)) }
     let inner = visible.offset(-around.x, -around.y)
-    os.Draw.outline(a.g, inner, 0.0, edge.to_f32(), 0xff6b5e, 1.0)
+    let paused = a.recorder is .Some(r) && r.clock.paused.is_some()
+    os.Draw.outline(a.g, inner, 0.0, edge.to_f32(), if paused { ui.AMBER } else { ui.RED }, if paused { 0.85 } else { 1.0 })
     if count > 0 {
+        let s = a.scale
         let rec = a.shot.offset(-around.x, -around.y)
-        let max_side = std.num.max(std.num.min(rec.w, rec.h) - ui.px(12, a.scale), 24)
-        let size = std.num.min(ui.px(72, a.scale), max_side).to_f32()
-        let shadow = ui.px(2, a.scale)
-        os.Draw.label(a.g, "$count", rec.offset(0, shadow), size, 700, 0x000000)?
-        os.Draw.label(a.g, "$count", rec, size, 700, 0xffffff)?
+        let center = geo.rect_center(rec)
+        let rad = std.num.clamp(std.num.min(rec.w, rec.h).to_f32() * 0.28, 22.0 * s, 50.0 * s)
+        os.Draw.dot(a.g, draw.PointF { x: center.x, y: center.y + 3.0 * s }, rad + 2.0 * s, 0x000000, 0.35)
+        os.Draw.dot(a.g, center, rad, ui.SURFACE, 0.94)
+        os.Draw.ring(a.g, center, rad, 2.5 * s, ui.RED, 1.0)
+        os.Draw.label(a.g, "$count", rec, rad * 1.15, 700, 0xffffff)?
         let hint = if a.overlay.is_none() { os.Screen.stop_hint() } else { "" }
         if !hint.is_empty() {
-            let w = os.Draw.measure(a.g, hint, 16.0 * a.scale, 600)?.x.ceil().to_i32() + ui.px(24, a.scale)
-            let strip = geo.Rect { x: rec.x + (rec.w - w) / 2, y: rec.y + rec.h / 2 + ui.px(48, a.scale), w, h: ui.px(32, a.scale) }
-            os.Draw.fill_round(a.g, strip, ui.px(8, a.scale).to_f32(), ui.SURFACE, 1.0)
-            os.Draw.label(a.g, hint, strip, 16.0 * a.scale, 600, 0xffffff)?
+            let w = os.Draw.measure(a.g, hint, 16.0 * s, 600)?.x.ceil().to_i32() + ui.px(24, s)
+            let strip = geo.Rect { x: rec.x + (rec.w - w) / 2, y: rec.y + rec.h / 2 + rad.round().to_i32() + ui.px(14, s), w, h: ui.px(32, s) }
+            os.Draw.fill_round(a.g, strip, ui.px(8, s).to_f32(), ui.SURFACE, 1.0)
+            os.Draw.label(a.g, hint, strip, 16.0 * s, 600, 0xffffff)?
         }
     }
 }

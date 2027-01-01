@@ -101,11 +101,16 @@ pub struct Look {
     blacks_out: bool = false
     task: str = ""
     progress: i64 = 0
+    done: Option<Action> = .None
+    recording: bool = false
+    paused: bool = false
 }
 
 pub const INKS: [u32; 6] = [0xff5140, 0xffb900, 0x3fd07f, 0x4cc2ff, 0xffffff, 0x111111]
 pub const SURFACE: u32 = 0x1c1115
 pub const RED: u32 = 0xff6b5e
+pub const GREEN: u32 = 0x3fd07f
+pub const AMBER: u32 = 0xffb900
 const PAD: i32 = 4
 const EXAMPLE: settings.Shortcut = settings.Shortcut { mods: settings.CTRL | settings.SHIFT, key: 0x53 }
 
@@ -145,14 +150,9 @@ pub fn icon(a: Action) -> u32 {
 
 pub fn label(a: Action) -> str {
     match a {
-        .Shot => "Screenshot"
-        .Record => "Record"
-        .Save => "Save"
         .Copy => "Copy"
-        .CopyText => "Copy text"
-        .Stop => "Stop"
-        .Export => "Save MP4"
-        .Pin => "Pin"
+        .Export | .CopyVideo => "MP4"
+        .Gif | .CopyGif => "GIF"
         .ClearRecent => "Clear"
         .Tab { tab } => match tab {
             .General => "General"
@@ -168,21 +168,18 @@ pub fn label(a: Action) -> str {
             1920 => "1080p"
             _ => "Original"
         }
-        .Hdr => "Capture HDR screens in HDR"
-        .SystemSound => "Record system audio"
+        .Hdr => "HDR capture"
+        .SystemSound => "System audio"
         .SkipEffects => "Skip audio effects"
         .Microphone => "Start with microphone on"
-        .CopyVideo => "Copy MP4"
-        .CopyGif => "Copy GIF"
-        .AutoCopy => "Copy MP4 after recording"
-        .Gif => "Save GIF"
-        .CopyShot => "Copy screenshots automatically"
-        .AgentCapture => "Let agents capture screen and audio"
-        .AutoUpdate => "Update automatically"
-        .ShowCard => "Show preview after quick copy"
+        .AutoCopy => "Auto-copy MP4"
+        .CopyShot => "Auto-copy screenshots"
+        .AgentCapture => "Allow agent capture"
+        .AutoUpdate => "Auto-update"
+        .ShowCard => "Quick copy preview"
         .Reader { paddle } => if paddle { "PaddleOCR" } else { "Windows" }
         .GetReader => "Download"
-        .NotNow => "Not now"
+        .NotNow => "Cancel"
         .MicrophonePage => "Microphone"
         .Shortcut { keys, .. } => if keys.key == 0 { "Set in desktop settings" } else { settings.shortcut_name(keys) }
         _ => ""
@@ -192,6 +189,8 @@ pub fn label(a: Action) -> str {
 /// What a tool is called, and its key.
 pub fn tip(a: Action) -> str {
     match a {
+        .Shot => "Screenshot"
+        .Record => "Record"
         .Select => "Select (V)"
         .Pen => "Pen (P)"
         .Highlighter => "Highlighter (H)"
@@ -210,12 +209,23 @@ pub fn tip(a: Action) -> str {
         .Full => "Full screen"
         .Settings => "Settings"
         .Close => "Close"
-        .Recent => "Recent screenshots"
-        .ClearRecent => "Clear recent screenshots"
+        .Recent => "Recent"
+        .ClearRecent => "Clear recent"
         .KeptCopy { .. } => "Copy"
         .KeptPin { .. } => "Pin on top"
         .Pin => "Pin on top"
+        .Save => "Save (${settings.shortcut_name(settings.Shortcut { mods: settings.CTRL, key: 0x53 })})"
+        .Copy => "Copy (${settings.shortcut_name(settings.Shortcut { mods: settings.CTRL, key: 0x43 })})"
         .CopyText => "Copy text (${settings.shortcut_name(settings.Shortcut { mods: settings.CTRL | settings.SHIFT, key: 0x43 })})"
+        .CopyVideo => "Copy MP4"
+        .CopyGif => "Copy GIF"
+        .Gif => "Save GIF"
+        .Export => "Save MP4"
+        .Stop => "Stop"
+        .Pause => "Pause"
+        .Play => "Play"
+        .Sound => "System audio"
+        .Mic => "Microphone"
         .Crop => "Crop (C)"
         .Color => "Color"
         .Size => "Size"
@@ -232,18 +242,13 @@ pub fn tip(a: Action) -> str {
 
 priv fn width(a: Action) -> i32 {
     match a {
-        .Shot => 114
-        .Record => 90
-        .Save => 78
-        .Copy => 72
-        .CopyText => 110
-        .Export | .CopyVideo => 88
-        .CopyGif | .Gif => 86
-        .Stop => 56
-        .Time => 62
+        .Copy => 84
+        .Export | .CopyVideo => 68
+        .CopyGif | .Gif => 62
+        .Stop => 42
+        .Time => 72
         .Strip => 320
-        .Pin => 68
-        .Progress => 791
+        .Progress => 710
         .Line => 9
         .Ink(_) => 32
         _ => 38
@@ -301,8 +306,9 @@ pub fn Panel.at(move p: Panel, x: i32, y: i32) -> Panel {
 }
 
 pub fn hit(panels: Vec<Panel>, p: geo.Point) -> Option<Action> {
-    for panel in panels {
-        for b in panel.buttons {
+    let n = panels.len()
+    for i in 0..n {
+        for b in panels[n - 1 - i].buttons {
             if b.rect.contains(p) && !(b.action is .Line | .Time | .Progress) { return .Some(b.action) }
         }
     }
@@ -398,6 +404,43 @@ priv fn draw_erase_pixels(g: os.Device, mid: draw.PointF, s: f32, color: u32) ne
     for i in 0i32..4 { os.Draw.fill(g, geo.Rect { x: (mid.x + (i.to_f32() * 4.0 - 7.5) * s).round().to_i32(), y: (mid.y + 6.0 * s).round().to_i32(), w: n, h: n }, RED, 1.0) }
 }
 
+pub fn draw_copy_icon(g: os.Device, r: geo.Rect, s: f32, color: u32, bg: u32) needs { os.Draw } {
+    let cx = r.x + r.w / 2
+    let cy = r.y + r.h / 2
+    let w = px(8, s)
+    let h = px(10, s)
+    let off = px(3, s)
+    let front = geo.Rect { x: cx - w / 2 + off / 2, y: cy - h / 2 + off / 2, w, h }
+    let back = front.offset(-off, -off)
+    os.Draw.outline(g, back, 1.5 * s, 1.3 * s, color, 0.72)
+    os.Draw.fill_round(g, front, 1.5 * s, bg, 1.0)
+    os.Draw.outline(g, front, 1.5 * s, 1.3 * s, color, 1.0)
+}
+
+pub fn draw_check_icon(g: os.Device, r: geo.Rect, s: f32, color: u32) needs { os.Draw } {
+    let cx = r.x.to_f32() + r.w.to_f32() / 2.0
+    let cy = r.y.to_f32() + r.h.to_f32() / 2.0
+    let p0 = draw.PointF { x: cx - 5.2 * s, y: cy + 0.3 * s }
+    let p1 = draw.PointF { x: cx - 1.4 * s, y: cy + 4.2 * s }
+    let p2 = draw.PointF { x: cx + 5.6 * s, y: cy - 4.0 * s }
+    os.Draw.line(g, p0, p1, 2.0 * s, color, 1.0)
+    os.Draw.line(g, p1, p2, 2.0 * s, color, 1.0)
+}
+
+pub fn draw_stop_icon(g: os.Device, r: geo.Rect, s: f32, color: u32) needs { os.Draw } {
+    let side = px(12, s)
+    let box = geo.Rect { x: r.x + (r.w - side) / 2, y: r.y + (r.h - side) / 2, w: side, h: side }
+    os.Draw.fill_round(g, box, 2.5 * s, color, 1.0)
+}
+
+pub fn draw_empty_text_icon(g: os.Device, r: geo.Rect, s: f32, color: u32) needs { os.Draw } {
+    draw_copy_text_icon(g, r, s, color)
+    let cx = r.x.to_f32() + r.w.to_f32() / 2.0
+    let cy = r.y.to_f32() + r.h.to_f32() / 2.0
+    let d = 7.5 * s
+    os.Draw.line(g, draw.PointF { x: cx - d, y: cy + d }, draw.PointF { x: cx + d, y: cy - d }, 1.6 * s, RED, 1.0)
+}
+
 pub fn draw_copy_text_icon(g: os.Device, r: geo.Rect, s: f32, color: u32) needs { os.Draw } {
     let cx = r.x.to_f32() + r.w.to_f32() / 2.0
     let cy = r.y.to_f32() + r.h.to_f32() / 2.0
@@ -434,7 +477,21 @@ priv fn button(g: os.Device, b: Button, column: bool, look: Look) needs { os.Dra
             return
         }
         .Time => {
-            os.Draw.label(g, look.time, r, 14.0 * s, 600, 0xffffff)?
+            if look.recording {
+                let dot_x = (r.x + px(11, s)).to_f32()
+                if look.paused {
+                    let bw = px(3, s)
+                    let bh = px(10, s)
+                    let by = r.y + (r.h - bh) / 2
+                    os.Draw.fill_round(g, geo.Rect { x: r.x + px(7, s), y: by, w: bw, h: bh }, 1.0 * s, AMBER, 1.0)
+                    os.Draw.fill_round(g, geo.Rect { x: r.x + px(12, s), y: by, w: bw, h: bh }, 1.0 * s, AMBER, 1.0)
+                } else {
+                    os.Draw.dot(g, draw.PointF { x: dot_x, y: mid.y }, 4.2 * s, RED, 1.0)
+                }
+                os.Draw.label(g, look.time, geo.Rect { x: r.x + px(18, s), w: r.w - px(20, s), ..r }, 14.0 * s, 600, if look.paused { AMBER } else { 0xffffff })?
+            } else {
+                os.Draw.label(g, look.time, r, 14.0 * s, 600, 0xffffff)?
+            }
             return
         }
         .Strip => return
@@ -516,24 +573,78 @@ priv fn button(g: os.Device, b: Button, column: bool, look: Look) needs { os.Dra
             if hover || look.ink == INKS[index] { os.Draw.fill_round(g, r, radius, 0xffffff, 0.10) }
             swatch(g, mid, INKS[index], s)
         }
-        .Copy | .Export | .Stop | .GetReader => {
-            let fill = if b.action == .Stop { RED } else { g.accent }
-            let block = if b.action == .Stop { r.inset(px(2, s)) } else { r }
-            os.Draw.fill_round(g, block, radius, fill, if hover { 0.88 } else { 1.0 })
-            os.Draw.label(g, label(b.action), r, 13.5 * s, 600, if b.action == .Stop { 0x2d0500 } else { 0x001a2b })?
+        .Stop => {
+            let block = r.inset(px(2, s))
+            os.Draw.fill_round(g, block, radius, RED, if hover { 0.88 } else { 1.0 })
+            draw_stop_icon(g, r, s, 0x2d0500)
+        }
+        .Copy => {
+            let is_done = look.done == .Some(.Copy)
+            let fill = if is_done { GREEN } else { g.accent }
+            let fg: u32 = if is_done { 0x062012 } else { 0x001a2b }
+            os.Draw.fill_round(g, r, radius, fill, if hover && !is_done { 0.88 } else { 1.0 })
+            if is_done {
+                draw_check_icon(g, r, s, fg)
+            } else {
+                draw_copy_icon(g, geo.Rect { x: r.x + px(6, s), w: px(24, s), ..r }, s * 0.92, fg, fill)
+                os.Draw.label(g, label(b.action), geo.Rect { x: r.x + px(28, s), w: r.w - px(34, s), ..r }, 13.5 * s, 600, fg)?
+            }
+        }
+        .Export => {
+            let is_done = look.done == .Some(.Export)
+            let fill = if is_done { GREEN } else { g.accent }
+            let fg: u32 = if is_done { 0x062012 } else { 0x001a2b }
+            os.Draw.fill_round(g, r, radius, fill, if hover && !is_done { 0.88 } else { 1.0 })
+            if is_done {
+                draw_check_icon(g, r, s, fg)
+            } else {
+                os.Draw.icon(g, icon(.Save), geo.Rect { x: r.x + px(4, s), w: px(24, s), ..r }, 13.5 * s, fg)?
+                os.Draw.label(g, label(b.action), geo.Rect { x: r.x + px(26, s), w: r.w - px(30, s), ..r }, 13.0 * s, 650, fg)?
+            }
+        }
+        .GetReader => {
+            os.Draw.fill_round(g, r, radius, g.accent, if hover { 0.88 } else { 1.0 })
+            os.Draw.label(g, label(b.action), r, 13.5 * s, 600, 0x001a2b)?
         }
         .CopyVideo | .CopyGif | .Gif => {
-            os.Draw.fill_round(g, r, radius, 0xffffff, if hover { 0.14 } else { 0.08 })
-            os.Draw.label(g, if active { "GIF saved" } else { label(b.action) }, r, 13.0 * s, 600, if hover { 0xffffff } else { 0xe8e8e8 })?
-            if active { active_bar(g, r, column, s) }
+            let is_done = look.done == .Some(b.action) || (b.action == .Gif && active)
+            if is_done {
+                os.Draw.fill_round(g, r, radius, GREEN, 1.0)
+                draw_check_icon(g, r, s, 0x062012)
+            } else {
+                os.Draw.fill_round(g, r, radius, 0xffffff, if hover { 0.14 } else { 0.08 })
+                let fg: u32 = if hover { 0xffffff } else { 0xe8e8e8 }
+                let icon_r = geo.Rect { x: r.x + px(4, s), w: px(22, s), ..r }
+                if b.action == .Gif {
+                    os.Draw.icon(g, icon(.Save), icon_r, 13.0 * s, fg)?
+                } else {
+                    draw_copy_icon(g, icon_r, s * 0.88, fg, SURFACE)
+                }
+                os.Draw.label(g, label(b.action), geo.Rect { x: r.x + px(24, s), w: r.w - px(28, s), ..r }, 12.5 * s, 600, fg)?
+            }
         }
         .CopyText => {
-            if active { os.Draw.fill_round(g, r, radius, 0xffffff, 0.08) } else if hover { os.Draw.fill_round(g, r, radius, 0xffffff, 0.06) }
-            let color: u32 = if active || hover { 0xffffff } else { 0xd6d6d6 }
-            draw_copy_text_icon(g, geo.Rect { w: px(36, s), ..r }, s, color)
-            let rest = geo.Rect { x: r.x + px(30, s), w: r.w - px(36, s), ..r }
-            os.Draw.label(g, label(b.action), rest, 14.0 * s, 500, color)?
-            if active { active_bar(g, r, column, s) }
+            let is_done = look.done == .Some(.CopyText)
+            if is_done {
+                os.Draw.fill_round(g, r, radius, GREEN, 1.0)
+                draw_check_icon(g, r, s, 0x062012)
+            } else {
+                if active { os.Draw.fill_round(g, r, radius, 0xffffff, 0.08) } else if hover { os.Draw.fill_round(g, r, radius, 0xffffff, 0.06) }
+                let color: u32 = if active || hover { 0xffffff } else { 0xd6d6d6 }
+                draw_copy_text_icon(g, r, s, color)
+                if active { active_bar(g, r, column, s) }
+            }
+        }
+        .Save => {
+            let is_done = look.done == .Some(.Save)
+            if is_done {
+                os.Draw.fill_round(g, r, radius, GREEN, 1.0)
+                draw_check_icon(g, r, s, 0x062012)
+            } else {
+                if hover { os.Draw.fill_round(g, r, radius, 0xffffff, 0.06) }
+                let color: u32 = if hover { 0xffffff } else { 0xd6d6d6 }
+                os.Draw.icon(g, icon(.Save), r, 16.0 * s, color)?
+            }
         }
         .Shapes | .Box | .Oval | .Segment | .Size | .Select | .Eraser | .EraseMarks | .ErasePixels | .Blur | .BlackOut | .Look(_) => {
             if active { os.Draw.fill_round(g, r, radius, 0xffffff, 0.08) } else if hover { os.Draw.fill_round(g, r, radius, 0xffffff, 0.06) }

@@ -105,7 +105,12 @@ priv fn turn(mut a: app.App, mut child: Option<worker.Child>, mut qr_job: Option
     .Go
 }
 
-priv fn run() needs { app.Running, update.Online, std.sys.Threads } fails { os.Failed } {
+priv fn is_startup() -> bool needs { std.sys.Env } {
+    for arg in std.os.args() { if arg == "--startup" || arg == "--updated" { return true } }
+    false
+}
+
+priv fn run() needs { app.Running, update.Online, std.sys.Threads, std.sys.Env } fails { os.Failed } {
     if worker.session_arg() is .Some(spec_path) {
         let _ = os.Desktop.start(true)?
         worker.run_session(spec_path)?
@@ -118,9 +123,12 @@ priv fn run() needs { app.Running, update.Online, std.sys.Threads } fails { os.F
     let settings_path = output.app_dir("settings.ini")?
     let g = os.Gpu.open()?
     let a = app.App { g, settings: settings.load(settings_path), settings_path, clipboard_file, tray: os.Desktop.open_tray(instance)? }
+    app.start_shortcuts(mut a, std.sys.Env.var("XDG_CURRENT_DESKTOP") ?? "")
+    if !is_startup() {
+        try { start(mut a, .Full)? } catch { os.Failed { .. } => app.close(mut a) }
+    }
     let child: Option<worker.Child> = .None
     let qr_job: Option<qr.Job> = .None
-    app.start_shortcuts(mut a, std.sys.Env.var("XDG_CURRENT_DESKTOP") ?? "")
     let u = update.start()
     let next: Next = .Go
     while next == .Go {
@@ -151,7 +159,7 @@ priv fn run() needs { app.Running, update.Online, std.sys.Threads } fails { os.F
     u.close(next == .Restart)
 }
 
-priv fn launch() -> u8 needs { app.Running, update.Online, std.sys.Threads } {
+priv fn launch() -> u8 needs { app.Running, update.Online, std.sys.Threads, std.sys.Env } {
     if update.helper_main() is .Some(code) { return code }
     if paddle.helper_main() is .Some(code) { return code }
     try { run()?; 0 } catch {

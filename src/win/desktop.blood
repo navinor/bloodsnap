@@ -20,6 +20,7 @@ const MF_SEPARATOR: u32 = 0x800
 const NIF_SHOWTIP: u32 = 0x80
 const WM_NULL: u32 = 0x0
 const WM_CONTEXTMENU: u32 = 0x7b
+const WM_LBUTTONUP: u32 = 0x202
 const WM_LBUTTONDBLCLK: u32 = 0x203
 const TPM_RIGHTBUTTON: u32 = 0x2
 const TPM_RETURNCMD: u32 = 0x100
@@ -40,6 +41,8 @@ pub fn start(session: bool) -> Option<u64> needs { com.Windows, Thunks } fails {
         if instance == 0 { return .None }
         if Api.last_error() == 183 {
             let _ = Api.close_handle(instance)
+            let existing = Api.find_window(wide("BloodsnapTray"), 0)
+            if existing != 0 { let _ = Api.post(existing, TRAY_COMMAND, TRAY_OPEN, 0) }
             return .None
         }
     }
@@ -48,6 +51,7 @@ pub fn start(session: bool) -> Option<u64> needs { com.Windows, Thunks } fails {
     }
     com.ok(com.Call.ro_init(0), "Windows runtime")?
     let _ = Api.fine_timer(1)
+    register_class("BloodsnapTray", Thunks.window_proc().raw())
     register_class("BloodsnapSurface", Thunks.window_proc().raw())
     register_class("BloodsnapPin", Thunks.pin_proc().raw())
     .Some(instance)
@@ -67,7 +71,7 @@ priv fn register_class(class_name: str, proc: u64) needs { Api, std.Unsafe } {
 }
 
 pub fn open_tray(instance: u64) -> Tray needs { Api } fails { os.Failed } {
-    let hwnd = Api.create_window(0, wide("BloodsnapSurface"), wide(TITLE), 0x80000000, 0, 0, 0, 0, 0, 0, Api.module(0), 0)
+    let hwnd = Api.create_window(0, wide("BloodsnapTray"), wide(TITLE), 0x80000000, 0, 0, 0, 0, 0, 0, Api.module(0), 0)
     if hwnd == 0 { fail os.Failed { what: "tray window", code: Api.last_error().to_i32() } }
     let tip = wide("Bloodsnap v${version.NUMBER}")
     let icon = Api.load_icon(Api.module(0), ICON_ID)
@@ -202,7 +206,7 @@ priv fn event_of(m: Msg, idle: bool) -> Option<os.Event> needs { Api, Thunks } {
         TRAY_EVENT => {
             let event = m.wparam.to_u32()
             if event == WM_CONTEXTMENU { tray_menu(m.hwnd, idle) }
-            if event == WM_LBUTTONDBLCLK { let _ = Api.post(m.hwnd, TRAY_COMMAND, TRAY_OPEN, 0) }
+            if event == WM_LBUTTONUP || event == WM_LBUTTONDBLCLK { let _ = Api.post(m.hwnd, TRAY_COMMAND, TRAY_OPEN, 0) }
             .None
         }
         TRAY_COMMAND => match m.wparam & 0xffff {

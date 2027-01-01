@@ -12,10 +12,10 @@ priv fn rows(a: App) -> Vec<Row> {
     match a.tab {
         .General => {
             let out: Vec<Row> = [
-                Row { name: "Quick copy key", actions: [shortcut(a, .Quick)] },
-                Row { name: "Full capture key", actions: [shortcut(a, .Full)] },
-                Row { name: "Whole screen key", actions: [shortcut(a, .Screen)] },
-                Row { name: "Copy text key", actions: [shortcut(a, .Text)] },
+                Row { name: "Quick copy", actions: [shortcut(a, .Quick)] },
+                Row { name: "Full capture", actions: [shortcut(a, .Full)] },
+                Row { name: "Whole screen", actions: [shortcut(a, .Screen)] },
+                Row { name: "Copy text", actions: [shortcut(a, .Text)] },
                 Row { actions: [.CopyShot] },
             ]
             if paddle.is_offered() { out.push(Row { name: "Text recognition", actions: [.Reader { paddle: false }, .Reader { paddle: true }] }) }
@@ -87,7 +87,7 @@ pub fn paint_settings(a: App) needs { Running } fails { os.Failed } {
     let r = a.panels[a.panels.len() - 1].rect
     let left = r.x + ui.px(20, s)
     let right = r.right() - ui.px(20, s)
-    let name = if a.update.is_empty() { "Bloodsnap v${version.NUMBER}" } else { "v${a.update} available" }
+    let name = if a.update.is_empty() { "v${version.NUMBER}" } else { "v${a.update} available" }
     let w = os.Draw.measure(a.g, name, 13.0 * s, 450)?.x.ceil().to_i32()
     os.Draw.caption(a.g, name, geo.Rect { x: right - w, y: r.y + ui.px(10, s), w, h: ui.px(34, s) }, 13.0 * s, 450, 0xbcbcbc)?
     os.Draw.fill(a.g, geo.Rect { x: left, y: r.y + ui.px(51, s), w: right - left, h: 1 }, 0xffffff, 0.12)

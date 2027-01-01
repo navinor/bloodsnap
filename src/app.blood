@@ -130,10 +130,16 @@ pub struct App {
     /// The process that downloads PaddleOCR.
     getting_reader: Option<os.Child> = .None
     read: ReadState = ReadState {}
+    last_draft: Option<SavedDraft> = .None
+    done_action: Option<ui.Action> = .None
+    done_until: i64 = 0
+    done_close: bool = false
+    card_saved: bool = false
 }
 
 pub bundle Running = { os.Backend, std.sys.Fs, std.sys.Process, std.sys.Threads }
 
+const DONE_TIME: i64 = 2_400_000
 const TOOLS: [ui.Action; 13] = [.Select, .Pen, .Highlighter, .Eraser, .Shapes, .Text, .Blur, .Crop, .Line, .Color, .Size, .Undo, .Redo]
 
 pub fn open(mut a: App) needs { Running } fails { os.Failed } {
@@ -191,12 +197,30 @@ pub fn close(mut a: App) needs { Running } {
     let clipboard_file = a.clipboard_file.clone()
     let recent = std.mem.replace(mut a.recent, [])
     let pins = std.mem.replace(mut a.pins, [])
+    let last_draft = a.last_draft.take()
     a = App {
-        g: a.g, ink: a.ink, shape_tool: a.shape_tool, thickness: a.thickness, erases_pixels: a.erases_pixels, blacks_out: a.blacks_out, text_look: a.text_look, settings: a.settings,
+        g: a.g, tool: a.tool, ink: a.ink, shape_tool: a.shape_tool, thickness: a.thickness, erases_pixels: a.erases_pixels, blacks_out: a.blacks_out, text_look: a.text_look, settings: a.settings,
         settings_path: a.settings_path.clone(), tray: a.tray,
         clipboard_file, clipboard_touched: a.clipboard_touched, desktop_sets_keys: a.desktop_sets_keys, update: a.update.clone(),
-        recent, pins, getting_reader: a.getting_reader,
+        recent, pins, getting_reader: a.getting_reader, last_draft,
     }
+}
+
+pub fn finish_action(mut a: App, action: ui.Action) needs { Running } {
+    if a.overlay.is_none() {
+        close(mut a)
+        return
+    }
+    a.done_action = .Some(action)
+    a.done_until = os.Clock.now() + DONE_TIME
+    a.done_close = true
+    a.dirty = true
+    let _ = try paint(mut a)
+}
+
+priv fn dismiss(mut a: App) needs { Running } {
+    if a.mode == .Edit { preserve_dismissed(mut a) }
+    close(mut a)
 }
 
 pub fn track_clipboard(mut a: App, temp_path: str) needs { Running } {
@@ -233,6 +257,14 @@ priv fn release_pictures(mut a: App) needs { Running } {
 }
 
 pub fn tick(mut a: App) -> u32 needs { Running } fails { os.Failed } {
+    if a.done_close {
+        let now = os.Clock.now()
+        if now >= a.done_until {
+            close(mut a)
+            return 0
+        }
+        return std.num.clamp((a.done_until - now) / 10_000 + 1, 1, 25).to_u32()
+    }
     match a.mode {
         .Pick | .Edit => read_tick(mut a)?
         .Countdown => countdown_tick(mut a)?
@@ -303,8 +335,16 @@ pub fn layout(mut a: App) {
         }
         .Trim => {
             let view = a.fit.to_view(a.bounds)
-            let bottom = ui.row(trim_buttons(a), s)
-            let b = geo.Rect { x: (a.area.w - bottom.rect.w) / 2, y: view.bottom() + gap, ..bottom.rect }
+            let bs = s
+            let bottom = ui.row(trim_buttons(a), bs)
+            while bottom.rect.w > a.area.w - 2 * gap && bs > 0.3 {
+                bs *= 0.97
+                bottom = ui.row(trim_buttons(a), bs)
+            }
+            let x = std.num.clamp((a.area.w - bottom.rect.w) / 2, gap, std.num.max(a.area.w - gap - bottom.rect.w, gap))
+            let below = view.bottom() + gap
+            let y = if below + bottom.rect.h + gap <= a.area.h { below } else { a.area.h - gap - bottom.rect.h }
+            let b = geo.Rect { x, y, ..bottom.rect }
             a.panels.push(bottom.at(b.x, b.y))
             if !is_exporting(a) {
                 add_tools(mut a, view, b)
@@ -336,6 +376,11 @@ priv fn add_tools(mut a: App, view: geo.Rect, bottom: geo.Rect) {
         tools = ui.column(TOOLS.to_vec(), s)
     }
     let at = geo.place_side(tools.rect.w, tools.rect.h, view, a.area, gap, bottom)
+    while !geo.intersect(at, bottom.inset(-gap)).is_empty() && s > 0.3 {
+        s *= 0.97
+        tools = ui.column(TOOLS.to_vec(), s)
+        at = geo.place_side(tools.rect.w, tools.rect.h, view, a.area, gap, bottom)
+    }
     a.panels.push(tools.at(at.x, at.y))
     match a.popover {
         .Some(.Shapes) => {
@@ -858,6 +903,10 @@ priv fn right_down(mut a: App) needs { Running } {
 
 pub fn handle_input(mut a: App, e: os.Event) needs { Running } fails { os.Failed } {
     if a.mode == .Idle { return }
+    if a.done_close {
+        if e is .Down { .. } | .RightDown { .. } | .Key { down: true, .. } { close(mut a) }
+        return
+    }
     match e {
         .Move(p) => pointer_move(mut a, p)
         .Down(p) => {
@@ -1034,7 +1083,7 @@ pub fn act(mut a: App, action: ui.Action) needs { Running } fails { os.Failed } 
                 take(mut a, a.area)
             }
         }
-        .Close => close(mut a)
+        .Close => dismiss(mut a)
         .Shapes => {
             finish_draft(mut a)
             if a.tool is .Some(t) && is_shape(t) {
@@ -1128,7 +1177,7 @@ pub fn act(mut a: App, action: ui.Action) needs { Running } fails { os.Failed } 
         }
         .Copy => {
             finish_draft(mut a)
-            if copy(mut a) { close(mut a) }
+            if copy(mut a) { finish_action(mut a, .Copy) }
         }
         .Pin => {
             finish_draft(mut a)
@@ -1139,7 +1188,14 @@ pub fn act(mut a: App, action: ui.Action) needs { Running } fails { os.Failed } 
             finish_draft(mut a)
             if save(a) {
                 keep_edited(mut a)
-                close(mut a)
+                if a.mode == .Card {
+                    a.card_saved = true
+                    a.done_action = .Some(.Save)
+                    a.card_until = os.Clock.now() + CARD_SAVED_TIME
+                    a.dirty = true
+                } else {
+                    finish_action(mut a, .Save)
+                }
             }
         }
         .Play | .Pause => {
@@ -1184,6 +1240,7 @@ priv fn with_recorder(mut a: App, action: ui.Action) needs { Running } {
         _ => r.toggle_pause()
     }
     a.recorder = .Some(r)
+    if action is .Play | .Pause { let _ = try paint_border(a, 0) }
     layout(mut a)
 }
 
@@ -1281,8 +1338,11 @@ pub fn key(mut a: App, code: u32, mods: u32) needs { Running } fails { os.Failed
         } else if a.selected.is_some() {
             a.selected = .None
             layout(mut a)
+        } else if is_editing(a) && a.tool.is_some() {
+            a.tool = .None
+            layout(mut a)
         } else {
-            close(mut a)
+            dismiss(mut a)
         }
     } else if code == 9 {
         a.focus = ui.next_focus(a.panels, a.focus, mods & settings.SHIFT != 0)

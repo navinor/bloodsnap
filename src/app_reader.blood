@@ -74,7 +74,7 @@ pub fn reader_tick(mut a: App) -> u32 needs { Running } fails { os.Failed } {
 
 pub fn offer_panel(a: App) -> ui.Panel {
     let s = a.scale
-    let (w, h, pad) = (ui.px(400, s), ui.px(152, s), ui.px(16, s))
+    let (w, h, pad) = (ui.px(320, s), ui.px(124, s), ui.px(16, s))
     let button = geo.Rect { x: pad, y: h - pad - ui.px(34, s), w: (w - 2 * pad - ui.px(8, s)) / 2, h: ui.px(34, s) }
     let buttons: Vec<ui.Button> = [ui.Button { action: .NotNow, rect: button }, ui.Button { action: .GetReader, rect: geo.Rect { x: w - pad - button.w, ..button } }]
     ui.Panel { rect: geo.Rect { x: 0, y: 0, w, h }, buttons, column: false }.at((a.area.w - w) / 2, (a.area.h - h) / 2)
@@ -83,8 +83,7 @@ pub fn offer_panel(a: App) -> ui.Panel {
 pub fn paint_offer(a: App) needs { Running } fails { os.Failed } {
     let .Some(button) = ui.rect_of(a.panels, .NotNow) else { return }
     let s = a.scale
-    let line = geo.Rect { x: button.x, y: button.y - ui.px(86, s), w: ui.px(368, s), h: ui.px(24, s) }
-    os.Draw.caption(a.g, "Copy text from screenshots?", line, 15.0 * s, 600, 0xffffff)?
-    os.Draw.caption(a.g, "Windows can't read text yet. Download PaddleOCR (6 MB)", line.offset(0, ui.px(28, s)), 12.5 * s, 450, 0xbcbcbc)?
-    os.Draw.caption(a.g, "to read it locally. Your screenshots never leave this PC.", line.offset(0, ui.px(48, s)), 12.5 * s, 450, 0xbcbcbc)?
+    let line = geo.Rect { x: button.x, y: button.y - ui.px(60, s), w: ui.px(288, s), h: ui.px(24, s) }
+    os.Draw.caption(a.g, "Download PaddleOCR?", line, 15.0 * s, 600, 0xffffff)?
+    os.Draw.caption(a.g, "6 MB local reader for Copy text.", line.offset(0, ui.px(26, s)), 12.5 * s, 450, 0xbcbcbc)?
 }

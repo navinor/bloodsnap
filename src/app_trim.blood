@@ -58,8 +58,7 @@ pub fn copy_video(mut a: App) needs { Running } {
     }
     let pinned = if path == a.temp_clip { path } else { "" }
     track_clipboard(mut a, pinned)
-    show_task(mut a, "MP4 copied", 100)
-    close(mut a)
+    finish_action(mut a, .CopyVideo)
 }
 
 pub fn save_video(mut a: App) needs { Running } {
@@ -157,12 +156,13 @@ priv fn finish_export(mut a: App) needs { Running } {
     if is_gif && !temp {
         a.saved_gif = true
         show_task(mut a, "", 0)
-    } else {
-        show_task(mut a, "${if is_gif { "GIF" } else { "MP4" }} ${if temp { "copied" } else { "saved" }}", 100)
+        if !copied { complain(a, "Saved, but could not copy to the clipboard.") }
+        return
     }
-    if !temp { os.Desktop.reveal(out) }
+    show_task(mut a, "", 0)
     if !copied { complain(a, "Saved, but could not copy to the clipboard.") }
-    if is_exporting(a) { close(mut a) }
+    let action: ui.Action = if is_gif { .CopyGif } else if temp { .CopyVideo } else { .Export }
+    finish_action(mut a, action)
 }
 
 priv fn export_tick(mut a: App) needs { Running } {

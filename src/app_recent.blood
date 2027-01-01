@@ -8,6 +8,18 @@ const RECENT_TOP: i32 = 66
 @derive(Copy)
 pub struct Thumb { picture: u64 = 0, w: i32 = 0, h: i32 = 0 }
 
+/// Editable marks and source image kept in memory when closing an edited screenshot, unless blacked out.
+pub struct SavedDraft {
+    source_png: Vec<u8>
+    bounds: geo.Rect
+    shot: geo.Rect
+    marks: Vec<marks.Mark>
+}
+
+priv fn has_blackout(list: Vec<marks.Mark>) -> bool {
+    list.any { m => m is .Blur { solid: true, .. } }
+}
+
 /// Keeps the picture that was just copied, in memory only. A capture that is copied again replaces its older copy.
 priv fn remember(mut a: App, move png: Vec<u8>) {
     if a.kept is .Some(i) { let _ = try a.recent.remove(i) }
@@ -15,11 +27,28 @@ priv fn remember(mut a: App, move png: Vec<u8>) {
     a.recent.truncate(RECENT_MAX)
     a.kept = .Some(0)
     a.copied_shot = a.shot
+    a.last_draft = .None
 }
 
 priv fn is_modified(a: App) -> bool { !a.marks.is_empty() || a.shot != a.copied_shot }
 
 priv fn should_sync_clipboard(a: App) -> bool { a.kept.is_some() && a.clipboard_has_shot && is_modified(a) }
+
+/// Preserves edited work in Recent on Esc/Close without touching the clipboard, keeping marks editable when no black-out exists.
+priv fn preserve_dismissed(mut a: App) needs { Running } {
+    if a.picture == 0 || a.shot.is_empty() { return }
+    if a.marks.is_empty() && !(a.kept.is_some() && is_modified(a)) { return }
+    let flattened = (try { output.png(output.render(a.g, a.picture, a.shot, a.marks, unit(a))?)? }).ok() ?? return
+    let draft: Option<SavedDraft> = if has_blackout(a.marks) {
+        .None
+    } else if (try { output.png(output.render(a.g, a.picture, a.bounds, [], 1.0)?)? }) is .Ok(src) {
+        .Some(SavedDraft { source_png: src, bounds: a.bounds, shot: a.shot, marks: a.marks.clone() })
+    } else {
+        .None
+    }
+    remember(mut a, move flattened)
+    a.last_draft = draft
+}
 
 /// After a save or a pin, the list has that picture too, and no longer what was blacked out or cropped in it.
 priv fn keep_edited(mut a: App) needs { Running } {
@@ -79,19 +108,6 @@ priv fn recent_panel(a: App) -> ui.Panel {
     ui.Panel { rect, buttons, column: false }.at((a.area.w - rect.w) / 2, ui.px(RECENT_TOP, a.scale))
 }
 
-priv fn draw_copy_icon(g: os.Device, r: geo.Rect, s: f32, color: u32) needs { os.Draw } {
-    let cx = r.x + r.w / 2
-    let cy = r.y + r.h / 2
-    let w = ui.px(8, s)
-    let h = ui.px(10, s)
-    let off = ui.px(3, s)
-    let front = geo.Rect { x: cx - w / 2 + off / 2, y: cy - h / 2 + off / 2, w, h }
-    let back = front.offset(-off, -off)
-    os.Draw.outline(g, back, 1.5 * s, 1.3 * s, color, 0.72)
-    os.Draw.fill_round(g, front, 1.5 * s, ui.SURFACE, 1.0)
-    os.Draw.outline(g, front, 1.5 * s, 1.3 * s, color, 1.0)
-}
-
 priv fn tile_is_active(action: Option<ui.Action>, index: u64) -> bool {
     action is .Some(.Kept { index: i }) | .Some(.KeptCopy { index: i }) | .Some(.KeptPin { index: i }) && i == index
 }
@@ -101,7 +117,8 @@ priv fn paint_recent(a: App) needs { Running } fails { os.Failed } {
     let r = a.panels[a.panels.len() - 1].rect
     os.Draw.caption(a.g, ui.tip(.Recent), geo.Rect { x: r.x + ui.px(20, s), y: r.y + ui.px(8, s), w: r.w - ui.px(96, s), h: ui.px(34, s) }, 14.0 * s, 600, 0xffffff)?
     if a.recent.is_empty() {
-        os.Draw.label(a.g, "Copied screenshots stay here until you quit Bloodsnap", r, 14.0 * s, 450, 0xbcbcbc)?
+        let icon_box = geo.Rect { x: r.x, y: r.y + ui.px(42, s), w: r.w, h: r.h - ui.px(48, s) }
+        os.Draw.icon(a.g, ui.icon(.Recent), icon_box, 28.0 * s, 0x6b5f63)?
         return
     }
     for i in 0..a.recent.len() {
@@ -120,7 +137,7 @@ priv fn paint_recent(a: App) needs { Running } fails { os.Failed } {
             os.Draw.outline(a.g, pill, rad, 1.0, 0xffffff, if hovered { 0.36 } else { 0.22 })
             let color: u32 = if hovered { 0xffffff } else { 0xe6e6e6 }
             if action is .KeptCopy { .. } {
-                draw_copy_icon(a.g, pill, s, color)
+                ui.draw_copy_icon(a.g, pill, s, color, if hovered { 0x2e2126 } else { ui.SURFACE })
             } else {
                 os.Draw.icon(a.g, ui.icon(.Pin), pill, 13.0 * s, color)?
             }
@@ -154,6 +171,7 @@ priv fn thumb(a: App, png: Vec<u8>) -> Thumb needs { Running } fails { os.Failed
 priv fn clear_recent(mut a: App) needs { Running } {
     a.recent = []
     a.kept = .None
+    a.last_draft = .None
     a.clipboard_has_shot = false
     for t in a.thumbs { os.Gpu.release(t.picture) }
     a.thumbs = []
@@ -189,7 +207,9 @@ priv fn pin_recent(mut a: App, index: u64) needs { Running } fails { os.Failed }
 /// Opens an earlier screenshot in the editor, above the dimmed screen.
 priv fn reopen(mut a: App, index: u64) needs { Running } fails { os.Failed } {
     if index >= a.recent.len() { return }
-    let full = os.Gpu.load(a.g, a.recent[index])?
+    let restored: Option<SavedDraft> = if index == 0 { a.last_draft.take() } else { .None }
+    let png = if restored is .Some(d) { d.source_png.clone() } else { a.recent[index].clone() }
+    let full = os.Gpu.load(a.g, png)?
     let made = try os.Gpu.picture(a.g, full.texture)
     if made is .Err(_) { os.Gpu.release(full.texture) }
     let picture = made?
@@ -197,7 +217,14 @@ priv fn reopen(mut a: App, index: u64) needs { Running } fails { os.Failed } {
     a.still = full.texture
     a.picture = picture
     a.bounds = full.area
-    a.shot = full.area
+    if restored is .Some(d) {
+        a.shot = geo.intersect(d.shot, full.area)
+        if a.shot.is_empty() { a.shot = full.area }
+        a.marks = d.marks.clone()
+    } else {
+        a.shot = full.area
+        a.marks = []
+    }
     a.fit = geo.fit(full.area.w, full.area.h, clip_room(a))
     a.is_reopened = true
     a.kept = .Some(index)

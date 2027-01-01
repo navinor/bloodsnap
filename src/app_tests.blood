@@ -775,7 +775,7 @@ test "top bar and bottom editor bar have the clean icon layout and button order"
     let .Some(set_r) = ui.rect_of(a.panels, .Settings) else { assert false; return }
     assert set_r.w == 38
     let .Some(text_r) = ui.rect_of(a.panels, .CopyText) else { assert false; return }
-    assert text_r.w == 110
+    assert text_r.w == 38
 
     a.mode = .Edit
     a.shot = geo.Rect { x: 200, y: 100, w: 500, h: 400 }
@@ -783,7 +783,9 @@ test "top bar and bottom editor bar have the clean icon layout and button order"
     let bottom = [b.action for b in a.panels[0].buttons]
     assert bottom == [.CopyText, .Pin, .Save, .Copy]
     let .Some(pin_r) = ui.rect_of(a.panels, .Pin) else { assert false; return }
-    assert pin_r.w == 68
+    assert pin_r.w == 38
+    let .Some(copy_r) = ui.rect_of(a.panels, .Copy) else { assert false; return }
+    assert copy_r.w == 84
 }
 
 test "General settings still fit on short scaled screens with an OCR status footer" {
@@ -825,4 +827,54 @@ test "pin close corner matches the 32px scaled top-right hit zone" {
     assert pin_close_hit(p, geo.Point { x: 399, y: 0 })
     assert !pin_close_hit(p, geo.Point { x: 360, y: 10 })
     assert !pin_close_hit(p, geo.Point { x: 380, y: 40 })
+}
+
+@tag("windows")
+test "Esc clears an active drawing tool first, and closing an edited shot recovers marks from Recent unless blacked out" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { win.Backend, Upload } {
+            let _ = com.Call.ro_init(0)
+            let a = staged(os.Gpu.open()?, noise(600, 400), 600, 400)?
+            a.scale = 1.0
+            take(mut a, geo.Rect { x: 60, y: 40, w: 320, h: 240 })
+            act(mut a, .Box)?
+            drag(mut a, 100, 80, 200, 160)?
+            a.selected = .None
+            assert a.tool == .Some(.Box) && a.marks.len() == 1
+            key(mut a, 27, 0)?
+            assert a.mode == .Edit && a.tool.is_none() && a.marks.len() == 1
+            key(mut a, 27, 0)?
+            assert a.mode == .Idle && a.recent.len() == 1 && a.last_draft.is_some()
+            reopen(mut a, 0)?
+            assert a.mode == .Edit && a.marks.len() == 1 && a.shot == geo.Rect { x: 60, y: 40, w: 320, h: 240 }
+
+            a.marks.push(.Blur { rect: geo.Rect { x: 80, y: 60, w: 100, h: 40 }, solid: true })
+            key(mut a, 27, 0)?
+            assert a.mode == .Idle && a.recent.len() == 1 && a.last_draft.is_none()
+        }
+    }
+}
+
+test "editor and trim panels never overlap on small 150% and 200% screens" {
+    let cases: [(i32, i32, f32, geo.Rect); 4] = [
+        (1280, 720, 1.5, geo.Rect { x: 220, y: 40, w: 380, h: 640 }),
+        (1280, 720, 1.5, geo.Rect { x: 0, y: 0, w: 1280, h: 720 }),
+        (1366, 768, 1.5, geo.Rect { x: 200, y: 30, w: 400, h: 700 }),
+        (1024, 768, 2.0, geo.Rect { x: 0, y: 0, w: 1024, h: 768 }),
+    ]
+    for (w, h, scale, shot) in cases {
+        let area = geo.Rect { x: 0, y: 0, w, h }
+        let a = App { g: os.Device { accent: 0 }, mode: .Edit, scale, area, bounds: area, shot }
+        layout(mut a)
+        assert a.panels.len() >= 2
+        assert geo.intersect(a.panels[0].rect, a.panels[1].rect).is_empty()
+        for p in a.panels { assert geo.intersect(p.rect, area) == p.rect }
+
+        let tr = App { g: os.Device { accent: 0 }, mode: .Trim, scale, area, bounds: geo.Rect { x: 0, y: 0, w: 1280, h: 720 }, shot: geo.Rect { x: 0, y: 0, w: 1280, h: 720 } }
+        tr.fit = geo.fit(1280, 720, clip_room(tr))
+        layout(mut tr)
+        assert tr.panels.len() >= 2
+        assert geo.intersect(tr.panels[0].rect, tr.panels[1].rect).is_empty()
+        for p in tr.panels { assert geo.intersect(p.rect, area) == p.rect }
+    }
 }
