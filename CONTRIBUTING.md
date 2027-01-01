@@ -66,6 +66,8 @@ Pull requests skip workflows for platforms they cannot affect, run a single macO
 
 Set the version in `src/version.blood` and push the matching tag, such as `v1.2.0`. CI refuses a tag that doesn't match. Otherwise it builds and tests the Windows and Linux files, builds and signs the Mac app, and publishes everything with a signed `SHA512SUMS.txt`. Installed copies [update themselves](#sign-the-updates) within about a day, so test the files first. The long Mac tests in `macos.yml` don't run on a tag, so check that they passed on `master` first.
 
+If the address in `src/paddle.blood` names the new version, CI also adds the [PaddleOCR download](#make-the-paddleocr-download) from the draft release `paddleocr`, and stops before publishing if the file is missing or has another hash. Later versions keep using that file until the reader changes.
+
 ## Port to another system
 
 Shared code never calls an operating system. It calls the services in [`src/os.blood`](src/os.blood), and each system has one layer per service. `src/win/backend.blood` is the Windows set. The signatures in `src/os.blood` are exact: the compiler refuses a layer that misses an operation or gets a type wrong.
@@ -411,4 +413,4 @@ python tools\ocr\build_kit_models.py --out C:\ort\models --serializer-dll C:\ort
 tools\ocr\pack.ps1 -Models C:\ort\models -Engine C:\ort\build-min-basic-msr\MinSizeRel\onnxruntime.dll -EngineSource C:\ort\src
 ```
 
-The last command prints a hash. Give the download a new name in `pack.ps1` and [`src/paddle.blood`](src/paddle.blood), put the hash there, and publish the file in its own release that isn't marked as the latest. Never replace a published file, because Bloodsnap refuses one with another hash.
+Build in a folder like `C:\ort`, because the engine keeps the path in its error messages. The last command prints a hash. Give the download a new name in `pack.ps1` and [`src/paddle.blood`](src/paddle.blood), and put the hash and the address in the next release there. Then put the file into the draft release that CI takes it from, and never publish that draft: `gh release upload paddleocr dist/paddleocr-1-win64.zip`, or the first time `gh release create paddleocr dist/paddleocr-1-win64.zip --draft --title "PaddleOCR download, don't publish"`. [The next release](#publish-a-release) carries it. Never replace or delete a published one, because older versions still download it and refuse any other hash.
