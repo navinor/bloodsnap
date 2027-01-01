@@ -92,11 +92,11 @@ priv fn sanitize_snapshots(list: Vec<marks.Snapshot>) -> Vec<marks.Snapshot> {
 
 priv fn build_shot_draft(a: App) -> DraftBuild needs { Running } {
     if a.picture == 0 || a.shot.is_empty() { return .NotNeeded }
-    if a.marks.is_empty() && a.shot == a.bounds { return .NotNeeded }
+    if a.marks.is_empty() && a.shot == a.bounds && a.future.is_empty() { return .NotNeeded }
     let redacted = has_blackout(a.marks)
     let solid_only = [m.clone() for m in a.marks if m is .Blur { solid: true, .. }]
     let editable = [m.clone() for m in a.marks if !(m is .Blur { solid: true, .. })]
-    if redacted && editable.is_empty() && a.shot == a.bounds { return .NotNeeded }
+    if redacted && editable.is_empty() && a.shot == a.bounds && a.future.is_empty() { return .NotNeeded }
     let history = if redacted { sanitize_snapshots(a.history) } else { a.history.clone() }
     let future = if redacted { sanitize_snapshots(a.future) } else { a.future.clone() }
     if (try { output.png(output.render(a.g, a.picture, a.bounds, solid_only, 1.0)?)? }) is .Ok(src) {
@@ -106,12 +106,12 @@ priv fn build_shot_draft(a: App) -> DraftBuild needs { Running } {
     }
 }
 
-priv fn is_modified(a: App) -> bool { !a.marks.is_empty() || a.shot != a.copied_shot }
+priv fn is_modified(a: App) -> bool { !a.marks.is_empty() || a.shot != a.copied_shot || !a.future.is_empty() }
 
 priv fn clipboard_is_ours(a: App) -> bool needs { os.Clipboard } {
     if !a.clipboard_has_shot { return false }
     let cur = os.Clipboard.revision()
-    a.clipboard_rev == 0 || cur == 0 || cur == a.clipboard_rev
+    a.clipboard_rev != 0 && cur != 0 && cur == a.clipboard_rev
 }
 
 priv fn should_sync_clipboard(a: App) -> bool { a.kept.is_some() && a.clipboard_has_shot && is_modified(a) }
@@ -119,7 +119,7 @@ priv fn should_sync_clipboard(a: App) -> bool { a.kept.is_some() && a.clipboard_
 /// Preserves edited work in Recent on Esc/Close. Solid black-outs are baked irreversibly and synced if the clipboard still holds this shot.
 priv fn preserve_dismissed(mut a: App) -> bool needs { Running } {
     if a.picture == 0 || a.shot.is_empty() { return true }
-    if a.marks.is_empty() && !(a.kept.is_some() && is_modified(a)) { return true }
+    if a.marks.is_empty() && a.future.is_empty() && !(a.kept.is_some() && is_modified(a)) { return true }
     let rendered = (try output.render(a.g, a.picture, a.shot, a.marks, unit(a))).ok() ?? return false
     let flattened = (try output.png(rendered)).ok() ?? return false
     let draft: Option<Draft> = match build_shot_draft(a) {
@@ -147,18 +147,19 @@ priv fn preserve_dismissed_clip(mut a: App) needs { Running } {
     a.kept_clip = a.temp_clip.clone()
     let saved = SavedClip { path: a.temp_clip.clone(), bounds: a.bounds, shot: a.shot, range: c.range, fps: c.fps, marks: a.marks.clone() }
     a.kept_clip_draft = .Some(saved.clone())
-    if a.picture != 0 && !a.shot.is_empty() {
-        if (try { output.png(output.render(a.g, a.picture, a.shot, a.marks, unit(a))?)? }) is .Ok(png) {
-            remember_with_draft(mut a, move png, .Some(.Clip { clip: saved }))
-        }
+    let png: Vec<u8> = if a.picture != 0 && !a.shot.is_empty() {
+        (try { output.png(output.render(a.g, a.picture, a.shot, a.marks, unit(a))?)? }).ok() ?? []
+    } else {
+        []
     }
+    remember_with_draft(mut a, move png, .Some(.Clip { clip: saved }))
 }
 
 pub fn remember_kept_clip(mut a: App, path: str, range: clip.Range, shot: geo.Rect, saved_marks: Vec<marks.Mark>) needs { Running } {
     a.kept_clip = path.clone()
     let saved = SavedClip { path: path.clone(), bounds: shot, shot, range, fps: video.FPS, marks: saved_marks.clone() }
     a.kept_clip_draft = .Some(saved.clone())
-    if (try {
+    let png: Vec<u8> = (try {
         let r = os.Video.open(a.g, path)?
         defer os.Video.close(r)
         let tex = os.Gpu.texture(a.g, r.w, r.h)?
@@ -175,9 +176,18 @@ pub fn remember_kept_clip(mut a: App, path: str, range: clip.Range, shot: geo.Re
         saved = SavedClip { path: path.clone(), bounds: area, shot: final_shot, range, fps: std.num.max(r.fps, 1), marks: saved_marks.clone() }
         a.kept_clip_draft = .Some(saved.clone())
         output.png(output.render(a.g, pic, final_shot, saved_marks, 1.0)?)?
-    }) is .Ok(png) {
-        a.kept = .None
-        remember_with_draft(mut a, move png, .Some(.Clip { clip: saved }))
+    }).ok() ?? []
+    let prev_kept = a.kept
+    let prev_copied = a.copied_shot
+    a.kept = .None
+    remember_with_draft(mut a, move png, .Some(.Clip { clip: saved }))
+    if a.mode != .Idle {
+        a.kept = if prev_kept is .Some(i) {
+            if i + 1 < RECENT_MAX { .Some(i + 1) } else { .None }
+        } else {
+            .None
+        }
+        a.copied_shot = prev_copied
     }
 }
 
@@ -265,7 +275,7 @@ priv fn recent_panel(a: App) -> ui.Panel {
         let ch = ui.px(28, s)
         buttons.push(ui.Button { action: .Undo, rect: geo.Rect { x: rect.w - pad - cw, y: ui.px(8, s), w: cw, h: ch } })
     }
-    let pill = ui.px(28, s)
+    let pill = ui.px(32, s)
     let inset = ui.px(8, s)
     let pgap = ui.px(4, s)
     let head = ui.px(42, s)
@@ -312,6 +322,9 @@ priv fn paint_recent(a: App) needs { Running } fails { os.Failed } {
         if i < a.thumbs.len() && a.thumbs[i].picture != 0 {
             let whole = geo.Rect { x: 0, y: 0, w: a.thumbs[i].w, h: a.thumbs[i].h }
             os.Draw.image(a.g, a.thumbs[i].picture, draw.rectf(geo.fit(whole.w, whole.h, box.inset(ui.px(5, s))).to_view(whole)), draw.rectf(whole), true)
+        } else if i < a.drafts.len() && a.drafts[i] is .Some(.Clip { .. }) {
+            os.Draw.fill_round(a.g, box.inset(ui.px(5, s)), 4.0 * s, 0x261d21, 1.0)
+            os.Draw.icon(a.g, ui.icon(.Record), box, 24.0 * s, 0x8e8286)?
         }
         if i < a.drafts.len() && a.drafts[i] is .Some(.Clip { .. }) {
             let badge = ui.px(24, s)
@@ -351,6 +364,7 @@ priv fn recent_tick(mut a: App) -> u32 needs { Running } {
 }
 
 priv fn thumb(a: App, png: Vec<u8>) -> Thumb needs { Running } fails { os.Failed } {
+    if png.is_empty() { return Thumb {} }
     let full = os.Gpu.load(a.g, png)?
     defer os.Gpu.release(full.texture)
     let picture = os.Gpu.picture(a.g, full.texture)?

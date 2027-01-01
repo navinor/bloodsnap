@@ -12,29 +12,39 @@ priv fn start(mut a: app.App, what: settings.Capture) needs { app.Running } fail
     if what == .Screen { app.copy_screen(mut a)? } else { app.open(mut a)? }
 }
 
-priv fn collect_if_done(mut a: app.App, mut child: Option<worker.Child>, mut pending: Option<settings.Capture>) needs { app.Running } fails { os.Failed } {
+priv fn collect_if_done(mut a: app.App, mut child: Option<worker.Child>, mut pending: Option<settings.Capture>, mut pending_tray: Option<os.Command>) needs { app.Running } fails { os.Failed } {
     if child is .Some(c) && os.Worker.is_done(c.process) {
         if child.take() is .Some(done) {
             let outcome = done.collect()
             let follow = outcome is .Some(o) && o.dismissed_by_stop
             worker.apply_outcome(mut a, outcome)
             let next_cap = pending.take()
-            if follow && next_cap is .Some(cap) {
-                os.Desktop.settle()
-                start(mut a, cap)?
+            let next_tray = pending_tray.take()
+            if follow && a.mode == .Idle {
+                if next_cap is .Some(cap) {
+                    os.Desktop.settle()
+                    start(mut a, cap)?
+                } else if next_tray is .Some(cmd) {
+                    os.Desktop.settle()
+                    start(mut a, .Full)?
+                    if cmd == .Record && a.mode == .Pick { app.act(mut a, .Record)? }
+                    if cmd == .Settings && a.mode == .Pick { app.act(mut a, .Settings)? }
+                    if cmd == .Recent && a.mode == .Pick { app.act(mut a, .Recent)? }
+                }
             }
         }
     }
 }
 
-priv fn handle(mut a: app.App, mut child: Option<worker.Child>, mut pending: Option<settings.Capture>, mut u: update.Updates, e: os.Event) -> bool needs { app.Running, update.Online } fails { os.Failed } {
+priv fn handle(mut a: app.App, mut child: Option<worker.Child>, mut pending: Option<settings.Capture>, mut pending_tray: Option<os.Command>, mut u: update.Updates, e: os.Event) -> bool needs { app.Running, update.Online } fails { os.Failed } {
     match e {
         .Quit => return false
         .Shortcut { capture, keys } => {
-            collect_if_done(mut a, mut child, mut pending)?
+            collect_if_done(mut a, mut child, mut pending, mut pending_tray)?
             app.dismiss_card(mut a)
-            if child is .Some(c) {
+            if child is .Some(c) && !c.is_exporting() {
                 pending = .Some(capture)
+                pending_tray = .None
                 os.Worker.stop(c.process)
             } else if a.listening.is_some() {
                 app.set_shortcut(mut a, keys)
@@ -65,14 +75,19 @@ priv fn handle(mut a: app.App, mut child: Option<worker.Child>, mut pending: Opt
             }
         }
         .Tray(command) => {
-            collect_if_done(mut a, mut child, mut pending)?
-            if child.is_some() { return true }
-            app.dismiss_card(mut a)
+            collect_if_done(mut a, mut child, mut pending, mut pending_tray)?
             if command == .Update {
                 u.click(a)
                 return true
             }
             if command == .RestartAsAdmin { return !os.Desktop.restart_as_admin(mut a.tray, a.settings)? }
+            if child is .Some(c) && !c.is_exporting() {
+                pending_tray = .Some(command)
+                pending = .None
+                os.Worker.stop(c.process)
+                return true
+            }
+            app.dismiss_card(mut a)
             if a.mode == .Idle {
                 start(mut a, .Full)?
             }
@@ -93,16 +108,19 @@ priv fn handle(mut a: app.App, mut child: Option<worker.Child>, mut pending: Opt
 @derive(Copy, Eq)
 priv enum Next { Go, Quit, Restart }
 
-priv fn turn(mut a: app.App, mut child: Option<worker.Child>, mut pending: Option<settings.Capture>, mut qr_job: Option<qr.Job>, mut u: update.Updates) -> Next needs { app.Running, update.Online, std.sys.Threads } fails { os.Failed, std.sys.IoError } {
-    collect_if_done(mut a, mut child, mut pending)?
+priv fn turn(mut a: app.App, mut child: Option<worker.Child>, mut pending: Option<settings.Capture>, mut pending_tray: Option<os.Command>, mut qr_job: Option<qr.Job>, mut u: update.Updates) -> Next needs { app.Running, update.Online, std.sys.Threads } fails { os.Failed, std.sys.IoError } {
+    collect_if_done(mut a, mut child, mut pending, mut pending_tray)?
     while os.Desktop.next_event(a.mode == .Idle && child.is_none()) is .Some(e) {
-        if !handle(mut a, mut child, mut pending, mut u, e)? { return .Quit }
+        if !handle(mut a, mut child, mut pending, mut pending_tray, mut u, e)? { return .Quit }
     }
-    if a.record_request.take() is .Some(req) {
-        pending = .None
-        child = .Some(worker.spawn(req, a.ink, a.settings_path)?)
+    if child.is_none() {
+        if a.record_request.take() is .Some(req) {
+            pending = .None
+            pending_tray = .None
+            child = .Some(worker.spawn(req, a.ink, a.settings_path)?)
+        }
     }
-    collect_if_done(mut a, mut child, mut pending)?
+    collect_if_done(mut a, mut child, mut pending, mut pending_tray)?
     if a.mode == .Idle && child.is_none() && a.pins.is_empty() && a.recent.is_empty() && a.cleared_recent.is_empty() && u.step(mut a) { return .Restart }
     let wait = app.tick(mut a)?
     if child.is_none() && (a.mode is .Idle | .Done) && pending.take() is .Some(cap) {
@@ -165,16 +183,19 @@ priv fn run() needs { app.Running, update.Online, std.sys.Threads, std.sys.Env }
     }
     let child: Option<worker.Child> = .None
     let pending: Option<settings.Capture> = .None
+    let pending_tray: Option<os.Command> = .None
     let qr_job: Option<qr.Job> = .None
     let u = update.start()
     let next: Next = .Go
     while next == .Go {
-        try { next = turn(mut a, mut child, mut pending, mut qr_job, mut u)? } catch {
+        try { next = turn(mut a, mut child, mut pending, mut pending_tray, mut qr_job, mut u)? } catch {
             os.Failed { what, code } => {
+                let _ = app.dismiss_edit(mut a)
                 app.close(mut a)
                 app.complain(a, os.reason(what, code))
             }
             std.sys.IoError { path, .. } => {
+                let _ = app.dismiss_edit(mut a)
                 app.close(mut a)
                 app.complain(a, "Could not write to $path.")
             }
@@ -182,7 +203,7 @@ priv fn run() needs { app.Running, update.Online, std.sys.Threads, std.sys.Env }
     }
     if child.take() is .Some(c) {
         os.Worker.quit(c.process)
-        if !os.Worker.wait_exit(c.process, 2000) {
+        if !os.Worker.wait_exit(c.process, 5000) {
             os.Worker.kill(c.process)
             let _ = os.Worker.wait_exit(c.process, 1000)
         }

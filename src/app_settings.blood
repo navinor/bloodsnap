@@ -29,7 +29,6 @@ priv fn rows(a: App) -> Vec<Row> {
             Row { name: "Quality", actions: [.Preset { quality: .Compact }, .Preset { quality: .Balanced }, .Preset { quality: .High }] },
             Row { name: "Frame rate", actions: [.Fps { value: 30 }, .Fps { value: 60 }, .Fps { value: 120 }] },
             Row { name: "Codec", actions: [.Codec { codec: .H264 }, .Codec { codec: .Hevc }] },
-            Row { actions: [.SystemSound] },
             Row { actions: [.SkipEffects] },
             Row { actions: [.MicrophonePage] },
             Row { actions: [.AutoCopy] },

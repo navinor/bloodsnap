@@ -97,13 +97,33 @@ pub fn offer_panel(a: App) -> ui.Panel {
     let y = std.num.clamp(ui.px(14, s), lo_y, hi_y)
     if a.mode == .Edit && !a.panels.is_empty() {
         let bar = a.panels[0].rect
-        let left_x = bar.x - margin - w
-        if left_x >= lo_x && !(a.panels.any { o => !geo.intersect(o.rect, geo.Rect { x: left_x, y: bar.y, w, h }).is_empty() }) {
-            x = left_x
-            y = bar.y + (bar.h - h) / 2
-        } else {
-            x = std.num.clamp(bar.right() - w, lo_x, hi_x)
-            y = std.num.clamp(bar.y - margin - h, lo_y, hi_y)
+        let view = a.fit.to_view(a.shot)
+        let tries: [geo.Rect; 6] = [
+            geo.Rect { x: bar.x - margin - w, y: bar.y + (bar.h - h) / 2, w, h },
+            geo.Rect { x: bar.right() + margin, y: bar.y + (bar.h - h) / 2, w, h },
+            geo.Rect { x: std.num.clamp(bar.right() - w, lo_x, hi_x), y: bar.y - margin - h, w, h },
+            geo.Rect { x: std.num.clamp(bar.x, lo_x, hi_x), y: bar.y - margin - h, w, h },
+            geo.Rect { x: std.num.clamp((a.area.w - w) / 2, lo_x, hi_x), y: lo_y, w, h },
+            geo.Rect { x: hi_x, y: lo_y, w, h },
+        ]
+        let placed = false
+        for cand in tries {
+            if cand.x < lo_x || cand.x > hi_x || cand.y < lo_y || cand.y > hi_y { continue }
+            if (a.panels.any { o => !geo.intersect(o.rect, cand).is_empty() }) { continue }
+            if hits_any_grip(cand, view, a.area, s) { continue }
+            x = cand.x
+            y = cand.y
+            placed = true
+            break
+        }
+        if !placed {
+            for cand in tries {
+                if cand.x < lo_x || cand.x > hi_x || cand.y < lo_y || cand.y > hi_y { continue }
+                if (a.panels.any { o => !geo.intersect(o.rect, cand).is_empty() }) { continue }
+                x = cand.x
+                y = cand.y
+                break
+            }
         }
     } else if a.mode == .Pick && !a.shot.is_empty() {
         let anchor = pick_status_anchor(a)

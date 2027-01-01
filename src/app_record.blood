@@ -205,7 +205,7 @@ priv fn follow(mut a: App, h: u64) needs { Running } {
             a.shot = now
             os.Overlay.move_to(border, around)
             a.border = .Some(os.Surface { area: around, ..border })
-            let _ = try paint_border(a, 0)
+            let _ = try paint_border(a, if a.mode == .Countdown { a.countdown_shown } else { 0 })
             if a.border is .Some(b) { os.Overlay.show_quietly(b) }
         }
         return
@@ -242,4 +242,30 @@ pub fn stop_recording(mut a: App) needs { Running } fails { os.Failed } {
     }
     a.temp_clip = done.path.clone()
     open_recorded_clip(mut a, done)?
+}
+
+pub fn stop_recording_for_quit(mut a: App) needs { Running } {
+    let .Some(held) = a.recorder.take() else { return }
+    let r = held
+    close_surfaces(mut a)
+    if r.frames == 0 {
+        r.abandon()
+        let _ = output.remove_quiet(r.path)
+        return
+    }
+    if (try r.finish(a.g)) is .Ok(done) {
+        let bounds = geo.Rect { x: 0, y: 0, w: done.w, h: done.h }
+        if os.Clipboard.copy_file(.None, done.path) { track_clipboard(mut a, done.path) }
+        a.kept_clip = done.path.clone()
+        a.kept_clip_draft = .Some(SavedClip {
+            path: done.path,
+            bounds,
+            shot: bounds,
+            range: clip.Range { start: 0, end: done.frames, count: done.frames },
+            fps: done.fps,
+            marks: [],
+        })
+    } else {
+        let _ = output.remove_quiet(r.path)
+    }
 }

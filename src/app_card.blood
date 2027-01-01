@@ -153,11 +153,9 @@ priv fn edit_card(mut a: App) needs { Running } fails { os.Failed } {
 
 priv fn paint_text_card(a: App, r: geo.Rect) needs { Running } fails { os.Failed } {
     let s = a.scale
-    let bar = geo.Rect { x: r.x + ui.px(5, s), y: r.y + ui.px(8, s), w: ui.px(3, s), h: r.h - ui.px(16, s) }
-    os.Draw.fill_round(a.g, bar, 1.5 * s, a.g.accent, 1.0)
     let (lines, _) = text_card_lines(a.read.copied_text)
     let badge_s = ui.px(26, s)
-    let badge = geo.Rect { x: r.x + ui.px(14, s), y: r.y + (r.h - badge_s) / 2, w: badge_s, h: badge_s }
+    let badge = geo.Rect { x: r.x + ui.px(10, s), y: r.y + (r.h - badge_s) / 2, w: badge_s, h: badge_s }
     os.Draw.fill_round(a.g, badge, badge_s.to_f32() / 2.0, a.g.accent, 1.0)
     ui.draw_copy_text_done_icon(a.g, badge, s * 0.84, 0x001a2b)
     if ui.covers(a.panels, a.pointer) {
@@ -208,11 +206,12 @@ priv fn paint_card(a: App) needs { Running } fails { os.Failed } {
         }
     }
     if a.hover == .Some(.Kept { index: 0 }) {
-        let edit_s = ui.px(34, s)
-        let edit_r = geo.Rect { x: pic.x + (pic.w - edit_s) / 2, y: pic.y + (pic.h - edit_s) / 2, w: edit_s, h: edit_s }
+        let edit_s = ui.px(if pic.h < ui.px(78, s) { 26 } else { 34 }, s)
+        let safe_h = std.num.max(pic.h - ui.px(38, s), edit_s)
+        let edit_r = geo.Rect { x: pic.x + (pic.w - edit_s) / 2, y: pic.y + (safe_h - edit_s) / 2, w: edit_s, h: edit_s }
         os.Draw.fill_round(a.g, edit_r, edit_s.to_f32() / 2.0, ui.SURFACE, 0.86)
         os.Draw.outline(a.g, edit_r, edit_s.to_f32() / 2.0, 1.0, 0xffffff, 0.30)
-        os.Draw.icon(a.g, ui.icon(.Pen), edit_r, 14.0 * s, 0xffffff)?
+        os.Draw.icon(a.g, ui.icon(.Pen), edit_r, (if pic.h < ui.px(78, s) { 12.0 } else { 14.0 }) * s, 0xffffff)?
     }
     if !show_pills { return }
     for b in panel.buttons {

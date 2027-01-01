@@ -21,6 +21,7 @@ pub enum ReadOutcome { None, Copied, Empty, Error }
 pub struct ReadState {
     target: ReadTarget = .None
     outcome: ReadOutcome = .None
+    last_outcome: ReadOutcome = .None
     started_at: i64 = 0
     waiting_download: bool = false
     /// Asks whether to download PaddleOCR, because the system can't read text.
@@ -109,6 +110,7 @@ pub fn read_copy_text(mut a: App, target: ReadTarget) needs { Running } fails { 
     if a.picture == 0 || a.shot.is_empty() { return }
     cancel_scan(mut a)
     a.read.outcome = .None
+    a.read.last_outcome = .None
     a.read.toast = ""
     a.read.toast_preview = ""
     a.read.toast_until = 0
@@ -167,8 +169,11 @@ priv fn fail_text_scan(mut a: App) needs { Running } {
     a.read.target = .None
     a.read.waiting_download = false
     a.read.outcome = .Error
+    a.read.last_outcome = .Error
+    a.read.toast = ""
     a.read.toast_preview = ""
-    show_read_toast(mut a, target, "Text scan failed", EMPTY_TIME)
+    a.read.toast_at = toast_anchor(a, target)
+    a.read.toast_until = os.Clock.now() + EMPTY_TIME
     if target == .Card { a.card_until = os.Clock.now() + EMPTY_TIME }
     layout(mut a)
 }
@@ -197,6 +202,7 @@ priv fn finish_text_scan(mut a: App, words: Vec<os.Word>) needs { Running } fail
     }
     if text.is_empty() {
         a.read.outcome = .Empty
+        a.read.last_outcome = .Empty
         a.read.toast_preview = ""
         show_read_toast(mut a, target, "No text found", EMPTY_TIME)
         if target == .Card { a.card_until = os.Clock.now() + EMPTY_TIME }
@@ -205,6 +211,7 @@ priv fn finish_text_scan(mut a: App, words: Vec<os.Word>) needs { Running } fail
     }
     if !os.Clipboard.copy_text(a.overlay, text) {
         a.read.outcome = .Error
+        a.read.last_outcome = .Error
         a.read.toast_preview = ""
         show_read_toast(mut a, target, "Could not copy text", EMPTY_TIME)
         layout(mut a)
@@ -588,7 +595,7 @@ priv fn paint_toast(a: App) needs { Running } fails { os.Failed } {
                 let r = geo.Rect { x: std.num.clamp(a.read.toast_at.x - side / 2, lo_x, hi_x), y: std.num.clamp(a.read.toast_at.y - side / 2, lo_y, hi_y), w: side, h: side }
                 os.Draw.fill_round(a.g, r, side.to_f32() / 2.0, a.g.accent, 0.96)
                 os.Draw.outline(a.g, r, side.to_f32() / 2.0, 1.2 * s, 0xffffff, 0.85)
-                ui.draw_copy_done_icon(a.g, r, s * 0.78, 0x001a2b, a.g.accent)
+                ui.draw_copy_text_done_icon(a.g, r, s * 0.84, 0x001a2b)
                 return
             }
             let text_w = os.Draw.measure(a.g, a.read.toast_preview, 12.5 * s, 500)?.x.ceil().to_i32()
@@ -619,7 +626,7 @@ priv fn paint_toast(a: App) needs { Running } fails { os.Failed } {
             } else {
                 let br = geo.Rect { x: r.x + ui.px(6, s), y: r.y + (r.h - badge) / 2, w: badge, h: badge }
                 os.Draw.fill_round(a.g, br, badge.to_f32() / 2.0, a.g.accent, 1.0)
-                ui.draw_copy_done_icon(a.g, br, s * 0.66, 0x001a2b, a.g.accent)
+                ui.draw_copy_text_done_icon(a.g, br, s * 0.72, 0x001a2b)
             }
             os.Draw.caption(a.g, a.read.toast_preview, geo.Rect { x: r.x + left_pad, y: r.y, w: text_w + ui.px(4, s), h: r.h }, 12.5 * s, 500, 0xffffff)?
             return
@@ -694,6 +701,13 @@ priv fn pick_status_anchor(a: App) -> geo.Point {
 pub fn read_paint(a: App) needs { Running } fails { os.Failed } {
     let s = a.scale
     if a.mode == .Pick {
+        if a.pick == .Text && !a.shot.is_empty() && a.down.is_none() && !(a.read.target == .Pick && is_text_busy(a)) {
+            os.Draw.image(a.g, a.picture, draw.rectf(a.shot), draw.rectf(a.shot), false)
+            let fc = if a.read.outcome == .Error || a.read.last_outcome == .Error { ui.RED } else if a.read.outcome == .Empty || a.read.last_outcome == .Empty { ui.AMBER } else { a.g.accent }
+            let bw = (2.0 * s).round()
+            os.Draw.outline(a.g, a.shot, 0.0, bw + 2.0 * s, 0x000000, 0.6)
+            os.Draw.outline(a.g, a.shot, 0.0, bw, fc, 0.95)
+        }
         if a.read.target == .Pick && is_text_busy(a) {
             let text = if a.read.waiting_download { "Downloading 6 MB..." } else { "" }
             paint_status_pill(a, pick_status_anchor(a), text)?
@@ -704,12 +718,6 @@ pub fn read_paint(a: App) needs { Running } fails { os.Failed } {
             os.Draw.fill_round(a.g, r, 8.0 * s, ui.SURFACE, 1.0)
             os.Draw.outline(a.g, r, 8.0 * s, 1.5 * s, a.g.accent, 0.85)
             ui.draw_copy_text_icon(a.g, r, s * 0.95, a.g.accent)
-        } else if a.pick == .Text && !a.shot.is_empty() && a.down.is_none() {
-            os.Draw.image(a.g, a.picture, draw.rectf(a.shot), draw.rectf(a.shot), false)
-            let fc = if a.read.outcome == .Error { ui.RED } else if a.read.outcome == .Empty { ui.AMBER } else { a.g.accent }
-            let bw = (2.0 * s).round()
-            os.Draw.outline(a.g, a.shot, 0.0, bw + 2.0 * s, 0x000000, 0.6)
-            os.Draw.outline(a.g, a.shot, 0.0, bw, fc, 0.95)
         }
         paint_toast(a)?
         return

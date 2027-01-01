@@ -36,6 +36,7 @@ pub struct App {
     bar: geo.Point = geo.Point { x: 0, y: 0 }
     bar_from: Option<geo.Point> = .None
     bar_moving: bool = false
+    trim_focus: clip.Grab = .Start
     grip: Option<geo.Grip> = .None
     shot: geo.Rect = geo.Rect { x: 0, y: 0, w: 0, h: 0 }
     before: geo.Rect = geo.Rect { x: 0, y: 0, w: 0, h: 0 }
@@ -357,6 +358,7 @@ pub fn dismiss_edit(mut a: App) -> bool needs { Running } {
 }
 
 priv fn dismiss(mut a: App) -> bool needs { Running } {
+    finish_draft(mut a)
     if a.mode == .Edit && !preserve_dismissed(mut a) {
         a.read.outcome = .Error
         a.read.toast = ""
@@ -1034,7 +1036,10 @@ priv fn press_down(mut a: App) needs { Running } {
                 return
             }
         }
-        if a.mode == .Edit && read_click_qr(mut a) { return }
+        if a.mode == .Edit && hit_qr(a, spot(a)).is_some() {
+            a.down = .Some(a.pointer)
+            return
+        }
         if marks.start(.Text, spot(a), a.ink, a.thickness, a.text_look) is .Some(m) { begin_text(mut a, m, .None) }
         return
     }
@@ -1162,6 +1167,9 @@ priv fn let_up(mut a: App) needs { Running } fails { os.Failed } {
             a.shot = big_enough(a, r)
             layout(mut a)
         }
+    } else if a.tool == .Some(.Text) && a.draft.is_none() {
+        if a.mode == .Edit && !is_drag(a, from) && read_click_qr(mut a) { return }
+        if marks.start(.Text, a.fit.to_source(from), a.ink, a.thickness, a.text_look) is .Some(m) { begin_text(mut a, m, .None) }
     } else if !(a.draft is .Some(.Text { .. })) {
         if a.mode == .Edit && !is_drag(a, from) && a.tool.is_some() && read_click_qr(mut a) {
             a.draft = .None
@@ -1559,24 +1567,29 @@ pub fn copy(mut a: App) -> bool needs { Running } {
     try {
         let image = output.render(a.g, a.picture, a.shot, a.marks, unit(a))?
         let png = output.png(image)?
+        os.Clipboard.copy_image(a.overlay, image, png)?
+        track_clipboard(mut a, "")
+        a.clipboard_has_shot = true
+        a.clipboard_rev = os.Clipboard.revision()
+        let draft_ok = true
         let draft: Option<Draft> = match build_shot_draft(a) {
             .NotNeeded => .None
             .Saved { draft } => .Some(draft)
             .Failed => {
-                a.read.outcome = .Error
-                a.read.toast = ""
-                a.read.toast_at = toast_anchor(a, .Edit)
-                a.read.toast_until = os.Clock.now() + TOAST_TIME
-                a.dirty = true
-                return false
+                draft_ok = false
+                .None
             }
         }
-        os.Clipboard.copy_image(a.overlay, image, png)?
-        track_clipboard(mut a, "")
         remember_with_draft(mut a, move png, move draft)
-        a.clipboard_has_shot = true
         a.clipboard_shot_id = if !a.recent_ids.is_empty() { a.recent_ids[0] } else { 0 }
-        a.clipboard_rev = os.Clipboard.revision()
+        if !draft_ok && !a.quick_shot {
+            a.read.outcome = .Error
+            a.read.toast = ""
+            a.read.toast_at = toast_anchor(a, .Edit)
+            a.read.toast_until = os.Clock.now() + TOAST_TIME
+            a.dirty = true
+            return false
+        }
         true
     } catch {
         os.Failed { what, code } => {
@@ -1732,7 +1745,11 @@ pub fn key(mut a: App, code: u32, mods: u32) needs { Running } fails { os.Failed
         }
     } else if is_editing(a) && !is_exporting(a) && a.down.is_none() {
         if is_arrow {
-            nudge(mut a, code, mods & settings.SHIFT != 0)
+            if a.mode == .Trim && a.selected.is_none() && (code == 37 || code == 39) {
+                nudge_trim(mut a, code, mods & settings.SHIFT != 0)
+            } else {
+                nudge(mut a, code, mods & settings.SHIFT != 0)
+            }
             layout(mut a)
         } else if code == 13 {
             if selected_mark(a) is .Some(m) {

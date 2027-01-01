@@ -34,6 +34,7 @@ pub struct Child {
     process: os.Child
     spec_path: str
     result_path: str
+    export_flag: str = ""
 }
 
 pub fn session_arg() -> Option<str> needs { std.sys.Env } {
@@ -347,7 +348,11 @@ pub fn spawn(req: app.RecordRequest, ink: u32, settings_path: str) -> Child need
         result_path: result_path.clone(),
     })?
     errdefer { let _ = output.remove_quiet(spec_path) }
-    Child { process: os.Worker.spawn(spec_path, stop_event)?, spec_path, result_path }
+    Child { process: os.Worker.spawn(spec_path, stop_event)?, spec_path, result_path, export_flag: "${spec_path}.exp" }
+}
+
+pub fn Child.is_exporting(c: Child) -> bool needs { std.sys.Fs } {
+    !c.export_flag.is_empty() && (std.sys.Fs.exists(normalize(c.export_flag)) ?? false)
 }
 
 pub fn Child.collect(c: Child) -> Option<Outcome> needs { os.Worker, std.sys.Fs } {
@@ -355,6 +360,7 @@ pub fn Child.collect(c: Child) -> Option<Outcome> needs { os.Worker, std.sys.Fs 
     let outcome = load_outcome(c.result_path)
     let _ = output.remove_quiet(c.spec_path)
     let _ = output.remove_quiet(c.result_path)
+    if !c.export_flag.is_empty() { let _ = output.remove_quiet(c.export_flag) }
     outcome
 }
 
@@ -424,18 +430,35 @@ pub fn run_session(spec_path: str) needs { app.Running } fails { os.Failed } {
     a.ink = spec.ink
     let dismissed_by_stop = false
     let stop_after_export = false
+    let exp_flag = "${spec_path}.exp"
+    let exp_marked = false
+    defer if exp_marked { let _ = output.remove_quiet(exp_flag) }
     try {
         app.start_recording(mut a, spec.source, spec.wanted)?
         let running = true
         while running && a.mode != .Idle {
             while os.Desktop.next_event(false) is .Some(e) {
                 if e is .Quit {
+                    if a.mode == .Record {
+                        app.stop_recording_for_quit(mut a)
+                    } else if a.mode == .Trim {
+                        let _ = app.dismiss_edit(mut a)
+                    }
                     running = false
                     break
                 }
                 app.handle_input(mut a, e)?
+                if a.mode == .Trim && !app.is_exporting(a) { stop_after_export = false }
             }
             if !running || a.mode == .Idle { break }
+            let now_exp = a.mode == .Trim && app.is_exporting(a) && a.export_float
+            if now_exp && !exp_marked {
+                let _ = try std.sys.Fs.write(normalize(exp_flag), [49u8])
+                exp_marked = true
+            } else if !now_exp && exp_marked {
+                let _ = output.remove_quiet(exp_flag)
+                exp_marked = false
+            }
             if stop != 0 && os.Worker.wait_stop(stop, 0) { dismissed_by_stop = handle_stop(mut a, mut stop_after_export)? }
             if a.mode == .Idle { break }
             let wait = app.tick(mut a)?
@@ -448,10 +471,12 @@ pub fn run_session(spec_path: str) needs { app.Running } fails { os.Failed } {
         }
     } catch {
         os.Failed { what, code } => {
+            if a.mode == .Record { app.stop_recording_for_quit(mut a) } else if a.mode == .Trim { let _ = app.dismiss_edit(mut a) }
             app.close(mut a)
             app.complain(a, os.reason(what, code))
         }
         std.sys.IoError { path, .. } => {
+            if a.mode == .Record { app.stop_recording_for_quit(mut a) } else if a.mode == .Trim { let _ = app.dismiss_edit(mut a) }
             app.close(mut a)
             app.complain(a, "Could not write to $path.")
         }

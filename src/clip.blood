@@ -46,9 +46,16 @@ pub fn Range.trim(r: Range, g: Grab, frame: i64) -> Range {
 }
 
 pub fn grab_at(x: i32, strip: geo.Rect, r: Range, reach: i32) -> Grab {
-    let a = (x - x_of(r.start, strip, r.count)).abs()
-    let b = (x - x_of(r.end, strip, r.count)).abs()
+    let sx = x_of(r.start, strip, r.count)
+    let ex = x_of(r.end, strip, r.count)
+    let a = (x - sx).abs()
+    let b = (x - ex).abs()
     if a > reach && b > reach { return .Seek }
+    if sx == ex {
+        if r.end == r.count { return .Start }
+        if r.start == 0 { return .End }
+        return if x < sx { .Start } else { .End }
+    }
     if a < b || (a == b && r.end == r.count) { .Start } else { .End }
 }
 
