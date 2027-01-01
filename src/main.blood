@@ -174,7 +174,7 @@ priv fn run() needs { app.Running, update.Online, std.sys.Threads, std.sys.Env }
     let a = app.App { g, settings: settings.load(settings_path), settings_path, clipboard_file, tray: os.Desktop.open_tray(instance)? }
     app.restore_tool_prefs(mut a)
     app.start_shortcuts(mut a, std.sys.Env.var("XDG_CURRENT_DESKTOP") ?? "")
-    if is_new && (try settings.save(settings_path, a.settings)).is_ok() {
+    if is_new && (try settings.save(a.settings_path, a.settings)).is_ok() {
         try { start(mut a, .Full)? } catch { os.Failed { .. } => app.close(mut a) }
     }
     let child: Option<worker.Child> = .None
