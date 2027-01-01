@@ -269,6 +269,7 @@ pub fn close(mut a: App) needs { Running } {
     if !a.temp_clip.is_empty() && !(keep.any { k => k == a.temp_clip }) {
         let _ = output.remove_quiet(a.temp_clip)
     }
+    drop_picture(mut a)
     let clipboard_file = a.clipboard_file.clone()
     let recent = std.mem.replace(mut a.recent, [])
     let drafts = std.mem.replace(mut a.drafts, [])

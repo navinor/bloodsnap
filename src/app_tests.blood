@@ -918,3 +918,23 @@ test "editor and trim panels never overlap on small 150% and 200% screens" {
         for p in tr.panels { assert geo.intersect(p.rect, area) == p.rect }
     }
 }
+
+@tag("windows")
+test "the X closes the window on the screen, while picking and while editing" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { win.Backend, Upload } {
+            let _ = os.Desktop.start(true)?
+            for editing in [false, true] {
+                let a = staged(os.Gpu.open()?, noise(600, 400), 600, 400)?
+                let s = os.Overlay.open(a.g, a.area, false)?
+                let hwnd = s.win.hwnd
+                a.overlay = .Some(s)
+                if editing { take(mut a, geo.Rect { x: 60, y: 40, w: 320, h: 240 }) } else { layout(mut a) }
+                assert win.Api.is_window(hwnd) != 0
+                press(mut a, .Close)?
+                assert a.mode == .Idle && a.overlay.is_none()
+                assert win.Api.is_window(hwnd) == 0
+            }
+        }
+    }
+}
