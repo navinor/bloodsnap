@@ -144,17 +144,16 @@ priv fn finish_export(mut a: App) needs { Running } {
     let out = a.out.clone()
     let temp = a.export_temp
     let is_gif = out.ends_with(".gif")
-    let copied = os.Clipboard.copy_file(a.overlay, out)
-    if !copied && temp {
-        stop_export(mut a, "Could not copy the ${if is_gif { "GIF" } else { "MP4" }} to the clipboard.")
-        return
+    if temp {
+        let copied = os.Clipboard.copy_file(a.overlay, out)
+        if !copied {
+            stop_export(mut a, "Could not copy the ${if is_gif { "GIF" } else { "MP4" }} to the clipboard.")
+            return
+        }
+        track_clipboard(mut a, out)
     }
-    if copied {
-        let pinned = if temp { out } else { "" }
-        track_clipboard(mut a, pinned)
-    }
+    if !temp { preserve_dismissed_clip(mut a) }
     show_task(mut a, "", 0)
-    if !copied { complain(a, "Saved, but could not copy to the clipboard.") }
     let action: ui.Action = if is_gif { if temp { .CopyGif } else { .Gif } } else if temp { .CopyVideo } else { .Export }
     finish_action(mut a, action)
 }
@@ -197,6 +196,10 @@ priv fn trim_tick(mut a: App) -> u32 needs { Running } {
     }
     let .Some(held) = a.clip.take() else { return 0 }
     let c = held
+    if c.strip_next < clip.THUMBS {
+        step_clip_strip(a.g, mut c)
+        a.dirty = true
+    }
     if os.Playback.update(c.player) { a.dirty = true }
     let at = os.Playback.frame(c.player)
     if a.playing && (at >= c.range.end || os.Playback.is_ended(c.player)) {

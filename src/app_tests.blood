@@ -785,7 +785,7 @@ test "top bar and bottom editor bar have the clean icon layout and button order"
     let .Some(pin_r) = ui.rect_of(a.panels, .Pin) else { assert false; return }
     assert pin_r.w == 38
     let .Some(copy_r) = ui.rect_of(a.panels, .Copy) else { assert false; return }
-    assert copy_r.w == 84
+    assert copy_r.w == 60
 }
 
 test "General settings still fit on short scaled screens with an OCR status footer" {
@@ -862,7 +862,7 @@ test "Esc clears an active drawing tool first, preserves tool across Esc-Esc, an
 }
 
 @tag("windows")
-test "Trim bare Esc never discards an unsaved recording, and clicking the sub-mode corner opens its palette directly" {
+test "Trim Esc clears active tool first then closes safely, and clicking the sub-mode corner opens its palette directly" {
     provide { std.sys.Host, std.Unsafe } {
         provide { win.Backend } {
             let full = geo.Rect { x: 0, y: 0, w: 900, h: 700 }
@@ -871,12 +871,16 @@ test "Trim bare Esc never discards an unsaved recording, and clicking the sub-mo
             layout(mut a)
             key(mut a, 27, 0)?
             assert a.mode == .Trim && a.tool.is_none() && a.marks.len() == 1
-            key(mut a, 27, 0)?
-            assert a.mode == .Trim && a.marks.len() == 1
 
             let .Some(br) = ui.rect_of(a.panels, .Blur) else { fail os.Failed { what: "no blur button", code: 0 } }
             drag(mut a, br.right() - 4, br.bottom() - 4, br.right() - 4, br.bottom() - 4)?
             assert a.tool == .Some(.Blur) && a.popover == .Some(.Blur)
+            key(mut a, 27, 0)?
+            assert a.mode == .Trim && a.popover.is_none()
+            key(mut a, 27, 0)?
+            assert a.mode == .Trim && a.tool.is_none()
+            key(mut a, 27, 0)?
+            assert a.mode == .Idle
         }
     }
 }
@@ -895,6 +899,14 @@ test "editor and trim panels never overlap on small 150% and 200% screens" {
         assert a.panels.len() >= 2
         assert geo.intersect(a.panels[0].rect, a.panels[1].rect).is_empty()
         for p in a.panels { assert geo.intersect(p.rect, area) == p.rect }
+        if shot == area {
+            let hr = ui.px(6, scale)
+            for grip in geo.grips(shot) {
+                let c = handle_point(grip.1, area, scale)
+                let box = geo.Rect { x: c.x.round().to_i32() - hr, y: c.y.round().to_i32() - hr, w: 2 * hr, h: 2 * hr }
+                for p in a.panels { assert geo.intersect(p.rect, box).is_empty() }
+            }
+        }
 
         let tr = App { g: os.Device { accent: 0 }, mode: .Trim, scale, area, bounds: geo.Rect { x: 0, y: 0, w: 1280, h: 720 }, shot: geo.Rect { x: 0, y: 0, w: 1280, h: 720 } }
         tr.fit = geo.fit(1280, 720, clip_room(tr))

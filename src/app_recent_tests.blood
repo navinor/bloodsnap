@@ -125,6 +125,10 @@ test "Recent shows Clear and hover Copy/Pin pills when non-empty, and Clear empt
             act(mut a, .ClearRecent)?
             assert a.recent.is_empty() && a.kept.is_none() && a.thumbs.is_empty()
             assert ui.rect_of(a.panels, .ClearRecent).is_none()
+            assert ui.rect_of(a.panels, .Undo).is_some()
+
+            act(mut a, .Undo)?
+            assert a.recent.len() == 2 && ui.rect_of(a.panels, .ClearRecent).is_some()
         }
     }
 }

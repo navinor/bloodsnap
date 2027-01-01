@@ -28,10 +28,26 @@ priv fn handle(mut a: app.App, mut child: Option<worker.Child>, mut u: update.Up
             app.dismiss_card(mut a)
             if child is .Some(c) {
                 os.Worker.stop(c.process)
+            } else if a.listening.is_some() {
+                app.set_shortcut(mut a, keys)
             } else if a.mode == .Idle {
                 start(mut a, capture)?
-            } else {
-                app.set_shortcut(mut a, keys)
+            } else if a.mode == .Edit || (a.mode == .Trim && !app.is_exporting(a)) {
+                app.dismiss_edit(mut a)
+                start(mut a, capture)?
+            } else if a.mode is .Pick | .Recent | .Settings {
+                if capture == .Screen {
+                    app.close(mut a)
+                    start(mut a, .Screen)?
+                } else {
+                    a.quick_shot = capture is .Quick | .Text
+                    a.pick = if capture == .Text { .Text } else { .Shot }
+                    a.mode = .Pick
+                    a.down = .None
+                    app.read_reset(mut a)
+                    app.layout(mut a)
+                    a.dirty = true
+                }
             }
         }
         .Tray(command) => {
@@ -44,7 +60,6 @@ priv fn handle(mut a: app.App, mut child: Option<worker.Child>, mut u: update.Up
             }
             if command == .RestartAsAdmin { return !os.Desktop.restart_as_admin(mut a.tray, a.settings)? }
             if a.mode == .Idle {
-                os.Clock.sleep(os.MENU_FADE)
                 start(mut a, .Full)?
             }
             if command == .Record && a.mode == .Pick { app.act(mut a, .Record)? }

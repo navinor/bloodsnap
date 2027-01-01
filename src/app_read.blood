@@ -307,7 +307,8 @@ pub fn read_tick(mut a: App) -> u32 needs { Running } fails { os.Failed } {
             a.read.qr_started = true
             a.read.qr_origin = geo.Point { x: a.shot.x, y: a.shot.y }
             a.read.qr_scanned = a.shot
-            if (try output.render(a.g, a.picture, a.shot, [], unit(a))) is .Ok(image) {
+            let masks = [m.clone() for m in a.marks if m is .Blur { solid: true, .. }]
+            if (try output.render(a.g, a.picture, a.shot, masks, unit(a))) is .Ok(image) {
                 a.read.qr_pending = .Some(qr.to_gray(image))
             }
         }
@@ -449,7 +450,7 @@ priv fn step_toward(a: draw.PointF, b: draw.PointF, dist: f32) -> draw.PointF {
 
 priv fn paint_qr_brackets(a: App, code: qr.Found, hovered: bool, copied: bool) needs { Running } {
     let s = a.scale
-    let accent = if copied { ui.GREEN } else { a.g.accent }
+    let accent = if copied { 0xffffff } else { a.g.accent }
     let v: [draw.PointF; 4] = [
         a.fit.to_view_point(code.corners[0]),
         a.fit.to_view_point(code.corners[1]),
@@ -554,18 +555,21 @@ priv fn paint_toast(a: App) needs { Running } fails { os.Failed } {
     match a.read.outcome {
         .Copied => {
             if a.read.toast_preview.is_empty() {
-                let side = ui.px(30, s)
+                let side = ui.px(32, s)
                 let hi_x = std.num.max(a.area.right() - gap - side, lo_x)
                 let hi_y = std.num.max(a.area.bottom() - gap - side, lo_y)
                 let r = geo.Rect { x: std.num.clamp(a.read.toast_at.x - side / 2, lo_x, hi_x), y: std.num.clamp(a.read.toast_at.y - side / 2, lo_y, hi_y), w: side, h: side }
-                os.Draw.fill_round(a.g, r, side.to_f32() / 2.0, ui.GREEN, 0.96)
-                ui.draw_check_icon(a.g, r, s * 0.85, 0x062012)
+                os.Draw.fill_round(a.g, r, side.to_f32() / 2.0, a.g.accent, 0.96)
+                os.Draw.outline(a.g, r, side.to_f32() / 2.0, 1.2 * s, 0xffffff, 0.85)
+                ui.draw_copy_done_icon(a.g, r, s * 0.78, 0x001a2b, a.g.accent)
                 return
             }
-            let badge = ui.px(18, s)
             let text_w = os.Draw.measure(a.g, a.read.toast_preview, 12.5 * s, 500)?.x.ceil().to_i32()
-            let w = ui.px(10, s) + badge + ui.px(8, s) + text_w + ui.px(12, s)
-            let h = ui.px(30, s)
+            let docked = a.mode == .Edit && !a.panels.is_empty() && a.done_action == .Some(.CopyText)
+            let badge = if docked { 0 } else { ui.px(22, s) }
+            let left_pad = if docked { ui.px(14, s) } else { ui.px(8, s) + badge + ui.px(8, s) }
+            let w = left_pad + text_w + ui.px(12, s)
+            let h = ui.px(32, s)
             let hi_x = std.num.max(a.area.right() - gap - w, lo_x)
             let hi_y = std.num.max(a.area.bottom() - gap - h, lo_y)
             let r = geo.Rect { x: std.num.clamp(a.read.toast_at.x - w / 2, lo_x, hi_x), y: std.num.clamp(a.read.toast_at.y - h / 2, lo_y, hi_y), w, h }
@@ -581,11 +585,16 @@ priv fn paint_toast(a: App) needs { Running } fails { os.Failed } {
                 }
             }
             os.Draw.fill_round(a.g, r, 7.0 * s, ui.SURFACE, 1.0)
-            os.Draw.outline(a.g, r, 7.0 * s, 1.0, ui.GREEN, 0.55)
-            let br = geo.Rect { x: r.x + ui.px(8, s), y: r.y + (r.h - badge) / 2, w: badge, h: badge }
-            os.Draw.fill_round(a.g, br, badge.to_f32() / 2.0, ui.GREEN, 1.0)
-            ui.draw_check_icon(a.g, br, s * 0.68, 0x062012)
-            os.Draw.caption(a.g, a.read.toast_preview, geo.Rect { x: br.right() + ui.px(8, s), y: r.y, w: text_w + ui.px(4, s), h: r.h }, 12.5 * s, 500, 0xffffff)?
+            os.Draw.outline(a.g, r, 7.0 * s, 1.0, a.g.accent, 0.75)
+            if docked {
+                let stripe = geo.Rect { x: r.x + ui.px(5, s), y: r.y + ui.px(7, s), w: ui.px(3, s), h: r.h - ui.px(14, s) }
+                os.Draw.fill_round(a.g, stripe, 1.5 * s, a.g.accent, 1.0)
+            } else {
+                let br = geo.Rect { x: r.x + ui.px(6, s), y: r.y + (r.h - badge) / 2, w: badge, h: badge }
+                os.Draw.fill_round(a.g, br, badge.to_f32() / 2.0, a.g.accent, 1.0)
+                ui.draw_copy_done_icon(a.g, br, s * 0.66, 0x001a2b, a.g.accent)
+            }
+            os.Draw.caption(a.g, a.read.toast_preview, geo.Rect { x: r.x + left_pad, y: r.y, w: text_w + ui.px(4, s), h: r.h }, 12.5 * s, 500, 0xffffff)?
             return
         }
         .Empty => {
@@ -593,10 +602,41 @@ priv fn paint_toast(a: App) needs { Running } fails { os.Failed } {
             let h = ui.px(34, s)
             let hi_x = std.num.max(a.area.right() - gap - w, lo_x)
             let hi_y = std.num.max(a.area.bottom() - gap - h, lo_y)
-            let r = geo.Rect { x: std.num.clamp(a.read.toast_at.x - w / 2, lo_x, hi_x), y: std.num.clamp(a.read.toast_at.y - h / 2, lo_y, hi_y), w, h }
+            let anchor = if a.mode == .Pick && !a.shot.is_empty() { pick_status_anchor(a) } else { a.read.toast_at }
+            let r = geo.Rect { x: std.num.clamp(anchor.x - w / 2, lo_x, hi_x), y: std.num.clamp(anchor.y - h / 2, lo_y, hi_y), w, h }
+            if a.mode == .Edit && !a.panels.is_empty() {
+                let bar = a.panels[0].rect
+                let beside = geo.Rect { x: bar.x - gap - w, y: bar.y + (bar.h - h) / 2, w, h }
+                if beside.x >= lo_x && !(a.panels.any { o => !geo.intersect(o.rect, beside).is_empty() }) { r = beside }
+            }
             os.Draw.fill_round(a.g, r, 7.0 * s, ui.SURFACE, 1.0)
-            os.Draw.outline(a.g, r, 7.0 * s, 1.0, ui.RED, 0.55)
+            os.Draw.outline(a.g, r, 7.0 * s, 1.0, ui.RED, 0.75)
             ui.draw_empty_text_icon(a.g, r, s * 0.9, 0xd6d6d6)
+            return
+        }
+        .Error => {
+            let badge = ui.px(20, s)
+            let text_w = if a.read.toast.is_empty() { 0 } else { os.Draw.measure(a.g, a.read.toast, 12.5 * s, 600)?.x.ceil().to_i32() }
+            let w = if text_w == 0 { ui.px(38, s) } else { ui.px(8, s) + badge + ui.px(8, s) + text_w + ui.px(12, s) }
+            let h = ui.px(32, s)
+            let hi_x = std.num.max(a.area.right() - gap - w, lo_x)
+            let hi_y = std.num.max(a.area.bottom() - gap - h, lo_y)
+            let anchor = if a.mode == .Pick && !a.shot.is_empty() { pick_status_anchor(a) } else { a.read.toast_at }
+            let r = geo.Rect { x: std.num.clamp(anchor.x - w / 2, lo_x, hi_x), y: std.num.clamp(anchor.y - h / 2, lo_y, hi_y), w, h }
+            if a.mode == .Edit && !a.panels.is_empty() {
+                let bar = a.panels[0].rect
+                let beside = geo.Rect { x: bar.x - gap - w, y: bar.y + (bar.h - h) / 2, w, h }
+                if beside.x >= lo_x && !(a.panels.any { o => !geo.intersect(o.rect, beside).is_empty() }) { r = beside }
+            }
+            os.Draw.fill_round(a.g, r, 7.0 * s, ui.SURFACE, 1.0)
+            os.Draw.outline(a.g, r, 7.0 * s, 1.2 * s, ui.RED, 0.85)
+            let bx = if text_w == 0 { r.x + (r.w - badge) / 2 } else { r.x + ui.px(7, s) }
+            let br = geo.Rect { x: bx, y: r.y + (r.h - badge) / 2, w: badge, h: badge }
+            os.Draw.fill_round(a.g, br, badge.to_f32() / 2.0, ui.RED, 1.0)
+            ui.draw_error_icon(a.g, br, s * 0.72, 0x2d0500)
+            if text_w > 0 {
+                os.Draw.caption(a.g, a.read.toast, geo.Rect { x: br.right() + ui.px(8, s), y: r.y, w: text_w + ui.px(4, s), h: r.h }, 12.5 * s, 600, 0xffffff)?
+            }
             return
         }
         _ => {}

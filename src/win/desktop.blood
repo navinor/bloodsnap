@@ -129,8 +129,12 @@ priv fn tray_menu(hwnd: u64, idle: bool) needs { Api } {
     let _ = Api.set_foreground(hwnd)
     let picked = Api.track_menu(menu, TPM_RIGHTBUTTON | TPM_RETURNCMD, p.x, p.y, 0, hwnd, 0)
     let _ = Api.post(hwnd, WM_NULL, 0, 0)
-    if picked != 0 { let _ = Api.post(hwnd, TRAY_COMMAND, picked.to_u64(), 0) }
     let _ = Api.destroy_menu(menu)
+    if picked != 0 {
+        let cmd = picked.to_u64()
+        if idle && (cmd == TRAY_OPEN || cmd == TRAY_RECORD || cmd == TRAY_RECENT || cmd == TRAY_SETTINGS) { Api.sleep(os.MENU_FADE) }
+        let _ = Api.post(hwnd, TRAY_COMMAND, cmd, 0)
+    }
 }
 
 priv fn drop_shortcuts(hwnd: u64) needs { Api } {

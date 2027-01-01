@@ -130,11 +130,12 @@ priv fn card_tick(mut a: App) -> u32 needs { Running } fails { os.Failed } {
     std.num.min(card_wait, read_wait)
 }
 
-/// Takes the preview off the screen, so that the next capture doesn't show it.
+/// Takes a transient preview or completion badge off the screen, so that the next capture starts immediately.
 pub fn dismiss_card(mut a: App) needs { Running } {
-    if a.mode != .Card { return }
+    if !(a.mode is .Card | .Done) { return }
+    let was_card = a.mode == .Card
     close(mut a)
-    os.Desktop.settle()
+    if was_card { os.Desktop.settle() }
 }
 
 priv fn edit_card(mut a: App) needs { Running } fails { os.Failed } {
@@ -153,12 +154,12 @@ priv fn edit_card(mut a: App) needs { Running } fails { os.Failed } {
 priv fn paint_text_card(a: App, r: geo.Rect) needs { Running } fails { os.Failed } {
     let s = a.scale
     let bar = geo.Rect { x: r.x + ui.px(5, s), y: r.y + ui.px(8, s), w: ui.px(3, s), h: r.h - ui.px(16, s) }
-    os.Draw.fill_round(a.g, bar, 1.5 * s, ui.GREEN, 1.0)
+    os.Draw.fill_round(a.g, bar, 1.5 * s, a.g.accent, 1.0)
     let (lines, _) = text_card_lines(a.read.copied_text)
-    let badge_s = ui.px(22, s)
+    let badge_s = ui.px(24, s)
     let badge = geo.Rect { x: r.x + ui.px(14, s), y: r.y + (r.h - badge_s) / 2, w: badge_s, h: badge_s }
-    os.Draw.fill_round(a.g, badge, badge_s.to_f32() / 2.0, ui.GREEN, 1.0)
-    ui.draw_check_icon(a.g, badge, s * 0.78, 0x062012)
+    os.Draw.fill_round(a.g, badge, badge_s.to_f32() / 2.0, a.g.accent, 1.0)
+    ui.draw_copy_done_icon(a.g, badge, s * 0.72, 0x001a2b, a.g.accent)
     if ui.covers(a.panels, a.pointer) {
         let close_r = geo.Rect { x: r.right() - ui.px(24, s), y: r.y + ui.px(6, s), w: ui.px(18, s), h: ui.px(18, s) }
         os.Draw.icon(a.g, ui.icon(.Close), close_r, 10.5 * s, 0xbcbcbc)?
@@ -180,7 +181,7 @@ priv fn paint_card(a: App) needs { Running } fails { os.Failed } {
     let r = panel.rect
     os.Draw.fill_round(a.g, r.offset(0, ui.px(3, s)).inset(-ui.px(2, s)), 10.0 * s, 0, 0.28)
     os.Draw.fill_round(a.g, r, 8.0 * s, ui.SURFACE, 1.0)
-    os.Draw.outline(a.g, r, 8.0 * s, 1.0, if a.card_saved { ui.GREEN } else { 0xffffff }, if a.card_saved { 0.55 } else { 0.16 })
+    os.Draw.outline(a.g, r, 8.0 * s, 1.0, 0xffffff, 0.16)
     if is_text_card(a) {
         paint_text_card(a, r)?
         return
@@ -191,16 +192,15 @@ priv fn paint_card(a: App) needs { Running } fails { os.Failed } {
     if a.focus == .Some(.Kept { index: 0 }) {
         os.Draw.outline(a.g, pic.inset(1), 5.0 * s, 2.0 * s, 0xffffff, 1.0)
     }
-    let inset = ui.px(6, s)
+    let inset = ui.px(7, s)
     let badge_s = ui.px(24, s)
     let badge = geo.Rect { x: pic.x + inset, y: pic.y + inset, w: badge_s, h: badge_s }
     if a.card_saved {
-        os.Draw.fill_round(a.g, badge, 7.0 * s, ui.GREEN, 0.96)
+        os.Draw.fill_round(a.g, badge, badge_s.to_f32() / 2.0, ui.GREEN, 0.96)
         ui.draw_check_icon(a.g, badge, s * 0.78, 0x062012)
     } else {
-        os.Draw.fill_round(a.g, badge, 7.0 * s, ui.SURFACE, 0.90)
-        os.Draw.outline(a.g, badge, 7.0 * s, 1.2 * s, a.g.accent, 0.9)
-        ui.draw_copy_icon(a.g, badge, s * 0.78, a.g.accent, ui.SURFACE)
+        os.Draw.fill_round(a.g, badge, badge_s.to_f32() / 2.0, a.g.accent, 0.95)
+        ui.draw_copy_done_icon(a.g, badge, s * 0.72, 0x001a2b, a.g.accent)
     }
     if a.hover == .Some(.Kept { index: 0 }) {
         let edit_s = ui.px(34, s)
@@ -218,15 +218,20 @@ priv fn paint_card(a: App) needs { Running } fails { os.Failed } {
         let is_save_done = b.action == .Save && a.card_saved
         let is_text_done = b.action == .CopyText && a.read.outcome == .Copied
         let is_text_empty = b.action == .CopyText && a.read.outcome == .Empty
+        let is_text_err = b.action == .CopyText && a.read.outcome == .Error
         let is_text_scan = b.action == .CopyText && a.read.target == .Card && is_text_busy(a)
-        let bg: u32 = if is_save_done || is_text_done { ui.GREEN } else if hovered && b.action == .Close { 0x6b2024 } else if hovered { 0x2e2126 } else { ui.SURFACE }
-        let alpha: f32 = if is_save_done || is_text_done { 0.96 } else if hovered { 0.94 } else { 0.84 }
+        let bg: u32 = if is_save_done { ui.GREEN } else if is_text_done { a.g.accent } else if is_text_err { ui.RED } else if hovered && b.action == .Close { 0x6b2024 } else if hovered { 0x2e2126 } else { ui.SURFACE }
+        let alpha: f32 = if is_save_done || is_text_done || is_text_err { 0.96 } else if hovered { 0.94 } else { 0.84 }
         os.Draw.fill_round(a.g, b.rect, rad, bg, alpha)
-        let ring_c: u32 = if is_text_scan { a.g.accent } else if is_save_done || is_text_done { ui.GREEN } else { 0xffffff }
-        os.Draw.outline(a.g, b.rect, rad, if is_text_scan { 1.8 * s } else { 1.0 }, ring_c, if is_text_scan || is_save_done || is_text_done { 0.95 } else if hovered { 0.36 } else { 0.22 })
-        let color: u32 = if is_save_done || is_text_done { 0x062012 } else if is_text_scan { a.g.accent } else if hovered { 0xffffff } else { 0xe6e6e6 }
-        if is_save_done || is_text_done {
+        let ring_c: u32 = if is_text_scan || is_text_done { a.g.accent } else if is_save_done { ui.GREEN } else if is_text_err { ui.RED } else { 0xffffff }
+        os.Draw.outline(a.g, b.rect, rad, if is_text_scan { 1.8 * s } else { 1.0 }, ring_c, if is_text_scan || is_save_done || is_text_done || is_text_err { 0.95 } else if hovered { 0.36 } else { 0.22 })
+        let color: u32 = if is_save_done { 0x062012 } else if is_text_done { 0x001a2b } else if is_text_err { 0x2d0500 } else if is_text_scan { a.g.accent } else if hovered { 0xffffff } else { 0xe6e6e6 }
+        if is_save_done {
             ui.draw_check_icon(a.g, b.rect, s * 0.85, color)
+        } else if is_text_done {
+            ui.draw_copy_done_icon(a.g, b.rect, s * 0.78, color, a.g.accent)
+        } else if is_text_err {
+            ui.draw_error_icon(a.g, b.rect, s * 0.88, color)
         } else if is_text_empty {
             ui.draw_empty_text_icon(a.g, b.rect, s * 0.84, 0xbcbcbc)
         } else if b.action == .CopyText {

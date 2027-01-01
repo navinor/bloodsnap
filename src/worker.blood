@@ -319,7 +319,7 @@ pub fn save_outcome(path: str, o: Outcome) needs { std.sys.Fs } {
 pub fn load_outcome(path: str) -> Option<Outcome> needs { std.sys.Fs } {
     if path.is_empty() { return .None }
     let normalized = normalize(path)
-    let bytes = output.read_bounded(normalized, 16384) ?? return .None
+    let bytes = output.read_bounded(normalized, 4_194_304) ?? return .None
     parse_outcome(bytes.into_str_lossy())
 }
 
@@ -367,13 +367,15 @@ pub fn apply_outcome_state(mut a: app.App, outcome: Option<Outcome>) -> Option<s
 }
 
 pub fn apply_outcome(mut a: app.App, outcome: Option<Outcome>) needs { app.Running } {
+    if outcome.is_none() { return }
     if outcome is .Some(o) && !o.kept_clip.is_empty() {
         app.remember_kept_clip(mut a, o.kept_clip, clip.Range { start: o.kept_start, end: o.kept_end, count: o.kept_count }, o.kept_shot, parse_marks(o.kept_marks))
     }
+    let keep = app.retained_clip_paths(a)
     if apply_outcome_state(mut a, outcome) is .Some(old) {
-        if old != a.kept_clip { let _ = output.remove_quiet(old) }
+        if !(keep.any { k => k == old }) { let _ = output.remove_quiet(old) }
     }
-    let _ = output.cleanup_other_temp_keep(a.clipboard_file, a.kept_clip)
+    let _ = output.cleanup_other_temp_keeping(app.retained_clip_paths(a))
 }
 
 priv fn handle_stop(mut a: app.App) needs { app.Running } fails { os.Failed } {
@@ -381,6 +383,8 @@ priv fn handle_stop(mut a: app.App) needs { app.Running } fails { os.Failed } {
         app.close(mut a)
     } else if a.mode == .Record {
         app.stop_recording(mut a)?
+    } else if a.mode == .Trim && !app.is_exporting(a) {
+        app.dismiss_edit(mut a)
     }
 }
 

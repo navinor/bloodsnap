@@ -131,6 +131,8 @@ pub struct App {
     getting_reader: Option<os.Child> = .None
     read: ReadState = ReadState {}
     drafts: Vec<Option<Draft>> = []
+    cleared_recent: Vec<Vec<u8>> = []
+    cleared_drafts: Vec<Option<Draft>> = []
     esc_tool: Option<ui.Action> = .None
     kept_clip: str = ""
     kept_clip_draft: Option<SavedClip> = .None
@@ -143,7 +145,7 @@ pub struct App {
 
 pub bundle Running = { os.Backend, std.sys.Fs, std.sys.Process, std.sys.Threads }
 
-const DONE_TIME: i64 = 2_800_000
+const DONE_TIME: i64 = 4_500_000
 const PULSE_TIME: i64 = 9_000_000
 const TOOLS: [ui.Action; 13] = [.Select, .Pen, .Highlighter, .Eraser, .Shapes, .Text, .Blur, .Crop, .Line, .Color, .Size, .Undo, .Redo]
 
@@ -195,8 +197,14 @@ pub fn close(mut a: App) needs { Running } {
         c.close()
         if unfinished { let _ = output.remove_quiet(a.out) }
     }
-    if !a.temp_clip.is_empty() && a.temp_clip != a.clipboard_file && a.temp_clip != a.kept_clip {
+    let keep = retained_clip_paths(a)
+    if !a.temp_clip.is_empty() && !(keep.any { k => k == a.temp_clip }) {
         let _ = output.remove_quiet(a.temp_clip)
+    }
+    for d in a.cleared_drafts {
+        if d is .Some(.Clip { clip: sc }) && !(keep.any { k => k == sc.path }) {
+            let _ = output.remove_quiet(sc.path)
+        }
     }
     drop_picture(mut a)
     let clipboard_file = a.clipboard_file.clone()
@@ -226,26 +234,17 @@ pub fn finish_action(mut a: App, action: ui.Action) needs { Running } {
         close(mut a)
         return
     }
-    let pad = ui.px(8, a.scale)
-    let target_panel: Option<ui.Panel> = .None
-    if action is .KeptCopy { .. } {
-        if ui.rect_of(a.panels, action) is .Some(br) {
-            target_panel = .Some(ui.Panel { rect: br, buttons: [ui.Button { action, rect: br }], column: false })
-        }
-    } else {
-        for p in a.panels {
-            if (p.buttons.any { b => b.action == action }) {
-                target_panel = .Some(p.clone())
-                break
-            }
-        }
-    }
-    let .Some(panel) = target_panel else {
+    let .Some(raw_br) = ui.rect_of(a.panels, action) else {
         close(mut a)
         return
     }
-    let origin = panel.rect
-    let at = origin.offset(a.screen.x, a.screen.y).inset(-pad)
+    let min_w = ui.px(48, a.scale)
+    let br = if raw_br.w < min_w { geo.Rect { x: raw_br.x - (min_w - raw_br.w) / 2, w: min_w, ..raw_br } } else { raw_br }
+    let pad = ui.px(8, a.scale)
+    let rim = ui.px(4, a.scale)
+    let frame = br.inset(-rim)
+    let panel = ui.Panel { rect: frame, buttons: [ui.Button { action, rect: br }], column: false }
+    let at = frame.offset(a.screen.x, a.screen.y).inset(-pad)
     close_surfaces(mut a)
     let opened = (try os.Overlay.open(a.g, at, true)).ok()
     let .Some(s) = opened else {
@@ -256,7 +255,7 @@ pub fn finish_action(mut a: App, action: ui.Action) needs { Running } {
     a.seen = []
     a.mode = .Done
     a.area = geo.Rect { x: 0, y: 0, w: at.w, h: at.h }
-    a.panels = [panel.at(pad - origin.x, pad - origin.y)]
+    a.panels = [panel.at(pad - frame.x, pad - frame.y)]
     a.hover = .None
     a.focus = .None
     a.done_action = .Some(action)
@@ -268,6 +267,10 @@ pub fn finish_action(mut a: App, action: ui.Action) needs { Running } {
     if a.overlay is .Some(surf) { os.Overlay.show_quietly(surf) }
 }
 
+pub fn dismiss_edit(mut a: App) needs { Running } {
+    if a.mode is .Edit | .Trim { dismiss(mut a) }
+}
+
 priv fn dismiss(mut a: App) needs { Running } {
     if a.mode == .Edit { preserve_dismissed(mut a) }
     if a.mode == .Trim { preserve_dismissed_clip(mut a) }
@@ -275,13 +278,14 @@ priv fn dismiss(mut a: App) needs { Running } {
 }
 
 pub fn track_clipboard(mut a: App, temp_path: str) needs { Running } {
-    if !a.clipboard_file.is_empty() && a.clipboard_file != temp_path && a.clipboard_file != a.temp_clip && a.clipboard_file != a.kept_clip {
-        let _ = output.remove_quiet(a.clipboard_file)
-    }
+    let old = a.clipboard_file.clone()
     a.clipboard_file = temp_path.clone()
     a.clipboard_touched = true
-    let keep = if !temp_path.is_empty() { temp_path } else { a.temp_clip.clone() }
-    let _ = output.cleanup_other_temp_keep(keep, a.kept_clip)
+    let keep = retained_clip_paths(a)
+    if !old.is_empty() && old != temp_path && !(keep.any { k => k == old }) {
+        let _ = output.remove_quiet(old)
+    }
+    let _ = output.cleanup_other_temp_keeping(keep)
 }
 
 priv fn close_surfaces(mut a: App) needs { Running } {
@@ -369,16 +373,17 @@ pub fn layout(mut a: App) {
             }
         }
         .Edit => {
+            let view = a.fit.to_view(a.shot)
+            let room = panel_room(view, a.area, s)
             let bs = s
             let bottom = ui.row([.CopyText, .Pin, .Save, .Copy, .Close], bs)
-            while bottom.rect.w > a.area.w - 2 * gap && bs > 0.3 {
+            while bottom.rect.w > room.w - 2 * gap && bs > 0.3 {
                 bs *= 0.97
                 bottom = ui.row([.CopyText, .Pin, .Save, .Copy, .Close], bs)
             }
-            let view = a.fit.to_view(a.shot)
-            let b = geo.place_bottom(bottom.rect.w, bottom.rect.h, view, a.area, gap)
+            let b = geo.place_bottom(bottom.rect.w, bottom.rect.h, view, room, gap)
             a.panels.push(bottom.at(b.x, b.y))
-            add_tools(mut a, view, b)
+            add_tools(mut a, view, b, room)
             add_looks(mut a)
             if a.read.offer { a.panels.push(offer_panel(a)) }
         }
@@ -411,7 +416,7 @@ pub fn layout(mut a: App) {
             let b = geo.Rect { x, y, ..bottom.rect }
             a.panels.push(bottom.at(b.x, b.y))
             if !is_exporting(a) {
-                add_tools(mut a, view, b)
+                add_tools(mut a, view, b, a.area)
                 add_looks(mut a)
             }
         }
@@ -431,44 +436,73 @@ priv fn add_sound(mut a: App) {
     a.panels.push(p.at(x, y))
 }
 
-priv fn add_tools(mut a: App, view: geo.Rect, bottom: geo.Rect) {
+priv fn panel_room(view: geo.Rect, area: geo.Rect, scale: f32) -> geo.Rect {
+    let edge = ui.px(12, scale)
+    let left = if view.x < edge { edge } else { 0 }
+    let right = if view.right() > area.w - edge { edge } else { 0 }
+    let top = if view.y < edge { edge } else { 0 }
+    let bottom = if view.bottom() > area.h - edge { edge } else { 0 }
+    geo.Rect { x: area.x + left, y: area.y + top, w: std.num.max(area.w - left - right, 1), h: std.num.max(area.h - top - bottom, 1) }
+}
+
+priv fn handle_point(p: geo.Point, area: geo.Rect, scale: f32) -> draw.PointF {
+    let c = draw.center(p)
+    if area.is_empty() { return c }
+    let pad = 7.0 * scale
+    let hi_x = std.num.max(area.w.to_f32() - pad, pad)
+    let hi_y = std.num.max(area.h.to_f32() - pad, pad)
+    draw.PointF { x: std.num.clamp(c.x, pad, hi_x), y: std.num.clamp(c.y, pad, hi_y) }
+}
+
+priv fn hit_grip(a: App, view: geo.Rect) -> Option<geo.Grip> {
+    let reach = ui.px(10, a.scale).to_f32()
+    let px = a.pointer.x.to_f32()
+    let py = a.pointer.y.to_f32()
+    for grip in geo.grips(view) {
+        let at = handle_point(grip.1, a.area, a.scale)
+        if (px - at.x).abs() <= reach && (py - at.y).abs() <= reach { return .Some(grip.0) }
+    }
+    .None
+}
+
+priv fn add_tools(mut a: App, view: geo.Rect, bottom: geo.Rect, room: geo.Rect) {
     let gap = ui.px(8, a.scale)
     let s = a.scale
     let tools = ui.column(TOOLS.to_vec(), s)
-    while tools.rect.h > a.area.h - 2 * gap && s > 0.3 {
+    while tools.rect.h > room.h - 2 * gap && s > 0.3 {
         s *= 0.97
         tools = ui.column(TOOLS.to_vec(), s)
     }
-    let at = geo.place_side(tools.rect.w, tools.rect.h, view, a.area, gap, bottom)
+    let at = geo.place_side(tools.rect.w, tools.rect.h, view, room, gap, bottom)
     while !geo.intersect(at, bottom.inset(-gap)).is_empty() && s > 0.3 {
         s *= 0.97
         tools = ui.column(TOOLS.to_vec(), s)
-        at = geo.place_side(tools.rect.w, tools.rect.h, view, a.area, gap, bottom)
+        at = geo.place_side(tools.rect.w, tools.rect.h, view, room, gap, bottom)
     }
     a.panels.push(tools.at(at.x, at.y))
     match a.popover {
         .Some(.Shapes) => {
             let .Some(button) = ui.rect_of(a.panels, .Shapes) else { return }
             let shapes = ui.column([.Box, .Oval, .Segment, .Arrow], a.scale)
-            let p = geo.place_inks(shapes.rect.w, shapes.rect.h, button, at, view, a.area, gap, bottom)
+            let p = geo.place_inks(shapes.rect.w, shapes.rect.h, button, at, view, room, gap, bottom)
             a.panels.push(shapes.at(p.x, p.y))
         }
         .Some(.Eraser) => {
             let .Some(button) = ui.rect_of(a.panels, .Eraser) else { return }
             let modes = ui.column([.EraseMarks, .ErasePixels], a.scale)
-            let p = geo.place_inks(modes.rect.w, modes.rect.h, button, at, view, a.area, gap, bottom)
+            let p = geo.place_inks(modes.rect.w, modes.rect.h, button, at, view, room, gap, bottom)
             a.panels.push(modes.at(p.x, p.y))
         }
         .Some(.Blur) => {
             let .Some(button) = ui.rect_of(a.panels, .Blur) else { return }
             let modes = ui.column([.BlurSoft, .BlackOut], a.scale)
-            let p = geo.place_inks(modes.rect.w, modes.rect.h, button, at, view, a.area, gap, bottom)
+            let p = geo.place_inks(modes.rect.w, modes.rect.h, button, at, view, room, gap, bottom)
             a.panels.push(modes.at(p.x, p.y))
         }
         .Some(.Color) => {
             let .Some(button) = ui.rect_of(a.panels, .Color) else { return }
             let inks = ui.column([.Ink(0), .Ink(1), .Ink(2), .Ink(3), .Ink(4), .Ink(5)], a.scale)
-            let p = geo.place_inks(inks.rect.w, inks.rect.h, button, at, view, a.area, gap, bottom)
+            let p = geo.place_inks(inks.rect.w, inks.rect.h, button, at, view, room, gap, bottom)
             a.panels.push(inks.at(p.x, p.y))
         }
         .Some(.Size) => {
@@ -529,11 +563,20 @@ priv fn cancel_drag(mut a: App) {
     a.guides = []
 }
 
+priv fn is_in_submode_corner(a: App) -> bool {
+    let .Some(h) = a.hover else { return false }
+    if !(h is .Shapes | .Eraser | .Blur) { return false }
+    let .Some(r) = ui.rect_of(a.panels, h) else { return false }
+    let corner = ui.px(22, a.scale)
+    a.pointer.x >= r.right() - corner && a.pointer.y >= r.bottom() - corner
+}
+
 priv fn track_pointer(mut a: App, p: geo.Point) {
     let previous = a.hover
+    let prev_corner = is_in_submode_corner(a)
     a.pointer = p
     a.hover = ui.hit(a.panels, p)
-    if !is_editing(a) || a.hover != previous || a.down.is_some() || a.grab.is_some() || a.sliding || a.size_sliding || a.tool == .Some(.Eraser) {
+    if !is_editing(a) || a.hover != previous || is_in_submode_corner(a) != prev_corner || a.down.is_some() || a.grab.is_some() || a.sliding || a.size_sliding || a.tool == .Some(.Eraser) {
         a.dirty = true
     }
 }
@@ -671,7 +714,7 @@ priv fn cursor(a: App) -> os.Cursor {
     let grip = if a.grip.is_some() {
         a.grip
     } else if a.tool is .None | .Some(.Crop) {
-        geo.grip_at(a.fit.to_view(a.shot), a.pointer, ui.px(9, a.scale))
+        hit_grip(a, a.fit.to_view(a.shot))
     } else {
         Option<geo.Grip>.None
     }
@@ -725,13 +768,7 @@ priv fn press_down(mut a: App) needs { Running } {
     }
     if a.hover is .Some(h) {
         a.pressed = .Some(h)
-        a.submode_corner = false
-        if h is .Shapes | .Eraser | .Blur {
-            if ui.rect_of(a.panels, h) is .Some(r) {
-                let corner = ui.px(14, a.scale)
-                a.submode_corner = a.pointer.x >= r.right() - corner && a.pointer.y >= r.bottom() - corner
-            }
-        }
+        a.submode_corner = is_in_submode_corner(a)
         return
     }
     if ui.covers(a.panels, a.pointer) { return }
@@ -787,7 +824,7 @@ priv fn press_down(mut a: App) needs { Running } {
             a.down = .None
             return
         }
-        let grip = geo.grip_at(a.fit.to_view(a.shot), a.pointer, ui.px(9, a.scale))
+        let grip = hit_grip(a, a.fit.to_view(a.shot))
         let over_border = grip.is_none() && is_over_border(a)
         if a.mode == .Edit && grip.is_none() && !over_border && a.shot.contains(spot(a)) {
             if read_down(mut a) { return }
@@ -801,7 +838,7 @@ priv fn press_down(mut a: App) needs { Running } {
     if a.tool == .Some(.Crop) {
         a.selected = .None
         a.down = .Some(a.pointer)
-        a.grip = geo.grip_at(a.fit.to_view(a.shot), a.pointer, ui.px(9, a.scale))
+        a.grip = hit_grip(a, a.fit.to_view(a.shot))
         a.before = a.shot
         return
     }
@@ -1246,9 +1283,13 @@ pub fn act(mut a: App, action: ui.Action) needs { Running } fails { os.Failed } 
             layout(mut a)
         }
         .Undo => {
-            read_invalidate_text(mut a)
-            if is_typing(a) { undo_text(mut a) } else if a.draft.is_some() { a.draft = .None } else { step_history(mut a, true) }
-            layout(mut a)
+            if a.mode == .Recent {
+                undo_clear_recent(mut a)
+            } else {
+                read_invalidate_text(mut a)
+                if is_typing(a) { undo_text(mut a) } else if a.draft.is_some() { a.draft = .None } else { step_history(mut a, true) }
+                layout(mut a)
+            }
         }
         .Redo => {
             read_invalidate_text(mut a)
@@ -1331,7 +1372,8 @@ pub fn copy(mut a: App) -> bool needs { Running } {
         let png = output.png(image)?
         os.Clipboard.copy_image(a.overlay, image, png)?
         track_clipboard(mut a, "")
-        remember(mut a, png)
+        let draft = build_shot_draft(a)
+        remember_with_draft(mut a, move png, move draft)
         a.clipboard_has_shot = true
         true
     } catch {
@@ -1381,6 +1423,10 @@ pub fn key(mut a: App, code: u32, mods: u32) needs { Running } fails { os.Failed
     let ctrl = mods & (settings.CTRL | settings.ALT) == settings.CTRL
     let is_arrow = code >= 37 && code <= 40
     if !is_arrow { a.nudging = false }
+    if a.mode == .Countdown && (code == 13 || code == 32) {
+        begin_recording(mut a)?
+        return
+    }
     if code == 27 && !typing && is_editing(a) && a.down.is_some() && a.handle.is_none() {
         cancel_drag(mut a)
         a.draft = .None
@@ -1392,7 +1438,9 @@ pub fn key(mut a: App, code: u32, mods: u32) needs { Running } fails { os.Failed
         cancel_drag(mut a)
     }
     if code == 27 {
-        if !typing && is_exporting(a) {
+        if a.mode == .Record {
+            stop_recording(mut a)?
+        } else if !typing && is_exporting(a) {
             stop_export(mut a, "")
         } else if typing {
             finish_draft(mut a)
@@ -1422,9 +1470,6 @@ pub fn key(mut a: App, code: u32, mods: u32) needs { Running } fails { os.Failed
             a.esc_tool = a.tool
             a.tool = .None
             layout(mut a)
-        } else if a.mode == .Trim {
-            // Bare Esc in Trim never discards an unsaved recording; X closes and preserves it in Recent.
-            a.dirty = true
         } else {
             dismiss(mut a)
         }
@@ -1448,6 +1493,8 @@ pub fn key(mut a: App, code: u32, mods: u32) needs { Running } fails { os.Failed
             a.hover_mark = .None
             layout(mut a)
         }
+    } else if ctrl && a.mode == .Recent && code == 90 {
+        act(mut a, .Undo)?
     } else if ctrl && is_editing(a) {
         let trim = a.mode == .Trim
         if code == 67 {

@@ -18,7 +18,8 @@ pub fn start_recording(mut a: App, source: os.Source, wanted: geo.Rect) needs { 
     os.Desktop.settle()
     a.mode = .Countdown
     let edge = ui.px(3, a.scale)
-    let around = geo.intersect(r.inset(-edge), a.area)
+    let pad = edge + ui.px(2, a.scale)
+    let around = geo.intersect(r.inset(-pad), a.area)
     a.border = .Some(os.Overlay.open(a.g, around.offset(a.screen.x, a.screen.y), true)?)
     let bar = ui.row(record_buttons(a), a.scale)
     let at = geo.place_bottom(bar.rect.w, bar.rect.h, r, a.area, ui.px(8, a.scale))
@@ -47,7 +48,8 @@ pub fn start_recording(mut a: App, source: os.Source, wanted: geo.Rect) needs { 
             a.shot = fallback
             a.before = fallback
             let edge = ui.px(3, a.scale)
-            let around = geo.intersect(fallback.inset(-edge), a.area).offset(a.screen.x, a.screen.y)
+            let pad = edge + ui.px(2, a.scale)
+            let around = geo.intersect(fallback.inset(-pad), a.area).offset(a.screen.x, a.screen.y)
             if a.border is .Some(border) {
                 os.Overlay.move_to(border, around)
                 a.border = .Some(os.Surface { area: around, ..border })
@@ -70,7 +72,8 @@ pub fn start_recording(mut a: App, source: os.Source, wanted: geo.Rect) needs { 
 priv fn paint_border(a: App, count: i64) needs { Running } fails { os.Failed } {
     let .Some(border) = a.border else { return }
     let edge = ui.px(3, a.scale)
-    let around = geo.intersect(a.shot.inset(-edge), a.area)
+    let pad = edge + ui.px(2, a.scale)
+    let around = geo.intersect(a.shot.inset(-pad), a.area)
     os.Overlay.begin(border, a.g)?
     let drawn = try draw_border(a, around, edge, count)
     os.Overlay.end(border, a.g, false, [geo.Rect { x: 0, y: 0, ..border.area }])?
@@ -79,17 +82,19 @@ priv fn paint_border(a: App, count: i64) needs { Running } fails { os.Failed } {
 
 priv fn draw_border(a: App, around: geo.Rect, edge: i32, count: i64) needs { Running } fails { os.Failed } {
     os.Draw.clear(a.g, 0, 0.0)
-    let visible = if os.Screen.films_overlays() { a.shot } else { geo.intersect(a.shot, a.area.inset(edge)) }
+    let pad = edge + ui.px(2, a.scale)
+    let visible = if os.Screen.films_overlays() { a.shot } else { geo.intersect(a.shot, a.area.inset(pad)) }
     let inner = visible.offset(-around.x, -around.y)
     let paused = a.recorder is .Some(r) && r.clock.paused.is_some()
-    os.Draw.outline(a.g, inner, 0.0, edge.to_f32(), if paused { ui.AMBER } else { ui.RED }, if paused { 0.85 } else { 1.0 })
+    os.Draw.outline(a.g, inner, 0.0, edge.to_f32() + 2.5 * a.scale, 0x000000, 0.78)
+    os.Draw.outline(a.g, inner, 0.0, edge.to_f32(), if paused { ui.AMBER } else { ui.RED }, 1.0)
     if count > 0 {
         let s = a.scale
         let rec = a.shot.offset(-around.x, -around.y)
         let center = geo.rect_center(rec)
         let rad = std.num.clamp(std.num.min(rec.w, rec.h).to_f32() * 0.28, 22.0 * s, 50.0 * s)
         os.Draw.dot(a.g, draw.PointF { x: center.x, y: center.y + 3.0 * s }, rad + 2.0 * s, 0x000000, 0.35)
-        os.Draw.dot(a.g, center, rad, ui.SURFACE, 0.94)
+        os.Draw.dot(a.g, center, rad, ui.SURFACE, 1.0)
         os.Draw.ring(a.g, center, rad, 2.5 * s, ui.RED, 1.0)
         os.Draw.label(a.g, "$count", rec, rad * 1.15, 700, 0xffffff)?
         let hint = if a.overlay.is_none() { os.Screen.stop_hint() } else { "" }

@@ -14,6 +14,7 @@ pub struct Clip {
     at: i64 = 0
     strip: u64
     strip_picture: u64
+    strip_next: i32 = THUMBS
     job: Option<Job> = .None
     gif_job: Option<GifJob> = .None
     gif_bytes: Vec<u8> = []

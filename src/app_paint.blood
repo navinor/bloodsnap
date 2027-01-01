@@ -80,7 +80,7 @@ pub fn scene(a: App, fade: f32) needs { Running } fails { os.Failed } {
             active: active(a), off: off(a), hover: a.hover, focus: a.focus, ink: a.ink, time: a.time.clone(), scale: a.scale,
             thickness: a.thickness, idle: idle(a),
             shape_tool: a.shape_tool, erases_pixels: a.erases_pixels, blacks_out: a.blacks_out, task: a.task.clone(), progress: a.progress,
-            done: a.done_action, recording: a.mode == .Record, paused,
+            done: a.done_action, recording: a.mode == .Record, paused, submode_hover: is_in_submode_corner(a),
         }
         for p in a.panels { ui.draw(a.g, p, look)? }
         if a.read.offer { paint_offer(a)? }
@@ -210,7 +210,9 @@ priv fn paint_pick(a: App) needs { Running } fails { os.Failed } {
     let color: u32 = if a.pick == .Record { 0xff6b5e } else { g.accent }
     if target(a) is .Some(r) {
         os.Draw.image(g, a.picture, draw.rectf(r), draw.rectf(r), false)
-        os.Draw.outline(g, r, 0.0, (2.0 * u).round(), color, 1.0)
+        let bw = (2.0 * u).round()
+        os.Draw.outline(g, r, 0.0, bw + 2.0 * u, 0x000000, 0.55)
+        os.Draw.outline(g, r, 0.0, bw, color, 1.0)
         size_label(a, r)?
     }
     if !ui.covers(a.panels, a.pointer) && a.area.contains(a.pointer) { magnifier(a, color) }
@@ -241,9 +243,24 @@ priv fn magnifier(a: App, color: u32) needs { Running } {
     let x = if a.pointer.x + away + side < a.area.w { a.pointer.x + away } else { a.pointer.x - away - side }
     let y = if a.pointer.y + away + side < a.area.h { a.pointer.y + away } else { a.pointer.y - away - side }
     let box = geo.Rect { x, y, w: side, h: side }
-    let from = geo.Rect { x: a.pointer.x - n / 2, y: a.pointer.y - n / 2, w: n, h: n }
+    let src = if is_editing(a) { a.fit.to_source(a.pointer) } else { a.pointer }
+    let from = geo.Rect { x: src.x - n / 2, y: src.y - n / 2, w: n, h: n }
     os.Draw.fill(a.g, box, ui.SURFACE, 1.0)
     os.Draw.image(a.g, a.picture, draw.rectf(box), draw.rectf(from), false)
+    if is_editing(a) {
+        os.Draw.clip(a.g, box)
+        for m in a.marks {
+            if m is .Blur { rect, solid: true } {
+                let clipped = geo.intersect(rect, from)
+                if !clipped.is_empty() {
+                    let rx = box.x + (clipped.x - from.x) * cell
+                    let ry = box.y + (clipped.y - from.y) * cell
+                    os.Draw.fill(a.g, geo.Rect { x: rx, y: ry, w: clipped.w * cell, h: clipped.h * cell }, 0x000000, 1.0)
+                }
+            }
+        }
+        os.Draw.unclip(a.g)
+    }
     os.Draw.outline(a.g, box, 0.0, 2.0 * u, ui.SURFACE, 1.0)
     os.Draw.outline(a.g, box.inset(-ui.px(2, u)), 0.0, 1.0, 0xffffff, 0.3)
     let mid = geo.Rect { x: x + cell * (n / 2), y: y + cell * (n / 2), w: cell, h: cell }
@@ -285,6 +302,9 @@ priv fn paint_edit(a: App, keep_shot: bool) needs { Running } fails { os.Failed 
                 let cut = big_enough(a, raw)
                 os.Draw.fill(g, r, DIM, 0.5)
                 os.Draw.image(g, a.picture, draw.rectf(cut), draw.rectf(cut), smooth)
+                os.Draw.clip(g, cut)
+                marks.draw_all(g, a.marks, .None, .None, a.picture, u)?
+                os.Draw.unclip(g)
                 os.Draw.outline(g, cut, 0.0, 2.0 * u, 0xffffff, 1.0)
             }
         }
@@ -295,12 +315,14 @@ priv fn paint_edit(a: App, keep_shot: bool) needs { Running } fails { os.Failed 
     let is_copy_done = a.done_action is .Some(.Copy) | .Some(.CopyVideo) | .Some(.CopyGif)
     let frame_color = if is_save_done { ui.GREEN } else { g.accent }
     let frame_w = if is_save_done || is_copy_done { (3.0 * a.scale).round() } else { (2.0 * a.scale).round() }
+    os.Draw.outline(g, view, 0.0, frame_w + 2.0 * a.scale, 0x000000, 0.55)
     os.Draw.outline(g, view, 0.0, frame_w, frame_color, 1.0)
     if is_copy_done { os.Draw.outline(g, view.inset(ui.px(2, a.scale)), 0.0, (1.5 * a.scale).round(), 0xffffff, 0.75) }
     if a.selected.is_none() && !is_exporting(a) && !(is_save_done || is_copy_done) && a.tool is .None | .Some(.Crop) {
         for grip in geo.grips(view) {
-            os.Draw.dot(g, draw.center(grip.1), 6.0 * a.scale, ui.SURFACE, 1.0)
-            os.Draw.dot(g, draw.center(grip.1), 4.0 * a.scale, g.accent, 1.0)
+            let at = handle_point(grip.1, a.area, a.scale)
+            os.Draw.dot(g, at, 6.0 * a.scale, ui.SURFACE, 1.0)
+            os.Draw.dot(g, at, 4.0 * a.scale, g.accent, 1.0)
         }
     }
     if a.selected is .Some(idx) {
@@ -316,7 +338,7 @@ priv fn paint_edit(a: App, keep_shot: bool) needs { Running } fails { os.Failed 
         os.Draw.line(g, from, to, std.num.max(a.scale, 1.0), 0xff4fa3, 1.0)
     }
     paint_measure(a)?
-    if a.grip.is_some() && a.fit.scale == 1.0 && !ui.covers(a.panels, a.pointer) && a.area.contains(a.pointer) {
+    if (a.grip.is_some() || (a.tool == .Some(.Crop) && a.down.is_some())) && !ui.covers(a.panels, a.pointer) && a.area.contains(a.pointer) {
         magnifier(a, a.g.accent)
     }
     if a.tool == .Some(.Eraser) && !ui.covers(a.panels, a.pointer) {

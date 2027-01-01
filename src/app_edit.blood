@@ -6,9 +6,20 @@ pub struct Guide { upright: bool, at: i32 }
 
 priv fn is_shift(a: App) -> bool { a.mods & settings.SHIFT != 0 }
 
+priv fn reset_qr_cache(mut a: App) {
+    a.read.qr_started = false
+    a.read.qr_pending = .None
+    a.read.qr_active = false
+    a.read.qr_scanned = geo.Rect { x: 0, y: 0, w: 0, h: 0 }
+    a.read.codes = []
+    a.read.hover_qr = .None
+    a.read.copied_qr = .None
+}
+
 priv fn push_snapshot(mut a: App, move was: marks.Snapshot) {
     a.history.push(was)
     a.future = []
+    reset_qr_cache(mut a)
 }
 
 priv fn without(list: Vec<marks.Mark>, index: u64) -> Vec<marks.Mark> {
@@ -36,6 +47,7 @@ priv fn step_history(mut a: App, back: bool) {
     a.shot = to.shot
     a.selected = .None
     a.hover_mark = .None
+    reset_qr_cache(mut a)
 }
 
 priv fn same_marks(a: Vec<marks.Mark>, b: Vec<marks.Mark>) -> bool {

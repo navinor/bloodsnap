@@ -74,16 +74,47 @@ pub fn reader_tick(mut a: App) -> u32 needs { Running } fails { os.Failed } {
 
 pub fn offer_panel(a: App) -> ui.Panel {
     let s = a.scale
-    let (w, h, pad) = (ui.px(320, s), ui.px(124, s), ui.px(16, s))
-    let button = geo.Rect { x: pad, y: h - pad - ui.px(34, s), w: (w - 2 * pad - ui.px(8, s)) / 2, h: ui.px(34, s) }
-    let buttons: Vec<ui.Button> = [ui.Button { action: .NotNow, rect: button }, ui.Button { action: .GetReader, rect: geo.Rect { x: w - pad - button.w, ..button } }]
-    ui.Panel { rect: geo.Rect { x: 0, y: 0, w, h }, buttons, column: false }.at((a.area.w - w) / 2, (a.area.h - h) / 2)
+    let pad = ui.px(6, s)
+    let gap = ui.px(6, s)
+    let h = ui.px(44, s)
+    let bh = ui.px(32, s)
+    let by = (h - bh) / 2
+    let label_w = ui.px(124, s)
+    let dl_w = ui.px(82, s)
+    let x_w = ui.px(30, s)
+    let w = pad + label_w + gap + dl_w + gap + x_w + pad
+    let dl = geo.Rect { x: pad + label_w + gap, y: by, w: dl_w, h: bh }
+    let cancel = geo.Rect { x: dl.right() + gap, y: by, w: x_w, h: bh }
+    let buttons: Vec<ui.Button> = [ui.Button { action: .GetReader, rect: dl }, ui.Button { action: .NotNow, rect: cancel }]
+    let margin = ui.px(8, s)
+    let lo_x = a.area.x + margin
+    let hi_x = std.num.max(a.area.right() - margin - w, lo_x)
+    let lo_y = a.area.y + margin
+    let hi_y = std.num.max(a.area.bottom() - margin - h, lo_y)
+    let x = std.num.clamp((a.area.w - w) / 2, lo_x, hi_x)
+    let y = std.num.clamp(ui.px(14, s), lo_y, hi_y)
+    if a.mode == .Edit && !a.panels.is_empty() {
+        let bar = a.panels[0].rect
+        let left_x = bar.x - margin - w
+        if left_x >= lo_x && !(a.panels.any { o => !geo.intersect(o.rect, geo.Rect { x: left_x, y: bar.y, w, h }).is_empty() }) {
+            x = left_x
+            y = bar.y + (bar.h - h) / 2
+        } else {
+            x = std.num.clamp(bar.right() - w, lo_x, hi_x)
+            y = std.num.clamp(bar.y - margin - h, lo_y, hi_y)
+        }
+    } else if a.mode == .Pick && !a.shot.is_empty() {
+        let anchor = pick_status_anchor(a)
+        x = std.num.clamp(anchor.x - w / 2, lo_x, hi_x)
+        y = std.num.clamp(anchor.y - h / 2, lo_y, hi_y)
+    }
+    ui.Panel { rect: geo.Rect { x: 0, y: 0, w, h }, buttons, column: false }.at(x, y)
 }
 
 pub fn paint_offer(a: App) needs { Running } fails { os.Failed } {
-    let .Some(button) = ui.rect_of(a.panels, .NotNow) else { return }
+    let .Some(dl) = ui.rect_of(a.panels, .GetReader) else { return }
     let s = a.scale
-    let line = geo.Rect { x: button.x, y: button.y - ui.px(60, s), w: ui.px(288, s), h: ui.px(24, s) }
-    os.Draw.caption(a.g, "Download PaddleOCR?", line, 15.0 * s, 600, 0xffffff)?
-    os.Draw.caption(a.g, "6 MB local reader for Copy text.", line.offset(0, ui.px(26, s)), 12.5 * s, 450, 0xbcbcbc)?
+    let label_w = ui.px(124, s)
+    let line = geo.Rect { x: dl.x - ui.px(6, s) - label_w + ui.px(6, s), y: dl.y, w: label_w - ui.px(6, s), h: dl.h }
+    os.Draw.caption(a.g, "PaddleOCR · 6 MB", line, 13.0 * s, 600, 0xf2f2f2)?
 }
