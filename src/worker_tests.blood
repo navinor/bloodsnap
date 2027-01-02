@@ -98,3 +98,28 @@ test "apply_outcome_state updates ink and preserves or replaces clipboard tracki
     assert a.ink == 0x778899
     assert a.clipboard_file.is_empty()
 }
+
+@tag("windows")
+test "Child.collect removes an orphaned marks file only when the worker left no outcome" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { win.Backend } {
+            let dir = std.r#test.TempDir.with_prefix("bloodsnap-worker-collect-")?
+            defer { let _ = try dir.close() }
+            let base = dir.path().replace("\\", "/")
+            let crashed_res = "$base/crashed.txt"
+            let crashed_marks = "${crashed_res}.marks"
+            std.sys.Fs.write(crashed_marks, [1u8, 2, 3])?
+            let dead = Child { process: os.Child {}, spec_path: "", result_path: crashed_res }
+            assert dead.collect().is_none()
+            assert !std.sys.Fs.exists(crashed_marks)?
+
+            let ok_res = "$base/ok.txt"
+            let ok_marks = "${ok_res}.marks"
+            std.sys.Fs.write(ok_res, std.bytes.of_str(format_outcome(Outcome { ink: 0xff5140, clipboard_changed: false, clipboard_file: "", kept_clip: "$base/c.mp4", kept_marks_path: ok_marks.clone() })))?
+            std.sys.Fs.write(ok_marks, [4u8, 5, 6])?
+            let live = Child { process: os.Child {}, spec_path: "", result_path: ok_res }
+            assert live.collect().is_some()
+            assert std.sys.Fs.exists(ok_marks)?
+        }
+    }
+}

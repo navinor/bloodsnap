@@ -178,3 +178,27 @@ test "smart clipboard sync only runs when the clipboard still holds this shot an
     a.shot = geo.Rect { x: 10, y: 20, w: 200, h: 150 }
     assert should_sync_clipboard(a)
 }
+
+test "exit cleanup keeps clipboard and protected clips while releasing session-only Recent clip drafts" {
+    let r = geo.Rect { x: 0, y: 0, w: 320, h: 240 }
+    let range = clip.Range { start: 0, end: 60, count: 60 }
+    let a = App {
+        g: os.Device { accent: 0 },
+        clipboard_file: "C:\\temp\\copied.mp4",
+        kept_clip: "C:\\temp\\recent2.mp4",
+        protected_clips: ["C:\\temp\\protected.mp4"],
+        drafts: [
+            .Some(.Clip { clip: SavedClip { path: "C:\\temp\\recent2.mp4", bounds: r, shot: r, range, fps: 30, marks: [] } }),
+            .Some(.Clip { clip: SavedClip { path: "C:\\temp\\recent1.mp4", bounds: r, shot: r, range, fps: 30, marks: [] } }),
+        ],
+        cleared_drafts: [
+            .Some(.Clip { clip: SavedClip { path: "C:\\temp\\cleared.mp4", bounds: r, shot: r, range, fps: 30, marks: [] } }),
+        ],
+    }
+    let session = retained_clip_paths(a)
+    assert session.contains("C:\\temp\\copied.mp4") && session.contains("C:\\temp\\protected.mp4")
+    assert session.contains("C:\\temp\\recent1.mp4") && session.contains("C:\\temp\\recent2.mp4") && session.contains("C:\\temp\\cleared.mp4")
+    let on_exit = exit_clip_paths(a)
+    assert on_exit.contains("C:\\temp\\copied.mp4") && on_exit.contains("C:\\temp\\protected.mp4")
+    assert !on_exit.contains("C:\\temp\\recent1.mp4") && !on_exit.contains("C:\\temp\\recent2.mp4") && !on_exit.contains("C:\\temp\\cleared.mp4")
+}

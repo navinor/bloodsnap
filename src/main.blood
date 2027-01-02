@@ -75,6 +75,7 @@ priv fn handle(mut a: app.App, mut child: Option<worker.Child>, mut pending: Opt
                     start(mut a, .Screen)?
                 } else {
                     let toggle_record = capture == .Full && a.mode == .Pick && !a.quick_shot && a.pick == .Shot
+                    app.close_page(mut a)
                     a.quick_shot = capture is .Quick | .Text
                     a.pick = if capture == .Text { .Text } else if toggle_record { .Record } else { .Shot }
                     a.mode = .Pick
@@ -224,8 +225,7 @@ priv fn run() needs { app.Running, update.Online, std.sys.Threads, std.sys.Env }
     app.close(mut a)
     if move qr_job is .Some(j) { let _ = j.finish() }
     app.unpin_all(mut a)
-    if !a.kept_clip.is_empty() && a.kept_clip != a.clipboard_file { let _ = output.remove_quiet(a.kept_clip) }
-    let _ = output.cleanup_other_temp_keeping(app.retained_clip_paths(a))
+    let _ = output.cleanup_other_temp_keeping(app.exit_clip_paths(a))
     os.Desktop.close_tray(a.tray)
     u.close(next == .Restart)
 }

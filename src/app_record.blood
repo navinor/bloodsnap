@@ -288,6 +288,8 @@ pub fn stop_recording_for_quit(mut a: App, to_disk: bool) needs { Running } {
         return
     }
     if (try r.finish(a.g)) is .Ok(done) {
+        os.Gpu.release(done.strip)
+        os.Gpu.release(done.first_frame)
         if to_disk && save_clip_to_videos(done.path) {
             let _ = output.remove_quiet(done.path)
             return

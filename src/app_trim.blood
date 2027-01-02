@@ -25,8 +25,11 @@ pub fn show_clip(mut a: App, move c: clip.Clip) needs { Running } fails { os.Fai
     let p = c.player
     let span = c.range.end - c.range.start
     let fps = c.fps
+    let made = try os.Gpu.picture(a.g, p.texture)
+    if made is .Err(_) { c.close() }
+    let picture = made?
     a.clip = .Some(c)
-    a.picture = os.Gpu.picture(a.g, p.texture)?
+    a.picture = picture
     a.bounds = geo.Rect { x: 0, y: 0, w: p.w, h: p.h }
     a.shot = a.bounds
     a.marks = []

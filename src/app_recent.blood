@@ -42,9 +42,15 @@ priv fn remember(mut a: App, move png: Vec<u8>) {
     remember_with_draft(mut a, move png, .None)
 }
 
-pub fn retained_clip_paths(a: App) -> Vec<str> {
+pub fn exit_clip_paths(a: App) -> Vec<str> {
     let keep: Vec<str> = []
     if !a.clipboard_file.is_empty() { keep.push(a.clipboard_file.clone()) }
+    for p in a.protected_clips { if !p.is_empty() { keep.push(p.clone()) } }
+    keep
+}
+
+pub fn retained_clip_paths(a: App) -> Vec<str> {
+    let keep = exit_clip_paths(a)
     if !a.kept_clip.is_empty() { keep.push(a.kept_clip.clone()) }
     for d in a.drafts {
         if d is .Some(.Clip { clip: sc }) && !sc.path.is_empty() { keep.push(sc.path.clone()) }
@@ -52,7 +58,6 @@ pub fn retained_clip_paths(a: App) -> Vec<str> {
     for d in a.cleared_drafts {
         if d is .Some(.Clip { clip: sc }) && !sc.path.is_empty() { keep.push(sc.path.clone()) }
     }
-    for p in a.protected_clips { if !p.is_empty() { keep.push(p.clone()) } }
     keep
 }
 
@@ -506,9 +511,13 @@ priv fn reopen_clip(mut a: App, sc: SavedClip, index: u64) needs { Running } fai
     let fps = std.num.max(r.fps, 1)
     let count = std.num.max((r.length * fps + 5_000_000) / 10_000_000, 1)
     let strip = os.Gpu.texture(a.g, clip.THUMB_W * clip.THUMBS, clip.THUMB_H)?
-    os.Gpu.begin(a.g, strip)?
-    os.Draw.clear(a.g, 0x2b3338, 1.0)
-    os.Gpu.end(a.g)?
+    let cleared = try {
+        os.Gpu.begin(a.g, strip)?
+        os.Draw.clear(a.g, 0x2b3338, 1.0)
+        os.Gpu.end(a.g)?
+    }
+    if cleared is .Err(_) { os.Gpu.release(strip) }
+    os.pass(cleared)?
     let c = clip.open_recorded(a.g, sc.path, r.w, r.h, count, fps, strip, 0)?
     c.strip_next = 0
     if sc.range.count > 0 && sc.range.end <= c.range.count && sc.range.start < sc.range.end {

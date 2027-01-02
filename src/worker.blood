@@ -431,6 +431,7 @@ pub fn Child.collect(c: Child) -> Option<Outcome> needs { os.Worker, std.sys.Fs 
     let outcome = load_outcome(c.result_path)
     let _ = output.remove_quiet(c.spec_path)
     let _ = output.remove_quiet(c.result_path)
+    if outcome.is_none() && !c.result_path.is_empty() { let _ = output.remove_quiet("${c.result_path}.marks") }
     if !c.export_flag.is_empty() { let _ = output.remove_quiet(c.export_flag) }
     if !c.rec_flag.is_empty() { let _ = output.remove_quiet(c.rec_flag) }
     outcome
