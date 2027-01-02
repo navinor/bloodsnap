@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="https://github.com/navinor/bloodsnap/releases/latest"><img src="https://img.shields.io/github/v/release/navinor/bloodsnap?color=e8233f&labelColor=0b090c" alt="Latest release"></a>
-  <a href="https://github.com/anomalyco/blood"><img src="https://img.shields.io/badge/blood-0.0.28-e8233f?labelColor=0b090c" alt="Blood 0.0.28"></a>
+  <a href="https://github.com/anomalyco/blood"><img src="https://img.shields.io/badge/blood-0.0.30-e8233f?labelColor=0b090c" alt="Blood 0.0.30"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-e8233f?labelColor=0b090c" alt="MIT license"></a>
 </p>
 
@@ -214,7 +214,7 @@ On macOS, Bloodsnap uses ScreenCaptureKit and AVFoundation. On Linux, capture ru
 
 ## Build
 
-Requires [Blood](https://github.com/anomalyco/blood) `0.0.28`.
+Requires [Blood](https://github.com/anomalyco/blood) `0.0.30`.
 
 **Windows** (Clang 16+ with `llvm-rc`, MSVC build tools, Windows SDK; set `BLOOD_CC` to `clang.exe` if needed):
 
