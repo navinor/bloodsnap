@@ -83,6 +83,10 @@ pub struct App {
     playing: bool = false
     out: str = ""
     export_temp: bool = false
+    /// What is being exported, for the person who waits. Empty if nothing is.
+    task: str = ""
+    progress: i64 = 0
+    saved_gif: bool = false
     temp_clip: str = ""
     clipboard_file: str = ""
     clipboard_touched: bool = false
@@ -109,7 +113,7 @@ pub struct App {
     update: str = ""
 }
 
-pub bundle Running = { os.Backend, std.sys.Fs }
+pub bundle Running = { os.Backend, std.sys.Fs, std.sys.Threads }
 
 const TOOLS: [ui.Action; 13] = [.Select, .Pen, .Highlighter, .Eraser, .Shapes, .Text, .Blur, .Crop, .Line, .Color, .Size, .Undo, .Redo]
 
@@ -192,7 +196,7 @@ pub fn tick(mut a: App) -> u32 needs { Running } fails { os.Failed } {
     match a.mode {
         .Countdown => countdown_tick(mut a)?
         .Record => record_tick(mut a)?
-        .Trim => trim_tick(mut a)?
+        .Trim => trim_tick(mut a)
         .Settings => page_tick(mut a)
         _ => 0
     }
@@ -244,8 +248,10 @@ pub fn layout(mut a: App) {
             let bottom = ui.row(trim_buttons(a), s)
             let b = geo.Rect { x: (a.area.w - bottom.rect.w) / 2, y: view.bottom() + gap, ..bottom.rect }
             a.panels.push(bottom.at(b.x, b.y))
-            add_tools(mut a, view, b)
-            add_looks(mut a)
+            if !is_exporting(a) {
+                add_tools(mut a, view, b)
+                add_looks(mut a)
+            }
         }
     }
     a.hover = ui.hit(a.panels, a.pointer)
@@ -462,7 +468,7 @@ priv fn cursor(a: App) -> os.Cursor {
     if a.hover.is_some() { return .Hand }
     if ui.covers(a.panels, a.pointer) { return if has_movable_bar(a) { .Move } else { .Arrow } }
     if a.mode == .Pick { return .Cross }
-    if a.mode is .Settings | .Countdown | .Record { return .Arrow }
+    if is_exporting(a) || a.mode is .Settings | .Countdown | .Record { return .Arrow }
     if a.moving_frame { return .Move }
     if is_typing(a) && (a.selecting || is_over_draft(a)) { return .Text }
     if a.selected is .Some(idx) && idx < a.marks.len() {
@@ -505,6 +511,7 @@ priv fn cursor(a: App) -> os.Cursor {
 }
 
 pub fn pointer_down(mut a: App) needs { Running } {
+    a.saved_gif = false
     press_down(mut a)
     if is_editing(a) { layout(mut a) }
 }
@@ -817,10 +824,14 @@ pub fn take(mut a: App, r: geo.Rect) {
     layout(mut a)
 }
 
-priv fn is_exporting(a: App) -> bool { a.clip is .Some(c) && (c.job.is_some() || c.gif_job.is_some()) }
+pub fn is_exporting(a: App) -> bool { !a.task.is_empty() }
 
 pub fn act(mut a: App, action: ui.Action) needs { Running } fails { os.Failed } {
-    if is_exporting(a) && action != .Close { return }
+    if is_exporting(a) {
+        if action == .Close { stop_export(mut a, "") }
+        return
+    }
+    a.saved_gif = false
     cancel_drag(mut a)
     a.nudging = false
     match action {
@@ -966,7 +977,7 @@ pub fn act(mut a: App, action: ui.Action) needs { Running } fails { os.Failed } 
         .Stop => stop_recording(mut a)?
         .Export => {
             finish_draft(mut a)
-            if a.mode == .Trim { export(mut a, false) }
+            if a.mode == .Trim { save_video(mut a) }
         }
         .CopyVideo => {
             finish_draft(mut a)
@@ -974,11 +985,11 @@ pub fn act(mut a: App, action: ui.Action) needs { Running } fails { os.Failed } 
         }
         .CopyGif => {
             finish_draft(mut a)
-            if a.mode == .Trim { export_gif(mut a, true) }
+            if a.mode == .Trim { export(mut a, true, "gif") }
         }
         .Gif => {
             finish_draft(mut a)
-            if a.mode == .Trim { export_gif(mut a, false) }
+            if a.mode == .Trim { export(mut a, false, "gif") }
         }
         _ => {}
     }
@@ -1066,7 +1077,7 @@ pub fn key(mut a: App, code: u32, mods: u32) needs { Running } fails { os.Failed
     }
     if code == 27 {
         if !typing && is_exporting(a) {
-            close(mut a)
+            stop_export(mut a, "")
         } else if typing {
             finish_draft(mut a)
             layout(mut a)
