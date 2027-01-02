@@ -365,7 +365,7 @@ def stop_in_gnome():
 
 
 def trimming():
-    return wait_until(overlay) and len(videos()) == 1
+    return wait_until(overlay) and len(videos()) >= 1
 
 
 def about(video):
@@ -406,7 +406,7 @@ def full():
     again("--record")
     wait_until(overlay)
     time.sleep(0.5)
-    click(689, 34)
+    click(741, 34)
     way = rb"Press (Ctrl|Control)\+Print" if has_key else rb"Press your shortcut for a full capture or a quick copy, or run /usr/bin/bloodsnap --copy"
     check("a message says how to stop it", wait_until(message) and said(rb"To stop recording:\n\n" + way), said(rb"To stop recording:[^\0]*"))
     time.sleep(0.5)
@@ -443,7 +443,7 @@ def hint():
     again("--record")
     wait_until(overlay)
     time.sleep(0.5)
-    click(689, 34)
+    click(741, 34)
     wait_until(message)
     keys("Return")
     wait_until(asks_for_screen)

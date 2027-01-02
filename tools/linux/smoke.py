@@ -720,13 +720,19 @@ def gif():
     time.sleep(0.8)
     click(933, 604)
     check("Save GIF writes a file", wait_until(lambda: list((HOME / "Videos/Screen Recordings").glob("*.gif")), 25))
-    time.sleep(1.0)
+    wait_until(lambda: processes() == 1, 25)
     path = sorted((HOME / "Videos/Screen Recordings").glob("*.gif"))[0]
     streams, length = probe(path)
     v = streams["video"]
     # Frames that look the same are merged, so a GIF can have fewer than 15 per second.
     check("the GIF moves at up to 15 fps", (v["width"], v["height"]) == (600, 400) and 20 < int(v["nb_read_frames"]) <= length * 15 + 2, f"{v['width']}x{v['height']} {v['nb_read_frames']} frames {length:.2f} s")
     frame(path, 1, "26-gif-frame")
+    begin((300, 200, 899, 599))
+    wait_until(recording, 15)
+    shake(2)
+    keys("Print")
+    wait_until(viewable, 10)
+    time.sleep(0.8)
     click(841, 604)
     check("Copy GIF closes the window", wait_until(lambda: processes() == 1, 25))
     copied = copied_file()

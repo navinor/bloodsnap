@@ -21,8 +21,8 @@ step 1-colors 0.3
 drive click 69 414
 drive key 15; drive drag 120 300 220 380
 drive click 69 337; drive drag 260 230 340 310
-# Clicking Shapes a second time opens the shapes bar; Shift+Tab chooses Arrow, the last button in it.
-drive click 69 271; drive click 69 271; drive key 48 shift; drive key 36; drive drag 320 150 460 240
+# Clicking Shapes opens the shapes bar; Shift+Tab chooses Arrow, the last button in it.
+drive click 69 271; drive key 48 shift; drive key 36; drive drag 320 150 460 240
 drive click 69 304; drive click 330 330; drive type "Hello é"
 step 2-all-tools
 shot=$out/2-all-tools.png
@@ -36,7 +36,7 @@ drive key 53
 drive key 6 cmd
 step 3-undone
 pixels "the text after undo" "$out/3-undone.png" 325 325 80 40 $ink 0 0
-drive click 69 370; drive drag 110 130 480 400
+drive click 69 370; drive drag 112 132 482 402
 step 4-cropped
 drive key 1 cmd
 sleep 1
@@ -47,19 +47,16 @@ same "saved corners" "$(drive pixels "$saved" 2 2 368 2 2 268 368 268 | sed 's/.
 pixels "the pen in the saved picture" "$saved" 5 5 130 50 $ink 200 400
 pixels "the arrow in the saved picture" "$saved" 205 15 150 100 $ink 450 800
 
-# A save that fails: the message has to be in front of the overlay, and Return has to close it.
+# A save that fails: the error toast appears over the overlay, and Esc closes the overlay.
 chmod 555 "$HOME/Pictures/Screenshots"
 drive key 19 cmd shift
 drive await
 drive click 300 270
 sleep 0.4
 drive key 1 cmd
-step 4-save-failed 2
-same "messages after a failed save" "$(windows 8)" 1
-pixels "the message in front of the overlay" "$out/4-save-failed.png" 400 332 220 16 0 122 255 40 1500 3520
-drive key 36
-sleep 1
-same "messages after Return" "$(windows 8)" 0
+step 4-save-failed 0.3
+same "overlays after a failed save" "$(windows 1000)" 1
+pixels "the error toast in front of the overlay" "$out/4-save-failed.png" 220 376 170 44 255 107 94 30 150 700
 chmod 755 "$HOME/Pictures/Screenshots"
 drive key 53
 sleep 0.5
@@ -84,11 +81,11 @@ drive click 634 124
 pop
 sleep 1.5
 loudest 5-not-played 0 0
-drive click 702 557
+drive click 702 369
 pop
 wait_for 12 bash -c "screencapture -x '$out/5-played.png' && [ \"\$('$driver' count '$out/5-played.png' 672 134 12 12 255 59 48 40)\" -ge 60 ]"
 pixels "the red end of the level in 5-played" "$out/5-played.png" 672 134 12 12 255 59 48 40 60 144
-drive click 702 557
+drive click 702 369
 wait_for 12 bash -c "screencapture -x '$out/5-played-no-more.png' && [ \"\$('$driver' count '$out/5-played-no-more.png' 672 134 12 12 255 59 48 40)\" -eq 0 ]"
 pixels "the red end of the level in 5-played-no-more" "$out/5-played-no-more.png" 672 134 12 12 255 59 48 40 0 0
 drive click 634 326

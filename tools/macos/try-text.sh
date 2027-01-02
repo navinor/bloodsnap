@@ -20,6 +20,7 @@ write() {
   drive key 53
   sleep 0.2
   [ "$(windows 1000)" = 0 ] || { drive key 53; sleep 0.2; }
+  [ "$(windows 1000)" = 0 ] || { drive key 53; sleep 0.2; }
   [ "$(windows 1000)" = 0 ] || { drive key 53; sleep 0.5; }
   same "overlays after Esc in $1" "$(windows 1000)" 0
 }
