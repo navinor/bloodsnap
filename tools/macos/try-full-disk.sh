@@ -10,7 +10,7 @@ hdiutil attach "$image" -mountpoint "$support/temp" -nobrowse > /dev/null || exi
 start_app
 drive key 19 cmd shift
 drive await
-drive click 475 34
+drive click 429 34
 drive drag 100 120 499 419
 sleep 5
 # The app cleans up files in this folder, but not folders.

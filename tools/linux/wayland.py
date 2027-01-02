@@ -20,7 +20,7 @@ SCREEN = (1280, 800, 0, 0)
 REMOTE, CAST, DISPLAYS = (f"org.gnome.Mutter.{name}" for name in ("RemoteDesktop", "ScreenCast", "DisplayConfig"))
 KEYS = {"ctrl": 0xFFE3, "shift": 0xFFE1, "alt": 0xFFE9, "Escape": 0xFF1B, "Return": 0xFF0D, "Tab": 0xFF09, "F4": 0xFFC1, "Print": 0xFF61}
 # The button of the question that GNOME asks about our shortcuts.
-ADD = (843, 280)
+ADD = (841, 250)
 CUSTOM_KEYS = "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/"
 results, app = [], None
 bus = dbus.SessionBus()
@@ -768,7 +768,7 @@ def preview():
     settings.parent.mkdir(parents=True, exist_ok=True)
     settings.write_text("show_card=on\n")
     start_quietly()
-    card = lambda: unnamed(228, 178)
+    card = lambda: unnamed(226, 210)
 
     def copy_quickly():
         again("--copy")
@@ -986,9 +986,9 @@ def explains_in_settings(name):
     again("--settings")
     wait_until(overlay)
     time.sleep(0.6)
-    lit = int(text("convert", crop(shot(f"{name}-settings"), 550, 132, 300, 20), "-threshold", "60%", "-format", "%[fx:int(mean*w*h)]", "info:"))
+    lit = int(text("convert", crop(shot(f"{name}-settings"), 550, 124, 300, 20), "-threshold", "60%", "-format", "%[fx:int(mean*w*h)]", "info:"))
     check("the settings say that the desktop keeps the shortcuts", lit > 450, f"{lit} lit pixels")
-    click(700, 142)
+    click(700, 134)
     check("a click says how to change them", message_in_front(shot(f"{name}-help")), windows())
     keys("Return")
     while windows():

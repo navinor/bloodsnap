@@ -11,6 +11,7 @@ write() {
   drive await
   drive click 300 270
   sleep 0.4
+  drive click 69 139
   drive click 69 304
   drive click 320 300
   sleep 0.3
@@ -65,6 +66,7 @@ drive key 19 cmd shift
 drive await
 drive click 300 270
 sleep 0.4
+drive click 69 139
 drive click 69 304
 drive click 320 300
 sleep 0.3

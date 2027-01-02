@@ -51,7 +51,7 @@ priv fn handle(mut a: app.App, mut child: Option<worker.Child>, mut pending: Opt
             collect_if_done(mut a, mut child, mut pending, mut pending_tray)?
             app.dismiss_card(mut a)
             if child is .Some(c) && c.is_recording() {
-                if capture == .Full { os.Worker.stop(c.process) }
+                if capture is .Quick | .Full { os.Worker.stop(c.process) }
                 return true
             } else if child is .Some(c) && !c.is_exporting() {
                 pending = .Some(capture)

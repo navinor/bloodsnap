@@ -19,7 +19,7 @@ drive click 69 205; drive drag 120 220 280 220
 drive click 69 414
 step 1-colors 0.3
 drive click 69 414
-drive click 69 271; drive drag 120 300 220 380
+drive key 15; drive drag 120 300 220 380
 drive click 69 337; drive drag 260 230 340 310
 # Clicking Shapes a second time opens the shapes bar; Shift+Tab chooses Arrow, the last button in it.
 drive click 69 271; drive click 69 271; drive key 48 shift; drive key 36; drive drag 320 150 460 240
@@ -68,10 +68,10 @@ same "overlays after Esc" "$(windows 1000)" 0
 # The settings, and a new shortcut for quick copy: Control+Option+K.
 drive key 19 cmd shift
 drive await
-drive click 641 34
+drive click 693 34
 step 5-settings
-drive click 418 93
-drive click 512 342
+drive click 418 89
+drive click 512 294
 step 5-microphones
 drive click 432 218
 step 5-another-microphone
@@ -94,8 +94,8 @@ pixels "the red end of the level in 5-played-no-more" "$out/5-played-no-more.png
 drive click 634 326
 drive key 53
 step 5-settings-again
-drive click 331 93
-drive click 582 142
+drive click 331 89
+drive click 582 134
 step 6-listening 0.3
 drive key 40 control option
 step 7-new-shortcut
@@ -116,7 +116,7 @@ sleep 0.5
 rm -f "$HOME/Movies/Screen Recordings"/*
 drive key 19 cmd shift
 drive await
-drive click 484 34
+drive click 429 34
 begin drag 100 120 499 419
 sleep 4.5
 end click 468 450
@@ -124,13 +124,11 @@ wait_for 12 bash -c 'ls "$1"/Recording*.mp4 >/dev/null 2>&1' _ "$support/temp"
 cp "$support/temp"/Recording*.mp4 "$out/whole.mp4" || fail "there is no recording"
 recorded "the whole clip" "$out/whole.mp4" 400x300
 whole=$length
-drive drag 138 538 216 538
-# Clicking Shapes twice opens the shapes bar; Shift+Tab lands on Arrow, the last shape; four Shift+Tabs reaches Box.
-drive click 281 246; drive click 281 246
-drive key 48 shift; drive key 48 shift; drive key 48 shift; drive key 48 shift; drive key 36
+drive drag 166 538 221 538
+drive key 15
 drive drag 400 260 600 420
 step 9-trimmed
-drive click 843 538
+drive click 607 538
 # The index, moov, comes last. Without it the app is still writing the file.
 wait_for 48 bash -c 'LC_ALL=C grep -qa moov "$1"/*.mp4 2>/dev/null' _ "$HOME/Movies/Screen Recordings"
 sleep 0.5

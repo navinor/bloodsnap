@@ -12,7 +12,7 @@ record() {
   pbcopy < /dev/null
   drive key 19 cmd shift
   drive await
-  drive click 484 34
+  drive click 429 34
   begin drag 100 120 499 419
   sleep "${1:-4.5}"
   end key 19 cmd shift
@@ -36,7 +36,7 @@ record 6
 drive click 281 345
 drive drag 362 258 562 408
 step 2-cropped
-drive click 843 538
+drive click 607 538
 # The index, moov, comes last. Without it the app is still writing the file.
 wait_for 48 bash -c 'LC_ALL=C grep -qa moov "$1"/*.mp4 2>/dev/null' _ "$HOME/Movies/Screen Recordings"
 sleep 0.5
@@ -47,7 +47,7 @@ pixels "red in the cropped clip" "$out/cropped-0.png" 2 2 80 50 255 0 0 40 3000 
 stop
 
 record
-drive click 664 538
+drive click 713 538
 wait_copied 32
 cp "$(copied)" "$out/copied.gif" || fail "no GIF was copied"
 read -r size frames < <(drive gif "$out/copied.gif")
