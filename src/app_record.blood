@@ -183,6 +183,7 @@ priv fn update_bar_hover(mut a: App) needs { Running } {
         let over = ui.hit(a.panels, a.pointer)
         if over != a.hover {
             a.hover = over
+            a.hover_since = if over.is_some() { os.Clock.now() } else { 0 }
             a.dirty = true
         }
     }

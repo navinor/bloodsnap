@@ -735,25 +735,36 @@ test "Shapes, Blur and Eraser activate without a popover; second click or right-
     }
 }
 
-test "preview card matches shot aspect ratio, clamps to bounds, and hits hover pills before the image" {
-    let a = App { g: os.Device { accent: 0 }, mode: .Card, scale: 1.0, shot: geo.Rect { x: 60, y: 100, w: 400, h: 300 } }
-    let panels: Vec<ui.Panel> = [card_panel(a)]
-    assert panels[0].rect == geo.Rect { x: 0, y: 0, w: 212, h: 162 }
-    assert ui.rect_of(panels, .Kept { index: 0 }) == .Some(geo.Rect { x: 6, y: 6, w: 200, h: 150 })
-    for want in [ui.Action.Close, ui.Action.Save, ui.Action.Pin] {
-        let .Some(r) = ui.rect_of(panels, want) else { assert false; return }
-        assert ui.hit(panels, geo.Point { x: r.x + r.w / 2, y: r.y + r.h / 2 }) == .Some(want)
+test "preview card keeps picture unobstructed and footer controls inside bounds with no overlaps across shapes and scales" {
+    let shapes: [geo.Rect; 4] = [
+        geo.Rect { x: 60, y: 100, w: 400, h: 300 },
+        geo.Rect { x: 0, y: 0, w: 1920, h: 1080 },
+        geo.Rect { x: 0, y: 0, w: 300, h: 600 },
+        geo.Rect { x: 0, y: 0, w: 100, h: 60 },
+    ]
+    let scales: [f32; 3] = [1.0, 1.5, 2.0]
+    let expected: [ui.Action; 5] = [.Kept { index: 0 }, .CopyText, .Save, .Pin, .Close]
+    for s in scales {
+        for shot in shapes {
+            let a = App { g: os.Device { accent: 0 }, mode: .Card, scale: s, shot }
+            let panel = card_panel(a)
+            let panels: Vec<ui.Panel> = [panel]
+            assert panels[0].buttons.len() == expected.len()
+            for i in 0..panels[0].buttons.len() {
+                let b = panels[0].buttons[i]
+                assert b.action == expected[i]
+                assert geo.intersect(b.rect, panels[0].rect) == b.rect
+                assert b.rect.w >= ui.px(24, s) && b.rect.h >= ui.px(24, s)
+                assert ui.hit(panels, geo.Point { x: b.rect.x + b.rect.w / 2, y: b.rect.y + b.rect.h / 2 }) == .Some(b.action)
+                for j in (i + 1)..panels[0].buttons.len() {
+                    assert geo.intersect(b.rect, panels[0].buttons[j].rect).is_empty()
+                }
+            }
+            let .Some(pic) = ui.rect_of(panels, .Kept { index: 0 }) else { assert false; return }
+            let .Some(save_r) = ui.rect_of(panels, .Save) else { assert false; return }
+            assert save_r.y >= pic.bottom()
+        }
     }
-    assert ui.hit(panels, geo.Point { x: 106, y: 81 }) == .Some(.Kept { index: 0 })
-
-    a.shot = geo.Rect { x: 0, y: 0, w: 1920, h: 1080 }
-    assert ui.rect_of([card_panel(a)], .Kept { index: 0 }) == .Some(geo.Rect { x: 6, y: 6, w: 220, h: 124 })
-
-    a.shot = geo.Rect { x: 0, y: 0, w: 300, h: 600 }
-    assert ui.rect_of([card_panel(a)], .Kept { index: 0 }) == .Some(geo.Rect { x: 6, y: 6, w: 120, h: 150 })
-
-    a.shot = geo.Rect { x: 0, y: 0, w: 1000, h: 100 }
-    assert ui.rect_of([card_panel(a)], .Kept { index: 0 }) == .Some(geo.Rect { x: 6, y: 6, w: 220, h: 80 })
 }
 
 @tag("windows")

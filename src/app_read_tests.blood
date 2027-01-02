@@ -556,3 +556,39 @@ test "editor Copy text region maps right edges, cropped shots, and 150% fitted s
         }
     }
 }
+
+priv fn make_test_card() -> App {
+    let area = geo.Rect { x: 0, y: 0, w: 600, h: 400 }
+    let a = App { g: os.Device { accent: 0x4cc2ff }, mode: .Card, scale: 1.0, screen: area, area, bounds: area, still: 1, picture: 2, shot: geo.Rect { x: 0, y: 0, w: 400, h: 300 } }
+    layout(mut a)
+    a
+}
+
+@tag("windows")
+test "each preview card control performs its action when clicked" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { win.Backend } {
+            provide { std.sys.MemFs, MockState.Live, os.Clock.Mock, os.Clipboard.Mock, os.Reading.Mock, os.Desktop.Mock, os.Gpu.Mock, os.Draw.Mock, os.Overlay.Mock } {
+                let a1 = make_test_card()
+                press(mut a1, .Close)?
+                assert a1.mode == .Idle
+
+                let a2 = make_test_card()
+                press(mut a2, .Kept { index: 0 })?
+                assert a2.mode == .Edit && !a2.quick_shot
+
+                let a3 = make_test_card()
+                press(mut a3, .CopyText)?
+                assert a3.mode == .Card && a3.read.target == .Card && is_text_busy(a3)
+
+                let a4 = make_test_card()
+                press(mut a4, .Save)?
+                assert a4.mode == .Card && a4.card_saved
+
+                let a5 = make_test_card()
+                press(mut a5, .Pin)?
+                assert a5.mode == .Idle && a5.pins.len() == 1
+            }
+        }
+    }
+}
