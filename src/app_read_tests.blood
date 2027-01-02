@@ -39,6 +39,9 @@ priv service MockState {
     fn bump_starts()
     fn set_words(w: Vec<os.Word>)
     fn next_poll() -> Option<Vec<os.Word>>
+    fn set_last_from(r: geo.Rect)
+    fn last_from() -> geo.Rect
+    fn set_source_words(w: Vec<os.Word>)
 }
 
 priv layer MockState.Live: MockState {
@@ -47,6 +50,8 @@ priv layer MockState.Live: MockState {
     let cancels: std.sync.Mutex<u64> = std.sync.Mutex.new(0)
     let start_count: std.sync.Mutex<u64> = std.sync.Mutex.new(0)
     let polls: std.sync.Mutex<u64> = std.sync.Mutex.new(0)
+    let from_rect: std.sync.Mutex<geo.Rect> = std.sync.Mutex.new(geo.Rect { x: 0, y: 0, w: 0, h: 0 })
+    let use_source_words: std.sync.Mutex<bool> = std.sync.Mutex.new(false)
     let words: std.sync.Mutex<Vec<os.Word>> = std.sync.Mutex.new([
         os.Word { text: "Hello", rect: geo.Rect { x: 10, y: 12, w: 50, h: 16 }, line: 0 },
         os.Word { text: "secret", rect: geo.Rect { x: 70, y: 12, w: 50, h: 16 }, line: 0 },
@@ -61,15 +66,34 @@ priv layer MockState.Live: MockState {
     fn starts() -> u64 { start_count.try_with { n => n } ?? 0 }
     fn bump_starts() { let _ = start_count.try_with { mut n => n += 1 } }
     fn set_words(w: Vec<os.Word>) {
+        let _ = use_source_words.try_with { mut flag => flag = false }
         let _ = words.try_with { mut cur => cur = w.clone() }
         let _ = polls.try_with { mut n => n = 0 }
     }
+    fn set_source_words(w: Vec<os.Word>) {
+        let _ = use_source_words.try_with { mut flag => flag = true }
+        let _ = words.try_with { mut cur => cur = w.clone() }
+        let _ = polls.try_with { mut n => n = 0 }
+    }
+    fn set_last_from(r: geo.Rect) { let _ = from_rect.try_with { mut cur => cur = r } }
+    fn last_from() -> geo.Rect { from_rect.try_with { r => r } ?? geo.Rect { x: 0, y: 0, w: 0, h: 0 } }
     fn next_poll() -> Option<Vec<os.Word>> {
         let step = polls.try_with { mut n => n += 1; n } ?? 0
         if step == 1 {
             .None
         } else {
-            .Some(words.try_with { w => w.clone() } ?? [])
+            let raw = words.try_with { w => w.clone() } ?? []
+            let by_src = use_source_words.try_with { f => f } ?? false
+            if !by_src { return .Some(raw) }
+            let box = from_rect.try_with { r => r } ?? geo.Rect { x: 0, y: 0, w: 0, h: 0 }
+            let out: Vec<os.Word> = []
+            for w in raw {
+                let c = geo.Point { x: w.rect.x + w.rect.w / 2, y: w.rect.y + w.rect.h / 2 }
+                if box.contains(c) {
+                    out.push(os.Word { text: w.text.clone(), rect: w.rect.offset(-box.x, -box.y), line: w.line })
+                }
+            }
+            .Some(out)
         }
     }
 }
@@ -132,7 +156,7 @@ priv layer os.Gpu.Mock: os.Gpu {
     fn end(g: os.Device) fails { os.Failed } {}
 }
 
-priv layer os.Draw.Mock: os.Draw {
+priv layer os.Draw.Mock: os.Draw needs { MockState } {
     fn clear(g: os.Device, c: u32, a: f32) {}
     fn fill(g: os.Device, r: geo.Rect, c: u32, a: f32) {}
     fn outline(g: os.Device, r: geo.Rect, radius: f32, w: f32, c: u32, a: f32) {}
@@ -145,7 +169,14 @@ priv layer os.Draw.Mock: os.Draw {
     fn begin_layer(g: os.Device, r: geo.Rect) {}
     fn cut(g: os.Device, points: Vec<geo.Point>, w: f32) fails { os.Failed } {}
     fn end_layer(g: os.Device) {}
-    fn image(g: os.Device, picture: u64, to: draw.RectF, from: draw.RectF, smooth: bool) {}
+    fn image(g: os.Device, picture: u64, to: draw.RectF, from: draw.RectF, smooth: bool) {
+        MockState.set_last_from(geo.Rect {
+            x: from.l.round().to_i32(),
+            y: from.t.round().to_i32(),
+            w: (from.r - from.l).round().to_i32(),
+            h: (from.b - from.t).round().to_i32(),
+        })
+    }
     fn blur(g: os.Device, picture: u64, r: geo.Rect, sigma: f32) fails { os.Failed } {}
     fn place(g: os.Device, scale: f32, x: f32, y: f32) {}
     fn push_rotate(g: os.Device, cx: f32, cy: f32, angle: f32) -> draw.Transform { draw.Transform {} }
@@ -221,6 +252,8 @@ test "resting pointer in editor never starts OCR, only explicit CopyText does, a
 
                 layout(mut a)
                 act(mut a, .CopyText)?
+                assert MockState.starts() == 0 && !is_text_busy(a)
+                act(mut a, .CopyText)?
                 assert MockState.starts() == 1 && is_text_busy(a) && a.read.target == .Edit
                 assert read_tick(mut a)? == SCAN_POLL_MS
                 let _ = try read_tick(mut a)
@@ -278,6 +311,7 @@ test "QR click copies text, black-out masks QR, and read_reset cancels an active
                 a.marks.push(.Blur { rect: a.read.codes[0].rect, solid: true })
                 assert !read_down(mut a) && MockState.copied().is_empty()
 
+                act(mut a, .CopyText)?
                 act(mut a, .CopyText)?
                 assert is_scanning(a)
                 read_reset(mut a)
@@ -362,6 +396,162 @@ test "without a system reader, CopyText offers PaddleOCR and switching back to W
                 assert !a.settings.paddle && paddle.is_ready()
                 choose_reader(mut a, true)
                 assert a.settings.paddle && a.getting_reader.is_none() && a.reading_status.is_empty()
+            }
+        }
+    }
+}
+
+@tag("windows")
+test "editor Copy text waits, drags only the box, and plain click or double press copies all without touching marks, history, or tool" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { win.Backend } {
+            provide { std.sys.MemFs, MockState.Live, os.Clock.Mock, os.Clipboard.Mock, os.Reading.Mock, os.Desktop.Mock, os.Gpu.Mock, os.Draw.Mock, os.Overlay.Mock } {
+                let a = read_app()
+                a.tool = .Some(.Pen)
+                let box_mark: marks.Mark = .Box { rect: geo.Rect { x: 80, y: 80, w: 60, h: 40 }, color: 0xff5140, width: 3.0, angle: 0.0 }
+                let blackout: marks.Mark = .Blur { rect: geo.Rect { x: 180, y: 60, w: 80, h: 30 }, solid: true }
+                a.marks = [box_mark.clone(), blackout.clone()]
+                MockState.set_source_words([
+                    os.Word { text: "TopLeft", rect: geo.Rect { x: 70, y: 65, w: 60, h: 18 }, line: 0 },
+                    os.Word { text: "Hidden", rect: geo.Rect { x: 190, y: 65, w: 60, h: 18 }, line: 0 },
+                    os.Word { text: "Bottom", rect: geo.Rect { x: 70, y: 240, w: 60, h: 18 }, line: 1 },
+                ])
+                layout(mut a)
+
+                // First click enters waiting: active CopyText, crosshair cursor, no scan started.
+                act(mut a, .CopyText)?
+                assert MockState.starts() == 0 && !is_text_busy(a)
+                assert active(a).contains(.CopyText) && !active(a).contains(.Pen)
+                a.pointer = geo.Point { x: 100, y: 100 }
+                assert cursor(a) == .Cross
+
+                // Dragging over TopLeft and Hidden copies only TopLeft (black-out hides Hidden, Bottom is outside box).
+                // Dragging right over the existing mark and grip never moves/mutates marks, shot, history, or remembered tool.
+                let shot_before = a.shot
+                drag(mut a, 50, 50, 270, 120)?
+                assert MockState.starts() == 1 && is_text_busy(a)
+                assert MockState.last_from() == geo.Rect { x: 50, y: 50, w: 221, h: 71 }
+                let _ = read_tick(mut a)?
+                let _ = read_tick(mut a)?
+                assert MockState.copied() == "TopLeft"
+                assert a.shot == shot_before && a.marks.len() == 2 && marks.same_mark(a.marks[0], box_mark)
+                assert a.history.is_empty() && a.future.is_empty() && a.tool == .Some(.Pen)
+
+                // Plain click on the screenshot while waiting copies everything visible.
+                MockState.set_source_words([
+                    os.Word { text: "TopLeft", rect: geo.Rect { x: 70, y: 65, w: 60, h: 18 }, line: 0 },
+                    os.Word { text: "Hidden", rect: geo.Rect { x: 190, y: 65, w: 60, h: 18 }, line: 0 },
+                    os.Word { text: "Bottom", rect: geo.Rect { x: 70, y: 240, w: 60, h: 18 }, line: 1 },
+                ])
+                MockState.set_copied("")
+                act(mut a, .CopyText)?
+                pointer_move(mut a, geo.Point { x: 100, y: 100 })
+                pointer_down(mut a)
+                pointer_up(mut a)?
+                assert MockState.starts() == 2 && MockState.last_from() == shot_before
+                let _ = read_tick(mut a)?
+                let _ = read_tick(mut a)?
+                assert MockState.copied() == "TopLeft\nBottom"
+                assert a.tool == .Some(.Pen) && a.history.is_empty()
+
+                // Existing Ctrl+Shift+C shortcut matches the button: first enters waiting, second copies all.
+                MockState.set_source_words([
+                    os.Word { text: "TopLeft", rect: geo.Rect { x: 70, y: 65, w: 60, h: 18 }, line: 0 },
+                    os.Word { text: "Bottom", rect: geo.Rect { x: 70, y: 240, w: 60, h: 18 }, line: 1 },
+                ])
+                MockState.set_copied("")
+                key(mut a, 67, settings.CTRL | settings.SHIFT)?
+                assert MockState.starts() == 2 && active(a).contains(.CopyText)
+                key(mut a, 67, settings.CTRL | settings.SHIFT)?
+                assert MockState.starts() == 3 && MockState.last_from() == shot_before
+                let _ = read_tick(mut a)?
+                let _ = read_tick(mut a)?
+                assert MockState.copied() == "TopLeft\nBottom"
+                assert a.tool == .Some(.Pen)
+            }
+        }
+    }
+}
+
+@tag("windows")
+test "Esc and choosing another tool cancel editor Copy text waiting without closing or losing the remembered tool" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { win.Backend } {
+            provide { std.sys.MemFs, MockState.Live, os.Clock.Mock, os.Clipboard.Mock, os.Reading.Mock, os.Desktop.Mock, os.Gpu.Mock, os.Draw.Mock, os.Overlay.Mock } {
+                let a = read_app()
+                a.tool = .Some(.Pen)
+                layout(mut a)
+
+                act(mut a, .CopyText)?
+                assert active(a).contains(.CopyText)
+                key(mut a, 27, 0)?
+                assert a.mode == .Edit && !active(a).contains(.CopyText) && a.tool == .Some(.Pen) && MockState.starts() == 0
+
+                // Clicking the previously remembered tool leaves waiting and keeps that tool active.
+                act(mut a, .CopyText)?
+                assert active(a).contains(.CopyText)
+                act(mut a, .Pen)?
+                assert a.mode == .Edit && !active(a).contains(.CopyText) && a.tool == .Some(.Pen) && MockState.starts() == 0
+
+                // Pressing a tool shortcut leaves waiting cleanly.
+                act(mut a, .CopyText)?
+                key(mut a, 0x50, 0)?
+                assert a.mode == .Edit && !active(a).contains(.CopyText) && a.tool == .Some(.Pen) && MockState.starts() == 0
+
+                // Choosing another tool switches to it and leaves waiting.
+                act(mut a, .CopyText)?
+                act(mut a, .Box)?
+                assert a.mode == .Edit && !active(a).contains(.CopyText) && a.tool == .Some(.Box) && MockState.starts() == 0
+            }
+        }
+    }
+}
+
+@tag("windows")
+test "editor Copy text region maps right edges, cropped shots, and 150% fitted scaling to exact source pixels" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { win.Backend } {
+            provide { std.sys.MemFs, MockState.Live, os.Clock.Mock, os.Clipboard.Mock, os.Reading.Mock, os.Desktop.Mock, os.Gpu.Mock, os.Draw.Mock, os.Overlay.Mock } {
+                let area = geo.Rect { x: 0, y: 0, w: 1280, h: 720 }
+                let shot = geo.Rect { x: 40, y: 30, w: 400, h: 200 }
+                let a = App {
+                    g: os.Device { accent: 0x4cc2ff },
+                    mode: .Edit,
+                    scale: 1.5,
+                    area,
+                    bounds: geo.Rect { x: 0, y: 0, w: 600, h: 400 },
+                    shot,
+                    fit: geo.Fit { scale: 0.75, x: 100.0, y: 60.0 },
+                    picture: 2,
+                }
+                MockState.set_source_words([
+                    os.Word { text: "Left", rect: geo.Rect { x: 50, y: 40, w: 40, h: 16 }, line: 0 },
+                    os.Word { text: "RightEdge", rect: geo.Rect { x: 380, y: 190, w: 58, h: 16 }, line: 1 },
+                ])
+                layout(mut a)
+
+                // View coords of shot: x in [130, 430), y in [82, 232) at fit 0.75 + (100, 60).
+                // Drag from source (340, 170) -> view (355, 187) to right/bottom view edge (429, 231) and slightly past.
+                act(mut a, .CopyText)?
+                drag(mut a, 355, 188, 429, 231)?
+                assert MockState.starts() == 1
+                let scanned = MockState.last_from()
+                assert geo.intersect(scanned, shot) == scanned
+                assert scanned.right() == shot.right()
+                assert scanned.bottom() == shot.bottom()
+                let _ = read_tick(mut a)?
+                let _ = read_tick(mut a)?
+                assert MockState.copied() == "RightEdge"
+
+                // Dragging far outside the right edge stays strictly clamped inside shot.
+                MockState.set_source_words([
+                    os.Word { text: "RightEdge", rect: geo.Rect { x: 380, y: 190, w: 58, h: 16 }, line: 1 },
+                ])
+                act(mut a, .CopyText)?
+                drag(mut a, 355, 188, 700, 500)?
+                assert MockState.starts() == 2
+                let clamped = MockState.last_from()
+                assert geo.intersect(clamped, shot) == clamped && clamped.right() == shot.right() && clamped.bottom() == shot.bottom()
             }
         }
     }

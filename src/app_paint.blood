@@ -202,6 +202,10 @@ priv fn active(a: App) -> Vec<ui.Action> {
         }]
     }
     let out: Vec<ui.Action> = []
+    if a.mode == .Edit && a.read.picking {
+        out.push(.CopyText)
+        return out
+    }
     if a.mode == .Edit && a.read.target == .Edit && is_text_busy(a) { out.push(.CopyText) }
     out.push(if a.erases_pixels { .ErasePixels } else { .EraseMarks })
     out.push(if a.blacks_out { .BlackOut } else { .BlurSoft })
@@ -216,21 +220,24 @@ priv fn active(a: App) -> Vec<ui.Action> {
     out
 }
 
+priv fn paint_selection_box(a: App, view_r: geo.Rect, size_r: geo.Rect, color: u32) needs { Running } fails { os.Failed } {
+    draw_frame_outline(a.g, view_r, (2.0 * a.scale).round(), a.scale, color)
+    size_label_for(a, view_r, size_r)?
+}
+
 priv fn paint_pick(a: App) needs { Running } fails { os.Failed } {
     let g = a.g
-    let u = a.scale
     let color: u32 = if a.pick == .Record { 0xff6b5e } else { g.accent }
     if target(a) is .Some(r) {
         os.Draw.image(g, a.picture, draw.rectf(r), draw.rectf(r), false)
-        draw_frame_outline(g, r, (2.0 * u).round(), u, color)
-        size_label(a, r)?
+        paint_selection_box(a, r, r, color)?
     }
     if !ui.covers(a.panels, a.pointer) && a.area.contains(a.pointer) { magnifier(a, color) }
 }
 
-priv fn size_label(a: App, r: geo.Rect) needs { Running } fails { os.Failed } {
+priv fn size_label_for(a: App, r: geo.Rect, size_r: geo.Rect) needs { Running } fails { os.Failed } {
     let u = a.scale
-    let text = "${r.w} x ${r.h}"
+    let text = "${size_r.w} x ${size_r.h}"
     let size = os.Draw.measure(a.g, text, 13.0 * u, 600)?
     let w = size.x.to_i32() + ui.px(22, u)
     let h = ui.px(26, u)
@@ -325,11 +332,19 @@ priv fn paint_edit(a: App, keep_shot: bool) needs { Running } fails { os.Failed 
     let frame_w = if is_save_done || is_copy_done { (3.0 * a.scale).round() } else { (2.0 * a.scale).round() }
     draw_frame_outline(g, view, frame_w, a.scale, frame_color)
     if is_copy_done { os.Draw.outline(g, view.inset(ui.px(2, a.scale)), 0.0, (1.5 * a.scale).round(), 0xffffff, 0.75) }
-    if a.selected.is_none() && !is_exporting(a) {
+    if a.selected.is_none() && !is_exporting(a) && !a.read.picking {
         for grip in geo.grips(view) {
             let at = handle_point(grip.1, a.area, a.scale)
             os.Draw.dot(g, at, 6.0 * a.scale, ui.SURFACE, 1.0)
             os.Draw.dot(g, at, 4.0 * a.scale, g.accent, 1.0)
+        }
+    }
+    if a.mode == .Edit && a.read.picking && a.down is .Some(from) && is_drag(a, from) {
+        let box = text_pick_rect(a, from)
+        if !box.is_empty() {
+            let bv = a.fit.to_view(box)
+            dim_outside(g, view, bv, 0.55)
+            paint_selection_box(a, bv, box, g.accent)?
         }
     }
     if a.selected is .Some(idx) {
@@ -345,10 +360,11 @@ priv fn paint_edit(a: App, keep_shot: bool) needs { Running } fails { os.Failed 
         os.Draw.line(g, from, to, std.num.max(a.scale, 1.0), 0xff4fa3, 1.0)
     }
     paint_measure(a)?
-    if (a.grip.is_some() || (a.tool is .Some(.Crop) | .Some(.Blur) && a.down.is_some())) && !ui.covers(a.panels, a.pointer) && a.area.contains(a.pointer) {
+    let pick_mag = a.mode == .Edit && a.read.picking && (a.down.is_some() || a.shot.contains(spot(a)))
+    if (pick_mag || a.grip.is_some() || (a.tool is .Some(.Crop) | .Some(.Blur) && a.down.is_some())) && !ui.covers(a.panels, a.pointer) && a.area.contains(a.pointer) {
         magnifier(a, a.g.accent)
     }
-    if a.tool == .Some(.Eraser) && !ui.covers(a.panels, a.pointer) {
+    if !a.read.picking && a.tool == .Some(.Eraser) && !ui.covers(a.panels, a.pointer) {
         let radius = marks.stroke_width(a.thickness, true) * a.scale / 2.0
         os.Draw.ring(g, draw.center(a.pointer), radius + a.scale, a.scale, 0x000000, 0.6)
         os.Draw.ring(g, draw.center(a.pointer), radius, a.scale, 0xffffff, 1.0)
@@ -357,6 +373,7 @@ priv fn paint_edit(a: App, keep_shot: bool) needs { Running } fails { os.Failed 
 
 /// The size or the angle of what is being dragged, above it.
 priv fn paint_measure(a: App) needs { Running } fails { os.Failed } {
+    if a.read.picking { return }
     let .Some(from) = a.down else { return }
     let box = a.fit.to_view(a.shot)
     let text = "${a.shot.w} x ${a.shot.h}"

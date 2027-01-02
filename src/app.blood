@@ -796,7 +796,7 @@ priv fn track_pointer(mut a: App, p: geo.Point) {
     let prev_corner = is_in_submode_corner(a)
     a.pointer = p
     a.hover = ui.hit(a.panels, p)
-    if !is_editing(a) || a.hover != previous || is_in_submode_corner(a) != prev_corner || a.down.is_some() || a.grab.is_some() || a.sliding || a.size_sliding || a.tool == .Some(.Eraser) {
+    if !is_editing(a) || a.hover != previous || is_in_submode_corner(a) != prev_corner || a.down.is_some() || a.grab.is_some() || a.sliding || a.size_sliding || a.tool == .Some(.Eraser) || a.read.picking {
         a.dirty = true
     }
 }
@@ -929,6 +929,7 @@ priv fn cursor(a: App) -> os.Cursor {
     if a.hover.is_some() { return .Hand }
     if ui.covers(a.panels, a.pointer) { return if has_movable_bar(a) && a.read.target != .Pick { .Move } else { .Arrow } }
     if a.mode == .Pick { return if a.read.target == .Pick { .Arrow } else { .Cross } }
+    if a.mode == .Edit && a.read.picking { return .Cross }
     if is_exporting(a) || a.mode is .Settings | .Recent | .Card | .Countdown | .Record { return .Arrow }
     if a.moving_frame { return .Move }
     if is_typing(a) && (a.selecting || is_over_draft(a)) { return .Text }
@@ -1031,6 +1032,10 @@ priv fn press_down(mut a: App) needs { Running } {
         return
     }
     if ui.covers(a.panels, a.pointer) { return }
+    if a.mode == .Edit && a.read.picking {
+        a.down = .Some(a.pointer)
+        return
+    }
     count_click(mut a)
     if is_typing(a) && !is_exporting(a) && is_over_draft(a) {
         press_text(mut a)
@@ -1197,6 +1202,26 @@ priv fn let_up(mut a: App) needs { Running } fails { os.Failed } {
                 read_reset(mut a)
                 take(mut a, r)
             }
+        }
+        return
+    }
+    if a.mode == .Edit && a.read.picking {
+        let box = text_pick_rect(a, from)
+        let dragged_box = is_drag(a, from)
+        a.down = .None
+        a.read.picking = false
+        if dragged_box {
+            if !box.is_empty() {
+                a.read.pick_area = box
+                read_copy_text(mut a, .Edit)?
+            } else {
+                layout(mut a)
+            }
+        } else if a.shot.contains(a.fit.to_source(from)) {
+            a.read.pick_area = geo.Rect { x: 0, y: 0, w: 0, h: 0 }
+            read_copy_text(mut a, .Edit)?
+        } else {
+            layout(mut a)
         }
         return
     }
@@ -1400,6 +1425,8 @@ pub fn act(mut a: App, action: ui.Action) needs { Running } fails { os.Failed } 
     a.saved_gif = false
     cancel_drag(mut a)
     a.nudging = false
+    let was_picking_text = a.read.picking
+    if action != .CopyText { a.read.picking = false }
     match action {
         .Shot | .Record => {
             close_page(mut a)
@@ -1415,7 +1442,7 @@ pub fn act(mut a: App, action: ui.Action) needs { Running } fails { os.Failed } 
                 layout(mut a)
             } else if a.mode == .Edit {
                 finish_draft(mut a)
-                read_copy_text(mut a, .Edit)?
+                begin_edit_copy_text(mut a)?
             } else if a.mode == .Card {
                 if is_text_card(a) { close(mut a) } else { read_copy_text(mut a, .Card)? }
             }
@@ -1470,7 +1497,7 @@ pub fn act(mut a: App, action: ui.Action) needs { Running } fails { os.Failed } 
         .Close => dismiss(mut a)
         .Shapes | .Eraser | .Blur => {
             finish_draft(mut a)
-            let on = if action == .Shapes { a.tool is .Some(t) && is_shape(t) } else { a.tool == .Some(action) }
+            let on = !was_picking_text && (if action == .Shapes { a.tool is .Some(t) && is_shape(t) } else { a.tool == .Some(action) })
             if on {
                 a.popover = if a.popover == .Some(action) { .None } else { .Some(action) }
             } else {
@@ -1519,7 +1546,7 @@ pub fn act(mut a: App, action: ui.Action) needs { Running } fails { os.Failed } 
             finish_draft(mut a)
             a.selected = .None
             a.popover = .None
-            a.tool = if a.tool == .Some(action) { .None } else { .Some(action) }
+            a.tool = if !was_picking_text && a.tool == .Some(action) { .None } else { .Some(action) }
             layout(mut a)
         }
         .Color | .Size => {
@@ -1738,6 +1765,10 @@ pub fn key(mut a: App, code: u32, mods: u32) needs { Running } fails { os.Failed
             let quick = a.mode == .Pick && a.quick_shot
             read_cancel_text(mut a)
             if quick { close(mut a) }
+        } else if a.read.picking {
+            a.read.picking = false
+            a.down = .None
+            layout(mut a)
         } else if a.popover.is_some() {
             a.popover = .None
             a.focus = .None
@@ -1819,7 +1850,11 @@ pub fn key(mut a: App, code: u32, mods: u32) needs { Running } fails { os.Failed
             }
         } else if mods == 0 {
             if tool_of(code) is .Some(tool) {
-                if tool == .Blur && a.tool == .Some(.Blur) {
+                if a.read.picking {
+                    a.read.picking = false
+                    a.down = .None
+                    if a.tool != .Some(tool) { act(mut a, tool)? } else { layout(mut a) }
+                } else if tool == .Blur && a.tool == .Some(.Blur) {
                     a.blacks_out = !a.blacks_out
                     a.popover = .None
                     layout(mut a)

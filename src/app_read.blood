@@ -20,6 +20,8 @@ pub enum ReadOutcome { None, Copied, Empty, Error }
 
 pub struct ReadState {
     target: ReadTarget = .None
+    picking: bool = false
+    pick_area: geo.Rect = geo.Rect { x: 0, y: 0, w: 0, h: 0 }
     outcome: ReadOutcome = .None
     last_outcome: ReadOutcome = .None
     started_at: i64 = 0
@@ -63,6 +65,8 @@ pub fn is_text_busy(a: App) -> bool { is_scanning(a) || a.read.waiting_download 
 pub fn read_cancel_text(mut a: App) needs { Running } {
     cancel_scan(mut a)
     a.read.target = .None
+    a.read.picking = false
+    a.read.pick_area = geo.Rect { x: 0, y: 0, w: 0, h: 0 }
     a.read.waiting_download = false
     a.read.offer = false
     layout(mut a)
@@ -146,19 +150,64 @@ pub fn read_copy_text(mut a: App, target: ReadTarget) needs { Running } fails { 
     start_text_scan(mut a)
 }
 
-priv fn render_masked_shot(a: App) -> Option<output.Image> needs { Running } {
-    if a.picture == 0 || a.shot.is_empty() { return .None }
+pub fn begin_edit_copy_text(mut a: App) needs { Running } fails { os.Failed } {
+    if a.read.picking {
+        a.read.picking = false
+        a.read.pick_area = geo.Rect { x: 0, y: 0, w: 0, h: 0 }
+        read_copy_text(mut a, .Edit)?
+        return
+    }
+    if a.getting_reader.is_some() || !reader_status(a).is_empty() {
+        a.read.pick_area = geo.Rect { x: 0, y: 0, w: 0, h: 0 }
+        read_copy_text(mut a, .Edit)?
+        return
+    }
+    cancel_scan(mut a)
+    a.selected = .None
+    a.popover = .None
+    a.read.picking = true
+    a.read.pick_area = geo.Rect { x: 0, y: 0, w: 0, h: 0 }
+    a.read.outcome = .None
+    a.read.toast = ""
+    a.read.toast_preview = ""
+    a.read.toast_until = 0
+    if a.done_action == .Some(.CopyText) { a.done_action = .None }
+    layout(mut a)
+}
+
+priv fn scan_rect(a: App) -> geo.Rect {
+    if a.read.target == .Edit && !a.read.pick_area.is_empty() {
+        geo.intersect(a.read.pick_area, a.shot)
+    } else {
+        a.shot
+    }
+}
+
+priv fn text_pick_rect(a: App, from: geo.Point) -> geo.Rect {
+    let raw = dragged(a, from, a.pointer, a.area)
+    let f = a.fit
+    let x0 = ((raw.x.to_f32() - f.x) / f.scale).floor().to_i32()
+    let y0 = ((raw.y.to_f32() - f.y) / f.scale).floor().to_i32()
+    let x1 = ((raw.right().to_f32() - f.x) / f.scale).ceil().to_i32()
+    let y1 = ((raw.bottom().to_f32() - f.y) / f.scale).ceil().to_i32()
+    geo.intersect(geo.Rect { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, a.shot)
+}
+
+priv fn render_masked_rect(a: App, r: geo.Rect) -> Option<output.Image> needs { Running } {
+    if a.picture == 0 || r.is_empty() { return .None }
     let masks = [m.clone() for m in a.marks if m is .Blur { solid: true, .. }]
-    (try output.render(a.g, a.picture, a.shot, masks, unit(a))).ok()
+    (try output.render(a.g, a.picture, r, masks, unit(a))).ok()
 }
 
 pub fn start_text_scan(mut a: App) needs { Running } {
-    if a.picture == 0 || a.shot.is_empty() {
+    let box = scan_rect(a)
+    if a.picture == 0 || box.is_empty() {
         a.read.target = .None
+        a.read.pick_area = geo.Rect { x: 0, y: 0, w: 0, h: 0 }
         return
     }
     a.read.started_at = os.Clock.now()
-    let started = if render_masked_shot(a) is .Some(image) { start_scan(mut a, image) } else { false }
+    let started = if render_masked_rect(a, box) is .Some(image) { start_scan(mut a, image) } else { false }
     if !started {
         fail_text_scan(mut a)
         return
@@ -178,24 +227,27 @@ priv fn finish_read_status(mut a: App, target: ReadTarget, outcome: ReadOutcome,
 priv fn fail_text_scan(mut a: App) needs { Running } {
     let target = a.read.target
     a.read.target = .None
+    a.read.pick_area = geo.Rect { x: 0, y: 0, w: 0, h: 0 }
     a.read.waiting_download = false
     finish_read_status(mut a, target, .Error, "Scan failed", true)
 }
 
 priv fn finish_text_scan(mut a: App, words: Vec<os.Word>) needs { Running } fails { os.Failed } {
     let target = a.read.target
+    let box = scan_rect(a)
     a.read.target = .None
+    a.read.pick_area = geo.Rect { x: 0, y: 0, w: 0, h: 0 }
     a.read.waiting_download = false
     let picked: Vec<os.Word> = []
     for w in words {
-        let r = w.rect.offset(a.shot.x, a.shot.y)
+        let r = w.rect.offset(box.x, box.y)
         if is_visible_rect(a, r) { picked.push(os.Word { text: w.text.clone(), rect: r, line: w.line }) }
     }
     let text = os.join_words(picked).trim()
     if text.is_empty() {
-        if render_masked_shot(a) is .Some(img) {
+        if render_masked_rect(a, box) is .Some(img) {
             for f in qr.scan(qr.to_gray(img)) {
-                let r = f.rect.offset(a.shot.x, a.shot.y)
+                let r = f.rect.offset(box.x, box.y)
                 if is_visible_rect(a, r) && !f.text.trim().is_empty() {
                     text = f.text.trim()
                     break
@@ -270,7 +322,7 @@ pub fn show_read_toast(mut a: App, target: ReadTarget, text: str, duration: i64)
 }
 
 priv fn is_in_qr_canvas(a: App) -> bool {
-    a.mode == .Edit && !is_typing(a) && a.down.is_none() &&
+    a.mode == .Edit && !a.read.picking && !is_typing(a) && a.down.is_none() &&
         !ui.covers(a.panels, a.pointer) && a.hover_mark.is_none() && a.selected.is_none() && !over_frame(a)
 }
 
@@ -316,7 +368,7 @@ pub fn read_tick(mut a: App) -> u32 needs { Running } fails { os.Failed } {
             a.read.qr_started = true
             a.read.qr_origin = geo.Point { x: a.shot.x, y: a.shot.y }
             a.read.qr_scanned = a.shot
-            if render_masked_shot(a) is .Some(image) { a.read.qr_pending = .Some(qr.to_gray(image)) }
+            if render_masked_rect(a, a.shot) is .Some(image) { a.read.qr_pending = .Some(qr.to_gray(image)) }
         }
     }
     let next = if is_text_busy(a) || a.read.qr_active {
@@ -439,7 +491,7 @@ priv fn hit_qr_pill(a: App) -> Option<u64> {
 }
 
 pub fn read_cursor(a: App) -> Option<os.Cursor> {
-    if a.mode != .Edit || is_typing(a) || a.selected.is_some() || ui.covers(a.panels, a.pointer) { return .None }
+    if a.mode != .Edit || a.read.picking || is_typing(a) || a.selected.is_some() || ui.covers(a.panels, a.pointer) { return .None }
     if hit_qr_pill(a).is_some() { return .Some(.Hand) }
     if a.tool.is_some() || a.hover_mark.is_some() || over_frame(a) { return .None }
     if hit_qr(a, spot(a)).is_some() { return .Some(.Hand) }
@@ -768,7 +820,7 @@ pub fn read_paint(a: App) needs { Running } fails { os.Failed } {
     }
     if a.mode != .Edit { return }
     let shot_view = a.fit.to_view(a.shot)
-    let show_qr = a.selected.is_none() && !is_typing(a) && a.draft.is_none() && a.handle.is_none() && a.grip.is_none() && !a.moving_frame
+    let show_qr = !a.read.picking && a.selected.is_none() && !is_typing(a) && a.draft.is_none() && a.handle.is_none() && a.grip.is_none() && !a.moving_frame
     if show_qr && !a.read.codes.is_empty() && !shot_view.is_empty() {
         os.Draw.clip(a.g, shot_view)
         for i in 0..a.read.codes.len() {
