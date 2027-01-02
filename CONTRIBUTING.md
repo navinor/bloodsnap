@@ -16,7 +16,7 @@ Bug reports, ideas and pull requests are welcome. For a bug or an idea, [open an
 The README has the [tools and commands](README.md#build) for each system. Two things about Blood can surprise you:
 
 - It keeps compiled code in a store, and refuses one inside the checkout. `BLOOD_DB` sets another place.
-- A store belongs to one checkout. If you build a second checkout with the same `BLOOD_DB`, Blood builds the first one again and only prints a warning. Give each its own.
+- A store belongs to one checkout. Blood refuses to build a second checkout with the same `BLOOD_DB`, so give each its own.
 
 ## Where things are
 
@@ -102,7 +102,7 @@ Tests that need Windows carry `@tag("windows")`, and so do the tests of shared c
 
 Small differences are a `match std.os.target()` in shared code, not an operation:
 
-- **Default shortcuts.** `PrtSc`, `Ctrl+PrtSc` and `Alt+PrtSc`, or `Cmd+Shift+1`, `Cmd+Shift+2` and `Cmd+Shift+0` on macOS.
+- **Default shortcuts.** `PrtSc`, `Ctrl+PrtSc`, `Alt+PrtSc` and `Shift+PrtSc`, or `Cmd+Shift+1`, `Cmd+Shift+2`, `Cmd+Shift+0` and `Cmd+Shift+6` on macOS.
 - **Key names.** `settings.shortcut_name`.
 - **HDR switch.** Only on Windows.
 - **Path separator.** `os.join`.
@@ -311,6 +311,7 @@ If `open` fails, the recording goes on without that sound.
 | `copy_text(owner, text) -> bool` | Copies plain text. Lines end with `\n`. |
 | `pasted_text(owner) -> str` | The text on the clipboard, or an empty text. |
 | `copied_file() -> str` | The path of the file on the clipboard, or an empty text. Bloodsnap asks when it starts, so that it doesn't delete a recording someone still wants to paste. The default body returns an empty text. |
+| `revision() -> u32` | Monotonic clipboard revision, or 0 if unavailable. The default body returns 0. |
 
 ### Reading
 

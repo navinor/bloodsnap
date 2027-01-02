@@ -49,7 +49,7 @@ pub service Memory {
 pub layer Memory.Live: Memory {
     let cell: std.cell.Cell<State> = std.cell.Cell.new(State {})
     let cur_pen: std.cell.Cell<u64> = std.cell.Cell.new(0)
-    // Only one thread uses this. `with` would add Blood's thread pool to the program, about 90 KB.
+    // Only one thread uses this. `with` would add Blood's thread pool to the program, about 8 KB.
     let events: std.sync.Mutex<std.VecDeque<os.Event>> = std.sync.Mutex.new(std.VecDeque.new<os.Event>())
     fn get() -> State { cell.get() }
     fn set(s: State) { cell.set(s) }

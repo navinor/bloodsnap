@@ -17,7 +17,7 @@ Bloodsnap is a native screenshot and screen-recording app under 1 MB, written in
 Press **Print Screen** (`PrtSc`) to copy a region straight to your clipboard, or **Ctrl+PrtSc** to annotate or record.
 
 <p align="center">
-  <img src="docs/assets/editor.png" alt="Bloodsnap editor showing a captured region with a red rectangle, an arrow, a text note, drawing tools on the left, and Pin, Save, and Copy below" width="860">
+  <img src="docs/assets/editor.png" alt="Bloodsnap editor showing a captured region with a red rectangle, an arrow, a text note, drawing tools on the left, and Copy text, Pin, Save, and Copy below" width="860">
 </p>
 
 - Record your screen as an MP4 or GIF with system audio and a microphone, then trim, crop, or annotate the clip.
@@ -61,6 +61,7 @@ Self-updates keep permissions. Manual downloads repeat steps 1 to 3.
 | `Cmd+Shift+1` | Copy a region to your clipboard |
 | `Cmd+Shift+0` | Copy the whole screen |
 | `Cmd+Shift+2` | Open the capture bar, or stop recording |
+| `Cmd+Shift+6` | Copy text directly from a region |
 
 Saves go to `Pictures/Screenshots` and `Movies/Screen Recordings`, and settings live in `~/Library/Application Support/Bloodsnap/settings.ini`.
 
@@ -83,7 +84,7 @@ Works on X11, and on GNOME Wayland for screen and region capture.
 
 ### Updates
 
-Bloodsnap checks GitHub daily for signed releases and updates automatically when idle. You can also click **Update to v…** in the tray menu or turn off **Update automatically** in Settings.
+Bloodsnap checks GitHub daily for signed releases and updates automatically when idle. You can also click **Update to v…** in the tray menu or turn off **Auto-update** in Settings.
 
 Bloodsnap only goes online for updates and the optional 6 MB PaddleOCR download. It sends no telemetry, and `bsnap` never goes online.
 
@@ -96,17 +97,18 @@ Double-click the tray icon to capture, or right-click it for the menu.
 | `PrtSc` | Copy a region straight to your clipboard |
 | `Alt+PrtSc` | Copy the whole screen under the pointer |
 | `Ctrl+PrtSc` | Open the full capture bar, or stop a recording |
+| `Shift+PrtSc` | Copy text directly from a region |
 | `V` `P` `H` `E` `R` `O` `L` `A` `T` `B` `C` | Select, pen, highlighter, eraser, rectangle, oval, line, arrow, text, blur, crop |
 | `Space` | Play or pause while trimming a clip |
 | `Esc` | Finish typing, deselect, cancel, or close |
 
-- With Select (`V`), rest your pointer on a screenshot to select text or click QR codes locally. On Windows without an OCR pack, Bloodsnap offers [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR).
+- With Select (`V`), rest your pointer on a screenshot to select text or click QR codes locally, or click **Copy text** in the editor (click to copy all text, or drag a box to copy a region). On Windows without an OCR pack, Bloodsnap offers [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR).
 - Press `B` again or right-click Blur to switch to **Black out** for hiding passwords.
 - Windows saves to `Pictures\Screenshots` and `Videos\Screen Recordings`. Over elevated windows, use `Ctrl+PrtSc` or choose **Restart as administrator** in the tray menu.
 
 ## Command line
 
-`bsnap` is Bloodsnap's headless CLI for scripts and coding agents. Enable **Let agents capture screen and audio** in **Settings > General** (or set `agent_capture=on` in `settings.ini`) to allow captures.
+`bsnap` is Bloodsnap's headless CLI for scripts and coding agents. Enable **Allow agent capture** in **Settings > General** (or set `agent_capture=on` in `settings.ini`) to allow captures.
 
 ```console
 $ bsnap shot -o screen.png
@@ -130,12 +132,12 @@ Run `bsnap --help` for all options and exit codes.
 
 ## Settings
 
-<img src="docs/assets/settings.png" alt="Bloodsnap settings panel on the Recording tab showing quality, frame rate, codec, audio, and copy options" width="380" align="right">
+<img src="docs/assets/settings.png" alt="Bloodsnap settings panel on the Recording tab showing quality, frame rate, codec, audio, microphone, and auto-copy options" width="380" align="right">
 
 Open Settings from the gear button or the tray menu. Windows saves settings in `%LOCALAPPDATA%\Bloodsnap\settings.ini`.
 
-- **General:** Rebind shortcuts, toggle automatic copying, previews, updates, and **Let agents capture screen and audio**, plus HDR and text recognition on Windows.
-- **Recording:** Pick quality, frame rate, codec, and audio options (including **Skip audio effects**), or open **Microphone** to choose an input and monitor through headphones.
+- **General:** Rebind shortcuts, toggle automatic copying, previews, updates, and **Allow agent capture**, plus HDR and text recognition on Windows.
+- **Recording:** Pick quality, frame rate, codec, **Skip audio effects**, and **Auto-copy MP4**, or open **Microphone** to choose an input and monitor through headphones.
 - **GIF:** Choose frame rate (10 to 30 fps) and max size (`720p`, `1080p`, or `Original`).
 
 <br clear="right">
