@@ -43,8 +43,8 @@ const VISIBLE: u32 = 1
 const ONE_WINDOW: u32 = 8
 const DENIED: i32 = -3801
 const DOCK_LEVEL: i64 = 20
-const SCREEN_GONE: str = "That screen is gone"
-pub const NEEDS_PERMISSION: str = "Bloodsnap can't see your screen yet. Turn it on in System Settings, under Privacy & Security, Screen & System Audio Recording. Then try again."
+const SCREEN_GONE: str = "That screen is no longer available."
+pub const NEEDS_PERMISSION: str = "Bloodsnap needs Screen Recording permission. Enable Bloodsnap in System Settings > Privacy & Security > Screen & System Audio Recording, then try again."
 
 pub fn content(visible: bool) -> u64 needs { Capturing } fails { os.Failed } {
     let r = new_reply()

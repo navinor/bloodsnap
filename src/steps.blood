@@ -34,7 +34,7 @@ pub service Sheet {
 }
 
 pub layer Sheet.Live: Sheet {
-    // Only one thread draws. `with` would add Blood's thread pool to the program, about 90 KB.
+    // Only one thread draws. `with` would add Blood's thread pool to the program, about 8 KB.
     let cell: std.sync.Mutex<Vec<Step>> = std.sync.Mutex.new([])
     fn add(move s: Step) { let _ = cell.try_with { mut list => list.push(s.clone()) } }
     fn take() -> Vec<Step> { cell.try_with { mut list => std.mem.replace(mut list, []) } ?? [] }

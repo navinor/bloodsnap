@@ -195,3 +195,36 @@ test "PipeWire native filter keeps real app outputs and skips virtual, filter-ch
     assert !is_app_output(NodeProps { media_class: "Stream/Output/Audio", is_virtual: "", link_group: "", media_role: "", pid: "9999" }, 9999)
     assert channel_mask("FL") == 1 && channel_mask("FR") == 2 && channel_mask("MONO") == 3 && channel_mask("FC") == 3
 }
+
+test "tesseract TSV parses word boxes, tracks line changes across blocks, and skips noise" {
+    let tsv = "level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext\r\n"
+    tsv.push("1\t1\t0\t0\t0\t0\t0\t0\t640\t200\t-1\t\r\n")
+    tsv.push("4\t1\t1\t1\t1\t0\t10\t20\t200\t30\t-1\t\r\n")
+    tsv.push("5\t1\t1\t1\t1\t1\t10\t20\t60\t24\t95\tHello\r\n")
+    tsv.push("5\t1\t1\t1\t1\t2\t80\t22\t70\t22\t92\tworld\r\n")
+    tsv.push("5\t1\t1\t1\t1\t3\t160\t22\t20\t22\t90\t   \r\n")
+    tsv.push("5\t1\t1\t1\t1\t4\t180\t22\t0\t22\t90\tzero_w\r\n")
+    tsv.push("5\t1\t1\t1\t1\t5\t180\t22\t10\t0\t90\tzero_h\r\n")
+    tsv.push("5\t1\t1\t1\t2\t1\t12\t60\t50\t24\t88\tNext\n")
+    tsv.push("5\t1\t2\t1\t1\t1\t14\t110\t90\t24\t91\tBlock\tTwo\n")
+    tsv.push("malformed\tshort\tline\n")
+    tsv.push("5\t1\t2\t1\t1\t2\tbad\t110\t40\t24\t91\tskip_me\n")
+    let words = parse_tsv(tsv)
+    assert words.len() == 4
+    assert words[0].text == "Hello" && words[0].rect == geo.Rect { x: 10, y: 20, w: 60, h: 24 } && words[0].line == 0
+    assert words[1].text == "world" && words[1].rect == geo.Rect { x: 80, y: 22, w: 70, h: 22 } && words[1].line == 0
+    assert words[2].text == "Next" && words[2].rect == geo.Rect { x: 12, y: 60, w: 50, h: 24 } && words[2].line == 1
+    assert words[3].text == "Block\tTwo" && words[3].rect == geo.Rect { x: 14, y: 110, w: 90, h: 24 } && words[3].line == 2
+    assert os.join_words(words) == "Hello world\nNext\nBlock\tTwo"
+}
+
+test "tesseract TSV handles empty, header-only, and paragraph or page transitions" {
+    assert parse_tsv("").is_empty()
+    assert parse_tsv("level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext\n").is_empty()
+    let tsv = "5\t1\t1\t1\t1\t1\t1\t2\t10\t12\t90\t a \n5\t1\t1\t2\t1\t1\t1\t20\t10\t12\t90\tb\n5\t2\t1\t2\t1\t1\t1\t40\t10\t12\t90\tc\n"
+    let words = parse_tsv(tsv)
+    assert words.len() == 3
+    assert words[0].text == "a" && words[0].line == 0
+    assert words[1].text == "b" && words[1].line == 1
+    assert words[2].text == "c" && words[2].line == 2
+}

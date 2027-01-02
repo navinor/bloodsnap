@@ -43,10 +43,16 @@ priv fn covers_view(fit: geo.Fit, bounds: geo.Rect, view: geo.Rect) -> bool {
         bounds.w.to_f64() * s > view.w.to_f64() - half && bounds.h.to_f64() * s > view.h.to_f64() - half
 }
 
+priv fn draw_frame_outline(g: os.Device, r: geo.Rect, w: f32, s: f32, color: u32) needs { os.Draw } {
+    os.Draw.outline(g, r, 0.0, w + 2.0 * s, 0x000000, 0.55)
+    os.Draw.outline(g, r, 0.0, w, color, 1.0)
+}
+
 pub fn scene(a: App, fade: f32) needs { Running } fails { os.Failed } {
     match a.mode {
-        .Countdown | .Record => os.Draw.clear(a.g, 0, 0.0)
-        .Trim => {
+        .Countdown | .Record | .Card | .Done => os.Draw.clear(a.g, 0, 0.0)
+        .Trim if a.export_float => os.Draw.clear(a.g, 0, 0.0)
+        _ if a.mode == .Trim || a.is_reopened => {
             os.Draw.clear(a.g, DIM, 0.72 * fade)
             let view = a.fit.to_view(a.bounds)
             if a.shot != a.bounds || !covers_view(a.fit, a.bounds, view) {
@@ -58,20 +64,42 @@ pub fn scene(a: App, fade: f32) needs { Running } fails { os.Failed } {
         _ => {
             let whole = draw.rectf(a.area)
             os.Draw.image(a.g, a.picture, whole, whole, false)
+            let reading_pick = a.mode == .Pick && a.read.target == .Pick && !a.shot.is_empty()
             let keep_shot = can_keep_shot(a)
-            if keep_shot { dim_outside(a.g, a.area, a.shot, 0.6 * fade) }
+            if keep_shot || reading_pick { dim_outside(a.g, a.area, a.shot, 0.6 * fade) }
             else { os.Draw.fill(a.g, a.area, DIM, 0.6 * fade) }
-            if a.mode == .Pick { paint_pick(a)? } else if a.mode == .Edit { paint_edit(a, keep_shot)? }
+            if reading_pick {
+                draw_frame_outline(a.g, a.shot, (2.0 * a.scale).round(), a.scale, a.g.accent)
+            } else if a.mode == .Pick {
+                paint_pick(a)?
+            } else if a.mode == .Edit {
+                paint_edit(a, keep_shot)?
+            }
         }
     }
-    let look = ui.Look {
-        active: active(a), off: off(a), hover: a.hover, focus: a.focus, ink: a.ink, time: a.time.clone(), scale: a.scale,
-        thickness: a.thickness, idle: idle(a),
+    if a.mode is .Pick | .Edit { read_paint(a)? }
+    if a.mode == .Card {
+        paint_card(a)?
+    } else {
+        let paused = a.recorder is .Some(r) && r.clock.paused.is_some()
+        let look = ui.Look {
+            active: active(a), off: off(a), hover: a.hover, focus: a.focus, ink: a.ink, time: a.time.clone(), scale: a.scale,
+            thickness: a.thickness, idle: idle(a),
+            shape_tool: a.shape_tool, erases_pixels: a.erases_pixels, blacks_out: a.blacks_out, task: a.task.clone(), progress: a.progress,
+            done: a.done_action, recording: a.mode == .Record, paused, submode_hover: is_in_submode_corner(a),
+            offer: a.read.offer, taken: a.taken_shortcuts.clone(),
+        }
+        let hide_pick_bar = a.mode == .Pick && a.down.is_some()
+        if !hide_pick_bar {
+            for p in a.panels { ui.draw(a.g, p, look)? }
+            if a.read.offer { paint_offer(a)? }
+            paint_tip(a)?
+        }
     }
-    for p in a.panels { ui.draw(a.g, p, look)? }
-    if is_editing(a) { paint_tip(a)? }
+    if a.mode == .Recent { paint_recent(a)? }
     if a.mode == .Settings { if a.page is .Some(p) { paint_microphones(a, p)? } else { paint_settings(a)? } }
     if a.mode == .Trim { paint_strip(a) }
+    if a.mode is .Trim | .Recent { read_paint(a)? }
 }
 
 /// Buttons that have nothing to do right now.
@@ -88,6 +116,7 @@ priv fn paint_tip(a: App) needs { Running } fails { os.Failed } {
     let .Some(over) = a.hover else { return }
     let text = ui.tip(over)
     if text.is_empty() || a.down.is_some() || a.size_sliding { return }
+    if a.hover_since > 0 && os.Clock.now() - a.hover_since < TIP_DELAY { return }
     let s = a.scale
     let gap = ui.px(8, s)
     for panel in a.panels {
@@ -135,7 +164,8 @@ priv fn off(a: App) -> Vec<ui.Action> {
 }
 
 priv fn active(a: App) -> Vec<ui.Action> {
-    if a.mode is .Countdown | .Record { return [] }
+    if a.mode is .Countdown | .Record | .Card { return [] }
+    if a.mode == .Recent { return [.Recent] }
     if a.mode == .Settings {
         let v = a.settings.clone()
         let on: Vec<ui.Action> = [
@@ -160,12 +190,27 @@ priv fn active(a: App) -> Vec<ui.Action> {
         if v.copy_shot { on.push(.CopyShot) }
         if v.agent_capture { on.push(.AgentCapture) }
         if v.auto_update { on.push(.AutoUpdate) }
+        if v.show_card { on.push(.ShowCard) }
+        on.push(.Reader { paddle: v.paddle })
         return on
     }
-    if a.mode == .Pick { return [if a.recording { .Record } else { .Shot }] }
+    if a.mode == .Pick {
+        return [match a.pick {
+            .Shot => .Shot
+            .Record => .Record
+            .Text => .CopyText
+        }]
+    }
     let out: Vec<ui.Action> = []
+    if a.mode == .Edit && a.read.picking {
+        out.push(.CopyText)
+        return out
+    }
+    if a.mode == .Edit && a.read.target == .Edit && is_text_busy(a) { out.push(.CopyText) }
     out.push(if a.erases_pixels { .ErasePixels } else { .EraseMarks })
+    out.push(if a.blacks_out { .BlackOut } else { .BlurSoft })
     if a.draft is .Some(.Text { look, .. }) { out.push(.Look(look)) } else if selected_mark(a) is .Some(.Text { look, .. }) { out.push(.Look(look)) }
+    if a.saved_gif { out.push(.Gif) }
     if a.tool.is_none() { out.push(.Select) }
     if a.tool is .Some(t) {
         out.push(t)
@@ -175,21 +220,24 @@ priv fn active(a: App) -> Vec<ui.Action> {
     out
 }
 
+priv fn paint_selection_box(a: App, view_r: geo.Rect, size_r: geo.Rect, color: u32) needs { Running } fails { os.Failed } {
+    draw_frame_outline(a.g, view_r, (2.0 * a.scale).round(), a.scale, color)
+    size_label_for(a, view_r, size_r)?
+}
+
 priv fn paint_pick(a: App) needs { Running } fails { os.Failed } {
     let g = a.g
-    let u = a.scale
-    let color: u32 = if a.recording { 0xff6b5e } else { g.accent }
+    let color: u32 = if a.pick == .Record { 0xff6b5e } else { g.accent }
     if target(a) is .Some(r) {
         os.Draw.image(g, a.picture, draw.rectf(r), draw.rectf(r), false)
-        os.Draw.outline(g, r, 0.0, (2.0 * u).round(), color, 1.0)
-        size_label(a, r)?
+        paint_selection_box(a, r, r, color)?
     }
     if !ui.covers(a.panels, a.pointer) && a.area.contains(a.pointer) { magnifier(a, color) }
 }
 
-priv fn size_label(a: App, r: geo.Rect) needs { Running } fails { os.Failed } {
+priv fn size_label_for(a: App, r: geo.Rect, size_r: geo.Rect) needs { Running } fails { os.Failed } {
     let u = a.scale
-    let text = "${r.w} x ${r.h}"
+    let text = "${size_r.w} x ${size_r.h}"
     let size = os.Draw.measure(a.g, text, 13.0 * u, 600)?
     let w = size.x.to_i32() + ui.px(22, u)
     let h = ui.px(26, u)
@@ -198,9 +246,7 @@ priv fn size_label(a: App, r: geo.Rect) needs { Running } fails { os.Failed } {
     let y = if below + h + gap <= a.area.h { below } else { r.bottom() - h - gap }
     let x = std.num.clamp(r.x, gap, a.area.w - w - gap)
     let box = geo.Rect { x, y, w, h }
-    os.Draw.fill_round(a.g, box, 6.0 * u, ui.SURFACE, 1.0)
-    os.Draw.outline(a.g, box, 6.0 * u, 1.0, 0xffffff, 0.16)
-    os.Draw.label(a.g, text, box, 13.0 * u, 600, 0xffffff)?
+    chip(a, box, text)?
 }
 
 priv fn magnifier(a: App, color: u32) needs { Running } {
@@ -212,11 +258,26 @@ priv fn magnifier(a: App, color: u32) needs { Running } {
     let x = if a.pointer.x + away + side < a.area.w { a.pointer.x + away } else { a.pointer.x - away - side }
     let y = if a.pointer.y + away + side < a.area.h { a.pointer.y + away } else { a.pointer.y - away - side }
     let box = geo.Rect { x, y, w: side, h: side }
-    let from = geo.Rect { x: a.pointer.x - n / 2, y: a.pointer.y - n / 2, w: n, h: n }
+    let src = if is_editing(a) { a.fit.to_source(a.pointer) } else { a.pointer }
+    let from = geo.Rect { x: src.x - n / 2, y: src.y - n / 2, w: n, h: n }
     os.Draw.fill(a.g, box, ui.SURFACE, 1.0)
     os.Draw.image(a.g, a.picture, draw.rectf(box), draw.rectf(from), false)
-    os.Draw.outline(a.g, box, 0.0, 2.0 * u, ui.SURFACE, 1.0)
-    os.Draw.outline(a.g, box.inset(-ui.px(2, u)), 0.0, 1.0, 0xffffff, 0.3)
+    if is_editing(a) {
+        os.Draw.clip(a.g, box)
+        for m in a.marks {
+            if m is .Blur { rect, solid: true } {
+                let clipped = geo.intersect(rect, from)
+                if !clipped.is_empty() {
+                    let rx = box.x + (clipped.x - from.x) * cell
+                    let ry = box.y + (clipped.y - from.y) * cell
+                    os.Draw.fill(a.g, geo.Rect { x: rx, y: ry, w: clipped.w * cell, h: clipped.h * cell }, 0x000000, 1.0)
+                }
+            }
+        }
+        os.Draw.unclip(a.g)
+    }
+    os.Draw.outline(a.g, box.inset(-ui.px(2, u)), 0.0, 2.0 * u, 0x000000, 0.72)
+    os.Draw.outline(a.g, box, 0.0, 1.5 * u, 0xffffff, 0.72)
     let mid = geo.Rect { x: x + cell * (n / 2), y: y + cell * (n / 2), w: cell, h: cell }
     os.Draw.outline(a.g, mid, 0.0, 2.0 * u, ui.SURFACE, 1.0)
     os.Draw.outline(a.g, mid, 0.0, 1.0 * u, color, 1.0)
@@ -256,17 +317,34 @@ priv fn paint_edit(a: App, keep_shot: bool) needs { Running } fails { os.Failed 
                 let cut = big_enough(a, raw)
                 os.Draw.fill(g, r, DIM, 0.5)
                 os.Draw.image(g, a.picture, draw.rectf(cut), draw.rectf(cut), smooth)
+                os.Draw.clip(g, cut)
+                marks.draw_all(g, a.marks, .None, .None, a.picture, u)?
+                os.Draw.unclip(g)
                 os.Draw.outline(g, cut, 0.0, 2.0 * u, 0xffffff, 1.0)
             }
         }
     }
     os.Draw.place(g, 1.0, 0.0, 0.0)
     let view = a.fit.to_view(r)
-    os.Draw.outline(g, view, 0.0, (2.0 * a.scale).round(), g.accent, 1.0)
-    if a.selected.is_none() && a.tool is .None | .Some(.Crop) {
+    let is_save_done = a.done_action is .Some(.Save) | .Some(.Export) | .Some(.Gif)
+    let is_copy_done = a.done_action is .Some(.Copy) | .Some(.CopyVideo) | .Some(.CopyGif)
+    let frame_color = if is_save_done { ui.GREEN } else { g.accent }
+    let frame_w = if is_save_done || is_copy_done { (3.0 * a.scale).round() } else { (2.0 * a.scale).round() }
+    draw_frame_outline(g, view, frame_w, a.scale, frame_color)
+    if is_copy_done { os.Draw.outline(g, view.inset(ui.px(2, a.scale)), 0.0, (1.5 * a.scale).round(), 0xffffff, 0.75) }
+    if a.selected.is_none() && !is_exporting(a) && !a.read.picking {
         for grip in geo.grips(view) {
-            os.Draw.dot(g, draw.center(grip.1), 6.0 * a.scale, ui.SURFACE, 1.0)
-            os.Draw.dot(g, draw.center(grip.1), 4.0 * a.scale, g.accent, 1.0)
+            let at = handle_point(grip.1, a.area, a.scale)
+            os.Draw.dot(g, at, 6.0 * a.scale, ui.SURFACE, 1.0)
+            os.Draw.dot(g, at, 4.0 * a.scale, g.accent, 1.0)
+        }
+    }
+    if a.mode == .Edit && a.read.picking && a.down is .Some(from) && is_drag(a, from) {
+        let box = text_pick_rect(a, from)
+        if !box.is_empty() {
+            let bv = a.fit.to_view(box)
+            dim_outside(g, view, bv, 0.55)
+            paint_selection_box(a, bv, box, g.accent)?
         }
     }
     if a.selected is .Some(idx) {
@@ -282,7 +360,11 @@ priv fn paint_edit(a: App, keep_shot: bool) needs { Running } fails { os.Failed 
         os.Draw.line(g, from, to, std.num.max(a.scale, 1.0), 0xff4fa3, 1.0)
     }
     paint_measure(a)?
-    if a.tool == .Some(.Eraser) && !ui.covers(a.panels, a.pointer) {
+    let pick_mag = a.mode == .Edit && a.read.picking && (a.down.is_some() || a.shot.contains(spot(a)))
+    if (pick_mag || a.grip.is_some() || (a.tool is .Some(.Crop) | .Some(.Blur) && a.down.is_some())) && !ui.covers(a.panels, a.pointer) && a.area.contains(a.pointer) {
+        magnifier(a, a.g.accent)
+    }
+    if !a.read.picking && a.tool == .Some(.Eraser) && !ui.covers(a.panels, a.pointer) {
         let radius = marks.stroke_width(a.thickness, true) * a.scale / 2.0
         os.Draw.ring(g, draw.center(a.pointer), radius + a.scale, a.scale, 0x000000, 0.6)
         os.Draw.ring(g, draw.center(a.pointer), radius, a.scale, 0xffffff, 1.0)
@@ -291,6 +373,7 @@ priv fn paint_edit(a: App, keep_shot: bool) needs { Running } fails { os.Failed 
 
 /// The size or the angle of what is being dragged, above it.
 priv fn paint_measure(a: App) needs { Running } fails { os.Failed } {
+    if a.read.picking { return }
     let .Some(from) = a.down else { return }
     let box = a.fit.to_view(a.shot)
     let text = "${a.shot.w} x ${a.shot.h}"

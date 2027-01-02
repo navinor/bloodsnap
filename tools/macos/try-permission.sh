@@ -44,12 +44,12 @@ pbcopy < /dev/null
 launch_wait
 drive key 19 cmd shift
 drive await
-drive click 475 34
+drive click 429 34
 begin drag 100 120 499 419
 step 6-microphone-question 4
 drive allow
 step 7-microphone-on 2
-pixels "the line through Mic after Allow" "$out/7-microphone-on.png" 357 438 22 24 255 107 94 40 0 0
+pixels "the line through Mic after Allow" "$out/7-microphone-on.png" 339 438 22 24 255 107 94 40 0 0
 end key 19 cmd shift
 sleep 2.5
 drive key 8 cmd
@@ -63,12 +63,12 @@ tccutil reset Microphone $id
 launch_wait
 drive key 19 cmd shift
 drive await
-drive click 475 34
+drive click 429 34
 drive drag 100 120 499 419
 sleep 4
 drive refuse
 step 7-microphone-refused 2
-pixels "the line through Mic after Don't Allow" "$out/7-microphone-refused.png" 357 438 22 24 255 107 94 40 10 100
+pixels "the line through Mic after Don't Allow" "$out/7-microphone-refused.png" 339 438 22 24 255 107 94 40 10 100
 quit
 
 # The microphone page asks too. The overlay makes room for the question and comes back after the answer.
@@ -76,13 +76,13 @@ tccutil reset Microphone $id
 launch_wait
 drive key 19 cmd shift
 drive await
-drive click 570 34
-drive click 418 93
-drive click 330 342
+drive click 693 34
+drive click 418 89
+drive click 330 294
 sleep 2
 # The question about screen recording can come up behind the overlay or in front of it, and macOS 26 can lose a click then.
 # So this clicks the left end of the row, which the question never covers.
-[ "$(windows 1000)" = 0 ] || { echo "clicked again"; drive click 418 93; drive click 330 342; }
+[ "$(windows 1000)" = 0 ] || { echo "clicked again"; drive click 418 89; drive click 330 294; }
 step 8-page-with-question 2.5
 same "overlays while macOS asks" "$(windows 1000)" 0
 drive allow

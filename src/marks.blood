@@ -7,7 +7,8 @@ pub enum Mark {
     Box { rect: geo.Rect, color: u32, width: f32, angle: f32 }
     Oval { rect: geo.Rect, color: u32, width: f32, angle: f32 }
     Text { at: geo.Point, text: str, color: u32, size: f32, angle: f32, w: i32, h: i32, look: TextLook }
-    Blur { rect: geo.Rect }
+    /// Solid black hides for good. Soft follows the picture, so it can give away large text.
+    Blur { rect: geo.Rect, solid: bool = false }
     /// A hole in the last mark before it that is not a hole. It belongs to that mark and follows it.
     Erase { points: Vec<geo.Point>, width: f32 }
 }
@@ -60,7 +61,8 @@ pub fn start(tool: ui.Action, p: geo.Point, color: u32, thickness: i32, look: Te
         .Box => .Some(.Box { rect: geo.from_drag(p, p), color, width: shape_width(thickness), angle: 0.0 }),
         .Oval => .Some(.Oval { rect: geo.from_drag(p, p), color, width: shape_width(thickness), angle: 0.0 }),
         .Text => .Some(.Text { at: p, text: "", color, size: text_size(thickness), angle: 0.0, w: 16, h: text_size(thickness).round().to_i32(), look }),
-        .Blur => .Some(.Blur(geo.from_drag(p, p))),
+        .Blur => .Some(.Blur { rect: geo.from_drag(p, p) }),
+        .BlackOut => .Some(.Blur { rect: geo.from_drag(p, p), solid: true }),
         .Eraser => .Some(.Erase { points: [p], width: stroke_width(thickness, true) }),
         _ => .None
     }
@@ -77,7 +79,7 @@ pub fn stretch(move m: Mark, from: geo.Point, p: geo.Point, straight: bool, boun
         .Arrow { from: start, color, width, .. } => .Arrow { from: start, to: end, color, width },
         .Box { color, width, angle, .. } => .Box { rect: geo.from_drag(from, corner), color, width, angle },
         .Oval { color, width, angle, .. } => .Oval { rect: geo.from_drag(from, corner), color, width, angle },
-        .Blur(_) => .Blur(geo.from_drag(from, corner)),
+        .Blur { solid, .. } => .Blur { rect: geo.from_drag(from, corner), solid },
         other => other
     }
 }
@@ -92,7 +94,7 @@ pub fn is_blank(m: Mark) -> bool {
     match m {
         .Segment { from, to, .. } | .Arrow { from, to, .. } => from == to,
         .Box { rect, .. } | .Oval { rect, .. } => rect.w < 3 || rect.h < 3,
-        .Blur(rect) => rect.w < 3 && rect.h < 3,
+        .Blur { rect, .. } => rect.w < 3 && rect.h < 3,
         .Text { text, .. } => text.is_empty(),
         _ => false
     }
@@ -232,7 +234,7 @@ pub fn draw_one(g: os.Device, m: Mark, picture: u64, unit: f32) needs { os.Draw 
             defer if turned { os.Draw.pop_rotate(g, saved) }
             write(g, m, unit)?
         }
-        .Blur(rect) => os.Draw.blur(g, picture, rect, 12.0 * unit)?,
+        .Blur { rect, solid } => if solid { os.Draw.fill(g, rect, 0x000000, 1.0) } else { os.Draw.blur(g, picture, rect, BLUR * unit)? },
         .Erase { .. } => {}
     }
 }
@@ -259,7 +261,7 @@ priv fn arrow(g: os.Device, a: draw.PointF, b: draw.PointF, width: f32, color: u
 pub fn bounds(m: Mark) -> Option<geo.Rect> {
     match m {
         .Box { rect, .. } | .Oval { rect, .. } => .Some(rect),
-        .Blur(rect) => .Some(rect),
+        .Blur { rect, .. } => .Some(rect),
         .Text { at, w, h, .. } => .Some(geo.Rect { x: at.x, y: at.y, w, h }),
         _ => .None
     }
@@ -335,7 +337,7 @@ pub fn handle_points_view(m: Mark, fit: geo.Fit, area: geo.Rect, scale: f32) -> 
             for corner in corners { out.push((.Grip(corner.0), view_grip(fit, corner.1, c, angle))) }
             if stem is .Some(s) { out.push((.Rotate, s.1)) }
         }
-        .Blur(rect) => {
+        .Blur { rect, .. } => {
             for g in geo.grips(rect) { out.push((.Grip(g.0), fit.to_view_point(draw.PointF { x: g.1.x.to_f32(), y: g.1.y.to_f32() }))) }
         }
         .Stroke { .. } | .Erase { .. } => {}
@@ -407,7 +409,7 @@ pub fn hit_body(m: Mark, view_p: geo.Point, fit: geo.Fit, scale: f32, unit: f32)
             let pad = 4.0 * unit
             lp.x >= r.x.to_f32() - pad && lp.x <= r.right().to_f32() + pad && lp.y >= r.y.to_f32() - pad && lp.y <= r.bottom().to_f32() + pad
         }
-        .Blur(rect) => {
+        .Blur { rect, .. } => {
             let pad = 4.0 * unit
             sp.x >= rect.x.to_f32() - pad && sp.x <= rect.right().to_f32() + pad && sp.y >= rect.y.to_f32() - pad && sp.y <= rect.bottom().to_f32() + pad
         }
@@ -419,9 +421,10 @@ pub fn draw_all(g: os.Device, list: Vec<Mark>, draft: Option<Mark>, editing: Opt
     let i: u64 = 0
     while i < list.len() {
         let end = end_of(list, i)
-        let cut_by_draft = if draft is .Some(d) { (d is .Erase { .. }) && editing != .Some(i) && overlaps(list[i], d, unit) } else { false }
+        let cut_by_draft = if draft is .Some(d) { (d is .Erase { .. }) && editing != .Some(i) && !is_solid(list[i]) && overlaps(list[i], d, unit) } else { false }
         if end == i + 1 && editing != .Some(i) && !cut_by_draft {
             draw_one(g, list[i], picture, unit)?
+            hide_again(g, list, list[i], unit)
             i = end
             continue
         }
@@ -436,9 +439,29 @@ pub fn draw_all(g: os.Device, list: Vec<Mark>, draft: Option<Mark>, editing: Opt
             }
         }
         draw_cut(g, m, holes, picture, unit)?
+        hide_again(g, list, m, unit)
         i = end
     }
-    if draft is .Some(d) && editing.is_none() { draw_one(g, d, picture, unit)? }
+    if draft is .Some(d) && editing.is_none() {
+        draw_one(g, d, picture, unit)?
+        hide_again(g, list, d, unit)
+    }
+}
+
+priv fn is_solid(m: Mark) -> bool { m is .Blur { solid, .. } && solid }
+
+const BLUR: f32 = 12.0
+
+/// A soft blur shows the picture from before any mark, and spreads what a black area hides to the pixels around it.
+priv fn hide_again(g: os.Device, list: Vec<Mark>, m: Mark, unit: f32) needs { os.Draw } {
+    let .Blur { rect: seen, solid: is_black } = m else { return }
+    if is_black { return }
+    for other in list {
+        if other is .Blur { rect, solid } && solid && !geo.intersect(rect, seen).is_empty() {
+            let reach = (BLUR * 4.0 * unit).ceil().to_i32()
+            os.Draw.fill(g, geo.intersect(rect.inset(-reach), seen), 0x000000, 1.0)
+        }
+    }
 }
 
 priv fn draw_cut(g: os.Device, m: Mark, holes: Vec<Mark>, picture: u64, unit: f32) needs { os.Draw } fails { os.Failed } {
@@ -470,7 +493,7 @@ priv fn extent(m: Mark, unit: f32) -> geo.Rect {
         .Arrow { from, to, width, .. } => around([from, to], width * unit * 4.0)
         .Box { rect, width, angle, .. } | .Oval { rect, width, angle, .. } => around_turned(rect, angle, width * unit)
         .Text { at, w, h, size, angle, .. } => around_turned(geo.Rect { x: at.x, y: at.y, w, h }, angle, size * unit * 0.6)
-        .Blur(rect) => rect
+        .Blur { rect, .. } => rect
     }
 }
 
@@ -505,7 +528,7 @@ pub fn with_hole(list: Vec<Mark>, hole: Mark, unit: f32) -> Option<Vec<Mark>> {
     while i < list.len() {
         let end = end_of(list, i)
         for k in i..end { out.push(list[k].clone()) }
-        if overlaps(list[i], hole, unit) && takes_from(list, i, path, width * unit / 2.0, unit) { out.push(hole.clone()) }
+        if !is_solid(list[i]) && overlaps(list[i], hole, unit) && takes_from(list, i, path, width * unit / 2.0, unit) { out.push(hole.clone()) }
         i = end
     }
     if out.len() == list.len() { .None } else { .Some(out) }
@@ -657,7 +680,7 @@ pub fn is_touched(m: Mark, p: draw.PointF, reach: f32, unit: f32) -> bool {
             let edge = if look == .Outline { std.num.max((size * unit * 0.06).round(), 1.0) } else { 0.0 }
             is_near_area(if look == .Label { label_box(r, size * unit) } else { r }, geo.rotate_point(p, geo.rect_center(r), -angle), reach + edge)
         }
-        .Blur(rect) => is_near_area(rect, p, reach)
+        .Blur { rect, .. } => is_near_area(rect, p, reach)
         .Erase { .. } => false
     }
 }
@@ -706,7 +729,7 @@ pub fn move_by(orig: Mark, dx: i32, dy: i32) -> Mark {
         .Text { at, text, color, size, angle, w, h, look } => .Text {
             at: geo.Point { x: at.x + dx, y: at.y + dy }, text: text.clone(), color, size, angle, w, h, look
         },
-        .Blur(rect) => .Blur(rect.offset(dx, dy)),
+        .Blur { rect, solid } => .Blur { rect: rect.offset(dx, dy), solid },
         .Erase { .. } => orig.clone()
     }
 }
@@ -800,9 +823,9 @@ pub fn drag_handle(orig: Mark, h: Handle, from_src: geo.Point, to_src: geo.Point
             }
             _ => .Text { at, text: text.clone(), color, size, angle, w, h: th, look }
         },
-        .Blur(rect) => match h {
-            .Grip(g) => .Blur(geo.intersect(geo.resize_rotated(rect, 0.0, g, grip_target(rect, 0.0, g, dx, dy, area), 6, 6, straight, area), area)),
-            _ => .Blur(rect)
+        .Blur { rect, solid } => match h {
+            .Grip(g) => .Blur { rect: geo.intersect(geo.resize_rotated(rect, 0.0, g, grip_target(rect, 0.0, g, dx, dy, area), 6, 6, straight, area), area), solid },
+            _ => .Blur { rect, solid }
         },
         .Stroke { .. } | .Erase { .. } => orig.clone()
     }
@@ -911,7 +934,7 @@ pub fn same_mark(a: Mark, b: Mark) -> bool {
         .Box { rect, color, width, angle } => b is .Box { rect: br, color: bc, width: bw, angle: ba } && rect == br && color == bc && width == bw && angle == ba,
         .Oval { rect, color, width, angle } => b is .Oval { rect: br, color: bc, width: bw, angle: ba } && rect == br && color == bc && width == bw && angle == ba,
         .Text { at, text, color, size, angle, w, h, look } => b is .Text { at: ba, text: bt, color: bc, size: bs, angle: bang, w: bw, h: bh, look: bl } && look == bl && at == ba && text == bt && color == bc && size == bs && angle == bang && w == bw && h == bh,
-        .Blur(rect) => b is .Blur(br) && rect == br,
+        .Blur { rect, solid } => b is .Blur { rect: br, solid: bs } && rect == br && solid == bs,
         .Erase { points, width } => b is .Erase { points: bp, width: bw } && points == bp && width == bw
     }
 }

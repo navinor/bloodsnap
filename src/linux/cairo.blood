@@ -193,6 +193,31 @@ pub fn png(s: u64) -> Vec<u8> needs { Painting, PngCallbacks } fails { os.Failed
     out
 }
 
+pub fn png_picture(png: Vec<u8>) -> u64 needs { Painting } fails { os.Failed } {
+    let fd = png_file(png)?
+    defer { let _ = C.close(fd) }
+    let path = heap_text("/proc/self/fd/$fd")
+    defer C.free(path)
+    let s = Cairo.read_png(path)
+    let code = Cairo.surface_status(s)
+    if code != 0 {
+        Cairo.drop_surface(s)
+        fail os.Failed { what: "PNG", code }
+    }
+    s
+}
+
+/// A file that is only in memory, for what can read nothing but files.
+pub fn png_file(png: Vec<u8>) -> i32 needs { Painting } fails { os.Failed } {
+    let fd = Cairo.memory_file(c"bloodsnap", 1)
+    if fd < 0 { fail os.Failed { what: "PNG memory", code: fd } }
+    if C.write(fd, png, png.len()) != png.len().to_i64() {
+        let _ = C.close(fd)
+        fail os.Failed { what: "PNG memory", code: 0 }
+    }
+    fd
+}
+
 priv fn ink(c: u64, color: u32, a: f32) needs { Cairo } {
     Cairo.color(c, (color >> 16 & 255).to_f64() / 255.0, (color >> 8 & 255).to_f64() / 255.0, (color & 255).to_f64() / 255.0, a.to_f64())
 }

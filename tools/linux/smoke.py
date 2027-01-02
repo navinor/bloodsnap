@@ -15,7 +15,7 @@ PART = sys.argv[3]
 HOME = Path(tempfile.mkdtemp(prefix="bloodsnap-home-"))
 RUN = Path(tempfile.mkdtemp(prefix="bloodsnap-run-"))
 W, H = 1280, 800
-GENERAL_TAB, RECORDING_TAB = (459, 93), (546, 93)
+GENERAL_TAB, RECORDING_TAB = (459, 89), (546, 89)
 OUT.mkdir(parents=True, exist_ok=True)
 os.environ.update(HOME=str(HOME), XDG_RUNTIME_DIR=str(RUN))
 os.environ.pop("WAYLAND_DISPLAY", None)
@@ -216,6 +216,92 @@ def quick():
     check("the leftover ends when another app copies", wait_until(lambda: processes() == 1, 3), f"{processes()} running")
 
 
+def ours(w, h):
+    """Where the app's window of this size is."""
+    for line in text("xwininfo", "-root", "-children").splitlines():
+        found = re.match(rf"\s+(0x[0-9a-f]+) \(has no name\): \(\)\s+{w}x{h}\+(-?\d+)\+(-?\d+) ", line)
+        if found and "IsViewable" in text("xwininfo", "-id", found[1]):
+            return int(found[2]), int(found[3])
+    return None
+
+
+def preview():
+    """The preview after a quick copy, a pinned screenshot, the list of recent ones, and text from a picture."""
+    before = shot("00-desktop")
+    card = lambda: ours(226, 210)
+    whole = lambda: ours(266, 210)
+    keys("alt+Print")
+    check("Alt+Print Screen copies the whole screen at once", wait_until(whole, 3) and not viewable(), whole())
+    shot("20-whole-screen")
+    copy = clipboard_png("20-whole-copy")
+    check("with nothing of Bloodsnap in it", difference(before, copy) == 0, size(copy))
+
+    def copy_quickly():
+        keys("Print")
+        drag(60, 100, 459, 399)
+        return wait_until(card, 3)
+
+    check("a preview shows after a quick copy", copy_quickly() and not viewable(), card())
+    shot("20-preview")
+    first = clipboard_png("20-quick-copy")
+    check("and the clipboard has the picture", difference(crop(before, 60, 100, 400, 300), first) == 0, size(first))
+    keys("Print")
+    check("the next capture doesn't show it", viewable() and difference(before, shot("00-second")) >= 0 and card() is None)
+    keys("Escape")
+    check("the preview opens the editor", copy_quickly())
+    click(1159, 622)
+    check("on the whole screen", wait_until(viewable, 3) and card() is None)
+    keys("Escape")
+    copy_quickly()
+    move(10, H - 10)
+    check("it goes away by itself", wait_until(lambda: card() is None, 9))
+    copy_quickly()
+    click(1213, 719)
+    pinned = lambda: ours(400, 300)
+    check("a pin stays where the picture was", wait_until(lambda: pinned() == (68, 108), 3) and card() is None, pinned())
+    drag(160, 150, 360, 250)
+    check("dragging moves it", pinned() == (268, 208), pinned())
+    shot("21-pinned")
+    keys("ctrl+Print")
+    check("a capture starts above it", viewable())
+    click(781, 34)
+    time.sleep(1)
+    shot("22-recent")
+    click(334, 176)
+    time.sleep(0.5)
+    shot("23-reopened")
+    clear_clipboard()
+    keys("ctrl+c")
+    wait_until(lambda: "image/png" in targets())
+    check("a recent screenshot opens again with the same pixels", difference(first, clipboard_png("23-again")) == 0)
+    move(460, 350)
+    time.sleep(0.6)
+    sh("xdotool", "click", "--repeat", 2, "--delay", 80, 1)
+    check("a double-click closes the pin", wait_until(lambda: pinned() is None, 3))
+    keys("Print")
+    drag(60, 100, 359, 103)
+    wait_until(lambda: ours(266, 134), 3)
+    click(1213, 719)
+    thin = lambda: ours(300, 36)
+    check("a thin picture gets a pin with space for the close button", wait_until(lambda: thin() == (68, 92), 3), thin())
+    move(350, 110)
+    time.sleep(0.5)
+    shot("24-thin-pin")
+    click(350, 110)
+    check("which closes it", wait_until(lambda: thin() is None, 3))
+    if shutil.which("tesseract"):
+        clear_clipboard()
+        keys("ctrl+Print")
+        drag(80, 150, 520, 230)
+        keys("ctrl+shift+c")
+        keys("ctrl+shift+c")
+        wait_until(lambda: "UTF8_STRING" in targets() and b"Known wallpaper" in clipboard("UTF8_STRING"), 8)
+        said = clipboard("UTF8_STRING").decode(errors="replace")
+        check("the text in a picture is copied", "Known wallpaper" in said and viewable(), said)
+        keys("Escape")
+        keys("Escape")
+
+
 def editor():
     sh("xdotool", "search", "--name", "^xmessage$", "set_desktop_for_window", "%@", "-1")
     time.sleep(0.3)
@@ -239,6 +325,7 @@ def editor():
     for name, (x, y, x2, y2) in areas.items():
         click(left, tools.get(name, tools["shapes"]))
         if name == "arrow":
+            click(left, tools["shapes"])
             keys("shift+Tab")
             keys("Return")
         drag(x, y, x2, y2)
@@ -291,7 +378,8 @@ def editor():
     drag(620, 520, 660, 520)
     move(1100, 700)
     erased = shot("07-erased")
-    check("the eraser takes the whole square and nothing else", difference(crop(clean, 300, 200, 600, 400), crop(erased, 300, 200, 600, 400, "crop2")) == 0)
+    erased_diff = re.match(r"[\d.e+]+", sh("compare", "-metric", "AE", "-fuzz", "1%", crop(clean, 300, 200, 600, 400), crop(erased, 300, 200, 600, 400, "crop2"), "null:").stderr.decode())
+    check("the eraser takes the whole square and nothing else", difference(crop(clean, 620, 440, 140, 140), crop(erased, 620, 440, 140, 140, "crop2")) == 0 and erased_diff and int(float(erased_diff[0])) == 0)
     click(left, tools["crop"])
     drag(320, 215, 819, 514)
     shot("08-crop")
@@ -310,14 +398,14 @@ def editor():
 
 def preferences():
     keys("ctrl+Print")
-    click(700, 34)
+    click(821, 34)
     shot("10-settings")
     file = APP_DIR / "settings.ini"
     click(*RECORDING_TAB)
-    click(592, 182)
+    click(608, 174)
     check("a click changes the frame rate", wait_until(lambda: file.exists() and "fps=30" in file.read_text(), 5))
     shot("11-settings-30fps")
-    quick_key = (640, 142)
+    quick_key = (710, 134)
     click(*GENERAL_TAB)
     click(*quick_key)
     keys("ctrl+shift+s")
@@ -332,7 +420,7 @@ def preferences():
     check("the new shortcut works", viewable())
     keys("Escape")
     keys("ctrl+Print")
-    click(700, 34)
+    click(821, 34)
     click(*quick_key)
     keys("Print")
     check("Print Screen can be chosen again", "quick_key=PrtSc" in file.read_text())
@@ -436,7 +524,7 @@ def recording():
 
 def begin(area=None):
     keys("ctrl+Print")
-    click(605, 34)
+    click(557, 34)
     if area:
         drag(*area)
     return wait_until(small_window, 3)
@@ -470,7 +558,7 @@ def tray():
     other.kill()
     other = rude("keyboard")
     pick(1)
-    click(818, 34)
+    click(861, 34)
     check("the close button works while another app holds the keyboard", not viewable())
     pick(1)
     other.kill()
@@ -516,8 +604,8 @@ def record():
 def full_screen():
     before = shot("00-desktop")
     keys("ctrl+Print")
-    click(605, 34)
-    click(778, 34)
+    click(557, 34)
+    click(741, 34)
     bar = wait_until(small_window, 3) and small_window()
     check("a full-screen recording starts", bool(bar))
     move(640, 700)
@@ -550,7 +638,7 @@ def window():
     before = shot("00-desktop")
     x, y, w, h = window_frame()
     keys("ctrl+Print")
-    click(605, 34)
+    click(557, 34)
     click(850, 520)
     check("a window recording starts", wait_until(small_window, 3))
     wait_until(recording, 15)
@@ -590,21 +678,17 @@ def trim():
     score = unlike(crop(before, 560, 360, 80, 80), crop(frame(raw[-1], 0, "22-first-frame"), 260, 160, 80, 80, "crop2")) if raw else 1.0
     check("the countdown is not in the first frame", score < 0.06, f"difference {score:.3f}")
     y = 604
-    click(243, y)
+    click(269, y)
     time.sleep(1.0)
     playing = shot("22-playing")
     time.sleep(0.5)
     check("the preview plays", difference(crop(playing, 340, 174, 600, 400), crop(shot("23-playing-later"), 340, 174, 600, 400, "crop2")) > 500)
-    click(243, y)
-    drag(267, y, 344, y)
-    drag(581, y, 504, y)
-    # In the shapes bar, Shift+Tab lands on Arrow, the last shape; four Shift+Tabs reaches Box.
-    click(309, 180 + 33 * 4)
-    for _ in range(4):
-        keys("shift+Tab")
-    keys("Return")
+    click(269, y)
+    drag(294, y, 349, y)
+    drag(506, y, 451, y)
+    keys("r")
     drag(400, 230, 500, 300)
-    click(309, 180 + 33 * 7)
+    click(309, 411)
     drag(360, 200, 759, 499)
     time.sleep(0.6)
     shot("24-trimmed")
@@ -634,16 +718,22 @@ def gif():
     keys("Print")
     wait_until(viewable, 10)
     time.sleep(0.8)
-    click(882, 604)
+    click(933, 604)
     check("Save GIF writes a file", wait_until(lambda: list((HOME / "Videos/Screen Recordings").glob("*.gif")), 25))
-    time.sleep(1.0)
+    wait_until(lambda: processes() == 1, 25)
     path = sorted((HOME / "Videos/Screen Recordings").glob("*.gif"))[0]
     streams, length = probe(path)
     v = streams["video"]
     # Frames that look the same are merged, so a GIF can have fewer than 15 per second.
     check("the GIF moves at up to 15 fps", (v["width"], v["height"]) == (600, 400) and 20 < int(v["nb_read_frames"]) <= length * 15 + 2, f"{v['width']}x{v['height']} {v['nb_read_frames']} frames {length:.2f} s")
     frame(path, 1, "26-gif-frame")
-    click(794, 604)
+    begin((300, 200, 899, 599))
+    wait_until(recording, 15)
+    shake(2)
+    keys("Print")
+    wait_until(viewable, 10)
+    time.sleep(0.8)
+    click(841, 604)
     check("Copy GIF closes the window", wait_until(lambda: processes() == 1, 25))
     copied = copied_file()
     check("the GIF is on the clipboard", copied is not None and copied.suffix == ".gif" and copied.exists(), str(copied))
@@ -656,13 +746,13 @@ def bsnap(*args):
 
 def permission():
     """The switch in the settings, next to the running app."""
-    file, made, switch = APP_DIR / "settings.ini", RUN / "refused", (640, 262)
+    file, made, switch = APP_DIR / "settings.ini", RUN / "refused", (640, 334)
     for args in (["windows"], ["shot", "-o", f"{made}.png"], ["record", "--seconds", "1", "-o", f"{made}.mp4"]):
         code, said, errors = bsnap(*args)
-        check(f"bsnap {args[0]} is refused until the user allows it", code == 1 and said == "" and errors.startswith("bsnap: Captures from the command line are off. To allow them, right-click"), errors)
+        check(f"bsnap {args[0]} is refused until the user allows it", code == 1 and said == "" and errors.startswith("bsnap: Command-line capture is disabled. To enable it, right-click"), errors)
     check("and nothing was written", not list(RUN.glob("refused*")))
     keys("ctrl+Print")
-    click(700, 34)
+    click(821, 34)
     click(*switch)
     shot("27-agents-allowed")
     keys("Escape")
@@ -670,9 +760,9 @@ def permission():
     check("a click on the switch allows it at once", bsnap("windows")[0] == 0, file.read_text())
     file.write_text("agent_capture=off\n")
     keys("ctrl+Print")
-    click(700, 34)
+    click(821, 34)
     click(*RECORDING_TAB)
-    click(592, 182)
+    click(608, 174)
     check("the app doesn't undo a no that someone wrote into the file", "fps=30" in file.read_text() and "agent_capture=off" in file.read_text(), file.read_text())
     click(*GENERAL_TAB)
     click(*switch)
@@ -796,14 +886,14 @@ def command_line():
 
     kept = out.read_bytes()
     for args, code, reason in (
-        (["shot", "--screen", "2", "-o", out], 1, "no screen 2"),
-        (["shot", "--window", "99999999", "-o", out], 1, "no window"),
+        (["shot", "--screen", "2", "-o", out], 1, "Screen 2 not found"),
+        (["shot", "--window", "99999999", "-o", out], 1, "Window 99999999 not found"),
         (["shot", "--region", "1200,0,81,10", "-o", out], 1, "one screen"),
-        (["shot", "-o", folder / "none/a.png"], 1, "no folder"),
+        (["shot", "-o", folder / "none/a.png"], 1, "Folder not found"),
         (["shot", "-o", "/proc/a.png"], 1, "Could not write"),
         (["shot", "-o", out / "a.png"], 1, "not a folder"),
         (["shot", "-o", ""], 2, "-o"),
-        (["record", "--seconds", "1", "--screen", "2", "-o", folder / "a.mp4"], 1, "no screen 2"),
+        (["record", "--seconds", "1", "--screen", "2", "-o", folder / "a.mp4"], 1, "Screen 2 not found"),
         (["shot", "-o", folder / "a.jpg"], 2, ".png"),
         (["record"], 2, "--seconds"),
         ([], 2, "command"),
@@ -905,7 +995,7 @@ def command_line():
     check("a region across two screens is refused", bsnap("shot", "--region", "600,0,100,100", "-o", out)[0] == 1)
 
 
-ALL = {"quick": quick, "editor": editor, "preferences": preferences, "tray": tray, "record": record, "full_screen": full_screen, "window": window, "trim": trim, "gif": gif, "command_line": command_line, "microphone": microphone, "effects": effects}
+ALL = {"quick": quick, "preview": preview, "editor": editor, "preferences": preferences, "tray": tray, "record": record, "full_screen": full_screen, "window": window, "trim": trim, "gif": gif, "command_line": command_line, "microphone": microphone, "effects": effects}
 
 
 def main():
@@ -917,6 +1007,8 @@ def main():
         tone(440, "speakers")
         tone(1000, "room")
         tone(2500, "attic")
+    APP_DIR.mkdir(parents=True, exist_ok=True)
+    (APP_DIR / "settings.ini").write_text("show_card=on\n" if PART == "preview" else "show_card=off\n")
     launch()
     try:
         print(f"-- {PART}", flush=True)

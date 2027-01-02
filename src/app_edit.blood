@@ -6,9 +6,21 @@ pub struct Guide { upright: bool, at: i32 }
 
 priv fn is_shift(a: App) -> bool { a.mods & settings.SHIFT != 0 }
 
+priv fn reset_qr_cache(mut a: App) {
+    a.read.qr_started = false
+    a.read.qr_pending = .None
+    a.read.qr_active = false
+    a.read.qr_scanned = geo.Rect { x: 0, y: 0, w: 0, h: 0 }
+    a.read.codes = []
+    a.read.qr_widths = []
+    a.read.hover_qr = .None
+    a.read.copied_qr = .None
+}
+
 priv fn push_snapshot(mut a: App, move was: marks.Snapshot) {
     a.history.push(was)
     a.future = []
+    reset_qr_cache(mut a)
 }
 
 priv fn without(list: Vec<marks.Mark>, index: u64) -> Vec<marks.Mark> {
@@ -36,6 +48,7 @@ priv fn step_history(mut a: App, back: bool) {
     a.shot = to.shot
     a.selected = .None
     a.hover_mark = .None
+    reset_qr_cache(mut a)
 }
 
 priv fn same_marks(a: Vec<marks.Mark>, b: Vec<marks.Mark>) -> bool {
@@ -200,7 +213,7 @@ priv fn tool_of(code: u32) -> Option<ui.Action> {
     }
 }
 
-/// The looks of a text, below it. The handle that turns it is above.
+/// The looks of a text, placed beside or around it without overlapping any other panel.
 priv fn add_looks(mut a: App) {
     if a.handle.is_some() { return }
     let m = if a.draft is .Some(d) { d.clone() } else { selected_mark(a) ?? return }
@@ -208,9 +221,46 @@ priv fn add_looks(mut a: App) {
     let p = ui.row([.Look(.Plain), .Look(.Label), .Look(.Outline)], a.scale)
     let box = marks.view_box(m, a.fit)
     let gap = ui.px(8, a.scale)
-    let x = std.num.clamp(box.x + (box.w - p.rect.w) / 2, a.area.x + gap, a.area.right() - gap - p.rect.w)
-    let below = geo.Rect { x, y: box.bottom() + gap, ..p.rect }
-    let is_free = below.bottom() + gap <= a.area.bottom() && !(a.panels.any { o => !geo.intersect(o.rect, below).is_empty() })
-    let y = if is_free { below.y } else { std.num.max(box.y - ui.px(44, a.scale) - p.rect.h, a.area.y + gap) }
-    a.panels.push(p.at(x, y))
+    let w = p.rect.w
+    let h = p.rect.h
+    let lo_x = a.area.x + gap
+    let hi_x = std.num.max(a.area.right() - gap - w, lo_x)
+    let lo_y = a.area.y + gap
+    let hi_y = std.num.max(a.area.bottom() - gap - h, lo_y)
+    let cx = std.num.clamp(box.x + (box.w - w) / 2, lo_x, hi_x)
+    let below_y = box.bottom() + gap
+    let above_y = box.y - ui.px(44, a.scale) - h
+    let right_x = box.right() + gap
+    let left_x = box.x - gap - w
+    let xs: Vec<i32> = [cx, std.num.clamp(box.x, lo_x, hi_x), std.num.clamp(box.right() - w, lo_x, hi_x), right_x, left_x]
+    for o in a.panels {
+        if o.column {
+            xs.push(o.rect.right() + gap)
+            xs.push(o.rect.x - gap - w)
+        }
+    }
+    let view = a.fit.to_view(a.shot)
+    let ys: [i32; 4] = [below_y, above_y, std.num.clamp(box.y, lo_y, hi_y), lo_y]
+    let clear_panel: Option<geo.Rect> = .None
+    for y in ys {
+        if y < lo_y || y > hi_y { continue }
+        for x in xs {
+            if x < lo_x || x > hi_x { continue }
+            let cand = geo.Rect { x, y, w, h }
+            if (a.panels.any { o => !geo.intersect(o.rect.inset(-gap / 2), cand).is_empty() }) { continue }
+            if !hits_any_grip(cand, view, a.area, a.scale) {
+                a.panels.push(p.at(x, y))
+                return
+            }
+            if clear_panel.is_none() { clear_panel = .Some(cand) }
+        }
+    }
+    if clear_panel is .Some(cand) {
+        a.panels.push(p.at(cand.x, cand.y))
+        return
+    }
+    let y = std.num.clamp(below_y, lo_y, hi_y)
+    let fallback = geo.place_side(w, h, box, a.area, gap, if !a.panels.is_empty() { a.panels[0].rect } else { geo.Rect { x: 0, y: 0, w: 0, h: 0 } })
+    let chosen = if !(a.panels.any { o => !geo.intersect(o.rect, fallback).is_empty() }) { fallback } else { geo.Rect { x: hi_x, y, w, h } }
+    a.panels.push(p.at(chosen.x, chosen.y))
 }

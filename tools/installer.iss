@@ -22,7 +22,7 @@ OutputBaseFilename=Bloodsnap-Setup-v{#Version}
 
 [Tasks]
 Name: startup; Description: "Start Bloodsnap when I sign in"
-Name: path; Description: "Add the bsnap command to PATH, for people and agents"
+Name: path; Description: "Add bsnap command-line tool to PATH"
 
 [Files]
 Source: "..\bloodsnap.exe"; DestDir: "{app}"; Flags: ignoreversion
@@ -35,7 +35,7 @@ Type: filesandordirs; Name: "{app}\.bloodsnap-update"
 Name: "{autoprograms}\Bloodsnap"; Filename: "{app}\bloodsnap.exe"
 
 [Registry]
-Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "Bloodsnap"; ValueData: """{app}\bloodsnap.exe"""; Tasks: startup; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "Bloodsnap"; ValueData: """{app}\bloodsnap.exe"" --startup"; Tasks: startup; Flags: uninsdeletevalue
 
 [Run]
 Filename: "{app}\bloodsnap.exe"; Description: "Start Bloodsnap"; Flags: nowait postinstall skipifsilent

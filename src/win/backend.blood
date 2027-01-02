@@ -1,9 +1,9 @@
 namespace win
 
 pub bundle Backend = {
-    Api, Thunks, com.Call, gpu.D3, draw.D2, capture.Rt, output.Wic, video.Mf, convert.Vp, audio.Wasapi, audio.Waiter, player.Engine, player.Listener,
+    Api, Thunks, com.Call, gpu.D3, draw.D2, capture.Rt, output.Wic, reading.Ocr, video.Mf, convert.Vp, audio.Wasapi, audio.Waiter, player.Engine, player.Listener,
     os.Clock.Windows, os.Gpu.Windows, os.Draw.Windows, os.Overlay.Windows, os.Screen.Windows, os.Video.Windows,
-    os.Playback.Windows, os.Audio.Windows, os.Desktop.Windows, os.Clipboard.Windows, os.Worker.Windows,
+    os.Playback.Windows, os.Audio.Windows, os.Desktop.Windows, os.Clipboard.Windows, os.Reading.Windows, os.Worker.Windows, std.sys.Threads.Live,
 }
 
 const HIDDEN_FROM_CAPTURE: u32 = 0x11
@@ -15,7 +15,7 @@ pub layer os.Clock.Windows: os.Clock needs { Api } {
     fn sleep(ms: u32) { Api.sleep(ms) }
 }
 
-pub layer os.Gpu.Windows: os.Gpu needs { com.Windows, gpu.D3 } {
+pub layer os.Gpu.Windows: os.Gpu needs { com.Windows, gpu.D3, output.Wic } {
     fn open() -> os.Device fails { os.Failed } {
         let g = gpu.open()?
         os.Device { win: g, accent: g.accent }
@@ -25,6 +25,12 @@ pub layer os.Gpu.Windows: os.Gpu needs { com.Windows, gpu.D3 } {
     fn texture(g: os.Device, w: i32, h: i32) -> u64 fails { os.Failed } { gpu.texture(g.win, w, h)? }
     fn picture(g: os.Device, texture: u64) -> u64 fails { os.Failed } { gpu.bitmap(g.win, texture, false)? }
     fn release(handle: u64) { com.release(handle) }
+    fn load(g: os.Device, png: Vec<u8>) -> os.Still fails { os.Failed } {
+        let image = output.decode_png(png)?
+        let texture = gpu.texture(g.win, image.w, image.h)?
+        gpu.write(g.win, texture, image.w, image.pixels)
+        os.Still { texture, area: geo.Rect { x: 0, y: 0, w: image.w, h: image.h } }
+    }
     fn copy(g: os.Device, to: u64, x: i32, y: i32, from: u64, r: geo.Rect) { gpu.copy_at(g.win, to, x, y, from, r) }
     fn read(g: os.Device, texture: u64, w: i32, h: i32) -> Vec<u8> fails { os.Failed } { gpu.read(g.win, texture, w, h)? }
     fn begin(g: os.Device, texture: u64) fails { os.Failed } { gpu.begin(g.win, texture)? }
@@ -65,8 +71,9 @@ pub layer os.Draw.Windows: os.Draw needs { draw.Drawing } {
 
 pub layer os.Overlay.Windows: os.Overlay needs { com.Windows, gpu.D3 } {
     fn open(g: os.Device, area: geo.Rect, click_through: bool) -> os.Surface fails { os.Failed } {
-        os.Surface { win: gpu.surface(g.win, area, if click_through { gpu.PASS_THROUGH } else { 0 })?, area }
+        os.Surface { win: gpu.surface(g.win, area, "BloodsnapSurface", if click_through { gpu.PASS_THROUGH } else { 0 })?, area }
     }
+    fn pin(g: os.Device, area: geo.Rect) -> os.Surface fails { os.Failed } { os.Surface { win: gpu.surface(g.win, area, "BloodsnapPin", 0)?, area } }
     fn close(s: os.Surface) { s.win.close() }
     fn begin(s: os.Surface, g: os.Device) fails { os.Failed } { s.win.begin(g.win)? }
     fn end(s: os.Surface, g: os.Device, wait: bool, parts: Vec<geo.Rect>) fails { os.Failed } { s.win.end(g.win, wait)? }
@@ -79,6 +86,7 @@ pub layer os.Overlay.Windows: os.Overlay needs { com.Windows, gpu.D3 } {
         let _ = Api.set_affinity(s.win.hwnd, HIDDEN_FROM_CAPTURE)
         let _ = Api.show_window(s.win.hwnd, 4)
     }
+    fn float(s: os.Surface) { let _ = Api.show_window(s.win.hwnd, 4) }
     fn move_to(s: os.Surface, to: geo.Rect) { let _ = Api.set_window_pos(s.win.hwnd, -1, to.x, to.y, to.w, to.h, 0x50) }
     fn hide(s: os.Surface) { let _ = Api.show_window(s.win.hwnd, 0) }
 }
@@ -162,7 +170,7 @@ pub layer os.Audio.Windows: os.Audio needs { audio.Listening } {
     fn close(i: os.Input) { i.win.close() }
 }
 
-pub layer os.Desktop.Windows: os.Desktop needs { com.Windows, Thunks } {
+pub layer os.Desktop.Windows: os.Desktop needs { com.Windows, Thunks, std.sys.Env } {
     fn start(session: bool) -> Option<u64> fails { os.Failed } { start(session)? }
     fn next_event(idle: bool) -> Option<os.Event> { next_event(idle) }
     fn wait(ms: u32) { wait(ms) }
@@ -189,7 +197,7 @@ pub layer os.Desktop.Windows: os.Desktop needs { com.Windows, Thunks } {
     fn open_tray(instance: u64) -> os.Tray fails { os.Failed } { os.Tray { win: open_tray(instance)? } }
     fn close_tray(t: os.Tray) { t.win.close() }
     fn offer(t: os.Tray, name: str) { t.win.offer(name) }
-    fn use_shortcuts(t: os.Tray, v: settings.Values) -> Option<settings.Shortcut> { t.win.use_shortcuts(v) }
+    fn use_shortcuts(t: os.Tray, v: settings.Values) -> Vec<settings.Shortcut> { t.win.use_shortcuts(v) }
     fn restart_as_admin(mut t: os.Tray, v: settings.Values) -> bool fails { os.Failed } { t.win.restart_as_admin(v)? }
     fn alert(owner: Option<os.Surface>, text: str) { let _ = Api.message_box(hwnd_of(owner), wide(text), wide("Bloodsnap"), 0x10030) }
     fn reveal(path: str) { let _ = Api.shell_open(0, wide("open"), wide("explorer.exe"), wide("/select,\"$path\""), 0, 1) }
@@ -206,11 +214,21 @@ pub layer os.Desktop.Windows: os.Desktop needs { com.Windows, Thunks } {
 
 pub layer os.Clipboard.Windows: os.Clipboard needs { output.Saving } {
     fn encode_png(pixels: Vec<u8>, w: i32, h: i32, deep: bool) -> Vec<u8> fails { os.Failed } { output.encode_png(pixels, w, h, deep)? }
-    fn copy_image(owner: Option<os.Surface>, image: output.Image) fails { os.Failed } { output.to_clipboard(hwnd_of(owner), image)? }
+    fn copy_image(owner: Option<os.Surface>, image: output.Image, png: Vec<u8>) fails { os.Failed } { output.to_clipboard(hwnd_of(owner), image, png)? }
     fn copy_file(owner: Option<os.Surface>, path: str) -> bool { output.file_to_clipboard(hwnd_of(owner), path) }
     fn copied_file() -> str { output.copied_file() }
+    fn revision() -> u32 { Api.clipboard_seq() }
     fn copy_text(owner: Option<os.Surface>, text: str) -> bool { output.text_to_clipboard(hwnd_of(owner), text) }
     fn pasted_text(owner: Option<os.Surface>) -> str { output.pasted_text(hwnd_of(owner)) }
+}
+
+pub layer os.Reading.Windows: os.Reading needs { reading.Reads } {
+    fn text_in(image: output.Image) -> str fails { os.Failed } { reading.text_in(image)? }
+    fn words_in(image: output.Image) -> Vec<os.Word> fails { os.Failed } { reading.words_in(image)? }
+    fn start(image: output.Image) -> Option<os.Scan> fails { os.Failed } { reading.start(image)? }
+    fn poll(mut s: os.Scan) -> Option<Vec<os.Word>> fails { os.Failed } { reading.poll(mut s)? }
+    fn cancel(s: os.Scan) { reading.cancel(s) }
+    fn status() -> str { reading.status() }
 }
 
 pub layer os.Worker.Windows: os.Worker needs { Api } {

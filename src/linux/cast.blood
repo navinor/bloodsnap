@@ -47,7 +47,7 @@ priv fn part(c: Cast, name: std.ffi.CStr) -> u64 needs { C } { C.symbol(c.librar
 /// Asks for the screen at `area`. The desktop shows its own dialog, so our windows make room, and this can take a while.
 pub fn share_screen(area: geo.Rect) -> Cast needs { Casting } fails { os.Failed } {
     let library = C.load(c"libpipewire-0.3.so.0", LOAD_NOW)
-    if library == 0 { fail os.Failed { what: "Recording on Wayland needs PipeWire. Install libpipewire-0.3", code: 0 } }
+    if library == 0 { fail os.Failed { what: "Recording on Wayland requires PipeWire. Install libpipewire-0.3 and try again.", code: 0 } }
     let s = Memory.get()
     let in_app = has_windows(s)
     for p in s.shown { if p.window != 0 { let _ = X.unmap(s.x.raw, p.window) } }
@@ -55,13 +55,13 @@ pub fn share_screen(area: geo.Rect) -> Cast needs { Casting } fails { os.Failed 
     let kept = "${user_folder(.AppData)?}/Bloodsnap/${if in_app { "" } else { "bsnap " }}screen ${area.x} ${area.y} ${area.w} ${area.h}"
     let token = std.sys.Fs.read_text(kept) ?? ""
     let _ = try std.sys.Fs.remove(kept)
-    if in_app && token.is_empty() && !has_bar(s) { alert("GNOME records every window, so this recording has no bar. To stop it:\n\n${stop_way()}\n\nOr click the orange button in GNOME's top bar.") }
+    if in_app && token.is_empty() && !has_bar(s) { alert("GNOME captures all windows, so the recording bar is hidden. To stop recording:\n\n${stop_way()}\n\nOr click the orange button in GNOME's top bar.") }
     if share_once(library, area, kept, token)? is .Some(c) { return shown_again(c) }
     if in_app {
-        alert("That is a different screen. The recording needs ${name_of(area)}")
+        alert("Wrong screen selected. This recording needs ${name_of(area)}.")
         if share_once(library, area, kept, "")? is .Some(c) { return shown_again(c) }
     }
-    fail os.Failed { what: "Nothing was recorded, because the recording needs ${name_of(area)}", code: 0 }
+    fail os.Failed { what: "Nothing was recorded. This recording needs ${name_of(area)}.", code: 0 }
 }
 
 priv fn stop_way() -> str needs { std.sys.Env, std.sys.Process } {
@@ -124,7 +124,7 @@ priv fn share_once(library: u64, area: geo.Rect, kept: str, token: str) -> Optio
     let answer = cast_answer(c, made, SESSION_MS)?
     let session = if result_of(answer) == 0 { text_in(answer, "session_handle") } else { "" }
     Dbus.drop_message(answer)
-    if session.is_empty() { fail os.Failed { what: "GNOME didn't start the recording", code: 0 } }
+    if session.is_empty() { fail os.Failed { what: "GNOME could not start the recording.", code: 0 } }
     if !take_sources(c, session, token)? && (token.is_empty() || !take_sources(c, session, "")?) { fail no_portal() }
     let started = ask_portal(c, CAST, c"Start") { mut i =>
         put_text(mut i, PATH, session)
@@ -136,8 +136,8 @@ priv fn share_once(library: u64, area: geo.Rect, kept: str, token: str) -> Optio
     let code = result_of(streams)
     let next = text_in(streams, "restore_token")
     Dbus.drop_message(streams)
-    if code == CANCELLED { fail os.Failed { what: if has_windows(Memory.get()) { "" } else { "Nobody shared the screen, so nothing was recorded" }, code: 0 } }
-    if source.node == 0 { fail os.Failed { what: "GNOME didn't allow the recording", code: 0 } }
+    if code == CANCELLED { fail os.Failed { what: if has_windows(Memory.get()) { "" } else { "Screen sharing was cancelled. Nothing was recorded." }, code: 0 } }
+    if source.node == 0 { fail os.Failed { what: "GNOME blocked the recording.", code: 0 } }
     if !is_same_screen(source.area, area, monitor_list(Memory.get().x)) {
         close_bus(c)
         return .None
@@ -161,7 +161,7 @@ priv fn take_sources(c: u64, session: str, token: str) -> bool needs { Bus } fai
     if m == 0 { fail no_answer() }
     defer Dbus.drop_message(m)
     if Dbus.kind(m) == ERROR { return false }
-    if result_of(m) != 0 { fail os.Failed { what: "GNOME didn't start the recording", code: 0 } }
+    if result_of(m) != 0 { fail os.Failed { what: "GNOME could not start the recording.", code: 0 } }
     true
 }
 
@@ -180,7 +180,7 @@ priv fn open_stream(library: u64, c: u64, node: u32, fd: i32, area: geo.Rect) ->
     if out.runner != 0 { out.context = Pipe.r3(part(out, c"pw_context_new"), Pipe.r1(part(out, c"pw_thread_loop_get_loop"), out.runner), 0, 0) }
     if out.context == 0 {
         shut(fd)
-        fail os.Failed { what: "PipeWire didn't start", code: 0 }
+        fail os.Failed { what: "Could not start PipeWire.", code: 0 }
     }
     let core = Pipe.remote(part(out, c"pw_context_connect_fd"), out.context, fd, 0, 0)
     if core == 0 { fail os.Failed { what: "PipeWire connection", code: 0 } }
@@ -197,7 +197,7 @@ priv fn open_stream(library: u64, c: u64, node: u32, fd: i32, area: geo.Rect) ->
     std.ffi.MutPtr.from_raw<u64>(params).write(format)
     let code = Pipe.connect(part(out, c"pw_stream_connect"), out.stream, INPUT_SIDE, node, CONNECT_AND_MAP, params, 1)
     if code < 0 { fail os.Failed { what: "PipeWire stream", code } }
-    if Pipe.r1(part(out, c"pw_thread_loop_start"), out.runner) & 0xffff_ffff != 0 { fail os.Failed { what: "PipeWire didn't start", code: 0 } }
+    if Pipe.r1(part(out, c"pw_thread_loop_start"), out.runner) & 0xffff_ffff != 0 { fail os.Failed { what: "Could not start PipeWire.", code: 0 } }
     out.bus = c
     out
 }
@@ -210,9 +210,9 @@ priv fn cast_answer(c: u64, question: u32, ms: i64) -> u64 needs { Bus } fails {
     fail no_portal()
 }
 
-priv fn no_answer() -> os.Failed needs { C } { os.Failed { what: if is_interrupted() { "stopped" } else { "GNOME didn't answer the request for a recording" }, code: 0 } }
+priv fn no_answer() -> os.Failed needs { C } { os.Failed { what: if is_interrupted() { "stopped" } else { "GNOME didn't respond to the recording request." }, code: 0 } }
 
-priv fn no_portal() -> os.Failed { os.Failed { what: "This desktop has no screen recording portal. Install xdg-desktop-portal-gnome", code: 0 } }
+priv fn no_portal() -> os.Failed { os.Failed { what: "Screen recording portal not found. Install xdg-desktop-portal-gnome and try again.", code: 0 } }
 
 priv fn put_named_number(mut list: Cursor, name: str, v: i64) needs { Bus } {
     inside(mut list, ENTRY, "") { mut pair =>

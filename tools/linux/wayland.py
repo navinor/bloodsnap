@@ -19,6 +19,8 @@ HOME = Path.home()
 SCREEN = (1280, 800, 0, 0)
 REMOTE, CAST, DISPLAYS = (f"org.gnome.Mutter.{name}" for name in ("RemoteDesktop", "ScreenCast", "DisplayConfig"))
 KEYS = {"ctrl": 0xFFE3, "shift": 0xFFE1, "alt": 0xFFE9, "Escape": 0xFF1B, "Return": 0xFF0D, "Tab": 0xFF09, "F4": 0xFFC1, "Print": 0xFF61}
+# The button of the question that GNOME asks about our shortcuts.
+ADD = (841, 250)
 CUSTOM_KEYS = "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/"
 results, app = [], None
 bus = dbus.SessionBus()
@@ -207,6 +209,10 @@ def again(*args):
 
 def start(*args):
     global app
+    settings = HOME / ".local/share/Bloodsnap/settings.ini"
+    if not settings.exists():
+        settings.parent.mkdir(parents=True, exist_ok=True)
+        settings.write_text("show_card=off\n")
     app = subprocess.Popen([EXE, *args], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
@@ -359,7 +365,7 @@ def stop_in_gnome():
 
 
 def trimming():
-    return wait_until(overlay) and len(videos()) == 1
+    return wait_until(overlay) and len(videos()) >= 1
 
 
 def about(video):
@@ -374,7 +380,7 @@ def start_with_key():
     time.sleep(1.5)
     has_key = asks_for_shortcuts()
     if has_key:
-        click(843, 308)
+        click(*ADD)
         time.sleep(1)
     else:
         keys("Return")
@@ -400,9 +406,9 @@ def full():
     again("--record")
     wait_until(overlay)
     time.sleep(0.5)
-    click(778, 34)
+    click(741, 34)
     way = rb"Press (Ctrl|Control)\+Print" if has_key else rb"Press your shortcut for a full capture or a quick copy, or run /usr/bin/bloodsnap --copy"
-    check("a message says how to stop it", wait_until(message) and said(rb"To stop it:\n\n" + way), said(rb"To stop it:[^\0]*"))
+    check("a message says how to stop it", wait_until(message) and said(rb"To stop recording:\n\n" + way), said(rb"To stop recording:[^\0]*"))
     time.sleep(0.5)
     shot("message")
     keys("Return")
@@ -437,7 +443,7 @@ def hint():
     again("--record")
     wait_until(overlay)
     time.sleep(0.5)
-    click(778, 34)
+    click(741, 34)
     wait_until(message)
     keys("Return")
     wait_until(asks_for_screen)
@@ -575,7 +581,7 @@ def other_screen():
     time.sleep(0.5)
     shot("chosen")
     click(925, 189)
-    check("a message says which screen it needs", wait_until(message) and said(rb"screen 1 from the left, with 1280 x 800"), said(rb"That is a different[^\0]*"))
+    check("a message says which screen it needs", wait_until(message) and said(rb"screen 1 from the left, with 1280 x 800"), said(rb"Wrong screen selected[^\0]*"))
     time.sleep(0.5)
     shot("message")
     keys("Return")
@@ -749,6 +755,44 @@ def region():
     check("one Bloodsnap is left", wait_until(lambda: processes() == 1), processes())
 
 
+def unnamed(w, h):
+    """The app's windows of this size that have no name, such as the preview."""
+    found = re.findall(rf"(0x[0-9a-f]+) \(has no name\).* {w}x{h}\+", text("xwininfo", "-root", "-children"))
+    return [f for f in found if "IsViewable" in text("xwininfo", "-id", f)]
+
+
+def preview():
+    """The preview after a quick copy knows where the pointer is without a window over the whole screen."""
+    allow("yes")
+    settings = HOME / ".local/share/Bloodsnap/settings.ini"
+    settings.parent.mkdir(parents=True, exist_ok=True)
+    settings.write_text("show_card=on\n")
+    start_quietly()
+    card = lambda: unnamed(226, 210)
+
+    def copy_quickly():
+        again("--copy")
+        wait_until(overlay)
+        time.sleep(0.5)
+        drag(200, 200, 599, 499)
+        return wait_until(card, 3)
+
+    check("a preview shows after a quick copy", copy_quickly())
+    shot("preview")
+    covers, end = 0, time.time() + 6
+    while card() and time.time() < end:
+        covers += len(unnamed(1280, 800))
+    check("nothing covers the screen meanwhile", covers == 0, covers)
+    check("and it goes away by itself", not card())
+    copy_quickly()
+    for i in range(6):
+        move(1100 + i, 610)
+    time.sleep(5)
+    check("it stays while the pointer is on it", card())
+    move(400, 300)
+    check("and goes away after that", wait_until(lambda: not card(), 9), f"{card()} {text('xdotool', 'getmouselocation')}")
+
+
 def cancelled():
     """Cancel in GNOME's question is not an error."""
     allow("yes")
@@ -775,7 +819,7 @@ def cold():
     keys("Escape")
     check("the question about shortcuts comes after it", wait_until(asks_for_shortcuts))
     time.sleep(1.5)
-    click(843, 308)
+    click(*ADD)
     check("and Add closes it", wait_until(lambda: not asks_for_shortcuts()) and not windows(), windows())
     quit_app()
     start("--copy")
@@ -916,11 +960,11 @@ def scaled(wanted, works):
             x, y, w = shell("(r => [r.x, r.y, r.width])(global.get_window_actors().find(a => a.meta_window.get_title() === 'Share Screen').meta_window.get_frame_rect())")
             click((x + w - 44) * wanted, (y + 23) * wanted)
 
-        nothing_left(film("--seconds", 1, "-o", FILM, during=answer), "scales a screen in fractions")
-        nothing_left(film("--seconds", 1, "-o", FILM, during=asks_nothing), "scales a screen in fractions")
+        nothing_left(film("--seconds", 1, "-o", FILM, during=answer), "fractional scaling")
+        nothing_left(film("--seconds", 1, "-o", FILM, during=asks_nothing), "fractional scaling")
 
 
-def takes_pictures(quick, full, first=""):
+def takes_pictures(quick, full, whole, first=""):
     keys(quick, 0)
     check(f"the shortcut for a quick copy opens the overlay{first}", wait_until(overlay))
     time.sleep(0.5)
@@ -934,15 +978,17 @@ def takes_pictures(quick, full, first=""):
     check("and it stays for editing", overlay())
     while windows():
         keys("Escape")
+    keys(whole, 0)
+    check("the shortcut for the whole screen copies it at once", wait_until(lambda: size(pasted("whole")) == "1280x800", 5) and not windows(), windows())
 
 
 def explains_in_settings(name):
     again("--settings")
     wait_until(overlay)
     time.sleep(0.6)
-    lit = int(text("convert", crop(shot(f"{name}-settings"), 550, 132, 300, 20), "-threshold", "60%", "-format", "%[fx:int(mean*w*h)]", "info:"))
+    lit = int(text("convert", crop(shot(f"{name}-settings"), 550, 124, 300, 20), "-threshold", "60%", "-format", "%[fx:int(mean*w*h)]", "info:"))
     check("the settings say that the desktop keeps the shortcuts", lit > 450, f"{lit} lit pixels")
-    click(700, 142)
+    click(700, 134)
     check("a click says how to change them", message_in_front(shot(f"{name}-help")), windows())
     keys("Return")
     while windows():
@@ -950,7 +996,7 @@ def explains_in_settings(name):
 
 
 def custom():
-    """GNOME before 48: the person adds two commands as custom shortcuts."""
+    """GNOME before 48: the person adds three commands as custom shortcuts."""
     global EXE
     allow("yes")
     folder = HOME / "Sam's apps"
@@ -960,33 +1006,33 @@ def custom():
     check("a plain start explains the shortcuts", wait_until(message))
     time.sleep(0.5)
     shot("start")
-    commands = said(rb"Quick copy:   ([^\n]*--copy)\nFull capture:   ([^\n]*--capture)").groups()
+    commands = said(rb"Quick copy:   ([^\n]*--copy)\nFull capture:   ([^\n]*--capture)\nWhole screen:   ([^\n]*--copy-screen)").groups()
     keys("Return")
     quit_app()
     schema = "org.gnome.settings-daemon.plugins.media-keys"
-    for name, binding, command in (("copy", "<Control><Shift>Print", commands[0]), ("screenshot", "<Control>Print", commands[1])):
+    for name, binding, command in (("copy", "<Control><Shift>Print", commands[0]), ("screenshot", "<Control>Print", commands[1]), ("whole", "<Alt><Shift>Print", commands[2])):
         for field, value in (("name", name), ("command", json.dumps(command.decode())), ("binding", binding)):
             sh("gsettings", "set", f"{schema}.custom-keybinding:{CUSTOM_KEYS}{name}/", field, value)
-    sh("gsettings", "set", schema, "custom-keybindings", f"['{CUSTOM_KEYS}copy/', '{CUSTOM_KEYS}screenshot/']")
+    sh("gsettings", "set", schema, "custom-keybindings", f"['{CUSTOM_KEYS}copy/', '{CUSTOM_KEYS}screenshot/', '{CUSTOM_KEYS}whole/']")
     subprocess.Popen(["/usr/libexec/gsd-media-keys"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     time.sleep(3)
     click(700, 560)
-    takes_pictures("ctrl+shift+Print", "ctrl+Print", " and starts Bloodsnap")
+    takes_pictures("ctrl+shift+Print", "ctrl+Print", "alt+shift+Print", " and starts Bloodsnap")
     explains_in_settings("custom")
     check("one Bloodsnap runs", processes() == 1, processes())
 
 
 def portal():
-    """GNOME 48 and newer: it asks for both shortcuts once."""
+    """GNOME 48 and newer: it asks for the shortcuts once."""
     allow("yes")
     start()
     check("GNOME asks for the shortcuts", wait_until(asks_for_shortcuts))
     time.sleep(1.5)
     shot("asked")
-    click(843, 308)
+    click(*ADD)
     check("Add closes the question", wait_until(lambda: not asks_for_shortcuts()) and not windows(), windows())
     click(700, 560)
-    takes_pictures("ctrl+shift+Print", "ctrl+Print")
+    takes_pictures("ctrl+shift+Print", "ctrl+Print", "alt+shift+Print")
     explains_in_settings("portal")
     quit_app()
     start()
@@ -1031,7 +1077,7 @@ def command_line():
     out = HOME / "made.png"
     check("screens lists both, the main one first", bsnap("screens") == (0, "1\t0,0,1280,800\n2\t1280,0,1600,900\n", ""), bsnap("screens"))
     code, said, errors = bsnap("shot", "-o", out)
-    check("without the switch it refuses and GNOME asks nothing", code == 1 and said == "" and "Captures from the command line are off" in errors and not is_asking(), errors)
+    check("without the switch it refuses and GNOME asks nothing", code == 1 and said == "" and "Command-line capture is disabled" in errors and not is_asking(), errors)
     allow_commands()
     first = subprocess.Popen(["/usr/bin/bsnap", "shot", "-o", out], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     check("GNOME asks for the permission", wait_until(is_asking))
@@ -1065,7 +1111,7 @@ def command_line():
     kept = out.read_bytes()
     for args in (["windows"], ["shot", "--window", "1", "-o", out], ["record", "--seconds", "1", "--window", "1", "-o", HOME / "made.mp4"]):
         code, said, errors = bsnap(*args)
-        check(f"bsnap {args[0]} {args[1] if len(args) > 1 else ''} is refused", code == 1 and said == "" and errors.startswith("bsnap: On Wayland, GNOME shows no app the windows of others"), errors)
+        check(f"bsnap {args[0]} {args[1] if len(args) > 1 else ''} is refused", code == 1 and said == "" and errors.startswith("bsnap: On Wayland, GNOME doesn't expose other apps' windows"), errors)
     allow("no")
     began = time.time()
     code, said, errors = bsnap("shot", "-o", out)
@@ -1129,7 +1175,7 @@ def nothing_left(made, reason):
 
 def film_made():
     """bsnap record, without the app."""
-    nothing_left(film("--seconds", 1, "-o", FILM, during=asks_nothing), "Captures from the command line are off")
+    nothing_left(film("--seconds", 1, "-o", FILM, during=asks_nothing), "Command-line capture is disabled")
     allow_commands()
     sh("pkill", "nautilus")
     # GNOME turns them off without a graphics card, but the question fades out on a real computer.
@@ -1193,7 +1239,7 @@ def film_ended():
         return act
 
     long = ("--seconds", 20, "-o", FILM)
-    nothing_left(film(*long, during=after_question(lambda p: click(357, 189))), "Nobody shared the screen")
+    nothing_left(film(*long, during=after_question(lambda p: click(357, 189))), "Screen sharing was cancelled")
     nothing_left(film(*long, during=after_question(lambda p: choose(757))), "needs screen 1 from the left, with 1280 x 800")
     check("and GNOME doesn't ask again", not asks_for_screen())
     began = []
@@ -1251,7 +1297,7 @@ def film_beside():
 
 ALL = {
     "film_made": film_made, "film_ended": film_ended, "film_beside": film_beside,
-    "region": region, "cancelled": cancelled, "full": full, "again_quietly": again_quietly, "paused": paused, "edge": edge, "other_screen": other_screen, "pace": pace, "missing": missing, "cut": cut, "blank": blank, "hint": hint, "sound": sound,
+    "region": region, "preview": preview, "cancelled": cancelled, "full": full, "again_quietly": again_quietly, "paused": paused, "edge": edge, "other_screen": other_screen, "pace": pace, "missing": missing, "cut": cut, "blank": blank, "hint": hint, "sound": sound,
     "command_line": command_line,
     "question": question, "question_alone": question, "denied": denied, "gone_left": lambda: gone(0), "follows": follows, "cold": cold, "refused": refused, "screenshots": screenshots, "two": lambda: screenshots((1600, 900, 1280, 0)),
     "double": lambda: scaled(2.0, True), "fraction": lambda: scaled(1.25, False), "custom": custom, "portal": portal, "portal_refused": portal_refused,

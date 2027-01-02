@@ -1,0 +1,160 @@
+namespace reading
+
+@derive(Copy)
+@repr(C)
+pub struct WinRect { x: f32, y: f32, w: f32, h: f32 }
+
+pub extern service Ocr {
+    @indirect fn buffer(f: u64, me: u64, n: u32, @ptr data: [u8], mut out: u64) -> i32
+    @indirect fn bitmap(f: u64, me: u64, buffer: u64, format: i32, w: i32, h: i32, mut out: u64) -> i32
+    @indirect fn number(f: u64, me: u64, mut out: u32) -> i32
+    @indirect fn item(f: u64, me: u64, i: u32, mut out: u64) -> i32
+    @indirect fn bounds(f: u64, me: u64, mut out: WinRect) -> i32
+    fn string_units(s: u64, mut n: u32) -> u64 = "WindowsGetStringRawBuffer"
+}
+
+pub bundle Reads = { com.Windows, Ocr }
+
+const BGRA8: i32 = 87
+const RUNNING: u32 = 0
+const COMPLETED: u32 = 1
+const NO_LANGUAGE: str = "Windows text recognition isn't installed for your language. Open Settings > Time & language > Language & region, select your language's options, and install Optical character recognition."
+const NO_PACK_HINT: str = "No Windows OCR language pack. Try PaddleOCR (6 MB) instead."
+
+/// Windows has its own text recognition, for the languages of the person that have it installed.
+pub fn text_in(image: output.Image) -> str needs { Reads } fails { os.Failed } {
+    os.join_words(words_in(image)?)
+}
+
+pub fn words_in(image: output.Image) -> Vec<os.Word> needs { Reads } fails { os.Failed } {
+    let .Some(s) = start(image)? else { fail os.Failed { what: NO_LANGUAGE, code: 0 } }
+    loop {
+        if poll(mut s)? is .Some(words) { return words }
+        win.Api.sleep(1)
+    }
+}
+
+pub fn start(image: output.Image) -> Option<os.Scan> needs { Reads } fails { os.Failed } {
+    if image.w <= 0 || image.h <= 0 || image.pixels.is_empty() { return .None }
+    let engine = open_engine()?
+    if engine == 0 { return .None }
+    errdefer com.release(engine)
+    let picture = bitmap(image)?
+    errdefer com.release(picture)
+    let job: u64 = 0
+    com.ok(com.Call.o1(com.method(engine, 6), engine, picture, mut job), "text recognition")?
+    errdefer com.release(job)
+    let info = com.query(job, com.guid(0x36, 0, 0, [0xc0, 0, 0, 0, 0, 0, 0, 0x46]), "text recognition")?
+    .Some(os.Scan { handles: [engine, picture, job, info], w: image.w, h: image.h })
+}
+
+pub fn poll(mut s: os.Scan) -> Option<Vec<os.Word>> needs { Reads } fails { os.Failed } {
+    let info = s.handles[3]
+    let job = s.handles[2]
+    if info == 0 || job == 0 { return .Some([]) }
+    let status: u32 = RUNNING
+    let code = Ocr.number(com.method(info, 7), info, mut status)
+    if code < 0 {
+        release_scan(mut s)
+        com.ok(code, "text recognition")?
+    }
+    if status == RUNNING { return .None }
+    let out = try {
+        if status != COMPLETED { fail os.Failed { what: "text recognition", code: 0 } }
+        let result: u64 = 0
+        com.ok(com.Call.o0(com.method(job, 8), job, mut result), "text recognition")?
+        defer com.release(result)
+        words_of(result)?
+    }
+    release_scan(mut s)
+    .Some(out?)
+}
+
+pub fn cancel(s: os.Scan) needs { Reads } {
+    if s.handles[3] != 0 { let _ = com.Call.r0(com.method(s.handles[3], 9), s.handles[3]) }
+    com.release(s.handles[3])
+    com.release(s.handles[2])
+    com.release(s.handles[1])
+    com.release(s.handles[0])
+}
+
+pub fn status() -> str needs { Reads } {
+    let engine = open_engine() ?? 0
+    if engine != 0 {
+        com.release(engine)
+        return ""
+    }
+    NO_PACK_HINT
+}
+
+pub fn word_rect(r: WinRect) -> geo.Rect {
+    let x = std.num.max(0, r.x.floor().to_i32())
+    let y = std.num.max(0, r.y.floor().to_i32())
+    let right = std.num.max(x, (r.x + r.w).ceil().to_i32())
+    let bottom = std.num.max(y, (r.y + r.h).ceil().to_i32())
+    geo.Rect { x, y, w: right - x, h: bottom - y }
+}
+
+priv fn release_scan(mut s: os.Scan) needs { Reads } {
+    com.release(s.handles[3])
+    com.release(s.handles[2])
+    com.release(s.handles[1])
+    com.release(s.handles[0])
+    s.handles = [0; 4]
+}
+
+priv fn open_engine() -> u64 needs { Reads } fails { os.Failed } {
+    let engines = com.activation("Windows.Media.Ocr.OcrEngine", com.guid(0x5bffa85a, 0x3384, 0x3540, [0x99, 0x40, 0x69, 0x91, 0x20, 0xd4, 0x28, 0xa8]))?
+    defer com.release(engines)
+    let engine: u64 = 0
+    com.ok(com.Call.o0(com.method(engines, 10), engines, mut engine), "text recognition")?
+    engine
+}
+
+priv fn bitmap(image: output.Image) -> u64 needs { Reads } fails { os.Failed } {
+    let buffers = com.activation("Windows.Security.Cryptography.CryptographicBuffer", com.guid(0x320b7e22, 0x3cb0, 0x4cdf, [0x86, 0x63, 0x1d, 0x28, 0x91, 0x00, 0x65, 0xeb]))?
+    defer com.release(buffers)
+    let buffer: u64 = 0
+    com.ok(Ocr.buffer(com.method(buffers, 9), buffers, image.pixels.len().to_u32(), image.pixels, mut buffer), "picture memory")?
+    defer com.release(buffer)
+    let bitmaps = com.activation("Windows.Graphics.Imaging.SoftwareBitmap", com.guid(0xdf0385db, 0x672f, 0x4a9d, [0x80, 0x6e, 0xc2, 0x44, 0x2f, 0x34, 0x3e, 0x86]))?
+    defer com.release(bitmaps)
+    let out: u64 = 0
+    com.ok(Ocr.bitmap(com.method(bitmaps, 9), bitmaps, buffer, BGRA8, image.w, image.h, mut out), "picture memory")?
+    out
+}
+
+priv fn words_of(result: u64) -> Vec<os.Word> needs { Reads } fails { os.Failed } {
+    let list: u64 = 0
+    com.ok(com.Call.o0(com.method(result, 6), result, mut list), "recognized text")?
+    defer com.release(list)
+    let n: u32 = 0
+    com.ok(Ocr.number(com.method(list, 7), list, mut n), "recognized text")?
+    let out: Vec<os.Word> = []
+    for i in 0..n {
+        let line: u64 = 0
+        com.ok(Ocr.item(com.method(list, 6), list, i, mut line), "recognized text")?
+        defer com.release(line)
+        let wlist: u64 = 0
+        com.ok(com.Call.o0(com.method(line, 6), line, mut wlist), "recognized text")?
+        defer com.release(wlist)
+        let wn: u32 = 0
+        com.ok(Ocr.number(com.method(wlist, 7), wlist, mut wn), "recognized text")?
+        for j in 0..wn {
+            let word: u64 = 0
+            com.ok(Ocr.item(com.method(wlist, 6), wlist, j, mut word), "recognized text")?
+            defer com.release(word)
+            let r = WinRect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+            com.ok(Ocr.bounds(com.method(word, 6), word, mut r), "recognized text")?
+            let hs: u64 = 0
+            com.ok(com.Call.o0(com.method(word, 7), word, mut hs), "recognized text")?
+            defer { let _ = com.Call.free_string(hs) }
+            let units: u32 = 0
+            let raw = Ocr.string_units(hs, mut units)
+            if units > 0 && raw != 0 {
+                out.push(os.Word { text: win.read_wide(raw), rect: word_rect(r), line: i })
+            }
+        }
+    }
+    out
+}

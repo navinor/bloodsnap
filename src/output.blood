@@ -194,12 +194,20 @@ pub fn copied_temp() -> str needs { os.Desktop, os.Clipboard, std.sys.Fs } {
 }
 
 pub fn cleanup_other_temp(keep: str) -> bool needs { os.Desktop, std.sys.Fs } {
+    cleanup_other_temp_keep(keep, "")
+}
+
+pub fn cleanup_other_temp_keep(keep_a: str, keep_b: str) -> bool needs { os.Desktop, std.sys.Fs } {
+    cleanup_other_temp_keeping([keep_a.clone(), keep_b.clone()])
+}
+
+pub fn cleanup_other_temp_keeping(keep: Vec<str>) -> bool needs { os.Desktop, std.sys.Fs } {
     try {
         let dir = temp_dir()?
         if !std.sys.Fs.exists(dir)? { return true }
         for entry in std.sys.Fs.list(dir)? {
             let full = os.join(dir, entry.name)
-            if full != keep { let _ = remove_quiet(full) }
+            if !(keep.any { k => !k.is_empty() && k == full }) { let _ = remove_quiet(full) }
         }
         true
     } catch {
@@ -215,6 +223,58 @@ pub fn remove_quiet(path: str) -> bool needs { std.sys.Fs } {
         true
     } catch {
         std.sys.IoError { .. } => false
+    }
+}
+
+/// Reads at most `max_bytes` from `path` without pulling in `std.sys.Fs.read_regular_bounded`.
+pub fn read_bounded(path: str, max_bytes: u64) -> Option<Vec<u8>> needs { std.sys.Fs } {
+    let fd = (try std.sys.Fs.open(path, .Read)).ok() ?? return .None
+    let buf = std.bytes.Bytes.new()
+    let ok = true
+    while true {
+        match try std.sys.Fs.read_some(fd, mut buf) {
+            .Ok(0) => break
+            .Ok(_) => if buf.len() > max_bytes {
+                ok = false
+                break
+            }
+            .Err(_) => {
+                ok = false
+                break
+            }
+        }
+    }
+    std.sys.Fs.close_quiet(move fd)
+    if ok { .Some(buf.into_vec()) } else { .None }
+}
+
+/// Streams a file to a new destination without pulling in `std.sys.Fs.copy_file_with` (~16 KB).
+pub fn copy_file(from: str, to: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let src = std.sys.Fs.open(from, .Read)?
+    let out = match move (try std.sys.Fs.open(to, .CreateNew)) {
+        .Ok(fd) => fd
+        .Err(e) => {
+            std.sys.Fs.close_quiet(move src)
+            fail e
+        }
+    }
+    let buf = std.bytes.Bytes.with_capacity(65536)
+    let copied = try {
+        while true {
+            buf.clear()
+            if std.sys.Fs.read_some(src, mut buf)? == 0 { break }
+            std.sys.Fs.write_all(out, buf.view_of())?
+        }
+    }
+    std.sys.Fs.close_quiet(move src)
+    let closed = try std.sys.Fs.close(move out)
+    if copied is .Err(e) {
+        let _ = remove_quiet(to)
+        fail e
+    }
+    if closed is .Err(e) {
+        let _ = remove_quiet(to)
+        fail e
     }
 }
 

@@ -68,7 +68,7 @@ pub fn switch_listening(mut a: App) needs { Running } {
         p.speakers = .None
     } else {
         p.speakers = (try os.Audio.open_output()).ok()
-        if p.speakers.is_none() { complain(a, "There are no speakers or headphones to play the microphone") }
+        if p.speakers.is_none() { complain(a, "No speakers or headphones found to play microphone audio.") }
     }
     a.page = .Some(p)
 }
@@ -190,11 +190,15 @@ priv fn device_index(list: Vec<os.Microphone>, id: str) -> u64 {
 }
 
 pub fn microphone_panel(a: App, list: Vec<os.Microphone>) -> ui.Panel {
-    let s = a.scale
-    let w = ui.px(PANEL_W, s)
+    let top = if !a.panels.is_empty() { a.panels[0].rect.bottom() + ui.px(6, a.scale) } else { ui.px(66, a.scale) }
     let n = std.num.min(list.len() + 1, DEVICES).to_i32()
-    let top = ui.px(66, s)
-    let h = std.num.min(ui.px(PAGE_H, s), a.area.h - top - ui.px(8, s))
+    let avail_h = std.num.max(a.area.h - top - ui.px(8, a.scale), 160)
+    let avail_w = std.num.max(a.area.w - ui.px(16, a.scale), 240)
+    let want_h = std.num.clamp(136 + n * 40, 300, PAGE_H)
+    let s = std.num.min(a.scale, std.num.min(avail_h.to_f32() / want_h.to_f32(), avail_w.to_f32() / PANEL_W.to_f32()))
+    s = std.num.max(s, 0.5)
+    let w = ui.px(PANEL_W, s)
+    let h = std.num.min(ui.px(want_h, s), avail_h)
     let left = ui.px(20, s)
     let split = ui.px(CHANNEL_X, s)
     let row = std.num.min(ui.px(40, s), (h - ui.px(120, s)) / n)
@@ -210,13 +214,14 @@ pub fn microphone_panel(a: App, list: Vec<os.Microphone>) -> ui.Panel {
     buttons.push(ui.Button { action: .Microphone, rect: geo.Rect { x: ui.px(10, s), y: bottom, w: split - left, h: ui.px(32, s) } })
     buttons.push(ui.Button { action: .Volume, rect: geo.Rect { x: ui.px(342, s), y: ui.px(46, s), w: ui.px(40, s), h: h - 2 * ui.px(46, s) } })
     buttons.push(ui.Button { action: .Listen, rect: geo.Rect { x: ui.px(406, s), y: bottom, w: ui.px(48, s), h: ui.px(32, s) } })
-    ui.Panel { rect: geo.Rect { x: 0, y: 0, w, h }, buttons, column: false }.at((a.area.w - w) / 2, top)
+    let y = std.num.clamp(top, a.area.y + ui.px(8, a.scale), std.num.max(a.area.bottom() - h - ui.px(8, a.scale), a.area.y))
+    ui.Panel { rect: geo.Rect { x: 0, y: 0, w, h }, buttons, column: false, scale: s }.at((a.area.w - w) / 2, y)
 }
 
 pub fn paint_microphones(a: App, p: MicrophonePage) needs { Running } fails { os.Failed } {
     let g = a.g
-    let s = a.scale
     let panel = a.panels[a.panels.len() - 1]
+    let s = if panel.scale > 0.0 { panel.scale } else { a.scale }
     let r = panel.rect
     let pad = ui.px(20, s)
     let split = r.x + ui.px(CHANNEL_X, s)
@@ -237,7 +242,7 @@ pub fn paint_microphones(a: App, p: MicrophonePage) needs { Running } fails { os
     let volume = a.settings.microphone_volume
     let track = slider.inset(ui.px(12, s))
     paint_fader(g, track, volume, s, a.hover == .Some(.Volume) || a.sliding)
-    os.Draw.label(g, "$volume %", geo.Rect { x: slider.x - ui.px(10, s), y: r.bottom() - ui.px(44, s), w: ui.px(60, s), h: title.h }, 14.0 * s, 600, 0xf2f2f2)?
+    os.Draw.label(g, "$volume%", geo.Rect { x: slider.x - ui.px(10, s), y: r.bottom() - ui.px(44, s), w: ui.px(60, s), h: title.h }, 14.0 * s, 600, 0xf2f2f2)?
 
     let readout = geo.Rect { x: split + pad, w: r.right() - split - 2 * pad, ..title }
     if p.input.is_none() {

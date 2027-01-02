@@ -216,6 +216,15 @@ test "steps of 15 degrees end upright again after a full turn" {
     assert (snap_to_step(-7.6) + 1.308997).abs() < 0.001
 }
 
+test "the side panel tries the opposite side before overlapping the bottom bar on small scaled screens" {
+    let small = rc(0, 0, 1280, 720)
+    let shot = rc(220, 40, 380, 640)
+    let bottom = place_bottom(513, 66, shot, small, 12)
+    let side = place_side(68, 620, shot, small, 12, bottom)
+    assert intersect(side, small) == side
+    assert intersect(side, bottom).is_empty()
+}
+
 test "a shape that is mostly past the edge keeps its size when there is no room for a square" {
     let r = Rect { x: 100, y: -25, w: 60, h: 40 }
     assert resize_rotated(r, 0.0, .E, pt(200, 5), 6, 6, true, SCREEN) == r

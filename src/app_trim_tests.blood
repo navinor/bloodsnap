@@ -50,7 +50,7 @@ test "a trimmed clip plays only its range, and a cancelled export leaves no file
             let began = os.Clock.now()
             let peak: i64 = 0
             while a.playing && os.Clock.now() - began < 50_000_000 {
-                let _ = trim_tick(mut a)?
+                let _ = trim_tick(mut a)
                 if a.clip is .Some(e) { peak = std.num.max(peak, e.at) }
                 os.Clock.sleep(4)
             }
@@ -58,9 +58,11 @@ test "a trimmed clip plays only its range, and a cancelled export leaves no file
             act(mut a, .Export)?
             assert is_exporting(a) && std.sys.Fs.exists(a.out)?
             let out = a.out.clone()
-            let _ = trim_tick(mut a)?
-            close(mut a)
+            let _ = trim_tick(mut a)
+            act(mut a, .Close)?
+            assert a.mode == .Trim && a.clip.is_some() && !is_exporting(a)
             assert !std.sys.Fs.exists(out)?
+            close(mut a)
             assert std.sys.Fs.exists(path)?
         }
     }
@@ -123,7 +125,7 @@ priv fn gif_stats(data: Vec<u8>) -> (i32, i32, u64, u64) {
 test "copying edited MP4 and GIF writes to temp, pins clipboard, deletes raw clip, and respects GIF settings" {
     provide { std.sys.Host, std.Unsafe } {
         provide { win.Backend } {
-            provide { os.Clipboard.FakeTrim } {
+            provide { os.Clipboard.FakeTrim, os.Desktop.SilentTrim } {
                 let _ = com.Call.ro_init(1)
                 let g = os.Gpu.open()?
                 let dir = std.r#test.TempDir.with_prefix("bloodsnap-trim")?
@@ -142,6 +144,9 @@ test "copying edited MP4 and GIF writes to temp, pins clipboard, deletes raw cli
                 assert a.mode == .Idle
                 assert a.clipboard_file == raw_unedited
                 assert std.sys.Fs.exists(raw_unedited)?
+                assert a.recent.len() == 1 && a.kept_clip == raw_unedited
+                clear_recent(mut a)
+                a.cleared_drafts = []
                 track_clipboard(mut a, "")
                 assert !std.sys.Fs.exists(raw_unedited)?
 
@@ -162,18 +167,21 @@ test "copying edited MP4 and GIF writes to temp, pins clipboard, deletes raw cli
                 let copied_mp4 = a.out.clone()
                 assert copied_mp4.starts_with(temp_root) && copied_mp4.ends_with(".mp4")
                 while a.mode == .Trim {
-                    let _ = trim_tick(mut a)?
+                    let _ = trim_tick(mut a)
                 }
                 assert a.mode == .Idle
                 assert a.clipboard_file == copied_mp4
                 assert std.sys.Fs.exists(copied_mp4)?
-                assert !std.sys.Fs.exists(raw_mp4)?
+                assert a.recent.len() == 1 && a.kept_clip == raw_mp4 && std.sys.Fs.exists(raw_mp4)?
                 let check = os.Video.open(g, copied_mp4)?
                 assert check.w == 120 && check.h == 80 && check.fps == 30
                 assert (check.length - 5_000_000).abs() < 400_000
                 os.Video.close(check)
                 track_clipboard(mut a, "")
                 assert !std.sys.Fs.exists(copied_mp4)?
+                clear_recent(mut a)
+                a.cleared_drafts = []
+                let _ = output.remove_quiet(raw_mp4)
 
                 let raw_gif = std.text.replace("${dir.path()}/raw_gif.mp4", "/", "\\")
                 write_video(g, raw_gif, 320, 180, 15, 30)?
@@ -186,12 +194,12 @@ test "copying edited MP4 and GIF writes to temp, pins clipboard, deletes raw cli
                 act(mut a, .CopyGif)?
                 assert is_exporting(a) && a.export_temp
                 let until = os.Clock.now() + 30_000_000
-                while a.mode == .Trim && os.Clock.now() < until { let _ = trim_tick(mut a)? }
+                while a.mode == .Trim && os.Clock.now() < until { let _ = trim_tick(mut a) }
                 assert a.mode == .Idle
                 let copied_gif = a.clipboard_file.clone()
                 assert copied_gif.starts_with(temp_root) && copied_gif.ends_with(".gif")
                 assert std.sys.Fs.exists(copied_gif)?
-                assert !std.sys.Fs.exists(raw_gif)?
+                assert a.recent.len() == 1 && a.kept_clip == raw_gif && std.sys.Fs.exists(raw_gif)?
                 let bytes = std.sys.Fs.read(copied_gif)?
                 assert bytes[0] == 71 && bytes[1] == 73 && bytes[2] == 70
                 let stats = gif_stats(bytes)
@@ -199,10 +207,13 @@ test "copying edited MP4 and GIF writes to temp, pins clipboard, deletes raw cli
                 assert stats.2 == 5 && stats.3 == 50
                 track_clipboard(mut a, "")
                 assert !std.sys.Fs.exists(copied_gif)?
+                clear_recent(mut a)
+                a.cleared_drafts = []
+                let _ = output.remove_quiet(raw_gif)
 
                 let failed_gif = std.text.replace("${dir.path()}/failed_gif.mp4", "/", "\\")
-                std.sys.Fs.write(failed_gif, sample_bytes)?
-                provide { os.Desktop.SilentTrim } {
+                for action in [ui.Action.CopyGif, ui.Action.CopyVideo] {
+                    std.sys.Fs.write(failed_gif, sample_bytes)?
                     a = App {
                         g, area: geo.Rect { x: 0, y: 0, w: 1280, h: 720 }, scale: 1.0,
                         temp_clip: failed_gif.clone(),
@@ -214,11 +225,11 @@ test "copying edited MP4 and GIF writes to temp, pins clipboard, deletes raw cli
                         c.range = clip.Range { start: 0, end: 0, count: c.range.count }
                         a.clip = .Some(c)
                     }
-                    act(mut a, .CopyGif)?
+                    act(mut a, action)?
                     assert is_exporting(a) && a.export_temp
                     let fail_until = os.Clock.now() + 30_000_000
-                    while is_exporting(a) && os.Clock.now() < fail_until { let _ = trim_tick(mut a)? }
-                    assert a.mode == .Trim && !is_exporting(a) && !a.export_temp
+                    while is_exporting(a) && os.Clock.now() < fail_until { let _ = trim_tick(mut a) }
+                    assert a.mode == .Trim && !is_exporting(a) && !std.sys.Fs.exists(a.out)?
                     assert std.sys.Fs.exists(failed_gif)?
                     close(mut a)
                     assert !std.sys.Fs.exists(failed_gif)?
@@ -230,13 +241,13 @@ test "copying edited MP4 and GIF writes to temp, pins clipboard, deletes raw cli
 
 priv layer os.Clipboard.FakeTrim: os.Clipboard {
     fn encode_png(pixels: Vec<u8>, w: i32, h: i32, deep: bool) -> Vec<u8> fails { os.Failed } { [] }
-    fn copy_image(owner: Option<os.Surface>, image: output.Image) fails { os.Failed } { }
+    fn copy_image(owner: Option<os.Surface>, image: output.Image, png: Vec<u8>) fails { os.Failed } { }
     fn copy_file(owner: Option<os.Surface>, path: str) -> bool { true }
     fn copy_text(owner: Option<os.Surface>, text: str) -> bool { true }
     fn pasted_text(owner: Option<os.Surface>) -> str { "" }
 }
 
-priv layer os.Desktop.SilentTrim: os.Desktop needs { com.Windows } {
+priv layer os.Desktop.SilentTrim: os.Desktop needs { std.sys.Env } {
     fn start(session: bool) -> Option<u64> fails { os.Failed } { .None }
     fn next_event(idle: bool) -> Option<os.Event> { .None }
     fn wait(ms: u32) { }
@@ -247,10 +258,10 @@ priv layer os.Desktop.SilentTrim: os.Desktop needs { com.Windows } {
     fn open_tray(instance: u64) -> os.Tray fails { os.Failed } { os.Tray {} }
     fn close_tray(t: os.Tray) { }
     fn offer(t: os.Tray, name: str) { }
-    fn use_shortcuts(t: os.Tray, v: settings.Values) -> Option<settings.Shortcut> { .None }
+    fn use_shortcuts(t: os.Tray, v: settings.Values) -> Vec<settings.Shortcut> { [] }
     fn alert(owner: Option<os.Surface>, text: str) { }
     fn reveal(path: str) { }
-    fn folder(kind: os.Folder) -> str fails { os.Failed } { output.folder(kind)? }
+    fn folder(kind: os.Folder) -> str fails { os.Failed } { "${std.sys.Env.var("TEMP") ?? ""}\\bloodsnap-trim-test" }
     fn local_time() -> os.LocalTime { os.LocalTime { year: 2026, month: 1, day: 1, hour: 0, minute: 0, second: 0 } }
 }
 

@@ -12,6 +12,7 @@ const TRAY_RECORD: u64 = 3
 const TRAY_SETTINGS: u64 = 4
 const TRAY_ADMIN: u64 = 5
 const TRAY_UPDATE: u64 = 6
+const TRAY_RECENT: u64 = 7
 const TITLE: str = "Bloodsnap"
 const INSTANCE: str = "BloodsnapInstance"
 const MF_GRAYED: u32 = 0x1
@@ -19,17 +20,23 @@ const MF_SEPARATOR: u32 = 0x800
 const NIF_SHOWTIP: u32 = 0x80
 const WM_NULL: u32 = 0x0
 const WM_CONTEXTMENU: u32 = 0x7b
+const WM_LBUTTONUP: u32 = 0x202
 const WM_LBUTTONDBLCLK: u32 = 0x203
 const TPM_RIGHTBUTTON: u32 = 0x2
 const TPM_RETURNCMD: u32 = 0x100
 const WAIT_TIMEOUT: u32 = 258
 const ICON_ID: u64 = 101
 const IDLE_AFTER: u32 = 5000
-const QUICK_HOTKEY: u64 = 1
-const FULL_HOTKEY: u64 = 2
+/// The number of the first of `settings.CAPTURES`.
+const FIRST_HOTKEY: u64 = 1
 const NO_REPEAT: u32 = 0x4000
 
-pub fn start(session: bool) -> Option<u64> needs { com.Windows, Thunks } fails { os.Failed } {
+priv fn is_quiet_launch() -> bool needs { std.sys.Env } {
+    for arg in std.os.args() { if arg == "--startup" || arg == "--updated" { return true } }
+    false
+}
+
+pub fn start(session: bool) -> Option<u64> needs { com.Windows, Thunks, std.sys.Env } fails { os.Failed } {
     let _ = Api.dpi_aware(-4)
     let instance: u64 = 0
     if !session {
@@ -39,6 +46,10 @@ pub fn start(session: bool) -> Option<u64> needs { com.Windows, Thunks } fails {
         if instance == 0 { return .None }
         if Api.last_error() == 183 {
             let _ = Api.close_handle(instance)
+            if !is_quiet_launch() {
+                let existing = Api.find_window(wide("BloodsnapTray"), 0)
+                if existing != 0 { let _ = Api.post(existing, TRAY_COMMAND, TRAY_OPEN, 0) }
+            }
             return .None
         }
     }
@@ -47,25 +58,27 @@ pub fn start(session: bool) -> Option<u64> needs { com.Windows, Thunks } fails {
     }
     com.ok(com.Call.ro_init(0), "Windows runtime")?
     let _ = Api.fine_timer(1)
-    register_class("BloodsnapSurface")
+    register_class("BloodsnapTray", Thunks.window_proc().raw())
+    register_class("BloodsnapSurface", Thunks.window_proc().raw())
+    register_class("BloodsnapPin", Thunks.pin_proc().raw())
     .Some(instance)
 }
 
-priv fn register_class(class_name: str) needs { Api, Thunks, std.Unsafe } {
+priv fn register_class(class_name: str, proc: u64) needs { Api, std.Unsafe } {
     let name = wide(class_name)
     let at = Api.global_alloc(0, name.len() * 2)
     for i in 0..name.len() { std.ffi.MutPtr.from_raw<u16>(at).write_at(i, name[i]) }
     let icon = Api.load_icon(Api.module(0), ICON_ID)
     if icon == 0 { icon = Api.load_icon(0, 32512) }
     let _ = Api.register_class(WndClass {
-        size: 80, style: 0, proc: Thunks.window_proc().raw(), class_extra: 0, window_extra: 0,
+        size: 80, style: 0, proc, class_extra: 0, window_extra: 0,
         instance: Api.module(0), icon, cursor: 0, background: 0, menu: 0, name: at, small_icon: icon,
     })
     let _ = Api.global_free(at)
 }
 
 pub fn open_tray(instance: u64) -> Tray needs { Api } fails { os.Failed } {
-    let hwnd = Api.create_window(0, wide("BloodsnapSurface"), wide(TITLE), 0x80000000, 0, 0, 0, 0, 0, 0, Api.module(0), 0)
+    let hwnd = Api.create_window(0, wide("BloodsnapTray"), wide(TITLE), 0x80000000, 0, 0, 0, 0, 0, 0, Api.module(0), 0)
     if hwnd == 0 { fail os.Failed { what: "tray window", code: Api.last_error().to_i32() } }
     let tip = wide("Bloodsnap v${version.NUMBER}")
     let icon = Api.load_icon(Api.module(0), ICON_ID)
@@ -114,6 +127,7 @@ priv fn tray_menu(hwnd: u64, idle: bool) needs { Api } {
     if offered != TITLE { let _ = Api.append_menu(menu, 0, TRAY_UPDATE, wide(offered)) }
     let _ = Api.append_menu(menu, 0, TRAY_OPEN, wide("Take a screenshot"))
     let _ = Api.append_menu(menu, 0, TRAY_RECORD, wide("Start recording"))
+    let _ = Api.append_menu(menu, 0, TRAY_RECENT, wide("Recent screenshots"))
     let _ = Api.append_menu(menu, 0, TRAY_SETTINGS, wide("Settings"))
     if idle && Api.is_admin() == 0 { let _ = Api.append_menu(menu, 0, TRAY_ADMIN, wide("Restart as administrator")) }
     let _ = Api.append_menu(menu, 0, TRAY_QUIT, wide("Quit"))
@@ -122,20 +136,26 @@ priv fn tray_menu(hwnd: u64, idle: bool) needs { Api } {
     let _ = Api.set_foreground(hwnd)
     let picked = Api.track_menu(menu, TPM_RIGHTBUTTON | TPM_RETURNCMD, p.x, p.y, 0, hwnd, 0)
     let _ = Api.post(hwnd, WM_NULL, 0, 0)
-    if picked != 0 { let _ = Api.post(hwnd, TRAY_COMMAND, picked.to_u64(), 0) }
     let _ = Api.destroy_menu(menu)
+    if picked != 0 {
+        let cmd = picked.to_u64()
+        if idle && (cmd == TRAY_OPEN || cmd == TRAY_RECORD || cmd == TRAY_RECENT || cmd == TRAY_SETTINGS) { Api.sleep(os.MENU_FADE) }
+        let _ = Api.post(hwnd, TRAY_COMMAND, cmd, 0)
+    }
 }
 
 priv fn drop_shortcuts(hwnd: u64) needs { Api } {
-    let _ = Api.unregister_hotkey(hwnd, QUICK_HOTKEY.to_i32())
-    let _ = Api.unregister_hotkey(hwnd, FULL_HOTKEY.to_i32())
+    for i in 0..settings.CAPTURES.len() { let _ = Api.unregister_hotkey(hwnd, (FIRST_HOTKEY + i).to_i32()) }
 }
 
-pub fn Tray.use_shortcuts(t: Tray, v: settings.Values) -> Option<settings.Shortcut> needs { Api } {
+pub fn Tray.use_shortcuts(t: Tray, v: settings.Values) -> Vec<settings.Shortcut> needs { Api } {
     drop_shortcuts(t.hwnd)
-    let quick = Api.register_hotkey(t.hwnd, QUICK_HOTKEY.to_i32(), v.quick_key.mods | NO_REPEAT, v.quick_key.key) != 0
-    let full = Api.register_hotkey(t.hwnd, FULL_HOTKEY.to_i32(), v.full_key.mods | NO_REPEAT, v.full_key.key) != 0
-    if !quick { .Some(v.quick_key) } else if !full { .Some(v.full_key) } else { .None }
+    let taken: Vec<settings.Shortcut> = []
+    for i in 0..settings.CAPTURES.len() {
+        let keys = v.key_of(settings.CAPTURES[i])
+        if Api.register_hotkey(t.hwnd, (FIRST_HOTKEY + i).to_i32(), keys.mods | NO_REPEAT, keys.key) == 0 { taken.push(keys) }
+    }
+    taken
 }
 
 // Windows hides shortcuts without Ctrl or Alt from normal apps while an administrator window is in front.
@@ -150,7 +170,7 @@ pub fn Tray.restart_as_admin(mut t: Tray, v: settings.Values) -> bool needs { Ap
     false
 }
 
-pub fn next_event(idle: bool) -> Option<os.Event> needs { Api } {
+pub fn next_event(idle: bool) -> Option<os.Event> needs { Api, Thunks } {
     let m = Msg { hwnd: 0, id: 0, wparam: 0, lparam: 0, time: 0, x: 0, y: 0 }
     while Api.peek(mut m, 0, 0, 0, 1) != 0 {
         if m.id == QUIT { return .Some(.Quit) }
@@ -163,22 +183,33 @@ pub fn next_event(idle: bool) -> Option<os.Event> needs { Api } {
     .None
 }
 
-priv fn event_of(m: Msg, idle: bool) -> Option<os.Event> needs { Api } {
+priv fn is_pin(hwnd: u64) -> bool needs { Api, Thunks } {
+    hwnd != 0 && Api.window_long(hwnd, -4).to_u64() == Thunks.pin_proc().raw()
+}
+
+priv fn event_of(m: Msg, idle: bool) -> Option<os.Event> needs { Api, Thunks } {
     let at = geo.Point { x: m.lparam.to_i16().to_i32(), y: (m.lparam >> 16).to_i16().to_i32() }
     match m.id {
-        0x200 => .Some(.Move { at })
+        0x200 => if is_pin(m.hwnd) { .None } else { .Some(.Move { at }) }
         0x201 => {
+            if is_pin(m.hwnd) { return .None }
             let _ = Api.capture_mouse(m.hwnd)
             .Some(.Down { at })
         }
         0x202 => {
+            if is_pin(m.hwnd) { return .None }
             let _ = Api.release_mouse()
             .Some(.Up { at })
         }
+        0x204 => if is_pin(m.hwnd) { .None } else { .Some(.RightDown { at }) }
         0x100 | 0x104 => .Some(.Key { code: m.wparam.to_u32(), mods: held_mods(), down: true })
         0x101 | 0x105 => .Some(.Key { code: m.wparam.to_u32(), mods: held_mods(), down: false })
         0x102 => .Some(.Typed { unit: m.wparam.to_u32() })
         HOTKEY => .Some(shortcut(m))
+        UNPIN => .Some(.Unpin { window: m.hwnd })
+        PIN_MOVE => .Some(.PinMove { window: m.hwnd, at })
+        PIN_LEAVE => .Some(.PinLeave { window: m.hwnd })
+        PIN_DOWN => .Some(.PinDown { window: m.hwnd, at })
         MENU_HOTKEY => {
             if idle { Api.sleep(os.MENU_FADE) }
             .Some(shortcut(m))
@@ -186,12 +217,13 @@ priv fn event_of(m: Msg, idle: bool) -> Option<os.Event> needs { Api } {
         TRAY_EVENT => {
             let event = m.wparam.to_u32()
             if event == WM_CONTEXTMENU { tray_menu(m.hwnd, idle) }
-            if event == WM_LBUTTONDBLCLK { let _ = Api.post(m.hwnd, TRAY_COMMAND, TRAY_OPEN, 0) }
+            if event == WM_LBUTTONUP || event == WM_LBUTTONDBLCLK { let _ = Api.post(m.hwnd, TRAY_COMMAND, TRAY_OPEN, 0) }
             .None
         }
         TRAY_COMMAND => match m.wparam & 0xffff {
             TRAY_OPEN => .Some(.Tray { command: .Capture })
             TRAY_RECORD => .Some(.Tray { command: .Record })
+            TRAY_RECENT => .Some(.Tray { command: .Recent })
             TRAY_SETTINGS => .Some(.Tray { command: .Settings })
             TRAY_ADMIN => .Some(.Tray { command: .RestartAsAdmin })
             TRAY_UPDATE => .Some(.Tray { command: .Update })
@@ -204,7 +236,7 @@ priv fn event_of(m: Msg, idle: bool) -> Option<os.Event> needs { Api } {
 
 priv fn shortcut(m: Msg) -> os.Event {
     let keys = settings.Shortcut { mods: (m.lparam & 7).to_u32(), key: ((m.lparam >> 16) & 0xffff).to_u32() }
-    .Shortcut { quick: m.wparam == QUICK_HOTKEY, keys }
+    .Shortcut { capture: settings.CAPTURES[m.wparam - FIRST_HOTKEY], keys }
 }
 
 priv fn held_mods() -> u32 needs { Api } {

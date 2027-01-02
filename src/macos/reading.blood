@@ -1,0 +1,241 @@
+namespace macos
+
+pub extern service Seeing {
+    @target(os: "macos")
+    @c_symbol("bloodsnap_read_work")
+    fn work_cb() -> std.ffi.CFn<fn(u64) -> ()>
+    fn async_f(queue: u64, ctx: u64, work: std.ffi.CFn<fn(u64) -> ()>) = "dispatch_async_f"
+    @objc_class("VNImageRequestHandler") fn handler_class() -> Id
+    @objc_class("VNRecognizeTextRequest") fn request_class() -> Id
+    @objc("initWithData:options:") fn over(o: Id, data: u64, options: u64) -> u64
+    @objc("setAutomaticallyDetectsLanguage:") fn detect_language(o: Id, on: u8)
+    @objc("performRequests:error:") fn perform(o: Id, list: u64, error: u64) -> u8
+    @objc("results") fn results(o: Id) -> u64
+    @objc("topCandidates:") fn best(o: Id, n: u64) -> u64
+    @objc("firstObject") fn first(o: Id) -> u64
+    @objc("string") fn words(o: Id) -> u64
+    @objc("count") fn count(o: Id) -> u64
+    @objc("objectAtIndex:") fn item(o: Id, i: u64) -> u64
+    @objc("boundingBoxForRange:error:") fn box_for(o: Id, move span: Span, error: u64) -> u64
+    @objc("boundingBox") fn box(o: Id) -> Rect
+}
+
+const R_LOCK: u64 = 0
+const R_DONE: u64 = 1
+const R_CANCELLED: u64 = 2
+const R_DATA: u64 = 3
+const R_W: u64 = 4
+const R_H: u64 = 5
+const R_OUT_PTR: u64 = 6
+const R_OUT_LEN: u64 = 7
+const R_WORDS: u64 = 8
+
+/// Converts a normalized Vision rectangle (origin bottom-left) to image pixels (origin top-left).
+pub fn vision_rect(r: Rect, w: i32, h: i32) -> geo.Rect {
+    let fw = w.to_f64()
+    let fh = h.to_f64()
+    let x0 = std.num.clamp((r.at.x * fw).round().to_i32(), 0, w)
+    let y0 = std.num.clamp(((1.0 - r.at.y - r.size.h) * fh).round().to_i32(), 0, h)
+    let x1 = std.num.clamp(((r.at.x + r.size.w) * fw).round().to_i32(), x0, w)
+    let y1 = std.num.clamp(((1.0 - r.at.y) * fh).round().to_i32(), y0, h)
+    geo.Rect { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }
+}
+
+/// Splits `s` into non-whitespace words paired with UTF-16 `NSRange` spans for `NSString`.
+pub fn word_spans(s: str) -> Vec<(str, Span)> {
+    let out: Vec<(str, Span)> = []
+    let utf16: u64 = 0
+    let word_u16: u64 = 0
+    let word = ""
+    for ch in s.chars() {
+        let cp: u32 = ch
+        let step_u16: u64 = if cp >= 0x10000 { 2 } else { 1 }
+        if std.text.is_whitespace(ch) {
+            if !word.is_empty() {
+                out.push((std.mem.take(mut word), Span { at: word_u16, n: utf16 - word_u16 }))
+            }
+        } else {
+            if word.is_empty() { word_u16 = utf16 }
+            std.text.push_char(mut word, ch)
+        }
+        utf16 += step_u16
+    }
+    if !word.is_empty() {
+        out.push((word, Span { at: word_u16, n: utf16 - word_u16 }))
+    }
+    out
+}
+
+priv fn read_words_from_data(data: u64, w: i32, h: i32) -> Vec<os.Word> needs { Base, Collections, Kit, Session, Seeing } fails { os.Failed } {
+    let pool = Runtime.pool_push()
+    defer Runtime.pool_pop(pool)
+    let handler = Seeing.over(Kit.alloc(Seeing.handler_class()), data, Collections.dictionary(Collections.dictionary_class()).raw())
+    if handler == 0 { fail os.Failed { what: "text recognition", code: 0 } }
+    defer release(handler)
+    let request = Kit.make(Seeing.request_class())
+    defer release(request.raw())
+    Seeing.detect_language(request, 1)
+    if Seeing.perform(id(handler), Collections.array_of(Collections.array_class(), request.raw()), 0) == 0 {
+        fail os.Failed { what: "text recognition", code: 0 }
+    }
+    let found = Seeing.results(request)
+    let out: Vec<os.Word> = []
+    let line: u32 = 0
+    for i in 0..if found == 0 { 0 } else { Seeing.count(id(found)) } {
+        let obs = Seeing.item(id(found), i)
+        if obs == 0 { continue }
+        let cands = Seeing.best(id(obs), 1)
+        let best = if cands == 0 { 0 } else { Seeing.first(id(cands)) }
+        if best == 0 { continue }
+        let line_text = text_of(Seeing.words(id(best)))
+        let spans = word_spans(line_text)
+        if spans.is_empty() { continue }
+        let fallback = vision_rect(Seeing.box(id(obs)), w, h)
+        let pushed = false
+        for (word, span) in spans {
+            let box_obs = Seeing.box_for(id(best), Span { at: span.at, n: span.n }, 0)
+            let rect = if box_obs != 0 { vision_rect(Seeing.box(id(box_obs)), w, h) } else { fallback }
+            if rect.w > 0 && rect.h > 0 {
+                out.push(os.Word { text: word.clone(), rect, line })
+                pushed = true
+            }
+        }
+        if pushed { line += 1 }
+    }
+    out
+}
+
+priv fn free_scan_state(state: u64) needs { std.Unsafe, Runtime } {
+    if state == 0 { return }
+    let r = std.ffi.Ptr.from_raw<u64>(state)
+    release(r.read_at(R_DATA))
+    let out_ptr = r.read_at(R_OUT_PTR)
+    if out_ptr != 0 { Runtime.free(out_ptr) }
+    Runtime.free(state)
+}
+
+@target(os = "macos")
+@c_fn("bloodsnap_read_work")
+pub fn read_work_async(state: u64) {
+    provide { std.Unsafe, Runtime, Collections, Kit, Session, Samples, Seeing } {
+        if state == 0 { return }
+        let r = std.ffi.Ptr.from_raw<u64>(state)
+        Samples.lock(state)
+        let cancelled = r.read_at(R_CANCELLED) != 0
+        let data = r.read_at(R_DATA)
+        let w = r.read_at(R_W).to_i32()
+        let h = r.read_at(R_H).to_i32()
+        Samples.unlock(state)
+        if cancelled {
+            free_scan_state(state)
+            return
+        }
+        let words = (try read_words_from_data(data, w, h)).ok() ?? []
+        let bytes = os.pack_words(words)
+        let out_ptr: u64 = 0
+        let out_len: u64 = 0
+        if !bytes.is_empty() {
+            out_ptr = Runtime.calloc(bytes.len(), 1)
+            if out_ptr != 0 {
+                let _ = Runtime.copy_in(out_ptr, bytes, bytes.len())
+                out_len = bytes.len()
+            }
+        }
+        Samples.lock(state)
+        let m = std.ffi.MutPtr.from_raw<u64>(state)
+        m.write_at(R_OUT_PTR, out_ptr)
+        m.write_at(R_OUT_LEN, out_len)
+        m.write_at(R_DONE, 1)
+        let cancelled_after = r.read_at(R_CANCELLED) != 0
+        Samples.unlock(state)
+        if cancelled_after { free_scan_state(state) }
+    }
+}
+
+pub layer os.Reading.MacOs: os.Reading needs { Saving, Seeing, Samples, Blocks } {
+    fn text_in(image: output.Image) -> str fails { os.Failed } {
+        let pool = Runtime.pool_push()
+        defer Runtime.pool_pop(pool)
+        let data = png_data(image.pixels, image.w, image.h)?
+        defer release(data)
+        let handler = Seeing.over(Kit.alloc(Seeing.handler_class()), data, Collections.dictionary(Collections.dictionary_class()).raw())
+        defer release(handler)
+        let request = Kit.make(Seeing.request_class())
+        defer release(request.raw())
+        Seeing.detect_language(request, 1)
+        if Seeing.perform(id(handler), Collections.array_of(Collections.array_class(), request.raw()), 0) == 0 { fail os.Failed { what: "text recognition", code: 0 } }
+        let found = Seeing.results(request)
+        let out: Vec<str> = []
+        for i in 0..if found == 0 { 0 } else { Seeing.count(id(found)) } {
+            let best = Seeing.first(id(Seeing.best(id(Seeing.item(id(found), i)), 1)))
+            if best != 0 { out.push(text_of(Seeing.words(id(best)))) }
+        }
+        std.text.join(out, "\n")
+    }
+
+    fn words_in(image: output.Image) -> Vec<os.Word> fails { os.Failed } {
+        if image.w <= 0 || image.h <= 0 || image.pixels.is_empty() { return [] }
+        let pool = Runtime.pool_push()
+        defer Runtime.pool_pop(pool)
+        let data = png_data(image.pixels, image.w, image.h)?
+        defer release(data)
+        read_words_from_data(data, image.w, image.h)?
+    }
+
+    fn start(image: output.Image) -> Option<os.Scan> fails { os.Failed } {
+        if image.w <= 0 || image.h <= 0 || image.pixels.is_empty() { return .None }
+        let pool = Runtime.pool_push()
+        defer Runtime.pool_pop(pool)
+        let data = png_data(image.pixels, image.w, image.h)?
+        let state = Runtime.calloc(R_WORDS, 8)
+        if state == 0 {
+            release(data)
+            return .None
+        }
+        let m = std.ffi.MutPtr.from_raw<u64>(state)
+        m.write_at(R_DATA, data)
+        m.write_at(R_W, image.w.to_u64())
+        m.write_at(R_H, image.h.to_u64())
+        let queue = Samples.queue(c"bloodsnap.reading", 0)
+        Seeing.async_f(queue, state, Seeing.work_cb())
+        Blocks.drop(queue)
+        .Some(os.Scan { handles: [state, 0, 0, 0], w: image.w, h: image.h })
+    }
+
+    fn poll(mut s: os.Scan) -> Option<Vec<os.Word>> fails { os.Failed } {
+        let state = s.handles[0]
+        if state == 0 { return .Some([]) }
+        let r = std.ffi.Ptr.from_raw<u64>(state)
+        Samples.lock(state)
+        let done = r.read_at(R_DONE) != 0
+        let out_ptr: u64 = if done { r.read_at(R_OUT_PTR) } else { 0 }
+        let out_len: u64 = if done { r.read_at(R_OUT_LEN) } else { 0 }
+        if done { std.ffi.MutPtr.from_raw<u64>(state).write_at(R_CANCELLED, 1) }
+        Samples.unlock(state)
+        if !done { return .None }
+        let words: Vec<os.Word> = if out_ptr != 0 && out_len > 0 {
+            let raw = Vec.filled<u8>(out_len, 0)
+            let _ = Runtime.copy_out(mut raw, out_ptr, out_len)
+            os.unpack_words(raw)
+        } else {
+            []
+        }
+        free_scan_state(state)
+        s.handles[0] = 0
+        .Some(words)
+    }
+
+    fn cancel(s: os.Scan) {
+        let state = s.handles[0]
+        if state == 0 { return }
+        let r = std.ffi.Ptr.from_raw<u64>(state)
+        Samples.lock(state)
+        let already = r.read_at(R_CANCELLED) != 0
+        std.ffi.MutPtr.from_raw<u64>(state).write_at(R_CANCELLED, 1)
+        let done = !already && r.read_at(R_DONE) != 0
+        Samples.unlock(state)
+        if done { free_scan_state(state) }
+    }
+
+    fn status() -> str { "" }
+}

@@ -1,0 +1,229 @@
+namespace onnx
+
+/// ONNX Runtime, from a library that is only there after a download. `f` is a function of its table.
+pub shareable extern service Runtime {
+    fn load_windows(@ptr path: [u8]) -> u64 = "LoadLibraryW"
+    fn find_windows(library: u64, name: std.ffi.CStr) -> u64 = "GetProcAddress"
+    fn load(@ptr path: [u8], how: i32) -> u64 = "dlopen"
+    fn find(library: u64, name: std.ffi.CStr) -> u64 = "dlsym"
+    fn this_process() -> u64 = "GetCurrentProcess"
+    fn set_priority(process: u64, class: u32) -> i32 = "SetPriorityClass"
+    fn copy(@ptr mut to: [f32], from: u64, bytes: u64) -> u64 = "memcpy"
+    fn copy_numbers(@ptr mut to: [i64], from: u64, bytes: u64) -> u64 = "memcpy"
+    fn copy_bytes(@ptr mut to: [u8], from: u64, bytes: u64) -> u64 = "memcpy"
+    @indirect fn base(f: u64) -> u64
+    @indirect fn table(f: u64, version: u32) -> u64
+    @indirect fn text(f: u64, status: u64) -> u64
+    @indirect fn env_global(f: u64, level: i32, name: std.ffi.CStr, tp: u64, mut out: u64) -> u64
+    @indirect fn session(f: u64, env: u64, @ptr path: [u8], options: u64, mut out: u64) -> u64
+    @indirect fn make(f: u64, mut out: u64) -> u64
+    @indirect fn number(f: u64, me: u64, n: i32) -> u64
+    @indirect fn config(f: u64, me: u64, key: std.ffi.CStr, value: std.ffi.CStr) -> u64
+    @indirect fn turn(f: u64, me: u64) -> u64
+    @indirect fn part(f: u64, me: u64, mut out: u64) -> u64
+    @indirect fn elem(f: u64, me: u64, mut out: i32) -> u64
+    @indirect fn name_at(f: u64, me: u64, index: u64, allocator: u64, mut out: u64) -> u64
+    @indirect fn memory(f: u64, kind: i32, place: i32, mut out: u64) -> u64
+    @indirect fn tensor(f: u64, memory: u64, @ptr data: [f32], bytes: u64, @ptr shape: [i64], n: u64, kind: i32, mut out: u64) -> u64
+    @indirect fn sizes(f: u64, me: u64, @ptr mut out: [i64], n: u64) -> u64
+    @indirect fn about(f: u64, me: u64, memory: u64, key: std.ffi.CStr, mut out: u64) -> u64
+    @indirect fn run(f: u64, me: u64, options: u64, @ptr names: [u64], @ptr values: [u64], n: u64, @ptr out_names: [u64], out_n: u64, @ptr mut out: [u64]) -> u64
+    @indirect fn release(f: u64, me: u64)
+}
+
+pub bundle Uses = { Runtime, std.Unsafe }
+
+const VERSION: u32 = 23
+const FLOATS: i32 = 1
+pub const INT64: i32 = 7
+
+// Places in the table, from `struct OrtApi` in onnxruntime_c_api.h. New ones only come at its end.
+const ERROR_TEXT: u64 = 2
+const SESSION: u64 = 7
+const RUN: u64 = 9
+const OPTIONS: u64 = 10
+const NO_ARENA: u64 = 19
+const OUTPUT_COUNT: u64 = 31
+const OUTPUT_NAME: u64 = 37
+const RUN_OPTIONS: u64 = 39
+const TENSOR: u64 = 49
+const DATA: u64 = 51
+const ELEM_TYPE: u64 = 60
+const DIMS_COUNT: u64 = 61
+const SIZES: u64 = 62
+const SHAPE: u64 = 65
+const MEMORY: u64 = 69
+const ALLOCATOR: u64 = 78
+const DROP_STATUS: u64 = 93
+const DROP_VALUE: u64 = 96
+const DROP_SHAPE: u64 = 99
+const DROP_OPTIONS: u64 = 100
+const ABOUT: u64 = 111
+const LOOKUP: u64 = 116
+const DROP_ABOUT: u64 = 118
+const ENV_GLOBAL: u64 = 119
+const NO_PER_SESSION_THREADS: u64 = 120
+const TP_OPTIONS: u64 = 121
+const DROP_TP_OPTIONS: u64 = 122
+const GLOBAL_INTRA: u64 = 147
+const GLOBAL_INTER: u64 = 148
+const GLOBAL_SPIN: u64 = 149
+const RUN_CONFIG: u64 = 165
+
+@derive(Copy)
+pub struct Engine {
+    table: u64
+    env: u64
+    memory: u64
+    shrink: u64
+    f_err: u64
+    f_run: u64
+    f_tensor: u64
+    f_data: u64
+    f_elem: u64
+    f_dims: u64
+    f_sizes: u64
+    f_shape: u64
+    f_drop_status: u64
+    f_drop_value: u64
+    f_drop_shape: u64
+}
+
+@derive(Copy)
+pub struct Model { handle: u64, outputs: [u64; 2], n_out: u64 }
+
+/// What a model answered. `data` belongs to `value`.
+@derive(Copy)
+pub struct Answer { value: u64, data: u64, shape: [i64; 4], kind: i32 }
+
+priv fn Engine.at(e: Engine, i: u64) -> u64 needs { Uses } { std.ffi.Ptr.from_raw<u64>(e.table).read_at(i) }
+
+priv fn Engine.ok(e: Engine, status: u64, what: str) needs { Runtime } fails { os.Failed } {
+    if status == 0 { return }
+    let said = c_text(Runtime.text(e.f_err, status))
+    Runtime.release(e.f_drop_status, status)
+    fail os.Failed { what: "$what: $said", code: 0 }
+}
+
+priv fn c_text(at: u64) -> str needs { Runtime } {
+    let out = std.bytes.Bytes.new()
+    let b: Vec<u8> = [0]
+    let i: u64 = 0
+    while true {
+        let _ = Runtime.copy_bytes(mut b, at + i, 1)
+        if b[0] == 0 { break }
+        out.push_byte(b[0])
+        i += 1
+    }
+    std.text.from_utf8_lossy(out.into_vec())
+}
+
+/// A path as the system's own functions want it.
+priv fn native(path: str) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    if std.os.target() is .Windows {
+        for unit in std.sys.utf8_to_utf16_nul(path) { out.push_u16_le(unit) }
+    } else {
+        out.push_str(path)
+        out.push_byte(0)
+    }
+    out.into_vec()
+}
+
+const LOAD_NOW: i32 = 2
+const BELOW_NORMAL: u32 = 0x4000
+
+/// Lets every other program go first.
+pub fn stay_behind() needs { Runtime } { if std.os.target() is .Windows { let _ = Runtime.set_priority(Runtime.this_process(), BELOW_NORMAL) } }
+
+pub fn open(path: str, threads: i32) -> Engine needs { Uses } fails { os.Failed } {
+    let is_windows = std.os.target() is .Windows
+    let library = if is_windows { Runtime.load_windows(native(path)) } else { Runtime.load(native(path), LOAD_NOW) }
+    let start = if library == 0 { 0 } else if is_windows { Runtime.find_windows(library, c"OrtGetApiBase") } else { Runtime.find(library, c"OrtGetApiBase") }
+    if start == 0 { fail os.Failed { what: "text recognition engine", code: 0 } }
+    let tbl = Runtime.table(std.ffi.Ptr.from_raw<u64>(Runtime.base(start)).read(), VERSION)
+    if tbl == 0 { fail os.Failed { what: "text recognition engine is too old", code: 0 } }
+    let p = std.ffi.Ptr.from_raw<u64>(tbl)
+    let e = Engine {
+        table: tbl, env: 0, memory: 0, shrink: 0,
+        f_err: p.read_at(ERROR_TEXT), f_run: p.read_at(RUN), f_tensor: p.read_at(TENSOR),
+        f_data: p.read_at(DATA), f_elem: p.read_at(ELEM_TYPE), f_dims: p.read_at(DIMS_COUNT),
+        f_sizes: p.read_at(SIZES), f_shape: p.read_at(SHAPE), f_drop_status: p.read_at(DROP_STATUS),
+        f_drop_value: p.read_at(DROP_VALUE), f_drop_shape: p.read_at(DROP_SHAPE),
+    }
+    let tp: u64 = 0
+    e.ok(Runtime.make(e.at(TP_OPTIONS), mut tp), "engine")?
+    defer Runtime.release(e.at(DROP_TP_OPTIONS), tp)
+    e.ok(Runtime.number(e.at(GLOBAL_INTRA), tp, threads), "engine")?
+    e.ok(Runtime.number(e.at(GLOBAL_INTER), tp, 1), "engine")?
+    e.ok(Runtime.number(e.at(GLOBAL_SPIN), tp, 0), "engine")?
+    e.ok(Runtime.env_global(e.at(ENV_GLOBAL), 3, c"bloodsnap", tp, mut e.env), "engine")?
+    e.ok(Runtime.memory(e.at(MEMORY), 1, 0, mut e.memory), "engine")?
+    e.ok(Runtime.make(e.at(RUN_OPTIONS), mut e.shrink), "engine")?
+    e.ok(Runtime.config(e.at(RUN_CONFIG), e.shrink, c"memory.enable_memory_arena_shrinkage", c"cpu:0"), "engine")?
+    e
+}
+
+pub fn Engine.model(e: Engine, path: str, arena: bool) -> Model needs { Uses } fails { os.Failed } {
+    let options: u64 = 0
+    e.ok(Runtime.make(e.at(OPTIONS), mut options), "model")?
+    defer Runtime.release(e.at(DROP_OPTIONS), options)
+    e.ok(Runtime.turn(e.at(NO_PER_SESSION_THREADS), options), "model")?
+    if !arena { e.ok(Runtime.turn(e.at(NO_ARENA), options), "model")? }
+    let handle: u64 = 0
+    e.ok(Runtime.session(e.at(SESSION), e.env, native(path), options, mut handle), path)?
+    let n_out: u64 = 0
+    e.ok(Runtime.part(e.at(OUTPUT_COUNT), handle, mut n_out), "model")?
+    let allocator: u64 = 0
+    e.ok(Runtime.make(e.at(ALLOCATOR), mut allocator), "model")?
+    let outputs = [0u64; 2]
+    for i in 0u64..std.num.min(n_out, 2) {
+        let name: u64 = 0
+        e.ok(Runtime.name_at(e.at(OUTPUT_NAME), handle, i, allocator, mut name), "model")?
+        outputs[i] = name
+    }
+    Model { handle, outputs, n_out }
+}
+
+/// A text that is stored in the model.
+pub fn Engine.about(e: Engine, model: Model, key: std.ffi.CStr) -> str needs { Uses } fails { os.Failed } {
+    let about: u64 = 0
+    e.ok(Runtime.part(e.at(ABOUT), model.handle, mut about), "model")?
+    defer Runtime.release(e.at(DROP_ABOUT), about)
+    let allocator: u64 = 0
+    e.ok(Runtime.make(e.at(ALLOCATOR), mut allocator), "model")?
+    let out: u64 = 0
+    e.ok(Runtime.about(e.at(LOOKUP), about, allocator, key, mut out), "model")?
+    if out == 0 { "" } else { c_text(out) }
+}
+
+priv fn Engine.answer(e: Engine, value: u64) -> Answer needs { Runtime } fails { os.Failed } {
+    let a = Answer { value, data: 0, shape: [0; 4], kind: 0 }
+    errdefer e.drop(a)
+    e.ok(Runtime.part(e.f_data, a.value, mut a.data), "answer")?
+    let shape: u64 = 0
+    e.ok(Runtime.part(e.f_shape, a.value, mut shape), "answer")?
+    defer Runtime.release(e.f_drop_shape, shape)
+    e.ok(Runtime.elem(e.f_elem, shape, mut a.kind), "answer")?
+    let rank: u64 = 0
+    e.ok(Runtime.part(e.f_dims, shape, mut rank), "answer")?
+    let sizes: Vec<i64> = [0, 0, 0, 0]
+    let n = std.num.min(rank, 4)
+    e.ok(Runtime.sizes(e.f_sizes, shape, mut sizes, n), "answer")?
+    for i in 0u64..n { a.shape[i] = sizes[i] }
+    a
+}
+
+/// Runs a model on a tensor of [1, 3, h, w]. With `shrink`, it gives back the memory it kept for the next run.
+pub fn Engine.ask(e: Engine, model: Model, data: [f32], h: i32, w: i32, shrink: bool) -> Vec<Answer> needs { Runtime } fails { os.Failed } {
+    let input: u64 = 0
+    e.ok(Runtime.tensor(e.f_tensor, e.memory, data, data.len() * 4, [1, 3, h.to_i64(), w.to_i64()], 4, FLOATS, mut input), "picture")?
+    defer Runtime.release(e.f_drop_value, input)
+    let out = Vec.filled<u64>(model.n_out, 0)
+    e.ok(Runtime.run(e.f_run, model.handle, if shrink { e.shrink } else { 0 }, [c"x".as_ptr()], [input], 1, model.outputs, model.n_out, mut out), "reading")?
+    let answers: Vec<Answer> = []
+    for value in out { answers.push(e.answer(value)?) }
+    answers
+}
+
+pub fn Engine.drop(e: Engine, a: Answer) needs { Runtime } { Runtime.release(e.f_drop_value, a.value) }

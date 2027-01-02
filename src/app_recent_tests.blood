@@ -1,0 +1,204 @@
+namespace app
+
+@tag("windows")
+test "neither a blur nor the eraser brings back what a black area hides" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { win.Backend, Upload } {
+            let _ = com.Call.ro_init(0)
+            let secret = geo.Rect { x: 100, y: 100, w: 120, h: 60 }
+            let other = noise(400, 300)
+            for y in secret.y..secret.bottom() { for x in secret.x * 4..secret.right() * 4 { other[(y * 1600 + x).to_u64()] = 255 } }
+            let a = staged(os.Gpu.open()?, noise(400, 300), 400, 300)?
+            let b = staged(a.g, other, 400, 300)?
+            take(mut a, a.area)
+            let black: marks.Mark = .Blur { rect: secret, solid: true }
+            let wide: marks.Mark = .Blur { rect: geo.Rect { x: 50, y: 50, w: 300, h: 200 } }
+            let rub: marks.Mark = .Erase { points: [geo.Point { x: 110, y: 130 }, geo.Point { x: 210, y: 130 }], width: 40.0 }
+            assert marks.with_hole([black.clone()], rub, 1.0).is_none()
+            let orders: Vec<Vec<marks.Mark>> = [[black.clone()], [black.clone(), wide.clone()], [wide, black]]
+            for list in orders {
+                let seen = output.render(a.g, a.picture, a.shot, list, 1.0)?
+                assert seen.pixels == output.render(b.g, b.picture, a.shot, list, 1.0)?.pixels
+                for i in 0..secret.w * secret.h {
+                    let at = (((secret.y + i / secret.w) * seen.w + secret.x + i % secret.w) * 4).to_u64()
+                    assert seen.pixels[at] == 0 && seen.pixels[at + 1] == 0 && seen.pixels[at + 2] == 0
+                }
+            }
+        }
+    }
+}
+
+@tag("windows")
+test "a copied screenshot opens again with the same pixels" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { win.Backend, Upload } {
+            let _ = com.Call.ro_init(0)
+            let a = staged(os.Gpu.open()?, noise(900, 700), 900, 700)?
+            let r = geo.Rect { x: 31, y: 47, w: 333, h: 201 }
+            a.recent = [output.png(output.render(a.g, a.picture, r, [], 1.0)?)?]
+            act(mut a, .Recent)?
+            a.focus = .Some(.Kept { index: 0 })
+            key(mut a, 13, 0)?
+            assert a.focus.is_none()
+            assert a.mode == .Edit && a.shot == geo.Rect { x: 0, y: 0, w: 333, h: 201 }
+            assert output.render(a.g, a.picture, a.shot, a.marks, unit(a))?.pixels == cut(noise(900, 700), 900, r)
+        }
+    }
+}
+
+@tag("windows")
+test "black-out flattens earlier marks underneath so reopening never reveals covered text" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { win.Backend, Upload } {
+            let _ = com.Call.ro_init(0)
+            let a = staged(os.Gpu.open()?, noise(400, 300), 400, 300)?
+            take(mut a, a.area)
+            let secret_text: marks.Mark = .Text { at: geo.Point { x: 100, y: 100 }, text: "TOP SECRET", color: 0xffffff, size: 20.0, angle: 0.0, w: 120, h: 28, look: .Label }
+            let cover: marks.Mark = .Blur { rect: geo.Rect { x: 80, y: 80, w: 160, h: 70 }, solid: true }
+            let after: marks.Mark = .Arrow { from: geo.Point { x: 10, y: 10 }, to: geo.Point { x: 60, y: 60 }, color: 0xff5140, width: 3.0 }
+            a.marks = [secret_text, cover, after]
+            assert preserve_dismissed(mut a)
+            assert a.drafts.len() == 1
+            let .Some(.Shot { draft }) = a.drafts[0] else { assert false; return }
+            assert draft.marks.len() == 1 && (draft.marks[0] is .Arrow { .. })
+            assert draft.history.is_empty() && draft.future.is_empty()
+        }
+    }
+}
+
+@tag("windows")
+test "the list keeps a screenshot as it was saved or pinned, not as it was captured" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { win.Backend, Upload } {
+            let _ = com.Call.ro_init(0)
+            let a = staged(os.Gpu.open()?, noise(400, 300), 400, 300)?
+            take(mut a, a.area)
+            remember(mut a, output.png(output.render(a.g, a.picture, a.shot, [], 1.0)?)?)
+            a.marks = [.Blur { rect: a.shot, solid: true }]
+            keep_edited(mut a)
+            assert a.recent.len() == 1
+            let kept = output.decode_png(a.recent[0])?
+            assert kept.pixels[0] == 0 && kept.pixels[1] == 0 && kept.pixels[2] == 0
+        }
+    }
+}
+
+@tag("windows")
+test "blacking out a reopened screenshot replaces the original in the list" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { win.Backend, Upload } {
+            let _ = com.Call.ro_init(0)
+            let a = staged(os.Gpu.open()?, noise(400, 300), 400, 300)?
+            a.recent = [[1u8], output.png(output.render(a.g, a.picture, a.area, [], 1.0)?)?, [2u8]]
+            reopen(mut a, 1)?
+            a.marks = [.Blur { rect: a.shot, solid: true }]
+            keep_edited(mut a)
+            assert a.recent.len() == 3 && a.recent[1] == [1u8] && a.recent[2] == [2u8]
+            let kept = output.decode_png(a.recent[0])?
+            for i in 0u64..400 * 300 { assert kept.pixels[i * 4] == 0 && kept.pixels[i * 4 + 1] == 0 && kept.pixels[i * 4 + 2] == 0 }
+        }
+    }
+}
+
+test "copying one capture again replaces its older copy, and the oldest captures go" {
+    let a = App { g: os.Device { accent: 0 } }
+    for n in 0u64..RECENT_MAX + 2 {
+        a.kept = .None
+        remember(mut a, [n.to_u8()])
+    }
+    remember(mut a, [99])
+    assert a.recent.len() == RECENT_MAX
+    assert a.recent[0] == [99u8] && a.recent[1] == [RECENT_MAX.to_u8()]
+}
+
+test "the list of recent screenshots fits on small and scaled screens" {
+    let a = App { g: os.Device { accent: 0 }, mode: .Recent, recent: Vec.filled<Vec<u8>>(RECENT_MAX, []) }
+    for (w, h, scale) in [(1024i32, 768i32, 1.0f32), (1366, 768, 1.5), (1920, 1080, 2.0), (1280, 800, 2.0)] {
+        a.area = geo.Rect { x: 0, y: 0, w, h }
+        a.scale = scale
+        let panel = recent_panel(a)
+        assert geo.intersect(panel.rect, a.area) == panel.rect
+        assert panel.buttons.all { b => geo.intersect(b.rect, panel.rect) == b.rect }
+    }
+}
+
+@tag("windows")
+test "Recent shows Clear and hover Copy/Pin pills when non-empty, and Clear empties the list" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { win.Backend } {
+            let area = geo.Rect { x: 0, y: 0, w: 1280, h: 800 }
+            let a = App { g: os.Device { accent: 0 }, mode: .Recent, area, bounds: area, scale: 1.0 }
+            layout(mut a)
+            assert ui.rect_of(a.panels, .ClearRecent).is_none()
+
+            a.recent = [[1u8], [2u8]]
+            a.kept = .Some(0)
+            layout(mut a)
+            assert ui.rect_of(a.panels, .ClearRecent).is_some()
+            let .Some(copy_r) = ui.rect_of(a.panels, .KeptCopy { index: 0 }) else { fail os.Failed { what: "no copy pill", code: 0 } }
+            let .Some(pin_r) = ui.rect_of(a.panels, .KeptPin { index: 0 }) else { fail os.Failed { what: "no pin pill", code: 0 } }
+            let .Some(tile_r) = ui.rect_of(a.panels, .Kept { index: 0 }) else { fail os.Failed { what: "no tile", code: 0 } }
+            assert ui.hit(a.panels, geo.Point { x: copy_r.x + copy_r.w / 2, y: copy_r.y + copy_r.h / 2 }) == .Some(.KeptCopy { index: 0 })
+            assert ui.hit(a.panels, geo.Point { x: pin_r.x + pin_r.w / 2, y: pin_r.y + pin_r.h / 2 }) == .Some(.KeptPin { index: 0 })
+            assert ui.hit(a.panels, geo.Point { x: tile_r.x + tile_r.w / 2, y: tile_r.y + tile_r.h / 2 }) == .Some(.Kept { index: 0 })
+
+            act(mut a, .ClearRecent)?
+            assert a.recent.is_empty() && a.kept.is_none() && a.thumbs.is_empty()
+            assert ui.rect_of(a.panels, .ClearRecent).is_none()
+            assert ui.rect_of(a.panels, .Undo).is_some()
+
+            act(mut a, .Undo)?
+            assert a.recent.len() == 2 && ui.rect_of(a.panels, .ClearRecent).is_some()
+        }
+    }
+}
+
+test "smart clipboard sync only runs when the clipboard still holds this shot and it was modified" {
+    let r = geo.Rect { x: 10, y: 20, w: 300, h: 200 }
+    let a = App { g: os.Device { accent: 0 }, shot: r }
+    a.marks = [.Blur { rect: r, solid: true }]
+    assert !should_sync_clipboard(a)
+
+    a.marks = []
+    remember(mut a, [1u8])
+    a.clipboard_has_shot = true
+    assert a.kept == .Some(0) && a.copied_shot == r
+    assert !should_sync_clipboard(a)
+
+    a.marks = [.Blur { rect: r, solid: true }]
+    assert should_sync_clipboard(a)
+
+    // After copying text or a QR code, Save/Pin keeps updating Recent without overwriting that text.
+    a.clipboard_has_shot = false
+    assert !should_sync_clipboard(a)
+    assert a.kept.is_some() && is_modified(a)
+
+    a.clipboard_has_shot = true
+    a.marks = []
+    a.shot = geo.Rect { x: 10, y: 20, w: 200, h: 150 }
+    assert should_sync_clipboard(a)
+}
+
+test "exit cleanup keeps clipboard and protected clips while releasing session-only Recent clip drafts" {
+    let r = geo.Rect { x: 0, y: 0, w: 320, h: 240 }
+    let range = clip.Range { start: 0, end: 60, count: 60 }
+    let a = App {
+        g: os.Device { accent: 0 },
+        clipboard_file: "C:\\temp\\copied.mp4",
+        kept_clip: "C:\\temp\\recent2.mp4",
+        protected_clips: ["C:\\temp\\protected.mp4"],
+        drafts: [
+            .Some(.Clip { clip: SavedClip { path: "C:\\temp\\recent2.mp4", bounds: r, shot: r, range, fps: 30, marks: [] } }),
+            .Some(.Clip { clip: SavedClip { path: "C:\\temp\\recent1.mp4", bounds: r, shot: r, range, fps: 30, marks: [] } }),
+        ],
+        cleared_drafts: [
+            .Some(.Clip { clip: SavedClip { path: "C:\\temp\\cleared.mp4", bounds: r, shot: r, range, fps: 30, marks: [] } }),
+        ],
+    }
+    let session = retained_clip_paths(a)
+    assert session.contains("C:\\temp\\copied.mp4") && session.contains("C:\\temp\\protected.mp4")
+    assert session.contains("C:\\temp\\recent1.mp4") && session.contains("C:\\temp\\recent2.mp4") && session.contains("C:\\temp\\cleared.mp4")
+    let on_exit = exit_clip_paths(a)
+    assert on_exit.contains("C:\\temp\\copied.mp4") && on_exit.contains("C:\\temp\\protected.mp4")
+    assert !on_exit.contains("C:\\temp\\recent1.mp4") && !on_exit.contains("C:\\temp\\recent2.mp4") && !on_exit.contains("C:\\temp\\cleared.mp4")
+}

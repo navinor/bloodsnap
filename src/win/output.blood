@@ -27,12 +27,17 @@ pub extern service Wic {
     @indirect fn frame(f: u64, me: u64, mut out: u64, options: u64) -> i32
     @indirect fn format(f: u64, me: u64, mut kind: com.Guid) -> i32
     @indirect fn pixels(f: u64, me: u64, rows: u32, stride: u32, n: u32, @ptr data: [u8]) -> i32
+    @indirect fn decoder(f: u64, me: u64, stream: u64, vendor: u64, when: u32, mut out: u64) -> i32
+    @indirect fn size(f: u64, me: u64, mut w: u32, mut h: u32) -> i32
+    @indirect fn convert(f: u64, me: u64, from: u64, kind: com.Guid, dither: u32, palette: u64, threshold: f64, palette_kind: u32) -> i32
+    @indirect fn take_pixels(f: u64, me: u64, area: u64, stride: u32, n: u32, @ptr mut out: [u8]) -> i32
 }
 
 pub bundle Saving = { draw.Drawing, Wic, std.Unsafe }
 
 const PNG: com.Guid = com.Guid { a: 0x1b7cfaf4, b: 0x713f, c: 0x473c, d: [0xbb, 0xcd, 0x61, 0x37, 0x42, 0x5f, 0xae, 0xaf] }
 const BGR24: com.Guid = com.Guid { a: 0x6fddc324, b: 0x4e03, c: 0x4bfe, d: [0xb1, 0x85, 0x3d, 0x77, 0x76, 0x8d, 0xc9, 0x0c] }
+const BGRA32: com.Guid = com.Guid { a: 0x6fddc324, b: 0x4e03, c: 0x4bfe, d: [0xb1, 0x85, 0x3d, 0x77, 0x76, 0x8d, 0xc9, 0x0f] }
 const RGB48: com.Guid = com.Guid { a: 0x6fddc324, b: 0x4e03, c: 0x4bfe, d: [0xb1, 0x85, 0x3d, 0x77, 0x76, 0x8d, 0xc9, 0x15] }
 const LOCAL_DATA: com.Guid = com.Guid { a: 0xf1b32785, b: 0x6fba, c: 0x4fcf, d: [0x9d, 0x55, 0x7b, 0x8e, 0x7f, 0x15, 0x70, 0x91] }
 const PICTURES: com.Guid = com.Guid { a: 0x33e28130, b: 0x4e1e, c: 0x4676, d: [0x83, 0x5a, 0x98, 0x39, 0x5c, 0x3b, 0xc3, 0xbb] }
@@ -61,9 +66,38 @@ priv fn pack_bgr24(pixels: Vec<u8>) -> Vec<u8> {
     out
 }
 
-pub fn encode_png(pixels: Vec<u8>, w: i32, h: i32, deep: bool) -> Vec<u8> needs { Saving } fails { os.Failed } {
+priv fn image_factory() -> u64 needs { com.Windows } fails { os.Failed } {
     let factory: u64 = 0
     com.ok(com.Call.create(com.guid(0xcacaf262, 0x9370, 0x4615, [0xa1, 0x3b, 0x9f, 0x55, 0x39, 0xda, 0x4c, 0x0a]), 0, 1, com.guid(0xec5ec8a9, 0xc395, 0x4314, [0x9c, 0x77, 0x54, 0xd7, 0xa9, 0x35, 0xff, 0x70]), mut factory), "image writer")?
+    factory
+}
+
+pub fn decode_png(png: Vec<u8>) -> Image needs { com.Windows, Wic } fails { os.Failed } {
+    let factory = image_factory()?
+    defer com.release(factory)
+    let stream: u64 = 0
+    com.ok(Wic.memory_stream(memory(png), 1, mut stream), "image stream")?
+    defer com.release(stream)
+    let decoder: u64 = 0
+    com.ok(Wic.decoder(com.method(factory, 4), factory, stream, 0, 0, mut decoder), "PNG decoder")?
+    defer com.release(decoder)
+    let frame: u64 = 0
+    com.ok(com.Call.o1(com.method(decoder, 13), decoder, 0, mut frame), "PNG frame")?
+    defer com.release(frame)
+    let plain: u64 = 0
+    com.ok(com.Call.o0(com.method(factory, 10), factory, mut plain), "PNG format")?
+    defer com.release(plain)
+    com.ok(Wic.convert(com.method(plain, 8), plain, frame, BGRA32, 0, 0, 0.0, 0), "PNG format")?
+    let w: u32 = 0
+    let h: u32 = 0
+    com.ok(Wic.size(com.method(plain, 3), plain, mut w, mut h), "PNG size")?
+    let pixels = Vec.filled<u8>(w.to_u64() * h.to_u64() * 4, 0)
+    com.ok(Wic.take_pixels(com.method(plain, 7), plain, 0, w * 4, w * h * 4, mut pixels), "PNG pixels")?
+    Image { pixels, w: w.to_i32(), h: h.to_i32() }
+}
+
+pub fn encode_png(pixels: Vec<u8>, w: i32, h: i32, deep: bool) -> Vec<u8> needs { Saving } fails { os.Failed } {
+    let factory = image_factory()?
     defer com.release(factory)
     let stream: u64 = 0
     com.ok(Wic.memory_stream(0, 1, mut stream), "image stream")?
@@ -123,8 +157,7 @@ priv fn memory(data: Vec<u8>) -> u64 needs { com.Windows } {
     mem
 }
 
-pub fn to_clipboard(hwnd: u64, image: Image) needs { Saving } fails { os.Failed } {
-    let file = encode_png(image.pixels, image.w, image.h, false)?
+pub fn to_clipboard(hwnd: u64, image: Image, file: Vec<u8>) needs { com.Windows } fails { os.Failed } {
     let tries: u64 = 0
     while win.Api.open_clipboard(hwnd) == 0 {
         tries += 1

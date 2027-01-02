@@ -1,51 +1,118 @@
 namespace bloodsnap
 
-priv fn start(mut a: app.App) needs { app.Running } fails { os.Failed } {
+priv fn start(mut a: app.App, what: settings.Capture) needs { app.Running } fails { os.Failed } {
     if os.Gpu.is_lost(a.g) {
         let fresh = os.Gpu.open()?
+        app.unpin_all(mut a)
         os.Gpu.close(a.g)
         a.g = fresh
     }
-    app.open(mut a)?
+    a.quick_shot = what is .Quick | .Text
+    a.pick = if what == .Text { .Text } else { .Shot }
+    if what == .Screen { app.copy_screen(mut a)? } else { app.open(mut a)? }
 }
 
-priv fn collect_if_done(mut a: app.App, mut child: Option<worker.Child>) needs { app.Running } {
+priv fn apply_tray_command(mut a: app.App, cmd: os.Command) needs { app.Running } fails { os.Failed } {
+    if a.mode != .Pick { return }
+    match cmd {
+        .Record => app.act(mut a, .Record)?
+        .Settings => app.act(mut a, .Settings)?
+        .Recent => app.act(mut a, .Recent)?
+        _ => {}
+    }
+}
+
+priv fn collect_if_done(mut a: app.App, mut child: Option<worker.Child>, mut pending: Option<settings.Capture>, mut pending_tray: Option<os.Command>) needs { app.Running } fails { os.Failed } {
     if child is .Some(c) && os.Worker.is_done(c.process) {
         if child.take() is .Some(done) {
-            worker.apply_outcome(mut a, done.collect())
+            let outcome = done.collect()
+            let follow = outcome is .Some(o) && o.dismissed_by_stop
+            worker.apply_outcome(mut a, outcome)
+            let next_cap = pending.take()
+            let next_tray = pending_tray.take()
+            if follow && a.mode == .Idle {
+                if next_cap is .Some(cap) {
+                    os.Desktop.settle()
+                    start(mut a, cap)?
+                } else if next_tray is .Some(cmd) {
+                    os.Desktop.settle()
+                    start(mut a, .Full)?
+                    apply_tray_command(mut a, cmd)?
+                }
+            }
         }
     }
 }
 
-priv fn handle(mut a: app.App, mut child: Option<worker.Child>, mut u: update.Updates, e: os.Event) -> bool needs { app.Running, update.Online } fails { os.Failed } {
+priv fn handle(mut a: app.App, mut child: Option<worker.Child>, mut pending: Option<settings.Capture>, mut pending_tray: Option<os.Command>, mut u: update.Updates, e: os.Event) -> bool needs { app.Running, update.Online } fails { os.Failed } {
     match e {
         .Quit => return false
-        .Shortcut { quick, keys } => {
-            collect_if_done(mut a, mut child)
-            if child is .Some(c) {
+        .Shortcut { capture, keys } => {
+            collect_if_done(mut a, mut child, mut pending, mut pending_tray)?
+            app.dismiss_card(mut a)
+            if child is .Some(c) && c.is_recording() {
+                if capture is .Quick | .Full { os.Worker.stop(c.process) }
+                return true
+            } else if child is .Some(c) && !c.is_exporting() {
+                pending = .Some(capture)
+                pending_tray = .None
                 os.Worker.stop(c.process)
-            } else if a.mode == .Idle {
-                a.quick_shot = quick
-                start(mut a)?
-            } else {
+            } else if a.listening.is_some() {
                 app.set_shortcut(mut a, keys)
+            } else if a.mode == .Idle {
+                start(mut a, capture)?
+            } else if a.mode == .Trim && app.is_exporting(a) {
+                pending = .Some(capture)
+            } else if a.mode == .Edit || (a.mode == .Trim && !app.is_exporting(a)) {
+                if app.dismiss_edit(mut a) {
+                    os.Desktop.settle()
+                    start(mut a, capture)?
+                }
+            } else if a.mode is .Pick | .Recent | .Settings {
+                if capture == .Screen {
+                    app.close(mut a)
+                    os.Desktop.settle()
+                    start(mut a, .Screen)?
+                } else {
+                    let toggle_record = capture == .Full && a.mode == .Pick && !a.quick_shot && a.pick == .Shot
+                    app.close_page(mut a)
+                    a.quick_shot = capture is .Quick | .Text
+                    a.pick = if capture == .Text { .Text } else if toggle_record { .Record } else { .Shot }
+                    a.mode = .Pick
+                    a.down = .None
+                    app.read_reset(mut a)
+                    app.layout(mut a)
+                    a.dirty = true
+                }
             }
         }
         .Tray(command) => {
-            collect_if_done(mut a, mut child)
-            if child.is_some() { return true }
+            collect_if_done(mut a, mut child, mut pending, mut pending_tray)?
             if command == .Update {
-                u.click()
+                u.click(a)
                 return true
             }
             if command == .RestartAsAdmin { return !os.Desktop.restart_as_admin(mut a.tray, a.settings)? }
-            if a.mode == .Idle {
-                os.Clock.sleep(os.MENU_FADE)
-                start(mut a)?
+            if child is .Some(c) && c.is_recording() {
+                if command is .Capture | .Record { os.Worker.stop(c.process) }
+                return true
             }
-            if command == .Record && a.mode == .Pick { app.act(mut a, .Record)? }
-            if command == .Settings && a.mode == .Pick { app.act(mut a, .Settings)? }
+            if child is .Some(c) && !c.is_exporting() {
+                pending_tray = .Some(command)
+                pending = .None
+                os.Worker.stop(c.process)
+                return true
+            }
+            app.dismiss_card(mut a)
+            if a.mode == .Idle {
+                start(mut a, .Full)?
+            }
+            apply_tray_command(mut a, command)?
         }
+        .Unpin { window } => app.unpin(mut a, window)
+        .PinMove { window, at } => app.pin_move(mut a, window, at)?
+        .PinLeave { window } => app.pin_leave(mut a, window)?
+        .PinDown { window, at } => app.pin_down(mut a, window, at)
         _ => app.handle_input(mut a, e)?
     }
     true
@@ -55,38 +122,68 @@ priv fn handle(mut a: app.App, mut child: Option<worker.Child>, mut u: update.Up
 @derive(Copy, Eq)
 priv enum Next { Go, Quit, Restart }
 
-priv fn turn(mut a: app.App, mut child: Option<worker.Child>, mut u: update.Updates) -> Next needs { app.Running, update.Online } fails { os.Failed, std.sys.IoError } {
-    collect_if_done(mut a, mut child)
+priv fn turn(mut a: app.App, mut child: Option<worker.Child>, mut pending: Option<settings.Capture>, mut pending_tray: Option<os.Command>, mut qr_job: Option<qr.Job>, mut u: update.Updates) -> Next needs { app.Running, update.Online, std.sys.Threads } fails { os.Failed, std.sys.IoError } {
+    collect_if_done(mut a, mut child, mut pending, mut pending_tray)?
     while os.Desktop.next_event(a.mode == .Idle && child.is_none()) is .Some(e) {
-        if !handle(mut a, mut child, mut u, e)? { return .Quit }
+        if !handle(mut a, mut child, mut pending, mut pending_tray, mut u, e)? { return .Quit }
     }
-    if a.record_request.take() is .Some(req) {
-        child = .Some(worker.spawn(req, a.ink, a.settings_path)?)
+    if child.is_none() {
+        if a.record_request.take() is .Some(req) {
+            pending = .None
+            pending_tray = .None
+            child = .Some(worker.spawn(req, a.ink, a.settings_path)?)
+        }
     }
-    collect_if_done(mut a, mut child)
-    if a.mode == .Idle && child.is_none() && u.step(mut a) { return .Restart }
+    collect_if_done(mut a, mut child, mut pending, mut pending_tray)?
+    if a.mode == .Idle && child.is_none() && a.pins.is_empty() && u.step(mut a) { return .Restart }
     let wait = app.tick(mut a)?
+    if child.is_none() && (a.mode is .Idle | .Done) && pending.take() is .Some(cap) {
+        app.dismiss_card(mut a)
+        os.Desktop.settle()
+        start(mut a, cap)?
+    }
+    let next_job = app.read_step_qr(mut a, move qr_job.take())
+    if std.mem.replace(mut qr_job, move next_job) is .Some(old) { let _ = old.finish() }
+    let qr_wait = std.num.min(if qr_job.is_some() { app.SCAN_POLL_MS } else { os.FOREVER }, app.reader_tick(mut a))
+    let edit_wait = std.num.min(wait, qr_wait)
     if a.copy_soon {
         a.copy_soon = false
         if a.quick_shot {
-            app.finish_quick_shot(mut a)
+            app.finish_quick_shot(mut a)?
         } else {
             app.paint(mut a)?
-            let _ = app.copy(mut a)
+            if app.copy(mut a) { app.pulse_copied(mut a) }
         }
     } else if a.dirty && a.mode != .Idle {
         app.paint(mut a)?
-    } else if a.page.is_some() {
-        os.Desktop.wait(wait)
+    } else if a.page.is_some() || a.mode == .Card || a.done_until > 0 || app.is_exporting(a) || ((a.mode is .Pick | .Edit) && edit_wait != os.FOREVER) {
+        os.Desktop.wait(edit_wait)
     } else if a.mode == .Idle {
-        if child is .Some(c) { os.Desktop.rest(a.g, .Some(c.process), os.FOREVER) } else { os.Desktop.rest(a.g, .None, u.wait()) }
+        if qr_wait != os.FOREVER {
+            os.Desktop.wait(qr_wait)
+        } else if child is .Some(c) {
+            os.Desktop.rest(a.g, .Some(c.process), os.FOREVER)
+        } else {
+            os.Desktop.rest(a.g, .None, if a.pins.is_empty() { u.wait() } else { os.FOREVER })
+        }
     } else {
-        os.Desktop.wait(os.FOREVER)
+        os.Desktop.wait(qr_wait)
     }
     .Go
 }
 
-priv fn run() needs { app.Running, update.Online } fails { os.Failed } {
+priv fn is_quiet_launch() -> bool needs { std.sys.Env } {
+    for arg in std.os.args() { if arg == "--startup" || arg == "--updated" { return true } }
+    false
+}
+
+priv fn fail_turn(mut a: app.App, msg: str) needs { app.Running } {
+    let _ = app.dismiss_edit(mut a)
+    app.close(mut a)
+    app.complain(a, msg)
+}
+
+priv fn run() needs { app.Running, update.Online, std.sys.Threads, std.sys.Env } fails { os.Failed } {
     if worker.session_arg() is .Some(spec_path) {
         let _ = os.Desktop.start(true)?
         worker.run_session(spec_path)?
@@ -95,41 +192,47 @@ priv fn run() needs { app.Running, update.Online } fails { os.Failed } {
     let .Some(instance) = os.Desktop.start(false)? else { return }
     let clipboard_file = output.copied_temp()
     let _ = output.cleanup_other_temp(clipboard_file)
+    paddle.clean()
     let settings_path = output.app_dir("settings.ini")?
+    let is_new = !(std.sys.Fs.exists(settings_path.replace("\\", "/")) ?? true)
     let g = os.Gpu.open()?
     let a = app.App { g, settings: settings.load(settings_path), settings_path, clipboard_file, tray: os.Desktop.open_tray(instance)? }
-    let child: Option<worker.Child> = .None
+    app.restore_tool_prefs(mut a)
     app.start_shortcuts(mut a, std.sys.Env.var("XDG_CURRENT_DESKTOP") ?? "")
+    if is_new && !is_quiet_launch() && (try settings.save(a.settings_path, a.settings)).is_ok() {
+        try { start(mut a, .Full)? } catch { os.Failed { .. } => app.close(mut a) }
+    }
+    let child: Option<worker.Child> = .None
+    let pending: Option<settings.Capture> = .None
+    let pending_tray: Option<os.Command> = .None
+    let qr_job: Option<qr.Job> = .None
     let u = update.start()
     let next: Next = .Go
     while next == .Go {
-        try { next = turn(mut a, mut child, mut u)? } catch {
-            os.Failed { what, code } => {
-                app.close(mut a)
-                app.complain(a, os.reason(what, code))
-            }
-            std.sys.IoError { path, .. } => {
-                app.close(mut a)
-                app.complain(a, "Could not write $path")
-            }
+        try { next = turn(mut a, mut child, mut pending, mut pending_tray, mut qr_job, mut u)? } catch {
+            os.Failed { what, code } => fail_turn(mut a, os.reason(what, code))
+            std.sys.IoError { path, .. } => fail_turn(mut a, "Could not write to $path.")
         }
     }
     if child.take() is .Some(c) {
         os.Worker.quit(c.process)
-        if !os.Worker.wait_exit(c.process, 2000) {
+        if !os.Worker.wait_exit(c.process, 5000) {
             os.Worker.kill(c.process)
             let _ = os.Worker.wait_exit(c.process, 1000)
         }
         worker.apply_outcome(mut a, c.collect())
     }
     app.close(mut a)
-    let _ = output.cleanup_other_temp(a.clipboard_file)
+    if move qr_job is .Some(j) { let _ = j.finish() }
+    app.unpin_all(mut a)
+    let _ = output.cleanup_other_temp_keeping(app.exit_clip_paths(a))
     os.Desktop.close_tray(a.tray)
     u.close(next == .Restart)
 }
 
-priv fn launch() -> u8 needs { app.Running, update.Online } {
+priv fn launch() -> u8 needs { app.Running, update.Online, std.sys.Threads, std.sys.Env } {
     if update.helper_main() is .Some(code) { return code }
+    if paddle.helper_main() is .Some(code) { return code }
     try { run()?; 0 } catch {
         os.Failed { what, code } => {
             os.Desktop.alert(.None, os.reason(what, code))
@@ -145,14 +248,14 @@ priv fn is_called_bsnap() -> bool needs { std.sys.Env } {
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, std.Unsafe } {
+    provide { std.sys.Host, std.sys.Threads.Live, std.Unsafe } {
         if !(std.os.target() is .Windows) && is_called_bsnap() { return bsnap.main() }
         match std.os.target() {
             .Windows => provide { win.Backend } { launch() }
             .Linux => provide { linux.Backend } { launch() }
             .MacOs => provide { macos.Backend } { launch() }
             _ => {
-                std.sys.Stdio.eprintln("Bloodsnap does not run on this system yet")
+                std.sys.Stdio.eprintln("Bloodsnap is not supported on this system yet.")
                 1
             }
         }

@@ -1,0 +1,416 @@
+namespace app
+
+/// How long the preview stays after a quick copy, or after the pointer leaves it.
+const CARD_TIME: i64 = 30_000_000
+const CARD_SAVED_TIME: i64 = 14_000_000
+const TEXT_CARD_TIME: i64 = 22_000_000
+const CARD_TICK: i64 = 100
+const TEXT_CARD_LINE_MAX: u64 = 26
+
+pub struct Pin {
+    surface: os.Surface
+    texture: u64
+    picture: u64
+    view: geo.Rect
+    /// Where the picture is in it. A thin one has space around it.
+    image: geo.Rect
+    scale: f32
+    hovered: bool = false
+    over_close: bool = false
+}
+
+pub fn is_text_card(a: App) -> bool { a.still == 0 && !a.read.copied_text.is_empty() }
+
+priv fn card_edge(a: App) -> i32 { ui.px(8, a.scale) }
+
+priv fn text_card_lines(text: str) -> (Vec<str>, u64) {
+    let shown: Vec<str> = []
+    let total: u64 = 0
+    for raw in text.lines() {
+        let line = raw.trim()
+        if line.is_empty() { continue }
+        total += 1
+        if shown.len() < 2 { shown.push(truncate_preview(line, TEXT_CARD_LINE_MAX)) }
+    }
+    (shown, total)
+}
+
+priv fn card_panel(a: App) -> ui.Panel {
+    let s = a.scale
+    if is_text_card(a) {
+        let w = ui.px(244, s)
+        let h = ui.px(42, s)
+        return ui.Panel { rect: geo.Rect { x: 0, y: 0, w, h }, buttons: [], column: false }
+    }
+    let pad = ui.px(5, s)
+    let max_w = ui.px(240, s)
+    let max_h = ui.px(150, s)
+    let min_w = ui.px(164, s)
+    let min_h = ui.px(74, s)
+    let sw = std.num.max(a.shot.w, 1).to_f32()
+    let sh = std.num.max(a.shot.h, 1).to_f32()
+    let k = std.num.min(std.num.min(max_w.to_f32() / sw, max_h.to_f32() / sh), 1.0)
+    let img_w = std.num.clamp((sw * k).round().to_i32(), min_w, max_w)
+    let img_h = std.num.clamp((sh * k).round().to_i32(), min_h, max_h)
+    let foot_h = ui.px(34, s)
+    let w = img_w + 2 * pad
+    let h = pad + img_h + pad + foot_h
+    let picture = geo.Rect { x: pad, y: pad, w: img_w, h: img_h }
+    let bs = ui.px(26, s)
+    let gap = ui.px(2, s)
+    let sep = ui.px(7, s)
+    let by = picture.bottom() + pad + (foot_h - bs) / 2
+    let close_x = w - pad - bs
+    let pin_x = close_x - sep - bs
+    let save_x = pin_x - gap - bs
+    let text_x = save_x - gap - bs
+    let buttons: Vec<ui.Button> = [
+        ui.Button { action: .Kept { index: 0 }, rect: picture },
+        ui.Button { action: .CopyText, rect: geo.Rect { x: text_x, y: by, w: bs, h: bs } },
+        ui.Button { action: .Save, rect: geo.Rect { x: save_x, y: by, w: bs, h: bs } },
+        ui.Button { action: .Pin, rect: geo.Rect { x: pin_x, y: by, w: bs, h: bs } },
+        ui.Button { action: .Close, rect: geo.Rect { x: close_x, y: by, w: bs, h: bs } },
+    ]
+    ui.Panel { rect: geo.Rect { x: 0, y: 0, w, h }, buttons, column: false }
+}
+
+priv fn open_card_surface(mut a: App, click_through: bool, duration: i64) needs { Running } fails { os.Failed } {
+    let size = card_panel(a).rect
+    // Above the taskbar or the dock.
+    let at = size.offset(a.screen.right() - size.w - ui.px(16, a.scale), a.screen.bottom() - size.h - ui.px(64, a.scale))
+    let s = os.Overlay.open(a.g, at.inset(-card_edge(a)), click_through)?
+    a.overlay = .Some(s)
+    a.seen = []
+    a.mode = .Card
+    a.down = .None
+    a.pointer = geo.Point { x: -1, y: -1 }
+    a.opened = os.Clock.now() - FADE
+    a.card_until = os.Clock.now() + duration
+    layout(mut a)
+    paint(mut a)?
+    if a.overlay is .Some(w) { if click_through { os.Overlay.show_quietly(w) } else { os.Overlay.float(w) } }
+}
+
+/// Swaps the overlay for a small preview in the corner. The picture stays, so the editor can still open it.
+priv fn open_card(mut a: App) needs { Running } fails { os.Failed } {
+    close_surfaces(mut a)
+    a.read.copied_text = ""
+    open_card_surface(mut a, false, CARD_TIME)?
+}
+
+/// Shows a brief floating confirmation in the corner after copying text directly from the screen.
+pub fn open_text_card(mut a: App, text: str) needs { Running } fails { os.Failed } {
+    close_surfaces(mut a)
+    release_pictures(mut a)
+    a.read = ReadState { copied_text: text.clone() }
+    open_card_surface(mut a, true, TEXT_CARD_TIME)?
+}
+
+priv fn card_tick(mut a: App) -> u32 needs { Running } fails { os.Failed } {
+    let read_wait = read_tick(mut a)?
+    if a.mode != .Card { return 0 }
+    let was = ui.covers(a.panels, a.pointer)
+    update_bar_hover(mut a)
+    let now_hovered = ui.covers(a.panels, a.pointer)
+    if now_hovered != was { a.dirty = true }
+    let now = os.Clock.now()
+    let keep = if is_text_card(a) { TEXT_CARD_TIME } else { CARD_TIME }
+    if (!is_text_card(a) && now_hovered) || is_text_busy(a) { a.card_until = now + keep }
+    if now >= a.card_until {
+        close(mut a)
+        return 0
+    }
+    let card_wait = std.num.min((a.card_until - now) / 10_000 + 1, CARD_TICK).to_u32()
+    std.num.min(card_wait, read_wait)
+}
+
+/// Takes a transient preview or completion badge off the screen, so that the next capture starts immediately.
+pub fn dismiss_card(mut a: App) needs { Running } {
+    if !(a.mode is .Card | .Done) { return }
+    let was_card = a.mode == .Card
+    close(mut a)
+    if was_card { os.Desktop.settle() }
+}
+
+priv fn edit_card(mut a: App) needs { Running } fails { os.Failed } {
+    let s = os.Overlay.open(a.g, a.screen, false)?
+    close_surfaces(mut a)
+    a.overlay = .Some(s)
+    a.seen = []
+    a.quick_shot = false
+    a.mode = .Edit
+    read_reset(mut a)
+    layout(mut a)
+    paint(mut a)?
+    if a.overlay is .Some(s) { os.Overlay.show(s) }
+}
+
+priv fn paint_text_card(a: App, r: geo.Rect) needs { Running } fails { os.Failed } {
+    let s = a.scale
+    let (lines, _) = text_card_lines(a.read.copied_text)
+    let badge_s = ui.px(28, s)
+    let badge = geo.Rect { x: r.x + ui.px(8, s), y: r.y + (r.h - badge_s) / 2, w: badge_s, h: badge_s }
+    os.Draw.fill_round(a.g, badge, badge_s.to_f32() / 2.0, a.g.accent, 1.0)
+    ui.draw_copy_text_done_icon(a.g, badge, s * 0.90, 0x001a2b)
+    if !lines.is_empty() {
+        let text_x = badge.right() + ui.px(8, s)
+        let text_w = std.num.max(r.right() - text_x - ui.px(10, s), 1)
+        os.Draw.caption(a.g, lines[0], geo.Rect { x: text_x, y: r.y, w: text_w, h: r.h }, 12.5 * s, 600, 0xffffff)?
+    }
+}
+
+priv fn paint_card(a: App) needs { Running } fails { os.Failed } {
+    if a.panels.is_empty() { return }
+    let panel = a.panels[0]
+    let s = a.scale
+    let r = panel.rect
+    os.Draw.fill_round(a.g, r.offset(0, ui.px(3, s)).inset(-ui.px(2, s)), 10.0 * s, 0, 0.28)
+    os.Draw.fill_round(a.g, r, 8.0 * s, ui.SURFACE, 1.0)
+    os.Draw.outline(a.g, r, 8.0 * s, 1.0, 0xffffff, 0.16)
+    if is_text_card(a) {
+        paint_text_card(a, r)?
+        return
+    }
+    let .Some(pic) = ui.rect_of(a.panels, .Kept { index: 0 }) else { return }
+    let pad = ui.px(5, s)
+    let card_hovered = ui.covers(a.panels, a.pointer) || a.focus.is_some()
+    os.Draw.fill_round(a.g, pic, 4.0 * s, 0x120b0e, 1.0)
+    let to = geo.fit(a.shot.w, a.shot.h, pic).to_view(geo.Rect { x: 0, y: 0, ..a.shot })
+    os.Draw.image(a.g, a.picture, draw.rectf(to), draw.rectf(a.shot), true)
+    if a.focus == .Some(.Kept { index: 0 }) {
+        os.Draw.outline(a.g, pic.inset(1), 4.0 * s, 2.0 * s, 0xffffff, 1.0)
+    } else if a.hover == .Some(.Kept { index: 0 }) {
+        os.Draw.outline(a.g, pic, 4.0 * s, 1.5 * s, a.g.accent, 0.90)
+    }
+    let fy = pic.bottom() + pad
+    let foot_h = r.bottom() - fy
+    let is_text_scan = a.read.target == .Card && is_text_busy(a)
+    if is_text_scan {
+        paint_progress_track(a, (r.x + pad).to_f32(), (r.right() - pad).to_f32(), fy.to_f32(), 2.0 * s, 0.36, 0.12)
+    } else {
+        os.Draw.fill(a.g, geo.Rect { x: r.x + pad, y: fy, w: r.w - 2 * pad, h: 1 }, 0xffffff, 0.10)
+    }
+    let st_h = ui.px(22, s)
+    let st_y = fy + (foot_h - st_h) / 2
+    let st_r = geo.Rect { x: r.x + ui.px(7, s), y: st_y, w: ui.px(26, s), h: st_h }
+    let status_text = ""
+    let status_color: u32 = 0xc8c0c4
+    if a.read.outcome == .Copied {
+        ui.draw_copy_text_done_icon(a.g, st_r, s * 0.78, a.g.accent)
+        status_text = "Copied"
+    } else if a.read.outcome == .Empty {
+        ui.draw_empty_text_icon(a.g, st_r, s * 0.74, 0xd6d6d6)
+        status_text = "No text"
+        status_color = ui.AMBER
+    } else if a.read.outcome == .Error {
+        ui.draw_error_icon(a.g, st_r, s * 0.78, ui.RED)
+        status_text = "Failed"
+        status_color = ui.RED
+    } else if a.card_saved {
+        ui.draw_save_done_icon(a.g, st_r, s * 0.72, ui.GREEN)?
+        status_text = "Saved"
+        status_color = ui.GREEN
+    } else {
+        ui.draw_copy_done_icon(a.g, st_r, s * 0.78, a.g.accent, ui.SURFACE)
+        status_text = "Copied"
+    }
+    if ui.rect_of(a.panels, .CopyText) is .Some(first_btn) {
+        let label_x = st_r.right() + ui.px(2, s)
+        let label_w = first_btn.x - label_x - ui.px(4, s)
+        if label_w >= ui.px(44, s) {
+            os.Draw.caption(a.g, status_text, geo.Rect { x: label_x, y: fy, w: label_w, h: foot_h }, 11.5 * s, 500, status_color)?
+        }
+    }
+    if ui.rect_of(a.panels, .Close) is .Some(close_r) {
+        let div_x = close_r.x - ui.px(4, s)
+        os.Draw.fill(a.g, geo.Rect { x: div_x, y: fy + ui.px(8, s), w: 1, h: foot_h - ui.px(16, s) }, 0xffffff, 0.14)
+    }
+    let rad = 5.0 * s
+    for b in panel.buttons {
+        if !(b.action is .CopyText | .Save | .Pin | .Close) { continue }
+        let hovered = a.hover == .Some(b.action)
+        let is_save_done = b.action == .Save && a.card_saved
+        let is_text_active = b.action == .CopyText && (is_text_scan || a.read.outcome == .Copied)
+        if hovered {
+            let bg: u32 = if b.action == .Close { 0x6b2024 } else { 0xffffff }
+            let alpha: f32 = if b.action == .Close { 0.92 } else { 0.14 }
+            os.Draw.fill_round(a.g, b.rect, rad, bg, alpha)
+        }
+        let color: u32 = if hovered { 0xffffff } else if is_save_done { ui.GREEN } else if is_text_active { a.g.accent } else if card_hovered { 0xe0d8dc } else { 0x9e9498 }
+        if b.action == .CopyText {
+            ui.draw_copy_text_icon(a.g, b.rect, s * 0.80, color)
+        } else {
+            os.Draw.icon(a.g, ui.icon(b.action), b.rect, 12.5 * s, color)?
+        }
+        if a.focus == .Some(b.action) { os.Draw.outline(a.g, b.rect.inset(1), rad, 2.0 * s, 0xffffff, 1.0) }
+    }
+    paint_card_tip(a, r, pic)?
+}
+
+priv fn paint_card_tip(a: App, card_r: geo.Rect, pic: geo.Rect) needs { Running } fails { os.Failed } {
+    let .Some(over) = a.hover else { return }
+    let text = ui.tip(over)
+    if text.is_empty() || a.down.is_some() { return }
+    if a.hover_since > 0 && os.Clock.now() - a.hover_since < TIP_DELAY { return }
+    let .Some(br) = ui.rect_of(a.panels, over) else { return }
+    let s = a.scale
+    let pad = ui.px(6, s)
+    let max_w = card_r.w - 2 * pad
+    let w = os.Draw.measure(a.g, text, 11.5 * s, 600)?.x.ceil().to_i32() + ui.px(14, s)
+    if w > max_w {
+        let short = ui.label(over)
+        if !short.is_empty() {
+            text = short
+            w = os.Draw.measure(a.g, text, 11.5 * s, 600)?.x.ceil().to_i32() + ui.px(14, s)
+        }
+    }
+    let h = ui.px(22, s)
+    let x = std.num.clamp(br.x + (br.w - w) / 2, card_r.x + pad, std.num.max(card_r.right() - pad - w, card_r.x + pad))
+    let y = std.num.max(pic.bottom() - h - ui.px(4, s), pic.y + ui.px(4, s))
+    let tr = geo.Rect { x, y, w: std.num.min(w, max_w), h }
+    os.Draw.fill_round(a.g, tr, 5.0 * s, ui.SURFACE, 0.96)
+    os.Draw.outline(a.g, tr, 5.0 * s, 1.0, 0xffffff, 0.22)
+    os.Draw.label(a.g, text, tr, 11.5 * s, 600, 0xffffff)?
+}
+
+pub fn pin_close_rect(p: Pin) -> geo.Rect {
+    let inset = ui.px(6, p.scale)
+    let size = std.num.min(ui.px(24, p.scale), std.num.min(p.view.w, p.view.h))
+    let x = std.num.max(p.view.w - inset - size, 0)
+    let y = std.num.min(inset, std.num.max(p.view.h - size, 0))
+    geo.Rect { x, y, w: size, h: size }
+}
+
+priv fn pin_close_hit(p: Pin, at: geo.Point) -> bool {
+    let corner = ui.px(32, p.scale)
+    let hit = geo.Rect { x: std.num.max(p.view.w - corner, 0), y: 0, w: corner, h: corner }
+    hit.contains(at) || pin_close_rect(p).contains(at)
+}
+
+/// Large enough for the close button and for a place to drag, even around a thin picture.
+priv fn pin_area(view: geo.Rect, s: f32, screen: geo.Rect) -> geo.Rect {
+    let (w, h) = (ui.px(72, s), ui.px(36, s))
+    geo.at_least(view.offset(-std.num.max(w - view.w, 0) / 2, -std.num.max(h - view.h, 0) / 2), w, h, screen)
+}
+
+/// Keeps the picture above other windows, where it is on the screen.
+priv fn pin(mut a: App) needs { Running } fails { os.Failed } {
+    let view = a.fit.to_view(a.shot)
+    let w = std.num.max(view.w, 1)
+    let h = std.num.max(view.h, 1)
+    let texture = os.Gpu.texture(a.g, w, h)?
+    let made = try {
+        output.paint_scaled(a.g, texture, a.picture, a.shot, w, h, a.marks, unit(a))?
+        os.Gpu.picture(a.g, texture)?
+    }
+    if made is .Err(_) { os.Gpu.release(texture) }
+    let picture = made?
+    let shift = ui.px(8, a.scale)
+    let lifted = geo.Rect {
+        x: std.num.clamp(view.x + shift, a.area.x, std.num.max(a.area.right() - w, a.area.x)),
+        y: std.num.clamp(view.y + shift, a.area.y, std.num.max(a.area.bottom() - h, a.area.y)),
+        w, h,
+    }
+    let window = pin_area(lifted, a.scale, a.area)
+    let opened = try os.Overlay.pin(a.g, window.offset(a.screen.x, a.screen.y))
+    if opened is .Err(_) {
+        os.Gpu.release(picture)
+        os.Gpu.release(texture)
+    }
+    let surface = opened?
+    let p = Pin { surface, texture, picture, view: geo.Rect { x: 0, y: 0, w: window.w, h: window.h }, image: geo.Rect { x: lifted.x - window.x, y: lifted.y - window.y, w, h }, scale: os.Overlay.scale(surface) }
+    let painted = try paint_pin(a.g, p)
+    if painted is .Err(_) { release_pin(p) }
+    os.pass(painted)?
+    os.Overlay.float(p.surface)
+    a.pins.push(p)
+    close(mut a)
+}
+
+priv fn draw_pin_content(g: os.Device, p: Pin) needs { Running } fails { os.Failed } {
+    let whole = p.view
+    let s = p.scale
+    os.Draw.clear(g, ui.SURFACE, 1.0)
+    os.Draw.image(g, p.picture, draw.rectf(p.image), draw.rectf(geo.Rect { x: 0, y: 0, ..p.image }), false)
+    os.Draw.outline(g, whole.inset(1), 0.0, (3.5 * s).round(), 0x000000, 0.82)
+    os.Draw.outline(g, whole.inset(2), 0.0, (2.0 * s).round(), g.accent, 1.0)
+    if p.hovered {
+        let r = pin_close_rect(p)
+        let rad = r.w.to_f32() / 2.0
+        let bg: u32 = if p.over_close { 0xb52d26 } else { ui.SURFACE }
+        let alpha: f32 = if p.over_close { 0.95 } else { 0.82 }
+        os.Draw.fill_round(g, r, rad, bg, alpha)
+        os.Draw.outline(g, r, rad, 1.0, 0xffffff, if p.over_close { 0.45 } else { 0.24 })
+        os.Draw.icon(g, ui.icon(.Close), r, 11.0 * s, 0xffffff)?
+    }
+}
+
+priv fn paint_pin(g: os.Device, p: Pin) needs { Running } fails { os.Failed } {
+    os.Overlay.begin(p.surface, g)?
+    let whole = p.view
+    let drawn = try draw_pin_content(g, p)
+    os.Overlay.end(p.surface, g, true, [whole])?
+    os.pass(drawn)?
+}
+
+pub fn pin_move(mut a: App, window: u64, at: geo.Point) needs { Running } fails { os.Failed } {
+    for i in 0..a.pins.len() {
+        if a.pins[i].surface.is(window) {
+            let live_scale = os.Overlay.scale(a.pins[i].surface)
+            let scale_changed = live_scale > 0.0 && live_scale != a.pins[i].scale
+            if scale_changed { a.pins[i].scale = live_scale }
+            let over = pin_close_hit(a.pins[i], at)
+            if scale_changed || !a.pins[i].hovered || a.pins[i].over_close != over {
+                a.pins[i].hovered = true
+                a.pins[i].over_close = over
+                paint_pin(a.g, a.pins[i])?
+            }
+        } else if a.pins[i].hovered || a.pins[i].over_close {
+            a.pins[i].hovered = false
+            a.pins[i].over_close = false
+            paint_pin(a.g, a.pins[i])?
+        }
+    }
+}
+
+pub fn pin_leave(mut a: App, window: u64) needs { Running } fails { os.Failed } {
+    for i in 0..a.pins.len() {
+        if a.pins[i].surface.is(window) {
+            if a.pins[i].hovered || a.pins[i].over_close {
+                a.pins[i].hovered = false
+                a.pins[i].over_close = false
+                paint_pin(a.g, a.pins[i])?
+            }
+            return
+        }
+    }
+}
+
+pub fn pin_down(mut a: App, window: u64, at: geo.Point) needs { Running } {
+    for i in 0..a.pins.len() {
+        if a.pins[i].surface.is(window) {
+            if pin_close_hit(a.pins[i], at) { unpin(mut a, window) }
+            return
+        }
+    }
+}
+
+priv fn release_pin(p: Pin) needs { Running } {
+    os.Overlay.close(p.surface)
+    os.Gpu.release(p.picture)
+    os.Gpu.release(p.texture)
+}
+
+pub fn unpin(mut a: App, window: u64) needs { Running } {
+    for i in 0..a.pins.len() {
+        if a.pins[i].surface.is(window) {
+            if (try a.pins.remove(i)) is .Ok(p) { release_pin(p) }
+            return
+        }
+    }
+}
+
+pub fn unpin_all(mut a: App) needs { Running } {
+    for p in a.pins { release_pin(p) }
+    a.pins = []
+}

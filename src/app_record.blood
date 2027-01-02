@@ -18,7 +18,8 @@ pub fn start_recording(mut a: App, source: os.Source, wanted: geo.Rect) needs { 
     os.Desktop.settle()
     a.mode = .Countdown
     let edge = ui.px(3, a.scale)
-    let around = geo.intersect(r.inset(-edge), a.area)
+    let pad = edge + ui.px(2, a.scale)
+    let around = geo.intersect(r.inset(-pad), a.area)
     a.border = .Some(os.Overlay.open(a.g, around.offset(a.screen.x, a.screen.y), true)?)
     let bar = ui.row(record_buttons(a), a.scale)
     let at = geo.place_bottom(bar.rect.w, bar.rect.h, r, a.area, ui.px(8, a.scale))
@@ -47,7 +48,8 @@ pub fn start_recording(mut a: App, source: os.Source, wanted: geo.Rect) needs { 
             a.shot = fallback
             a.before = fallback
             let edge = ui.px(3, a.scale)
-            let around = geo.intersect(fallback.inset(-edge), a.area).offset(a.screen.x, a.screen.y)
+            let pad = edge + ui.px(2, a.scale)
+            let around = geo.intersect(fallback.inset(-pad), a.area).offset(a.screen.x, a.screen.y)
             if a.border is .Some(border) {
                 os.Overlay.move_to(border, around)
                 a.border = .Some(os.Surface { area: around, ..border })
@@ -70,7 +72,8 @@ pub fn start_recording(mut a: App, source: os.Source, wanted: geo.Rect) needs { 
 priv fn paint_border(a: App, count: i64) needs { Running } fails { os.Failed } {
     let .Some(border) = a.border else { return }
     let edge = ui.px(3, a.scale)
-    let around = geo.intersect(a.shot.inset(-edge), a.area)
+    let pad = edge + ui.px(2, a.scale)
+    let around = geo.intersect(a.shot.inset(-pad), a.area)
     os.Overlay.begin(border, a.g)?
     let drawn = try draw_border(a, around, edge, count)
     os.Overlay.end(border, a.g, false, [geo.Rect { x: 0, y: 0, ..border.area }])?
@@ -79,22 +82,27 @@ priv fn paint_border(a: App, count: i64) needs { Running } fails { os.Failed } {
 
 priv fn draw_border(a: App, around: geo.Rect, edge: i32, count: i64) needs { Running } fails { os.Failed } {
     os.Draw.clear(a.g, 0, 0.0)
-    let visible = if os.Screen.films_overlays() { a.shot } else { geo.intersect(a.shot, a.area.inset(edge)) }
+    let pad = edge + ui.px(2, a.scale)
+    let visible = if os.Screen.films_overlays() { a.shot } else { geo.intersect(a.shot, a.area.inset(pad)) }
     let inner = visible.offset(-around.x, -around.y)
-    os.Draw.outline(a.g, inner, 0.0, edge.to_f32(), 0xff6b5e, 1.0)
+    let paused = a.recorder is .Some(r) && r.clock.paused.is_some()
+    os.Draw.outline(a.g, inner, 0.0, edge.to_f32() + 2.5 * a.scale, 0x000000, 0.78)
+    os.Draw.outline(a.g, inner, 0.0, edge.to_f32(), if paused { ui.AMBER } else { ui.RED }, 1.0)
     if count > 0 {
+        let s = a.scale
         let rec = a.shot.offset(-around.x, -around.y)
-        let max_side = std.num.max(std.num.min(rec.w, rec.h) - ui.px(12, a.scale), 24)
-        let size = std.num.min(ui.px(72, a.scale), max_side).to_f32()
-        let shadow = ui.px(2, a.scale)
-        os.Draw.label(a.g, "$count", rec.offset(0, shadow), size, 700, 0x000000)?
-        os.Draw.label(a.g, "$count", rec, size, 700, 0xffffff)?
+        let center = geo.rect_center(rec)
+        let rad = std.num.clamp(std.num.min(rec.w, rec.h).to_f32() * 0.28, 22.0 * s, 50.0 * s)
+        os.Draw.dot(a.g, draw.PointF { x: center.x, y: center.y + 3.0 * s }, rad + 2.0 * s, 0x000000, 0.35)
+        os.Draw.dot(a.g, center, rad, ui.SURFACE, 1.0)
+        os.Draw.ring(a.g, center, rad, 2.5 * s, ui.RED, 1.0)
+        os.Draw.label(a.g, "$count", rec, rad * 1.15, 700, 0xffffff)?
         let hint = if a.overlay.is_none() { os.Screen.stop_hint() } else { "" }
         if !hint.is_empty() {
-            let w = os.Draw.measure(a.g, hint, 16.0 * a.scale, 600)?.x.ceil().to_i32() + ui.px(24, a.scale)
-            let strip = geo.Rect { x: rec.x + (rec.w - w) / 2, y: rec.y + rec.h / 2 + ui.px(48, a.scale), w, h: ui.px(32, a.scale) }
-            os.Draw.fill_round(a.g, strip, ui.px(8, a.scale).to_f32(), ui.SURFACE, 1.0)
-            os.Draw.label(a.g, hint, strip, 16.0 * a.scale, 600, 0xffffff)?
+            let w = os.Draw.measure(a.g, hint, 16.0 * s, 600)?.x.ceil().to_i32() + ui.px(24, s)
+            let strip = geo.Rect { x: rec.x + (rec.w - w) / 2, y: rec.y + rec.h / 2 + rad.round().to_i32() + ui.px(14, s), w, h: ui.px(32, s) }
+            os.Draw.fill_round(a.g, strip, ui.px(8, s).to_f32(), ui.SURFACE, 1.0)
+            os.Draw.label(a.g, hint, strip, 16.0 * s, 600, 0xffffff)?
         }
     }
 }
@@ -175,6 +183,7 @@ priv fn update_bar_hover(mut a: App) needs { Running } {
         let over = ui.hit(a.panels, a.pointer)
         if over != a.hover {
             a.hover = over
+            a.hover_since = if over.is_some() { os.Clock.now() } else { 0 }
             a.dirty = true
         }
     }
@@ -185,13 +194,40 @@ priv fn follow(mut a: App, h: u64) needs { Running } {
     if now == a.before { return }
     a.before = now
     let .Some(border) = a.border else { return }
-    if now.w != a.shot.w || now.h != a.shot.h || os.Screen.is_minimized(h) {
+    if now.is_empty() || os.Screen.is_minimized(h) {
         os.Overlay.hide(border)
+        return
+    }
+    if now.w != a.shot.w || now.h != a.shot.h {
+        let edge = ui.px(3, a.scale)
+        let pad = edge + ui.px(2, a.scale)
+        let around = geo.intersect(now.inset(-pad), a.area).offset(a.screen.x, a.screen.y)
+        if !around.is_empty() {
+            a.shot = now
+            os.Overlay.move_to(border, around)
+            a.border = .Some(os.Surface { area: around, ..border })
+            let _ = try paint_border(a, if a.mode == .Countdown { a.countdown_shown } else { 0 })
+            if a.border is .Some(b) { os.Overlay.show_quietly(b) }
+            if a.overlay is .Some(win) {
+                let bar = ui.row(record_buttons(a), a.scale)
+                let at = geo.place_bottom(bar.rect.w, bar.rect.h, now, a.area, ui.px(8, a.scale))
+                let to = geo.at_least(at.offset(a.screen.x, a.screen.y).inset(-ui.px(8, a.scale)), 0, 0, a.screen)
+                os.Overlay.move_to(win, to)
+                a.overlay = .Some(os.Surface { area: to, ..win })
+            }
+        }
         return
     }
     let dx = now.x - a.shot.x
     let dy = now.y - a.shot.y
+    a.shot = now
     os.Overlay.move_to(border, border.area.offset(dx, dy))
+    os.Overlay.show_quietly(border)
+    if a.overlay is .Some(win) {
+        let to = geo.at_least(win.area.offset(dx, dy), 0, 0, a.screen)
+        os.Overlay.move_to(win, to)
+        a.overlay = .Some(os.Surface { area: to, ..win })
+    }
 }
 
 pub fn stop_recording(mut a: App) needs { Running } fails { os.Failed } {
@@ -215,9 +251,61 @@ pub fn stop_recording(mut a: App) needs { Running } fails { os.Failed } {
         if os.Clipboard.copy_file(.None, done.path) {
             track_clipboard(mut a, done.path)
         } else {
-            complain(a, "Could not copy the video file")
+            complain(a, "Could not copy the MP4 to the clipboard.")
         }
     }
     a.temp_clip = done.path.clone()
     open_recorded_clip(mut a, done)?
+}
+
+priv fn save_clip_to_videos(path: str) -> bool needs { Running } {
+    (try {
+        let dest = output.new_path(true)?
+        output.copy_file(path, dest)?
+        true
+    }).ok() ?? false
+}
+
+pub fn save_trim_for_quit(mut a: App) needs { Running } {
+    if a.mode != .Trim || a.temp_clip.is_empty() || a.temp_clip == a.clipboard_file { return }
+    let .Some(c) = a.clip else { return }
+    if !is_untouched(a, c) { return }
+    let path = a.temp_clip.clone()
+    if save_clip_to_videos(path) {
+        let _ = output.remove_quiet(path)
+        a.temp_clip = ""
+        a.kept_clip = ""
+        a.kept_clip_draft = .None
+    }
+}
+
+pub fn stop_recording_for_quit(mut a: App, to_disk: bool) needs { Running } {
+    let .Some(held) = a.recorder.take() else { return }
+    let r = held
+    close_surfaces(mut a)
+    if r.frames == 0 {
+        r.abandon()
+        let _ = output.remove_quiet(r.path)
+        return
+    }
+    if (try r.finish(a.g)) is .Ok(done) {
+        os.Gpu.release(done.strip)
+        os.Gpu.release(done.first_frame)
+        if to_disk && save_clip_to_videos(done.path) {
+            let _ = output.remove_quiet(done.path)
+            return
+        }
+        let bounds = geo.Rect { x: 0, y: 0, w: done.w, h: done.h }
+        a.kept_clip = done.path.clone()
+        a.kept_clip_draft = .Some(SavedClip {
+            path: done.path,
+            bounds,
+            shot: bounds,
+            range: clip.Range { start: 0, end: done.frames, count: done.frames },
+            fps: done.fps,
+            marks: [],
+        })
+    } else {
+        let _ = output.remove_quiet(r.path)
+    }
 }

@@ -9,6 +9,7 @@ const MAP_FROM: i32 = -3
 const BROKEN_PIPE: i32 = 13
 const IGNORE: u64 = 1
 const LEFT: i32 = 1
+const RIGHT: i32 = 3
 const REPEAT_WITHIN: i64 = 10_000_000
 const IDLE_AFTER: i32 = 5000
 const ANY_LENGTH: i32 = -1
@@ -35,9 +36,17 @@ pub fn next_event() -> Option<os.Event> needs { Eventful } {
 priv fn take_event(e: XEvent) needs { Eventful } {
     let window = e.words[4].to_u64()
     let at = geo.Point { x: low(e.words[8]), y: high(e.words[8]) }
+    if pane_of(window) is .Some(p) && p.pinned && e.kind() != EXPOSE {
+        pull_pane(e, window)
+        return
+    }
     match e.kind() {
         MOTION => Memory.push(.Move { at })
-        BUTTON_PRESS => if high(e.words[10]) == LEFT { Memory.push(.Down { at }) }
+        BUTTON_PRESS => {
+            let button = high(e.words[10])
+            if button == LEFT { Memory.push(.Down { at }) }
+            else if button == RIGHT { Memory.push(.RightDown { at }) }
+        }
         BUTTON_RELEASE => if high(e.words[10]) == LEFT { Memory.push(.Up { at }) }
         KEY_PRESS | KEY_RELEASE => key_event(e, window)
         EXPOSE => if pane_of(window) is .Some(p) { put_pane(p) }
@@ -61,10 +70,10 @@ priv fn key_event(e: XEvent, window: u64) needs { Eventful } {
         s.held_at = now
         Memory.set(s)
         if !is_down || repeats { return }
-        for quick in [true, false] {
-            let keys = if quick { s.quick } else { s.full }
+        for i in 0..s.keys.len() {
+            let keys = s.keys[i]
             if keys.mods == mods && sym_of(keys.key) != 0 && X.key_code(s.x.raw, sym_of(keys.key)).to_i32() == code {
-                Memory.push(.Shortcut { quick, keys })
+                Memory.push(.Shortcut { capture: settings.CAPTURES[i], keys })
                 return
             }
         }
@@ -158,15 +167,19 @@ pub fn leave_desktop() needs { Memory, Xlib } {
 }
 
 priv fn drop_shortcuts(s: State) needs { Xlib } {
-    for old in [s.quick, s.full] { if old.key != 0 { ungrab_key(s.x, mask_of(old.mods).to_u16(), sym_of(old.key)) } }
+    for old in s.keys { if old.key != 0 { ungrab_key(s.x, mask_of(old.mods).to_u16(), sym_of(old.key)) } }
 }
 
 /// What the launcher's right-click menu and the desktop's own shortcuts ask for.
 priv fn asked(word: str) -> Option<os.Event> {
     match word {
-        "--copy" | "--capture" => .Some(.Shortcut { quick: word == "--copy", keys: settings.Shortcut { mods: 0, key: 0 } })
+        "--copy" => .Some(.Shortcut { capture: .Quick, keys: settings.Shortcut { mods: 0, key: 0 } })
+        "--capture" => .Some(.Shortcut { capture: .Full, keys: settings.Shortcut { mods: 0, key: 0 } })
+        "--copy-screen" => .Some(.Shortcut { capture: .Screen, keys: settings.Shortcut { mods: 0, key: 0 } })
+        "--copy-text" => .Some(.Shortcut { capture: .Text, keys: settings.Shortcut { mods: 0, key: 0 } })
         "--screenshot" => .Some(.Tray { command: .Capture })
         "--record" => .Some(.Tray { command: .Record })
+        "--recent" => .Some(.Tray { command: .Recent })
         "--settings" => .Some(.Tray { command: .Settings })
         "--quit" => .Some(.Quit)
         _ => .None
@@ -174,16 +187,19 @@ priv fn asked(word: str) -> Option<os.Event> {
 }
 
 test "custom capture shortcuts skip the launcher menu delay" {
-    assert asked("--capture") is .Some(.Shortcut { quick: false, .. })
-    assert asked("--copy") is .Some(.Shortcut { quick: true, .. })
+    assert asked("--capture") is .Some(.Shortcut { capture: .Full, .. })
+    assert asked("--copy") is .Some(.Shortcut { capture: .Quick, .. })
+    assert asked("--copy-screen") is .Some(.Shortcut { capture: .Screen, .. })
+    assert asked("--copy-text") is .Some(.Shortcut { capture: .Text, .. })
     assert asked("--screenshot") is .Some(.Tray { command: .Capture })
+    assert asked("--recent") is .Some(.Tray { command: .Recent })
 }
 
 /// Older custom shortcuts use the launcher's `--screenshot` and must still stop a recording.
 pub fn hear_other(word: str) needs { Memory, C } {
     if word == "--screenshot" {
         let _ = C.sleep(os.MENU_FADE * 1000)
-        Memory.push(.Shortcut { quick: false, keys: settings.Shortcut { mods: 0, key: 0 } })
+        Memory.push(.Shortcut { capture: .Full, keys: settings.Shortcut { mods: 0, key: 0 } })
         return
     }
     Memory.push(asked(word) ?? .Tray { command: .Capture })
@@ -202,7 +218,7 @@ pub fn start_desktop(session: bool) -> Option<u64> needs { Eventful, XCallbacks,
     let wayland = std.sys.Env.var("WAYLAND_DISPLAY").is_some()
     if wayland && !(std.sys.Env.var("XDG_CURRENT_DESKTOP") ?? "").contains("GNOME") {
         if (try open_display()) is .Ok(d) { Memory.set(State { x: d }) }
-        fail os.Failed { what: "On Wayland, Bloodsnap works only with GNOME so far. Log out, choose an X11 (Xorg) session on the login screen, and start Bloodsnap again", code: 0 }
+        fail os.Failed { what: "On Wayland, Bloodsnap currently supports GNOME only. Log out, select an X11 (Xorg) session at login, and try again.", code: 0 }
     }
     let d = open_display()?
     let app = X.create_window(d.raw, d.root, -10, -10, 1, 1, 0, 0, 2, 0, 0x800, WindowSetup { events: PROPERTY_EVENTS })
@@ -227,14 +243,13 @@ pub fn start_desktop(session: bool) -> Option<u64> needs { Eventful, XCallbacks,
     .Some(app)
 }
 
-pub fn use_shortcuts(quick: settings.Shortcut, full: settings.Shortcut) -> Option<settings.Shortcut> needs { Memory, Xlib } {
+pub fn use_shortcuts(v: settings.Values) -> Vec<settings.Shortcut> needs { Memory, Xlib } {
     let s = Memory.get()
     drop_shortcuts(s)
-    s.quick = quick
-    s.full = full
+    s.keys = [v.quick_key, v.full_key, v.screen_key, v.text_key]
     Memory.set(s)
-    let taken: Option<settings.Shortcut> = .None
-    for k in [full, quick] { if !grab_key(s.x, mask_of(k.mods).to_u16(), sym_of(k.key)) { taken = .Some(k) } }
+    let taken: Vec<settings.Shortcut> = []
+    for k in s.keys { if !grab_key(s.x, mask_of(k.mods).to_u16(), sym_of(k.key)) { taken.push(k) } }
     taken
 }
 

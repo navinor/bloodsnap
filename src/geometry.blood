@@ -53,7 +53,9 @@ pub fn at_least(r: Rect, w: i32, h: i32, bounds: Rect) -> Rect {
 pub fn even(r: Rect) -> Rect { Rect { w: r.w - r.w % 2, h: r.h - r.h % 2, ..r } }
 
 pub fn place_bottom(w: i32, h: i32, shot: Rect, screen: Rect, gap: i32) -> Rect {
-    let x = std.num.clamp(shot.right() - w, screen.x + gap, screen.right() - gap - w)
+    let lo = screen.x + gap
+    let hi = std.num.max(screen.right() - gap - w, lo)
+    let x = std.num.clamp(shot.right() - w, lo, hi)
     let below = shot.bottom() + gap
     let above = shot.y - gap - h
     let y = if below + h + gap <= screen.bottom() {
@@ -67,21 +69,43 @@ pub fn place_bottom(w: i32, h: i32, shot: Rect, screen: Rect, gap: i32) -> Rect 
 }
 
 pub fn place_side(w: i32, h: i32, shot: Rect, screen: Rect, gap: i32, taken: Rect) -> Rect {
-    let left = shot.x - gap - w
-    let right = shot.right() + gap
-    let x = if left >= screen.x + gap {
-        left
-    } else if right + w + gap <= screen.right() {
-        right
-    } else {
-        std.num.max(shot.x, screen.x) + gap
+    let avoid = if taken.is_empty() { taken } else { taken.inset(-gap) }
+    let lo_x = screen.x + gap
+    let hi_x = std.num.max(screen.right() - gap - w, lo_x)
+    let lo_y = screen.y + gap
+    let hi_y = std.num.max(screen.bottom() - gap - h, lo_y)
+    let base_y = std.num.clamp(shot.y, lo_y, hi_y)
+    let candidates: [i32; 4] = [
+        shot.x - gap - w,
+        shot.right() + gap,
+        std.num.max(shot.x, screen.x) + gap,
+        std.num.min(shot.right(), screen.right()) - gap - w,
+    ]
+    let ys: [i32; 3] = [
+        base_y,
+        taken.y - gap - h,
+        taken.bottom() + gap,
+    ]
+    for x in candidates {
+        if x < lo_x || x > hi_x { continue }
+        for y in ys {
+            if y < lo_y || y > hi_y { continue }
+            let r = Rect { x, y, w, h }
+            if avoid.is_empty() || intersect(r, avoid).is_empty() { return r }
+        }
     }
-    let y = std.num.clamp(shot.y, screen.y + gap, screen.bottom() - gap - h)
-    let r = Rect { x, y, w, h }
-    if intersect(r, taken.inset(-gap)).is_empty() { return r }
+    let fallback_x = if candidates[0] >= lo_x {
+        candidates[0]
+    } else if candidates[1] <= hi_x {
+        candidates[1]
+    } else {
+        std.num.clamp(candidates[2], lo_x, hi_x)
+    }
+    let r = Rect { x: fallback_x, y: base_y, w, h }
+    if avoid.is_empty() || intersect(r, avoid).is_empty() { return r }
     let up = taken.y - gap - h
-    if up >= screen.y + gap { return Rect { y: up, ..r } }
-    Rect { y: std.num.min(taken.bottom() + gap, screen.bottom() - gap - h), ..r }
+    if up >= lo_y { return Rect { y: up, ..r } }
+    Rect { y: std.num.min(taken.bottom() + gap, hi_y), ..r }
 }
 
 pub fn place_inks(w: i32, h: i32, button: Rect, column: Rect, shot: Rect, screen: Rect, gap: i32, taken: Rect) -> Rect {

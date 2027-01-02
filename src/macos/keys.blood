@@ -68,7 +68,8 @@ priv fn fixed_key(code: u16) -> u32 {
     0
 }
 
-priv fn layout() -> Vec<u32> needs { Base, Keyboard } {
+/// Each key takes a few objects of the system, so whoever looks for several keys reads this once.
+pub fn layout() -> Vec<u32> needs { Base, Keyboard } {
     let out: Vec<u32> = []
     for code in 0u16..128 { out.push(letter(typed_by(code))) }
     out
@@ -93,8 +94,7 @@ pub fn shared_key(code: u16) -> u32 needs { Base, Keyboard } {
     if key != 0 { key } else { key_on(layout(), code) }
 }
 
-pub fn mac_key(key: u32) -> Option<u16> needs { Base, Keyboard } {
-    let typed = layout()
+pub fn mac_key(typed: Vec<u32>, key: u32) -> Option<u16> {
     for code in 0u16..128 { if key_on(typed, code) == key { return .Some(code) } }
     .None
 }

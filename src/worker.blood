@@ -21,12 +21,21 @@ pub struct Outcome {
     ink: u32
     clipboard_changed: bool
     clipboard_file: str
+    dismissed_by_stop: bool = false
+    kept_clip: str = ""
+    kept_start: i64 = 0
+    kept_end: i64 = 0
+    kept_count: i64 = 0
+    kept_shot: geo.Rect = geo.Rect { x: 0, y: 0, w: 0, h: 0 }
+    kept_marks_path: str = ""
 }
 
 pub struct Child {
     process: os.Child
     spec_path: str
     result_path: str
+    export_flag: str = ""
+    rec_flag: str = ""
 }
 
 pub fn session_arg() -> Option<str> needs { std.sys.Env } {
@@ -34,7 +43,32 @@ pub fn session_arg() -> Option<str> needs { std.sys.Env } {
     if args.len() == 2 && args[0] == SESSION_FLAG { .Some(args[1].clone()) } else { .None }
 }
 
-priv fn show_rect(r: geo.Rect) -> str { "${r.x} ${r.y} ${r.w} ${r.h}" }
+priv fn put_kv(mut b: std.bytes.Bytes, k: str, v: str) {
+    b.push_str(k)
+    b.push_byte('=')
+    b.push_str(v)
+    b.push_byte('\n')
+}
+
+priv fn put_rect_kv(mut b: std.bytes.Bytes, k: str, r: geo.Rect) {
+    b.push_str(k)
+    b.push_byte('=')
+    b.push_i64(r.x.to_i64())
+    b.push_byte(' ')
+    b.push_i64(r.y.to_i64())
+    b.push_byte(' ')
+    b.push_i64(r.w.to_i64())
+    b.push_byte(' ')
+    b.push_i64(r.h.to_i64())
+    b.push_byte('\n')
+}
+
+priv fn put_u64_kv(mut b: std.bytes.Bytes, k: str, v: u64) {
+    b.push_str(k)
+    b.push_byte('=')
+    b.push_u64(v)
+    b.push_byte('\n')
+}
 
 priv fn parse_rect(s: str) -> Option<geo.Rect> {
     let n: Vec<i32> = []
@@ -44,14 +78,23 @@ priv fn parse_rect(s: str) -> Option<geo.Rect> {
 }
 
 pub fn format_spec(s: Spec) -> str {
-    let source = match s.source {
-        .Monitor(h) => "monitor $h"
-        .Window(h) => "window $h"
+    let b = std.bytes.Bytes.new()
+    put_u64_kv(mut b, "monitor", s.monitor)
+    put_rect_kv(mut b, "screen", s.screen)
+    put_rect_kv(mut b, "area", s.area)
+    put_rect_kv(mut b, "wanted", s.wanted)
+    b.push_str("source=")
+    match s.source {
+        .Monitor(h) => { b.push_str("monitor "); b.push_u64(h) }
+        .Window(h) => { b.push_str("window "); b.push_u64(h) }
     }
-    let text = "monitor=${s.monitor}\nscreen=${show_rect(s.screen)}\narea=${show_rect(s.area)}\nwanted=${show_rect(s.wanted)}\n"
-    text.push("source=$source\ndpi=${s.dpi}\nink=${s.ink}\n")
-    text.push("settings_path=${s.settings_path}\nstop_event=${s.stop_event}\nresult_path=${s.result_path}\n")
-    text
+    b.push_byte('\n')
+    put_u64_kv(mut b, "dpi", s.dpi.to_u64())
+    put_u64_kv(mut b, "ink", s.ink.to_u64())
+    put_kv(mut b, "settings_path", s.settings_path)
+    put_kv(mut b, "stop_event", s.stop_event)
+    put_kv(mut b, "result_path", s.result_path)
+    b.to_str() ?? ""
 }
 
 pub fn parse_spec(text: str) -> Option<Spec> {
@@ -88,15 +131,203 @@ pub fn parse_spec(text: str) -> Option<Spec> {
     .Some(s)
 }
 
+priv fn put_i32(mut b: std.bytes.Bytes, v: i32) { b.push_u32_le(v.to_u32()) }
+priv fn put_f32(mut b: std.bytes.Bytes, v: f32) { b.push_u32_le(v.to_bits()) }
+priv fn put_pt(mut b: std.bytes.Bytes, p: geo.Point) {
+    put_i32(mut b, p.x)
+    put_i32(mut b, p.y)
+}
+priv fn put_rect(mut b: std.bytes.Bytes, r: geo.Rect) {
+    put_i32(mut b, r.x)
+    put_i32(mut b, r.y)
+    put_i32(mut b, r.w)
+    put_i32(mut b, r.h)
+}
+priv fn put_pts(mut b: std.bytes.Bytes, pts: Vec<geo.Point>) {
+    b.push_u32_le(pts.len().to_u32())
+    for p in pts { put_pt(mut b, p) }
+}
+
+pub fn encode_marks(list: Vec<marks.Mark>) -> Vec<u8> {
+    let b = std.bytes.Bytes.new()
+    b.push_u32_le(list.len().to_u32())
+    for m in list {
+        match m {
+            .Stroke { points, color, highlight, width } => {
+                b.push_byte(1)
+                b.push_u32_le(color)
+                b.push_byte(if highlight { 1 } else { 0 })
+                put_f32(mut b, width)
+                put_pts(mut b, points)
+            }
+            .Segment { from, to, color, width } | .Arrow { from, to, color, width } => {
+                b.push_byte(if m is .Segment { .. } { 2 } else { 3 })
+                put_pt(mut b, from)
+                put_pt(mut b, to)
+                b.push_u32_le(color)
+                put_f32(mut b, width)
+            }
+            .Box { rect, color, width, angle } | .Oval { rect, color, width, angle } => {
+                b.push_byte(if m is .Box { .. } { 4 } else { 5 })
+                put_rect(mut b, rect)
+                b.push_u32_le(color)
+                put_f32(mut b, width)
+                put_f32(mut b, angle)
+            }
+            .Text { at, text, color, size, angle, w, h, look } => {
+                b.push_byte(6)
+                put_pt(mut b, at)
+                b.push_u32_le(color)
+                put_f32(mut b, size)
+                put_f32(mut b, angle)
+                put_i32(mut b, w)
+                put_i32(mut b, h)
+                b.push_byte(match look { .Plain => 0, .Label => 1, .Outline => 2 })
+                let raw = std.bytes.of_str(text)
+                b.push_u32_le(raw.len().to_u32())
+                b.push_bytes(raw)
+            }
+            .Blur { rect, solid } => {
+                b.push_byte(7)
+                put_rect(mut b, rect)
+                b.push_byte(if solid { 1 } else { 0 })
+            }
+            .Erase { points, width } => {
+                b.push_byte(8)
+                put_f32(mut b, width)
+                put_pts(mut b, points)
+            }
+        }
+    }
+    std.bytes.Bytes.into_vec(move b)
+}
+
+priv fn get_u8(data: [u8], mut at: u64) -> Option<u8> {
+    if at >= data.len() { return .None }
+    let v = data[at]
+    at += 1
+    .Some(v)
+}
+
+priv fn get_u32(data: [u8], mut at: u64) -> Option<u32> {
+    if at + 4 > data.len() { return .None }
+    let v = data[at].to_u32() | (data[at + 1].to_u32() << 8) | (data[at + 2].to_u32() << 16) | (data[at + 3].to_u32() << 24)
+    at += 4
+    .Some(v)
+}
+
+priv fn get_i32(data: [u8], mut at: u64) -> Option<i32> { .Some((get_u32(data, mut at) ?? return .None).to_i32()) }
+priv fn get_f32(data: [u8], mut at: u64) -> Option<f32> { .Some(std.f32.from_bits(get_u32(data, mut at) ?? return .None)) }
+priv fn get_pt(data: [u8], mut at: u64) -> Option<geo.Point> {
+    let x = get_i32(data, mut at) ?? return .None
+    let y = get_i32(data, mut at) ?? return .None
+    .Some(geo.Point { x, y })
+}
+priv fn get_rect(data: [u8], mut at: u64) -> Option<geo.Rect> {
+    let p = get_pt(data, mut at) ?? return .None
+    let s = get_pt(data, mut at) ?? return .None
+    .Some(geo.Rect { x: p.x, y: p.y, w: s.x, h: s.y })
+}
+
+priv fn get_pts(data: [u8], mut at: u64) -> Option<Vec<geo.Point>> {
+    let n = (get_u32(data, mut at) ?? return .None).to_u64()
+    let pts: Vec<geo.Point> = []
+    for _ in 0..n { pts.push(get_pt(data, mut at) ?? return .None) }
+    .Some(pts)
+}
+
+pub fn decode_marks(data: [u8]) -> Option<Vec<marks.Mark>> {
+    let out: Vec<marks.Mark> = []
+    let at: u64 = 0
+    let n = (get_u32(data, mut at) ?? return .None).to_u64()
+    for _ in 0..n {
+        let tag = get_u8(data, mut at) ?? return .None
+        match tag {
+            1 => {
+                let color = get_u32(data, mut at) ?? return .None
+                let highlight = (get_u8(data, mut at) ?? return .None) == 1
+                let width = get_f32(data, mut at) ?? return .None
+                let points = get_pts(data, mut at) ?? return .None
+                out.push(.Stroke { points, color, highlight, width })
+            }
+            2 | 3 => {
+                let from = get_pt(data, mut at) ?? return .None
+                let to = get_pt(data, mut at) ?? return .None
+                let color = get_u32(data, mut at) ?? return .None
+                let width = get_f32(data, mut at) ?? return .None
+                if tag == 2 { out.push(.Segment { from, to, color, width }) } else { out.push(.Arrow { from, to, color, width }) }
+            }
+            4 | 5 => {
+                let rect = get_rect(data, mut at) ?? return .None
+                let color = get_u32(data, mut at) ?? return .None
+                let width = get_f32(data, mut at) ?? return .None
+                let angle = get_f32(data, mut at) ?? return .None
+                if tag == 4 { out.push(.Box { rect, color, width, angle }) } else { out.push(.Oval { rect, color, width, angle }) }
+            }
+            6 => {
+                let pt = get_pt(data, mut at) ?? return .None
+                let color = get_u32(data, mut at) ?? return .None
+                let size = get_f32(data, mut at) ?? return .None
+                let angle = get_f32(data, mut at) ?? return .None
+                let sz = get_pt(data, mut at) ?? return .None
+                let lk = get_u8(data, mut at) ?? return .None
+                let len = (get_u32(data, mut at) ?? return .None).to_u64()
+                if at + len > data.len() { return .None }
+                let raw = data[at..at + len]
+                at += len
+                let text = std.text.from_utf8_slice(raw) ?? return .None
+                let look: marks.TextLook = match lk { 1 => .Label, 2 => .Outline, _ => .Plain }
+                out.push(.Text { at: pt, text, color, size, angle, w: sz.x, h: sz.y, look })
+            }
+            7 => {
+                let rect = get_rect(data, mut at) ?? return .None
+                let solid = (get_u8(data, mut at) ?? return .None) == 1
+                out.push(.Blur { rect, solid })
+            }
+            8 => {
+                let width = get_f32(data, mut at) ?? return .None
+                let points = get_pts(data, mut at) ?? return .None
+                out.push(.Erase { points, width })
+            }
+            _ => return .None
+        }
+    }
+    if at != data.len() { return .None }
+    .Some(out)
+}
+
 pub fn format_outcome(o: Outcome) -> str {
-    let changed = if o.clipboard_changed { "1" } else { "0" }
-    "ink=${o.ink}\nclipboard_changed=$changed\nclipboard_file=${o.clipboard_file}\n"
+    let b = std.bytes.Bytes.new()
+    put_u64_kv(mut b, "ink", o.ink.to_u64())
+    put_kv(mut b, "clipboard_changed", if o.clipboard_changed { "1" } else { "0" })
+    put_kv(mut b, "clipboard_file", o.clipboard_file)
+    if o.dismissed_by_stop { put_kv(mut b, "dismissed_by_stop", "1") }
+    if !o.kept_clip.is_empty() {
+        put_kv(mut b, "kept_clip", o.kept_clip)
+        b.push_str("kept_range=")
+        b.push_i64(o.kept_start)
+        b.push_byte(' ')
+        b.push_i64(o.kept_end)
+        b.push_byte(' ')
+        b.push_i64(o.kept_count)
+        b.push_byte('\n')
+        put_rect_kv(mut b, "kept_shot", o.kept_shot)
+        if !o.kept_marks_path.is_empty() { put_kv(mut b, "kept_marks_path", o.kept_marks_path) }
+    }
+    b.to_str() ?? ""
 }
 
 pub fn parse_outcome(text: str) -> Option<Outcome> {
     let ink: u32 = 0xff5140
     let clipboard_changed = false
     let clipboard_file = ""
+    let dismissed_by_stop = false
+    let kept_clip = ""
+    let kept_start: i64 = 0
+    let kept_end: i64 = 0
+    let kept_count: i64 = 0
+    let kept_shot = geo.Rect { x: 0, y: 0, w: 0, h: 0 }
+    let kept_marks_path = ""
     let has_ink = false
     for line in text.lines() {
         let pair = std.text.split_once(line, "=") ?? continue
@@ -109,11 +340,23 @@ pub fn parse_outcome(text: str) -> Option<Outcome> {
             }
             "clipboard_changed" => clipboard_changed = val == "1"
             "clipboard_file" => clipboard_file = val.clone()
+            "dismissed_by_stop" => dismissed_by_stop = val == "1"
+            "kept_clip" => kept_clip = val.clone()
+            "kept_range" => {
+                let parts = val.split(" ")
+                if parts.len() == 3 {
+                    kept_start = std.num.parse_i64(parts[0]) ?? 0
+                    kept_end = std.num.parse_i64(parts[1]) ?? 0
+                    kept_count = std.num.parse_i64(parts[2]) ?? 0
+                }
+            }
+            "kept_shot" => kept_shot = parse_rect(val) ?? kept_shot
+            "kept_marks_path" => kept_marks_path = val.clone()
             _ => {}
         }
     }
     if !has_ink { return .None }
-    .Some(Outcome { ink, clipboard_changed, clipboard_file })
+    .Some(Outcome { ink, clipboard_changed, clipboard_file, dismissed_by_stop, kept_clip, kept_start, kept_end, kept_count, kept_shot, kept_marks_path })
 }
 
 priv fn normalize(path: str) -> str { std.text.replace(path, "\\", "/") }
@@ -126,7 +369,7 @@ pub fn save_spec(path: str, s: Spec) needs { std.sys.Fs } fails { std.sys.IoErro
 
 pub fn load_spec(path: str) -> Spec needs { std.sys.Fs } fails { os.Failed } {
     let normalized = normalize(path)
-    let bytes = std.sys.Fs.read_regular_bounded(normalized, 16384) ?? fail os.Failed { what: "recording session file", code: 0 }
+    let bytes = output.read_bounded(normalized, 16384) ?? fail os.Failed { what: "recording session file", code: 0 }
     parse_spec(bytes.into_str_lossy()) ?? fail os.Failed { what: "recording session parameters", code: 0 }
 }
 
@@ -145,7 +388,7 @@ pub fn save_outcome(path: str, o: Outcome) needs { std.sys.Fs } {
 pub fn load_outcome(path: str) -> Option<Outcome> needs { std.sys.Fs } {
     if path.is_empty() { return .None }
     let normalized = normalize(path)
-    let bytes = std.sys.Fs.read_regular_bounded(normalized, 16384) ?? return .None
+    let bytes = output.read_bounded(normalized, 4_194_304) ?? return .None
     parse_outcome(bytes.into_str_lossy())
 }
 
@@ -169,7 +412,18 @@ pub fn spawn(req: app.RecordRequest, ink: u32, settings_path: str) -> Child need
         result_path: result_path.clone(),
     })?
     errdefer { let _ = output.remove_quiet(spec_path) }
-    Child { process: os.Worker.spawn(spec_path, stop_event)?, spec_path, result_path }
+    let rec_flag = "${spec_path}.rec"
+    let _ = try std.sys.Fs.write(normalize(rec_flag), [49u8])
+    errdefer { let _ = output.remove_quiet(rec_flag) }
+    Child { process: os.Worker.spawn(spec_path, stop_event)?, spec_path, result_path, export_flag: "${spec_path}.exp", rec_flag }
+}
+
+pub fn Child.is_recording(c: Child) -> bool needs { std.sys.Fs } {
+    !c.rec_flag.is_empty() && (std.sys.Fs.exists(normalize(c.rec_flag)) ?? false)
+}
+
+pub fn Child.is_exporting(c: Child) -> bool needs { std.sys.Fs } {
+    !c.export_flag.is_empty() && (std.sys.Fs.exists(normalize(c.export_flag)) ?? false)
 }
 
 pub fn Child.collect(c: Child) -> Option<Outcome> needs { os.Worker, std.sys.Fs } {
@@ -177,6 +431,9 @@ pub fn Child.collect(c: Child) -> Option<Outcome> needs { os.Worker, std.sys.Fs 
     let outcome = load_outcome(c.result_path)
     let _ = output.remove_quiet(c.spec_path)
     let _ = output.remove_quiet(c.result_path)
+    if outcome.is_none() && !c.result_path.is_empty() { let _ = output.remove_quiet("${c.result_path}.marks") }
+    if !c.export_flag.is_empty() { let _ = output.remove_quiet(c.export_flag) }
+    if !c.rec_flag.is_empty() { let _ = output.remove_quiet(c.rec_flag) }
     outcome
 }
 
@@ -193,17 +450,63 @@ pub fn apply_outcome_state(mut a: app.App, outcome: Option<Outcome>) -> Option<s
 }
 
 pub fn apply_outcome(mut a: app.App, outcome: Option<Outcome>) needs { app.Running } {
-    if apply_outcome_state(mut a, outcome) is .Some(old) {
-        let _ = output.remove_quiet(old)
+    if outcome.is_none() { return }
+    let marks_ok = true
+    if outcome is .Some(o) && !o.kept_clip.is_empty() {
+        let list: Vec<marks.Mark> = if !o.kept_marks_path.is_empty() {
+            let decoded: Option<Vec<marks.Mark>> = match output.read_bounded(normalize(o.kept_marks_path), 16_777_216) {
+                .Some(bytes) => decode_marks(bytes)
+                .None => .None
+            }
+            if move decoded is .Some(ms) {
+                let _ = output.remove_quiet(o.kept_marks_path)
+                ms
+            } else {
+                marks_ok = false
+                []
+            }
+        } else {
+            []
+        }
+        if marks_ok {
+            app.remember_kept_clip(mut a, o.kept_clip, clip.Range { start: o.kept_start, end: o.kept_end, count: o.kept_count }, o.kept_shot, list)
+        }
     }
-    let _ = output.cleanup_other_temp(a.clipboard_file)
+    let keep = app.retained_clip_paths(a)
+    if !marks_ok && outcome is .Some(o) && !o.kept_clip.is_empty() {
+        a.protected_clips.push(o.kept_clip.clone())
+        keep.push(o.kept_clip.clone())
+        app.complain(a, "Could not restore recording edits. The original clip was kept.")
+    }
+    if apply_outcome_state(mut a, outcome) is .Some(old) {
+        if !(keep.any { k => k == old }) { let _ = output.remove_quiet(old) }
+    }
+    let _ = output.cleanup_other_temp_keeping(keep)
 }
 
-priv fn handle_stop(mut a: app.App) needs { app.Running } fails { os.Failed } {
+priv fn abort_session(mut a: app.App, msg: str) needs { app.Running } {
+    if a.mode == .Record { app.stop_recording_for_quit(mut a, false) } else if a.mode == .Trim { let _ = app.dismiss_edit(mut a) }
+    app.close(mut a)
+    app.complain(a, msg)
+}
+
+priv fn handle_stop(mut a: app.App, mut stop_after_export: bool) -> bool needs { app.Running } fails { os.Failed } {
     if a.mode == .Countdown {
         app.close(mut a)
+        false
     } else if a.mode == .Record {
         app.stop_recording(mut a)?
+        false
+    } else if a.mode == .Trim && app.is_exporting(a) {
+        stop_after_export = true
+        false
+    } else if a.mode == .Trim {
+        app.dismiss_edit(mut a)
+    } else if a.mode == .Done {
+        app.close(mut a)
+        true
+    } else {
+        false
     }
 }
 
@@ -214,6 +517,7 @@ pub fn run_session(spec_path: str) needs { app.Running } fails { os.Failed } {
     let g = os.Gpu.open()?
     let prefs = if spec.settings_path.is_empty() { settings.Values {} } else { settings.load(spec.settings_path) }
     let scale = if spec.dpi > 0 { spec.dpi.to_f32() / 96.0 } else { 1.0 }
+    let marks_out = if spec.result_path.is_empty() { "" } else { "${spec.result_path}.marks" }
     let a = app.App {
         g,
         monitor: spec.monitor,
@@ -223,44 +527,78 @@ pub fn run_session(spec_path: str) needs { app.Running } fails { os.Failed } {
         scale,
         ink: spec.ink,
         settings: prefs,
-        settings_path: spec.settings_path.clone(),
+        settings_path: "",
+        marks_out,
     }
+    app.restore_tool_prefs(mut a)
+    a.ink = spec.ink
+    let dismissed_by_stop = false
+    let stop_after_export = false
+    let exp_flag = "${spec_path}.exp"
+    let exp_marked = false
+    defer if exp_marked { let _ = output.remove_quiet(exp_flag) }
+    let rec_flag = "${spec_path}.rec"
+    let rec_marked = true
+    defer if rec_marked { let _ = output.remove_quiet(rec_flag) }
     try {
         app.start_recording(mut a, spec.source, spec.wanted)?
         let running = true
         while running && a.mode != .Idle {
             while os.Desktop.next_event(false) is .Some(e) {
                 if e is .Quit {
+                    if a.mode == .Record {
+                        app.stop_recording_for_quit(mut a, true)
+                    } else if a.mode == .Trim {
+                        app.save_trim_for_quit(mut a)
+                    }
                     running = false
                     break
                 }
                 app.handle_input(mut a, e)?
+                if a.mode == .Trim && !app.is_exporting(a) { stop_after_export = false }
             }
             if !running || a.mode == .Idle { break }
-            if stop != 0 && os.Worker.wait_stop(stop, 0) { handle_stop(mut a)? }
+            if rec_marked && !(a.mode is .Countdown | .Record) {
+                let _ = output.remove_quiet(rec_flag)
+                rec_marked = false
+            }
+            let now_exp = a.mode == .Trim && app.is_exporting(a) && a.export_float
+            if now_exp && !exp_marked {
+                let _ = try std.sys.Fs.write(normalize(exp_flag), [49u8])
+                exp_marked = true
+            } else if !now_exp && exp_marked {
+                let _ = output.remove_quiet(exp_flag)
+                exp_marked = false
+            }
+            if stop != 0 && os.Worker.wait_stop(stop, 0) { dismissed_by_stop = handle_stop(mut a, mut stop_after_export)? }
             if a.mode == .Idle { break }
             let wait = app.tick(mut a)?
             if a.mode == .Idle { break }
             if a.dirty {
                 app.paint(mut a)?
             } else if os.Worker.wait_stop(stop, wait) {
-                handle_stop(mut a)?
+                dismissed_by_stop = handle_stop(mut a, mut stop_after_export)?
             }
         }
     } catch {
-        os.Failed { what, code } => {
-            app.close(mut a)
-            app.complain(a, os.reason(what, code))
-        }
-        std.sys.IoError { path, .. } => {
-            app.close(mut a)
-            app.complain(a, "Could not write $path")
-        }
+        os.Failed { what, code } => abort_session(mut a, os.reason(what, code))
+        std.sys.IoError { path, .. } => abort_session(mut a, "Could not write to $path.")
     }
+    let kept_clip = a.kept_clip.clone()
+    let kept_range = if a.kept_clip_draft is .Some(d) { d.range } else { clip.Range { start: 0, end: 0, count: 0 } }
+    let kept_shot = if a.kept_clip_draft is .Some(d) { d.shot } else { geo.Rect { x: 0, y: 0, w: 0, h: 0 } }
+    let kept_marks_path = if !a.marks_out.is_empty() && a.kept_clip_draft is .Some(d) && !d.marks.is_empty() { a.marks_out.clone() } else { "" }
     app.close(mut a)
     save_outcome(spec.result_path, Outcome {
         ink: a.ink,
         clipboard_changed: a.clipboard_touched,
         clipboard_file: a.clipboard_file.clone(),
+        dismissed_by_stop: dismissed_by_stop || stop_after_export,
+        kept_clip,
+        kept_start: kept_range.start,
+        kept_end: kept_range.end,
+        kept_count: kept_range.count,
+        kept_shot,
+        kept_marks_path,
     })
 }

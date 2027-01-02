@@ -281,7 +281,7 @@ priv fn window_filter(shared: u64, window: u32) -> u64 needs { Streaming } fails
         let w = Sharing.at(list, i)
         if Sharing.window_id(w) == window { return Samples.one_window(Kit.alloc(Sharing.filter_class()), w.raw()) }
     }
-    fail os.Failed { what: "that window is gone", code: 0 }
+    fail os.Failed { what: "That window is no longer open.", code: 0 }
 }
 
 pub fn Capture.pace(c: Capture, fps: i64) needs { Streaming } {

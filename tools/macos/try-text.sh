@@ -11,6 +11,7 @@ write() {
   drive await
   drive click 300 270
   sleep 0.4
+  drive click 69 139
   drive click 69 304
   drive click 320 300
   sleep 0.3
@@ -18,6 +19,7 @@ write() {
   step "$1" 0.6
   drive key 53
   sleep 0.2
+  [ "$(windows 1000)" = 0 ] || { drive key 53; sleep 0.2; }
   [ "$(windows 1000)" = 0 ] || { drive key 53; sleep 0.2; }
   [ "$(windows 1000)" = 0 ] || { drive key 53; sleep 0.5; }
   same "overlays after Esc in $1" "$(windows 1000)" 0
@@ -65,6 +67,7 @@ drive key 19 cmd shift
 drive await
 drive click 300 270
 sleep 0.4
+drive click 69 139
 drive click 69 304
 drive click 320 300
 sleep 0.3

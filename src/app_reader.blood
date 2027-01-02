@@ -1,0 +1,141 @@
+namespace app
+
+const DOWNLOAD_POLL_MS: u32 = 250
+const FAILED: str = "Could not download text reader. Try again in Settings."
+
+/// Why text can't be read, or empty if it can.
+pub fn reader_status(a: App) -> str needs { Running } {
+    if a.getting_reader.is_some() { return "Downloading text reader (6 MB)..." }
+    if !a.settings.paddle { return os.Reading.status() }
+    if paddle.is_ready() { "" } else { FAILED }
+}
+
+pub fn answer_offer(mut a: App, yes: bool) needs { Running } {
+    a.read.offer = false
+    if !yes {
+        a.read.target = .None
+        a.read.waiting_download = false
+        layout(mut a)
+        return
+    }
+    choose_reader(mut a, true)
+    if a.reading_status.is_empty() && a.read.target != .None {
+        start_text_scan(mut a)
+        return
+    }
+    if a.getting_reader.is_some() && a.read.target != .None {
+        a.read.waiting_download = true
+        a.read.started_at = os.Clock.now()
+        layout(mut a)
+        return
+    }
+    let target = a.read.target
+    a.read.target = .None
+    a.read.outcome = .Error
+    show_read_toast(mut a, target, a.reading_status, HINT_TIME)
+    layout(mut a)
+}
+
+pub fn choose_reader(mut a: App, wants_paddle: bool) needs { Running } {
+    let v = a.settings.clone()
+    v.paddle = wants_paddle
+    if !store(mut a, v) { return }
+    if wants_paddle {
+        if a.getting_reader.is_none() && !paddle.is_ready() { a.getting_reader = paddle.get() }
+    } else if a.getting_reader.take() is .Some(job) {
+        os.Worker.kill(job)
+        let _ = os.Worker.wait_exit(job, 1000)
+        os.Worker.close(job)
+    }
+    a.reading_status = reader_status(a)
+    layout(mut a)
+}
+
+/// Notices the end of the download. The result is how long the app can sleep until it has to look again.
+pub fn reader_tick(mut a: App) -> u32 needs { Running } {
+    let .Some(job) = a.getting_reader else { return os.FOREVER }
+    if !os.Worker.is_done(job) { return DOWNLOAD_POLL_MS }
+    os.Worker.close(job)
+    a.getting_reader = .None
+    a.reading_status = reader_status(a)
+    if a.mode == .Settings { layout(mut a) }
+    if a.read.waiting_download {
+        a.read.waiting_download = false
+        if a.reading_status.is_empty() && a.read.target != .None {
+            start_text_scan(mut a)
+            return SCAN_POLL_MS
+        }
+        let target = a.read.target
+        a.read.target = .None
+        a.read.outcome = .Error
+        show_read_toast(mut a, target, a.reading_status, HINT_TIME)
+        layout(mut a)
+    }
+    os.FOREVER
+}
+
+pub fn offer_panel(a: App) -> ui.Panel {
+    let margin = ui.px(8, a.scale)
+    let s = a.scale
+    let total_base = 272
+    while ui.px(total_base, s) > a.area.w - 2 * margin && s > 0.3 { s *= 0.97 }
+    let pad = ui.px(8, s)
+    let gap = ui.px(6, s)
+    let h = ui.px(44, s)
+    let bh = ui.px(32, s)
+    let by = (h - bh) / 2
+    let label_w = ui.px(136, s)
+    let dl_w = ui.px(80, s)
+    let x_w = ui.px(28, s)
+    let w = pad + label_w + gap + dl_w + gap + x_w + pad
+    let dl = geo.Rect { x: pad + label_w + gap, y: by, w: dl_w, h: bh }
+    let cancel = geo.Rect { x: dl.right() + gap, y: by, w: x_w, h: bh }
+    let buttons: Vec<ui.Button> = [ui.Button { action: .GetReader, rect: dl }, ui.Button { action: .NotNow, rect: cancel }]
+    let lo_x = a.area.x + margin
+    let hi_x = std.num.max(a.area.right() - margin - w, lo_x)
+    let lo_y = a.area.y + margin
+    let hi_y = std.num.max(a.area.bottom() - margin - h, lo_y)
+    let x = std.num.clamp((a.area.w - w) / 2, lo_x, hi_x)
+    let y = std.num.clamp(ui.px(14, a.scale), lo_y, hi_y)
+    if a.mode == .Edit && !a.panels.is_empty() {
+        let bar = a.panels[0].rect
+        let view = a.fit.to_view(a.shot)
+        let tries: [geo.Rect; 6] = [
+            geo.Rect { x: bar.x - margin - w, y: bar.y + (bar.h - h) / 2, w, h },
+            geo.Rect { x: bar.right() + margin, y: bar.y + (bar.h - h) / 2, w, h },
+            geo.Rect { x: std.num.clamp(bar.right() - w, lo_x, hi_x), y: bar.y - margin - h, w, h },
+            geo.Rect { x: std.num.clamp(bar.x, lo_x, hi_x), y: bar.y - margin - h, w, h },
+            geo.Rect { x: std.num.clamp((a.area.w - w) / 2, lo_x, hi_x), y: lo_y, w, h },
+            geo.Rect { x: hi_x, y: lo_y, w, h },
+        ]
+        let fallback: Option<geo.Rect> = .None
+        for cand in tries {
+            if cand.x < lo_x || cand.x > hi_x || cand.y < lo_y || cand.y > hi_y { continue }
+            if (a.panels.any { o => !geo.intersect(o.rect, cand).is_empty() }) { continue }
+            if fallback.is_none() { fallback = .Some(cand) }
+            if !hits_any_grip(cand, view, a.area, a.scale) {
+                fallback = .Some(cand)
+                break
+            }
+        }
+        if fallback is .Some(best) {
+            x = best.x
+            y = best.y
+        }
+    } else if a.mode == .Pick && !a.shot.is_empty() {
+        let anchor = pick_status_anchor(a)
+        x = std.num.clamp(anchor.x - w / 2, lo_x, hi_x)
+        y = std.num.clamp(anchor.y - h / 2, lo_y, hi_y)
+    }
+    ui.Panel { rect: geo.Rect { x: 0, y: 0, w, h }, buttons, column: false, scale: s }.at(x, y)
+}
+
+pub fn paint_offer(a: App) needs { Running } fails { os.Failed } {
+    if a.panels.is_empty() { return }
+    let p = a.panels[a.panels.len() - 1]
+    let .Some(dl) = ui.rect_of(a.panels, .GetReader) else { return }
+    let s = if p.scale > 0.0 { p.scale } else { a.scale }
+    let pad = ui.px(10, s)
+    let line = geo.Rect { x: p.rect.x + pad, y: dl.y, w: std.num.max(dl.x - p.rect.x - pad - ui.px(4, s), 1), h: dl.h }
+    os.Draw.caption(a.g, "Text reader (6 MB)", line, 13.0 * s, 600, 0xf2f2f2)?
+}

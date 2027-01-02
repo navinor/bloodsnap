@@ -16,7 +16,7 @@ Bug reports, ideas and pull requests are welcome. For a bug or an idea, [open an
 The README has the [tools and commands](README.md#build) for each system. Two things about Blood can surprise you:
 
 - It keeps compiled code in a store, and refuses one inside the checkout. `BLOOD_DB` sets another place.
-- A store belongs to one checkout. If you build a second checkout with the same `BLOOD_DB`, Blood builds the first one again and only prints a warning. Give each its own.
+- A store belongs to one checkout. Blood refuses to build a second checkout with the same `BLOOD_DB`, so give each its own.
 
 ## Where things are
 
@@ -25,6 +25,7 @@ The README has the [tools and commands](README.md#build) for each system. Two th
 | `src/*.blood` | Shared code: the editor, recording, trimming, settings, and all layout and drawing |
 | `src/os.blood` | The services that shared code asks for. It never calls an operating system itself |
 | `src/win`, `src/linux`, `src/macos` | One layer per service for each system |
+| `src/ocr*.blood`, `src/onnx.blood` | The reader program in the PaddleOCR download, which `src/paddle.blood` gets and starts |
 | `tools` | Packaging, and scripts that drive the real app |
 | `.github/workflows` | CI and releases |
 
@@ -65,6 +66,8 @@ Pull requests skip workflows for platforms they cannot affect, run a single macO
 
 Set the version in `src/version.blood` and push the matching tag, such as `v1.2.0`. CI refuses a tag that doesn't match. Otherwise it builds and tests the Windows and Linux files, builds and signs the Mac app, and publishes everything with a signed `SHA512SUMS.txt`. Installed copies [update themselves](#sign-the-updates) within about a day, so test the files first. The long Mac tests in `macos.yml` don't run on a tag, so check that they passed on `master` first.
 
+If the address in `src/paddle.blood` names the new version, CI also adds the [PaddleOCR download](#make-the-paddleocr-download) from the draft release `paddleocr`, and stops before publishing if the file is missing or has another hash. Later versions keep using that file until the reader changes.
+
 ## Port to another system
 
 Shared code never calls an operating system. It calls the services in [`src/os.blood`](src/os.blood), and each system has one layer per service. `src/win/backend.blood` is the Windows set. The signatures in `src/os.blood` are exact: the compiler refuses a layer that misses an operation or gets a type wrong.
@@ -99,7 +102,7 @@ Tests that need Windows carry `@tag("windows")`, and so do the tests of shared c
 
 Small differences are a `match std.os.target()` in shared code, not an operation:
 
-- **Default shortcuts.** `PrtSc` and `Ctrl+PrtSc`, or `Cmd+Shift+1` and `Cmd+Shift+2` on macOS.
+- **Default shortcuts.** `PrtSc`, `Ctrl+PrtSc`, `Alt+PrtSc` and `Shift+PrtSc`, or `Cmd+Shift+1`, `Cmd+Shift+2`, `Cmd+Shift+0` and `Cmd+Shift+6` on macOS.
 - **Key names.** `settings.shortcut_name`.
 - **HDR switch.** Only on Windows.
 - **Path separator.** `os.join`.
@@ -133,6 +136,7 @@ A `Device` owns everything needed to draw. A CPU renderer is fine. `accent` is t
 | `texture(g, w, h) -> u64` | A new texture. The contents are undefined until drawn. The caller releases it. |
 | `picture(g, texture) -> u64` | A drawable view of a texture. It shows later changes to the texture, ignores the texture's alpha, and keeps the texture alive. The caller releases it. |
 | `release(handle)` | Releases a texture or a picture. 0 does nothing. |
+| `load(g, png) -> Still` | A PNG from `encode_png` as a texture with exactly the same pixels. The caller releases it. |
 | `copy(g, to, x, y, from, r)` | Copies the pixels of `r` in `from` to `x, y` in `to`. No scaling or blending. `to` and `from` can be the same texture if the areas don't overlap. |
 | `read(g, texture, w, h) -> Vec<u8>` | The top left `w` x `h` pixels as BGRA, exactly `w * 4` bytes per row. |
 | `begin(g, texture)` | Points all `Draw` calls at `texture`. Never nested. |
@@ -176,12 +180,14 @@ A borderless window that stays above everything, isn't in the taskbar, and has p
 | Operation | Contract |
 |---|---|
 | `open(g, area, click_through) -> Surface` | `area` is in screen coordinates and must be covered exactly, panels and docks included. With `click_through`, input goes to whatever is below. |
+| `pin(g, area) -> Surface` | A surface that the person can drag to another place, below the overlay but above other apps. A double-click or top-right close click sends `Event.Unpin` (or `Event.PinDown`), and pointer hover sends `Event.PinMove` / `Event.PinLeave`. |
 | `close(s)` | |
 | `begin(s, g)`, `end(s, g, wait, parts)` | Draws a frame. `begin` must leave the pixels of an earlier frame in place, because shared code draws only what changed since then. `parts` are the areas that differ from that frame. With `wait`, `end` waits for the screen's refresh, which paces the fade-in. |
 | `age() -> u64` | How many frames ago `begin` finds the surface as it was drawn: 1 with one buffer, 2 with two that take turns. The default body returns 2. |
 | `scale(s) -> f32` | Physical pixels per logical pixel, such as 1.5. |
 | `show(s)` | Shows it at `s.area` on top, with keyboard focus. |
 | `show_quietly(s)` | Shows it without taking focus, and keeps it out of screen captures. The recording bar and border use this. If the system can't exclude a window, say so in your README. |
+| `float(s)` | Shows it without taking focus, for the preview after a quick copy and for pinned screenshots. |
 | `move_to(s, to)` | Moves it on screen without taking focus, and shows it if hidden. The size stays the same. |
 | `hide(s)` | |
 
@@ -274,7 +280,7 @@ If `open` fails, the recording goes on without that sound.
 | `open_tray(instance) -> Tray` | The icon, its tooltip, and its menu: Take a screenshot, Start recording, Settings, Quit. The menu sends `Event.Tray`, and Quit sends `Event.Quit`. |
 | `close_tray(t)` | Also gives up the shortcuts and whatever keeps a second Bloodsnap from starting, because after an update the new version starts next. |
 | `offer(t, name)` | Puts an entry called `name` in the menu that sends `Command.Update`. A second call gives it a new name. |
-| `use_shortcuts(t, v) -> Option<settings.Shortcut>` | Replaces both global shortcuts with `v.quick_key` and `v.full_key`. Returns one that couldn't be registered, and `v.quick_key` if both couldn't. |
+| `use_shortcuts(t, v) -> Vec<settings.Shortcut>` | Replaces the global shortcuts with `v.key_of(c)` for each of `settings.CAPTURES`. Returns the ones that couldn't be registered. |
 | `shortcut_help() -> str` | For a desktop that keeps the global shortcuts itself: how the person changes them there. The settings then show this instead of asking for a key. The default body returns an empty text, which means Bloodsnap sets its own shortcuts. |
 | `restart_as_admin(mut t, v) -> bool` | Windows only. The default body returns false. True means the app must quit. |
 | `text_at(s, cursor)` | Called on every repaint of the editor: where the text cursor is while someone types in the text tool, or `.None`. For input methods, which show their choices next to it. The default body does nothing. |
@@ -285,11 +291,12 @@ If `open` fails, the recording goes on without that sound.
 
 #### Events
 
-- `Move`, `Down`, `Up`: the left button and the pointer, relative to the overlay under it, in physical pixels. Keep sending them while the button is held outside the overlay.
+- `Move`, `Down`, `Up`, `RightDown`: pointer and mouse button events, relative to the overlay under it, in physical pixels. Keep sending `Move`/`Up` while the left button is held outside the overlay.
 - `Key { code, mods, down }`: `code` is a Windows virtual-key number, on every system. The app uses Shift 16, Esc 27, Tab 9, Enter 13, Space 32, Delete 46, End 35, Home 36, the arrows 37 to 40, and letters, and `settings.key_name` has all keys a shortcut can use. Pressing and letting go of Shift must each send an event, so that a drag can follow it. `mods` combines `settings.CTRL`, `ALT` and `SHIFT`. On macOS, Command is `CTRL`, Option is `ALT`, and the Control key is `CONTROL`. Shared code shows them as `Cmd+`, `Option+` and `Control+`. Send repeats while a key is held.
 - `Typed { unit }`: text from the keyboard layout, as a Unicode scalar value. Backspace is 8. It comes after its `Key`.
-- `Shortcut { quick, keys }`: a global shortcut. `quick` is true for `quick_key`. Holding the keys sends it once.
-- `Tray { command }`: a click in the menu. Double-clicking the icon sends `Capture`, except on macOS, where one click opens the menu and no double-click is expected.
+- `Shortcut { capture, keys }`: a global shortcut, and which of `settings.CAPTURES` it is for. Holding the keys sends it once.
+- `Tray { command }`: a click in the menu (`Capture`, `Record`, `Recent`, `Settings`, `RestartAsAdmin`, `Update`). Double-clicking the icon sends `Capture`, except on macOS, where one click opens the menu and no double-click is expected.
+- `Unpin { window }`, `PinMove { window, at }`, `PinLeave { window }`, `PinDown { window, at }`: hover and close events for a pinned surface. `window` is the handle that `os.Surface.is` compares.
 - `Quit`: the app must end.
 
 ### Clipboard
@@ -299,11 +306,23 @@ If `open` fails, the recording goes on without that sound.
 | Operation | Contract |
 |---|---|
 | `encode_png(pixels, w, h, deep) -> Vec<u8>` | No padding between rows. Normally BGR with 8 bits each. With `deep`, RGB with 16 bits each, little-endian. Only HDR uses `deep`, so fail if you leave HDR out. |
-| `copy_image(owner, image)` | An `output.Image`, with BGRA pixels. Ignore the alpha. Offer at least PNG. |
+| `copy_image(owner, image, png)` | An `output.Image`, with BGRA pixels, and the same picture from `encode_png`. Ignore the alpha. Offer at least PNG. |
 | `copy_file(owner, path) -> bool` | Copies the file itself, so it can be pasted in a chat or a file manager. |
 | `copy_text(owner, text) -> bool` | Copies plain text. Lines end with `\n`. |
 | `pasted_text(owner) -> str` | The text on the clipboard, or an empty text. |
 | `copied_file() -> str` | The path of the file on the clipboard, or an empty text. Bloodsnap asks when it starts, so that it doesn't delete a recording someone still wants to paste. The default body returns an empty text. |
+| `revision() -> u32` | Monotonic clipboard revision, or 0 if unavailable. The default body returns 0. |
+
+### Reading
+
+| Operation | Contract |
+|---|---|
+| `text_in(image) -> str` | The text in an `output.Image`, one line of the picture per line, or an empty text. It never leaves the computer. If something has to be installed first, fail and say what. |
+| `words_in(image) -> Vec<Word>` | Word bounding boxes in `image`, relative to its top-left corner. |
+| `start(image) -> Option<Scan>` | Starts reading words without waiting. Returns `.None` if unavailable or synchronous only. |
+| `poll(mut s) -> Option<Vec<Word>>` | Returns `.Some(words)` once `s` finishes, or `.None` while still running. |
+| `cancel(s)` | Releases a scan early if the editor closes. |
+| `status() -> str` | Empty if text recognition is ready, or a short status note for Settings. |
 
 ### Worker
 
@@ -383,3 +402,16 @@ The last command prints the public half.
 
 - Keep `update-key.pem` in a password manager. If you lose it, nobody gets updates anymore until they install a version with a new key by hand.
 - Whoever has it, and can publish a release here, can put any program on every PC with Bloodsnap. If it leaks, publish a version with a new key that the old key signed.
+
+## Make the PaddleOCR download
+
+Only the maintainer needs this, and only if the reader program, the models or the engine change. The download holds all three, and the engine is ONNX Runtime with only the parts that the models use. You need Visual Studio 2022 Build Tools, CMake, Ninja, and Python 3.12 with `onnx`, `onnxruntime==1.32.0`, `numpy`, `pillow`, `opencv-python-headless` and `flatbuffers`.
+
+```powershell
+python tools\ocr\build_minimal_ort.py --work-dir C:\ort --name full-rel --config Release --minimal none --ops-config tools\ocr\ocr_ops_serializer.config
+python tools\ocr\build_minimal_ort.py --work-dir C:\ort
+python tools\ocr\build_kit_models.py --out C:\ort\models --serializer-dll C:\ort\build-full-rel\Release\onnxruntime.dll
+tools\ocr\pack.ps1 -Models C:\ort\models -Engine C:\ort\build-min-basic-msr\MinSizeRel\onnxruntime.dll -EngineSource C:\ort\src
+```
+
+Build in a folder like `C:\ort`, because the engine keeps the path in its error messages. The last command prints a hash. Give the download a new name in `pack.ps1` and [`src/paddle.blood`](src/paddle.blood), and put the hash and the address in the next release there. Then put the file into the draft release that CI takes it from, and never publish that draft: `gh release upload paddleocr dist/paddleocr-1-win64.zip`, or the first time `gh release create paddleocr dist/paddleocr-1-win64.zip --draft --title "PaddleOCR download, don't publish"`. [The next release](#publish-a-release) carries it. Never replace or delete a published one, because older versions still download it and refuse any other hash.

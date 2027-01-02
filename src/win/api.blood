@@ -33,6 +33,10 @@ pub struct LastInput { size: u32 = 8, time: u32 = 0 }
 
 @derive(Copy)
 @repr(C)
+pub struct TrackMouse { size: u32 = 24, flags: u32, hwnd: u64, hover_time: u32 = 0 }
+
+@derive(Copy)
+@repr(C)
 pub struct SystemTime { year: u16, month: u16, weekday: u16, day: u16, hour: u16, minute: u16, second: u16, ms: u16 }
 
 @repr(C)
@@ -107,6 +111,7 @@ pub extern service Api {
     fn load_icon(instance: u64, id: u64) -> u64 = "LoadIconW"
     fn create_window(ex: u32, @ptr class: [u16], @ptr title: [u16], style: u32, x: i32, y: i32, w: i32, h: i32, parent: u64, menu: u64, instance: u64, param: u64) -> u64 = "CreateWindowExW"
     fn destroy_window(h: u64) -> i32 = "DestroyWindow"
+    fn find_window(@ptr class: [u16], title: u64) -> u64 = "FindWindowW"
     fn default_proc(h: u64, id: u32, w: u64, l: i64) -> i64 = "DefWindowProcW"
     fn show_window(h: u64, how: i32) -> i32 = "ShowWindow"
     fn set_window_pos(h: u64, after: i64, x: i32, y: i32, w: i32, ht: i32, flags: u32) -> i32 = "SetWindowPos"
@@ -137,6 +142,7 @@ pub extern service Api {
     fn post_thread(tid: u32, id: u32, w: u64, l: i64) -> i32 = "PostThreadMessageW"
     fn capture_mouse(h: u64) -> u64 = "SetCapture"
     fn release_mouse() -> i32 = "ReleaseCapture"
+    fn track_mouse(mut t: TrackMouse) -> i32 = "TrackMouseEvent"
     fn load_cursor(instance: u64, id: u64) -> u64 = "LoadCursorW"
     fn set_cursor(c: u64) -> u64 = "SetCursor"
     fn cursor_pos(mut p: geo.Point) -> i32 = "GetCursorPos"
@@ -172,6 +178,7 @@ pub extern service Api {
     fn set_clipboard(format: u32, mem: u64) -> u64 = "SetClipboardData"
     fn get_clipboard(format: u32) -> u64 = "GetClipboardData"
     fn close_clipboard() -> i32 = "CloseClipboard"
+    fn clipboard_seq() -> u32 = "GetClipboardSequenceNumber"
     fn dropped_file(files: u64, i: u32, @ptr mut path: [u16], n: u32) -> u32 = "DragQueryFileW"
     fn clipboard_format(@ptr name: [u16]) -> u32 = "RegisterClipboardFormatW"
     fn global_alloc(flags: u32, n: u64) -> u64 = "GlobalAlloc"

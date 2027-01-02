@@ -1,0 +1,76 @@
+namespace paddle
+
+/// Bloodsnap starts itself with this to download the reader.
+const GET: str = "--get-reader"
+/// The folder with the reader: its program, the engine and the models. `tools/ocr` makes it. A new one needs a new name, address and hash.
+const NAME: str = "paddleocr-1"
+const URL: str = "https://github.com/navinor/bloodsnap/releases/download/v1.3.0/paddleocr-1-win64.zip"
+const HASH: str = "92b2087133b48e40aadadf4cc1185680d69a0a0f512bf2734992fd59ace58516ead528dfe201e6061ac645522aaf5664e60b5495734d96c06cd33751a55000ba"
+
+/// A picture that another process reads, so that the engine, the models and their memory are gone once it ends.
+pub struct Scan { child: os.Child, file: str }
+
+pub fn is_offered() -> bool { std.os.target() is .Windows }
+
+priv fn folder() -> str needs { os.Desktop } fails { os.Failed } { output.app_dir(NAME)?.replace("\\", "/") }
+
+priv fn scans() -> str needs { os.Desktop } fails { os.Failed } { output.app_dir("reading")?.replace("\\", "/") }
+
+pub fn is_ready() -> bool needs { os.Desktop, std.sys.Fs } { std.sys.Fs.exists(folder() ?? return false) ?? false }
+
+/// Starts the download. It goes on if Bloodsnap quits.
+pub fn get() -> Option<os.Child> needs { os.Worker, std.sys.Process } { (try os.Worker.launch([std.sys.Process.self_path() ?? return .None, GET])).ok() }
+
+/// Deletes pictures that a crash left behind.
+pub fn clean() needs { os.Desktop, std.sys.Fs } { if (try scans()) is .Ok(f) { update.clear(f) } }
+
+pub fn start(image: output.Image) -> Option<Scan> needs { os.Desktop, os.Worker, os.Clock, std.sys.Fs } {
+    try {
+        let dir = scans()?
+        std.sys.Fs.make_dir_all(dir)?
+        let file = "$dir/${os.Clock.now()}"
+        errdefer { let _ = output.remove_quiet(file) }
+        std.sys.Fs.write(file, image.pixels)?
+        .Some(Scan { child: os.Worker.launch(["${folder()?}/reader.exe", file.clone(), "${image.w}", "${image.h}"])?, file })
+    } catch {
+        os.Failed { .. } => .None
+        std.sys.IoError { .. } => .None
+    }
+}
+
+/// The words once the process has ended. None if it could not read the picture.
+pub fn Scan.finish(s: Scan) -> Option<Vec<os.Word>> needs { os.Worker, std.sys.Fs } {
+    os.Worker.close(s.child)
+    let answer = "${s.file}.words"
+    let raw = (try std.sys.Fs.read(answer)).ok()
+    let _ = output.remove_quiet(answer)
+    let _ = output.remove_quiet(s.file)
+    .Some(os.unpack_words(raw ?? return .None))
+}
+
+pub fn Scan.cancel(s: Scan) needs { os.Worker, std.sys.Fs } {
+    os.Worker.kill(s.child)
+    let _ = os.Worker.wait_exit(s.child, 1000)
+    let _ = s.finish()
+}
+
+/// The second process, if this is one.
+pub fn helper_main() -> Option<u8> needs { update.Online } {
+    let args = std.os.args()
+    if args.len() != 1 || args[0] != GET { return .None }
+    .Some(if fetch() { 0 } else { 1 })
+}
+
+/// Downloads, checks and unpacks the reader. It only gets its real name when it is complete.
+priv fn fetch() -> bool needs { update.Online } {
+    let to = folder() ?? return false
+    let new = "$to.new"
+    let file = "$new/reader.zip"
+    update.clear(new)
+    defer update.clear(new)
+    if (try std.sys.Fs.make_dir_all("$new/files")).is_err() || !update.load(URL, file) { return false }
+    if update.sha512_hex(std.sys.Fs.read(file) ?? return false) != HASH { return false }
+    if !os.Worker.run([update.tool("tar"), "-xf", file, "-C", "$new/files"]) { return false }
+    update.clear(to)
+    (try std.sys.Fs.rename("$new/files", to)).is_ok()
+}

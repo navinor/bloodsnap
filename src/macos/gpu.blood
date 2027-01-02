@@ -143,7 +143,7 @@ pub fn blacken(texture: u64) needs { Painting } {
     let _ = Graphics.unlock(texture, 0)
 }
 
-pub layer os.Gpu.MacOs: os.Gpu needs { Painting } {
+pub layer os.Gpu.MacOs: os.Gpu needs { Painting, Pasting } {
     fn open() -> os.Device fails { os.Failed } {
         let pool = Runtime.pool_push()
         defer Runtime.pool_pop(pool)
@@ -165,6 +165,8 @@ pub layer os.Gpu.MacOs: os.Gpu needs { Painting } {
     fn picture(g: os.Device, texture: u64) -> u64 fails { os.Failed } { Runtime.retain(texture) }
 
     fn release(handle: u64) { release(handle) }
+
+    fn load(g: os.Device, png: Vec<u8>) -> os.Still fails { os.Failed } { png_texture(g, png)? }
 
     fn copy(g: os.Device, to: u64, x: i32, y: i32, from: u64, r: geo.Rect) { copy_pixels(to, x, y, from, r) }
 

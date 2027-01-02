@@ -1,6 +1,8 @@
 namespace linux
 
-const QUIET_MAX: u64 = 4
+const QUIET_MAX: u64 = 12
+/// Leaves room for the overlay, its border and a message.
+const PINS_MAX: u64 = 8
 
 @derive(Copy)
 pub struct State {
@@ -10,9 +12,11 @@ pub struct State {
     wayland: bool = false
     typing: u64 = 0
     waiting: u64 = 0
-    shown: [Pane; 4] = [Pane {}; 4]
-    quick: settings.Shortcut = settings.Shortcut { mods: 0, key: 0 }
-    full: settings.Shortcut = settings.Shortcut { mods: 0, key: 0 }
+    shown: [Pane; 12] = [Pane {}; 12]
+    pull: Pull = Pull {}
+    rest: Pull = Pull {}
+    /// In the order of `settings.CAPTURES`.
+    keys: [settings.Shortcut; 4] = [settings.Shortcut { mods: 0, key: 0 }; 4]
     held: i32 = 0
     held_at: i64 = 0
     cursor: os.Cursor = .Arrow
@@ -45,7 +49,7 @@ pub service Memory {
 pub layer Memory.Live: Memory {
     let cell: std.cell.Cell<State> = std.cell.Cell.new(State {})
     let cur_pen: std.cell.Cell<u64> = std.cell.Cell.new(0)
-    // Only one thread uses this. `with` would add Blood's thread pool to the program, about 90 KB.
+    // Only one thread uses this. `with` would add Blood's thread pool to the program, about 8 KB.
     let events: std.sync.Mutex<std.VecDeque<os.Event>> = std.sync.Mutex.new(std.VecDeque.new<os.Event>())
     fn get() -> State { cell.get() }
     fn set(s: State) { cell.set(s) }

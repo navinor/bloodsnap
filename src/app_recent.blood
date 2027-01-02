@@ -1,0 +1,538 @@
+namespace app
+
+pub const RECENT_MAX: u64 = 16
+const COLUMNS: i32 = 4
+const RECENT_TOP: i32 = 66
+
+/// A copied screenshot in the list, small enough to show many. `picture` is 0 if it can't be shown.
+@derive(Copy)
+pub struct Thumb { picture: u64 = 0, w: i32 = 0, h: i32 = 0 }
+
+/// Editable marks and source image kept in memory when closing an edited screenshot.
+pub struct SavedDraft {
+    source_png: Vec<u8>
+    bounds: geo.Rect
+    shot: geo.Rect
+    marks: Vec<marks.Mark>
+    history: Vec<marks.Snapshot> = []
+    future: Vec<marks.Snapshot> = []
+}
+
+/// A dismissed recording clip kept in session Recent so accidental close never destroys work.
+pub struct SavedClip {
+    path: str
+    bounds: geo.Rect
+    shot: geo.Rect
+    range: clip.Range
+    fps: i64
+    marks: Vec<marks.Mark>
+}
+
+pub enum Draft {
+    Shot { draft: SavedDraft }
+    Clip { clip: SavedClip }
+}
+
+priv fn has_blackout(list: Vec<marks.Mark>) -> bool {
+    list.any { m => m is .Blur { solid: true, .. } }
+}
+
+/// Keeps the picture that was just copied, in memory only. A capture that is copied again replaces its older copy.
+priv fn remember(mut a: App, move png: Vec<u8>) {
+    remember_with_draft(mut a, move png, .None)
+}
+
+pub fn exit_clip_paths(a: App) -> Vec<str> {
+    let keep: Vec<str> = []
+    if !a.clipboard_file.is_empty() { keep.push(a.clipboard_file.clone()) }
+    for p in a.protected_clips { if !p.is_empty() { keep.push(p.clone()) } }
+    keep
+}
+
+pub fn retained_clip_paths(a: App) -> Vec<str> {
+    let keep = exit_clip_paths(a)
+    if !a.kept_clip.is_empty() { keep.push(a.kept_clip.clone()) }
+    for d in a.drafts {
+        if d is .Some(.Clip { clip: sc }) && !sc.path.is_empty() { keep.push(sc.path.clone()) }
+    }
+    for d in a.cleared_drafts {
+        if d is .Some(.Clip { clip: sc }) && !sc.path.is_empty() { keep.push(sc.path.clone()) }
+    }
+    keep
+}
+
+priv fn remember_with_draft(mut a: App, move png: Vec<u8>, move draft: Option<Draft>) {
+    let id = a.next_recent_id
+    a.next_recent_id += 1
+    if a.kept is .Some(i) {
+        if i < a.recent_ids.len() { id = a.recent_ids[i] }
+        let _ = try a.recent.remove(i)
+        if i < a.drafts.len() { let _ = try a.drafts.remove(i) }
+        if i < a.recent_ids.len() { let _ = try a.recent_ids.remove(i) }
+    }
+    while a.drafts.len() < a.recent.len() { a.drafts.push(.None) }
+    while a.recent_ids.len() < a.recent.len() { a.recent_ids.push(0) }
+    let _ = try a.recent.insert(0, png)
+    let _ = try a.drafts.insert(0, move draft)
+    let _ = try a.recent_ids.insert(0, id)
+    a.recent.truncate(RECENT_MAX)
+    a.drafts.truncate(RECENT_MAX)
+    a.recent_ids.truncate(RECENT_MAX)
+    a.cleared_recent = []
+    a.cleared_drafts = []
+    a.cleared_recent_ids = []
+    a.kept = .Some(0)
+    a.copied_shot = a.shot
+}
+
+priv enum DraftBuild { NotNeeded, Saved { draft: Draft }, Failed }
+
+priv fn build_shot_draft(a: App) -> DraftBuild needs { Running } {
+    if a.picture == 0 || a.shot.is_empty() { return .NotNeeded }
+    if a.marks.is_empty() && a.shot == a.bounds && a.future.is_empty() { return .NotNeeded }
+    let last_redacted: Option<u64> = .None
+    for i in 0..a.marks.len() {
+        if a.marks[i] is .Blur { solid: true, .. } { last_redacted = .Some(i) }
+    }
+    let baked: Vec<marks.Mark> = []
+    let editable: Vec<marks.Mark> = []
+    if last_redacted is .Some(cut) {
+        for i in 0..a.marks.len() {
+            if i <= cut { baked.push(a.marks[i].clone()) } else { editable.push(a.marks[i].clone()) }
+        }
+    } else {
+        editable = a.marks.clone()
+    }
+    let redacted = last_redacted.is_some()
+    if redacted && editable.is_empty() && a.shot == a.bounds { return .NotNeeded }
+    let history = if redacted { [] } else { a.history.clone() }
+    let future = if redacted { [] } else { a.future.clone() }
+    if (try { output.png(output.render(a.g, a.picture, a.bounds, baked, 1.0)?)? }) is .Ok(src) {
+        .Saved { draft: .Shot { draft: SavedDraft { source_png: src, bounds: a.bounds, shot: a.shot, marks: editable, history, future } } }
+    } else {
+        .Failed
+    }
+}
+
+priv fn is_modified(a: App) -> bool { !a.marks.is_empty() || a.shot != a.copied_shot || !a.future.is_empty() }
+
+priv fn clipboard_is_ours(a: App) -> bool needs { os.Clipboard } {
+    if !a.clipboard_has_shot { return false }
+    let cur = os.Clipboard.revision()
+    a.clipboard_rev != 0 && cur != 0 && cur == a.clipboard_rev
+}
+
+priv fn should_sync_clipboard(a: App) -> bool { a.kept.is_some() && a.clipboard_has_shot && is_modified(a) }
+
+priv fn commit_shot_to_recent(mut a: App, sync: bool, fail_on_err: bool) -> bool needs { Running } {
+    let redacted = has_blackout(a.marks)
+    let rendered = (try output.render(a.g, a.picture, a.shot, a.marks, unit(a))).ok() ?? {
+        if fail_on_err { fail_edit(mut a) }
+        return false
+    }
+    let flattened = (try output.png(rendered)).ok() ?? {
+        if fail_on_err { fail_edit(mut a) }
+        return false
+    }
+    let draft: Option<Draft> = match build_shot_draft(a) {
+        .NotNeeded => .None
+        .Saved { draft } => .Some(draft)
+        .Failed => {
+            if fail_on_err { fail_edit(mut a) }
+            return false
+        }
+    }
+    if sync && clipboard_is_ours(a) && a.overlay.is_some() {
+        if (try os.Clipboard.copy_image(a.overlay, rendered, flattened)).is_ok() {
+            track_clipboard(mut a, "")
+            a.clipboard_rev = os.Clipboard.revision()
+        } else if redacted {
+            if fail_on_err { fail_edit(mut a) }
+            return false
+        }
+    }
+    remember_with_draft(mut a, move flattened, move draft)
+    true
+}
+
+/// Preserves edited work in Recent on Esc/Close. Solid black-outs are baked irreversibly and synced if the clipboard still holds this shot.
+priv fn preserve_dismissed(mut a: App) -> bool needs { Running } {
+    if a.picture == 0 || a.shot.is_empty() { return true }
+    if a.marks.is_empty() && a.future.is_empty() && !(a.kept.is_some() && is_modified(a)) { return true }
+    commit_shot_to_recent(mut a, has_blackout(a.marks), false)
+}
+
+/// Preserves a dismissed recording clip so it stays recoverable from Recent instead of being deleted.
+priv fn preserve_dismissed_clip(mut a: App) -> bool needs { Running } {
+    let .Some(c) = a.clip else { return true }
+    if a.temp_clip.is_empty() { return true }
+    if !a.marks_out.is_empty() && !a.marks.is_empty() {
+        let p = std.text.replace(a.marks_out, "\\", "/")
+        if (try std.sys.Fs.write(p, worker.encode_marks(a.marks))).is_err() { return false }
+    }
+    a.kept_clip = a.temp_clip.clone()
+    let saved = SavedClip { path: a.temp_clip.clone(), bounds: a.bounds, shot: a.shot, range: c.range, fps: c.fps, marks: a.marks.clone() }
+    a.kept_clip_draft = .Some(saved.clone())
+    let png: Vec<u8> = if a.picture != 0 && !a.shot.is_empty() {
+        (try { output.png(output.render(a.g, a.picture, a.shot, a.marks, unit(a))?)? }).ok() ?? []
+    } else {
+        []
+    }
+    remember_with_draft(mut a, move png, .Some(.Clip { clip: saved }))
+    true
+}
+
+pub fn remember_kept_clip(mut a: App, path: str, range: clip.Range, shot: geo.Rect, saved_marks: Vec<marks.Mark>) needs { Running } {
+    a.kept_clip = path.clone()
+    let saved = SavedClip { path: path.clone(), bounds: shot, shot, range, fps: video.FPS, marks: saved_marks.clone() }
+    a.kept_clip_draft = .Some(saved.clone())
+    let png: Vec<u8> = (try {
+        let r = os.Video.open(a.g, path)?
+        defer os.Video.close(r)
+        let tex = os.Gpu.texture(a.g, r.w, r.h)?
+        defer os.Gpu.release(tex)
+        let pic = os.Gpu.picture(a.g, tex)?
+        defer os.Gpu.release(pic)
+        if range.start > 0 { let _ = try os.Video.seek(r, video.frame_time_at(range.start, std.num.max(r.fps, 1))) }
+        if os.Video.next_frame(r)? is .Some(f) {
+            defer os.Video.release_frame(f)
+            os.Video.show(r, f, a.g, tex)?
+        }
+        let area = geo.Rect { x: 0, y: 0, w: r.w, h: r.h }
+        let use_shot = if shot.is_empty() { area } else { geo.intersect(shot, area) }
+        let final_shot = if use_shot.is_empty() { area } else { use_shot }
+        saved = SavedClip { path: path.clone(), bounds: area, shot: final_shot, range, fps: std.num.max(r.fps, 1), marks: saved_marks.clone() }
+        a.kept_clip_draft = .Some(saved.clone())
+        output.png(output.render(a.g, pic, final_shot, saved_marks, 1.0)?)?
+    }).ok() ?? []
+    let prev_kept = a.kept
+    let prev_copied = a.copied_shot
+    a.kept = .None
+    remember_with_draft(mut a, move png, .Some(.Clip { clip: saved }))
+    if a.mode != .Idle {
+        a.kept = if prev_kept is .Some(i) {
+            if i + 1 < RECENT_MAX { .Some(i + 1) } else { .None }
+        } else {
+            .None
+        }
+        a.copied_shot = prev_copied
+    }
+}
+
+/// After a save or a pin, the list has that picture too, and no longer what was blacked out or cropped in it.
+priv fn keep_edited(mut a: App) -> bool needs { Running } {
+    if a.kept.is_none() || !is_modified(a) { return true }
+    commit_shot_to_recent(mut a, should_sync_clipboard(a), true)
+}
+
+priv fn tile(s: f32) -> geo.Rect { geo.Rect { x: 0, y: 0, w: ui.px(196, s), h: ui.px(124, s) } }
+
+priv fn recent_header_scale(a: App, s: f32) -> f32 {
+    if a.recent.is_empty() { s } else { std.num.max(s, a.scale * 0.78) }
+}
+
+priv fn recent_size(a: App, n: i32, s: f32) -> geo.Rect {
+    if n == 0 { return geo.Rect { x: 0, y: 0, w: ui.px(236, s), h: ui.px(88, s) } }
+    let rows = std.num.max((n + COLUMNS - 1) / COLUMNS, 1)
+    let (t, gap, pad) = (tile(s), ui.px(8, s), ui.px(14, s))
+    let head = ui.px(42, recent_header_scale(a, s))
+    geo.Rect { x: 0, y: 0, w: COLUMNS * (t.w + gap) - gap + 2 * pad, h: head + rows * (t.h + gap) - gap + pad }
+}
+
+priv fn recent_top(a: App) -> i32 {
+    if !a.panels.is_empty() { a.panels[0].rect.bottom() + ui.px(6, a.scale) } else { ui.px(RECENT_TOP, a.scale) }
+}
+
+/// The largest scale at which the list fits on the screen.
+priv fn recent_scale(a: App) -> f32 {
+    let n = a.recent.len().to_i32()
+    let room = geo.Rect { x: 0, y: 0, w: a.area.w - ui.px(16, a.scale), h: std.num.max(a.area.h - recent_top(a) - ui.px(8, a.scale), 120) }
+    let s = a.scale
+    while (recent_size(a, n, s).w > room.w || recent_size(a, n, s).h > room.h) && s > 0.3 { s *= 0.97 }
+    s
+}
+
+priv fn recent_panel(a: App) -> ui.Panel {
+    let s = recent_scale(a)
+    let hs = recent_header_scale(a, s)
+    let (t, gap, pad) = (tile(s), ui.px(8, s), ui.px(14, s))
+    let rect = recent_size(a, a.recent.len().to_i32(), s)
+    let buttons: Vec<ui.Button> = []
+    if !a.recent.is_empty() || !a.cleared_recent.is_empty() {
+        let cw = ui.px(56, hs)
+        let ch = ui.px(28, hs)
+        let act: ui.Action = if !a.recent.is_empty() { .ClearRecent } else { .Undo }
+        buttons.push(ui.Button { action: act, rect: geo.Rect { x: rect.w - pad - cw, y: ui.px(8, hs), w: cw, h: ch } })
+    }
+    let pill = ui.px(32, s)
+    let inset = ui.px(8, s)
+    let pgap = ui.px(4, s)
+    let head = ui.px(42, hs)
+    for i in 0..a.recent.len() {
+        let at = i.to_i32()
+        let box = t.offset(pad + at % COLUMNS * (t.w + gap), head + at / COLUMNS * (t.h + gap))
+        let pin_r = geo.Rect { x: box.right() - inset - pill, y: box.bottom() - inset - pill, w: pill, h: pill }
+        let copy_r = geo.Rect { x: pin_r.x - pgap - pill, y: pin_r.y, w: pill, h: pill }
+        buttons.push(ui.Button { action: .KeptCopy { index: i }, rect: copy_r })
+        buttons.push(ui.Button { action: .KeptPin { index: i }, rect: pin_r })
+        buttons.push(ui.Button { action: .Kept { index: i }, rect: box })
+    }
+    let y = std.num.clamp(recent_top(a), a.area.y + ui.px(8, a.scale), std.num.max(a.area.bottom() - rect.h - ui.px(8, a.scale), a.area.y))
+    ui.Panel { rect, buttons, column: false, scale: hs }.at((a.area.w - rect.w) / 2, y)
+}
+
+priv fn tile_is_active(action: Option<ui.Action>, index: u64) -> bool {
+    action is .Some(.Kept { index: i }) | .Some(.KeptCopy { index: i }) | .Some(.KeptPin { index: i }) && i == index
+}
+
+priv fn paint_recent(a: App) needs { Running } fails { os.Failed } {
+    let s = recent_scale(a)
+    let hs = recent_header_scale(a, s)
+    let r = a.panels[a.panels.len() - 1].rect
+    let pad = ui.px(14, s)
+    os.Draw.caption(a.g, "Recent", geo.Rect { x: r.x + pad, y: r.y + ui.px(8, hs), w: ui.px(120, hs), h: ui.px(28, hs) }, 14.0 * hs, 600, 0xf2f2f2)?
+    if a.recent.is_empty() {
+        let body = geo.Rect { x: r.x + pad, y: r.y + ui.px(42, s), w: r.w - 2 * pad, h: r.h - ui.px(50, s) }
+        os.Draw.label(a.g, "No captures yet", body, 13.0 * s, 450, 0x9a9094)?
+        return
+    }
+    for i in 0..a.recent.len() {
+        let .Some(box) = ui.rect_of(a.panels, .Kept { index: i }) else { continue }
+        let is_copied = a.done_action == .Some(.KeptCopy { index: i })
+        os.Draw.outline(a.g, box, 5.0 * s, if is_copied { 2.0 * s } else { 1.0 }, if is_copied { a.g.accent } else { 0xffffff }, if is_copied { 0.95 } else { 0.12 })
+        if i < a.thumbs.len() && a.thumbs[i].picture != 0 {
+            let whole = geo.Rect { x: 0, y: 0, w: a.thumbs[i].w, h: a.thumbs[i].h }
+            os.Draw.image(a.g, a.thumbs[i].picture, draw.rectf(geo.fit(whole.w, whole.h, box.inset(ui.px(5, s))).to_view(whole)), draw.rectf(whole), true)
+        } else if i < a.drafts.len() && a.drafts[i] is .Some(.Clip { .. }) {
+            os.Draw.fill_round(a.g, box.inset(ui.px(5, s)), 4.0 * s, 0x261d21, 1.0)
+            os.Draw.icon(a.g, ui.icon(.Record), box, 24.0 * s, 0x8e8286)?
+        }
+        if i < a.drafts.len() && a.drafts[i] is .Some(.Clip { .. }) {
+            let badge = ui.px(24, s)
+            let br = geo.Rect { x: box.x + ui.px(8, s), y: box.y + ui.px(8, s), w: badge, h: badge }
+            os.Draw.fill_round(a.g, br, 6.0 * s, ui.SURFACE, 0.88)
+            os.Draw.icon(a.g, ui.icon(.Play), br, 11.0 * s, a.g.accent)?
+        }
+        if !(tile_is_active(a.hover, i) || tile_is_active(a.focus, i) || is_copied) { continue }
+        for action in [ui.Action.KeptCopy { index: i }, ui.Action.KeptPin { index: i }] {
+            let .Some(pill) = ui.rect_of(a.panels, action) else { continue }
+            let hovered = a.hover == .Some(action)
+            let done_copy = is_copied && (action is .KeptCopy { .. })
+            let rad = 7.0 * s
+            let bg: u32 = if done_copy { a.g.accent } else if hovered { 0x2e2126 } else { ui.SURFACE }
+            os.Draw.fill_round(a.g, pill, rad, bg, if done_copy { 1.0 } else if hovered { 0.94 } else { 0.84 })
+            os.Draw.outline(a.g, pill, rad, 1.0, 0xffffff, if done_copy { 0.85 } else if hovered { 0.36 } else { 0.22 })
+            let color: u32 = if done_copy { 0x001a2b } else if hovered { 0xffffff } else { 0xe6e6e6 }
+            if done_copy {
+                ui.draw_copy_done_icon(a.g, pill, s * 0.78, color, a.g.accent)
+            } else if action is .KeptCopy { .. } {
+                ui.draw_copy_icon(a.g, pill, s, color, bg)
+            } else {
+                os.Draw.icon(a.g, ui.icon(.Pin), pill, 13.0 * s, color)?
+            }
+            if a.focus == .Some(action) { os.Draw.outline(a.g, pill.inset(1), rad, 2.0 * s, 0xffffff, 1.0) }
+        }
+    }
+}
+
+/// Loads one picture at a time, so that the list opens at once.
+priv fn recent_tick(mut a: App) -> u32 needs { Running } {
+    let i = a.thumbs.len()
+    if i >= a.recent.len() { return os.FOREVER }
+    a.thumbs.push((try thumb(a, a.recent[i])).ok() ?? Thumb {})
+    a.dirty = true
+    0
+}
+
+priv fn thumb(a: App, png: Vec<u8>) -> Thumb needs { Running } fails { os.Failed } {
+    if png.is_empty() { return Thumb {} }
+    let full = os.Gpu.load(a.g, png)?
+    defer os.Gpu.release(full.texture)
+    let picture = os.Gpu.picture(a.g, full.texture)?
+    defer os.Gpu.release(picture)
+    let size = geo.fit(full.area.w, full.area.h, tile(a.scale)).to_view(full.area)
+    let (w, h) = (std.num.max(size.w, 1), std.num.max(size.h, 1))
+    let small = os.Gpu.texture(a.g, w, h)?
+    defer os.Gpu.release(small)
+    output.paint_scaled(a.g, small, picture, full.area, w, h, [], 1.0)?
+    Thumb { picture: os.Gpu.picture(a.g, small)?, w, h }
+}
+
+priv fn clear_recent(mut a: App) needs { Running } {
+    a.cleared_recent = std.mem.replace(mut a.recent, [])
+    a.cleared_drafts = std.mem.replace(mut a.drafts, [])
+    a.cleared_recent_ids = std.mem.replace(mut a.recent_ids, [])
+    a.kept = .None
+    a.kept_clip = ""
+    a.kept_clip_draft = .None
+    a.clipboard_has_shot = false
+    for t in a.thumbs { os.Gpu.release(t.picture) }
+    a.thumbs = []
+    a.focus = .None
+    layout(mut a)
+}
+
+priv fn undo_clear_recent(mut a: App) needs { Running } {
+    if a.cleared_recent.is_empty() { return }
+    a.recent = std.mem.replace(mut a.cleared_recent, [])
+    a.drafts = std.mem.replace(mut a.cleared_drafts, [])
+    a.recent_ids = std.mem.replace(mut a.cleared_recent_ids, [])
+    for t in a.thumbs { os.Gpu.release(t.picture) }
+    a.thumbs = []
+    a.focus = .None
+    layout(mut a)
+}
+
+priv fn is_clip_untouched(sc: SavedClip) -> bool {
+    sc.marks.is_empty() && sc.shot == sc.bounds && (sc.range.count == 0 || (sc.range.start == 0 && sc.range.end == sc.range.count))
+}
+
+priv fn copy_recent(mut a: App, index: u64) needs { Running } {
+    if index >= a.recent.len() { return }
+    if index < a.drafts.len() && a.drafts[index] is .Some(.Clip { clip: sc }) && (std.sys.Fs.exists(sc.path) ?? false) {
+        if is_clip_untouched(sc) {
+            if os.Clipboard.copy_file(a.overlay, sc.path) {
+                track_clipboard(mut a, sc.path)
+                finish_action(mut a, .KeptCopy { index })
+            } else {
+                fail_edit_msg(mut a, "Couldn't copy")
+            }
+        } else if (try reopen_clip(mut a, sc.clone(), index)).is_ok() {
+            export(mut a, true, "mp4")
+        } else {
+            fail_edit_msg(mut a, "Couldn't export")
+        }
+        return
+    }
+    let png = a.recent[index].clone()
+    let copied = try {
+        let full = os.Gpu.load(a.g, png)?
+        defer os.Gpu.release(full.texture)
+        let pixels = os.Gpu.read(a.g, full.texture, full.area.w, full.area.h)?
+        os.Clipboard.copy_image(a.overlay, output.Image { pixels, w: full.area.w, h: full.area.h }, png)?
+        track_clipboard(mut a, "")
+        a.clipboard_shot_id = if index < a.recent_ids.len() { a.recent_ids[index] } else { 0 }
+        a.clipboard_rev = os.Clipboard.revision()
+        true
+    } catch {
+        os.Failed { .. } => {
+            fail_edit_msg(mut a, "Couldn't copy")
+            false
+        }
+    }
+    if copied { finish_action(mut a, .KeptCopy { index }) }
+}
+
+priv fn load_still_to_editor(mut a: App, png: Vec<u8>, index: u64) needs { Running } fails { os.Failed } {
+    let full = os.Gpu.load(a.g, png)?
+    let made = try os.Gpu.picture(a.g, full.texture)
+    if made is .Err(_) { os.Gpu.release(full.texture) }
+    let picture = made?
+    release_pictures(mut a)
+    a.still = full.texture
+    a.picture = picture
+    a.bounds = full.area
+    a.shot = full.area
+    a.marks = []
+    a.history = []
+    a.future = []
+    a.fit = geo.fit(full.area.w, full.area.h, clip_room(a))
+    a.is_reopened = true
+    a.kept = .Some(index)
+    a.copied_shot = a.shot
+    a.mode = .Edit
+}
+
+priv fn pin_recent(mut a: App, index: u64) needs { Running } fails { os.Failed } {
+    if index >= a.recent.len() { return }
+    if index < a.drafts.len() && a.drafts[index] is .Some(.Clip { .. }) {
+        load_still_to_editor(mut a, a.recent[index].clone(), index)?
+        pin(mut a)?
+        return
+    }
+    reopen(mut a, index)?
+    pin(mut a)?
+}
+
+/// Opens an earlier screenshot (or dismissed recording clip) in the editor, above the dimmed screen.
+priv fn reopen(mut a: App, index: u64) needs { Running } fails { os.Failed } {
+    if index >= a.recent.len() { return }
+    let entry: Option<Draft> = if index < a.drafts.len() { a.drafts[index].clone() } else { .None }
+    if entry is .Some(.Clip { clip: sc }) && (std.sys.Fs.exists(sc.path) ?? false) {
+        if (try reopen_clip(mut a, sc, index)).is_ok() { return }
+    }
+    let restored: Option<SavedDraft> = match entry {
+        .Some(.Shot { draft }) => .Some(draft)
+        _ => .None
+    }
+    let png = if restored is .Some(d) { d.source_png.clone() } else { a.recent[index].clone() }
+    load_still_to_editor(mut a, png, index)?
+    if restored is .Some(d) {
+        a.shot = geo.intersect(d.shot, a.bounds)
+        if a.shot.is_empty() { a.shot = a.bounds }
+        a.marks = d.marks.clone()
+        a.history = d.history.clone()
+        a.future = d.future.clone()
+    }
+    a.clipboard_has_shot = a.clipboard_shot_id != 0 && index < a.recent_ids.len() && a.recent_ids[index] == a.clipboard_shot_id
+    a.copied_shot = a.shot
+    a.focus = .None
+    read_reset(mut a)
+    layout(mut a)
+}
+
+priv fn step_clip_strip(g: os.Device, mut c: clip.Clip) needs { Running } {
+    let i = c.strip_next
+    c.strip_next += 1
+    let _ = try {
+        let r = os.Video.open(g, c.path)?
+        defer os.Video.close(r)
+        let tex = os.Gpu.texture(g, r.w, r.h)?
+        defer os.Gpu.release(tex)
+        let pic = os.Gpu.picture(g, tex)?
+        defer os.Gpu.release(pic)
+        let at = if clip.THUMBS > 1 { r.length * i.to_i64() / (clip.THUMBS - 1).to_i64() } else { 0 }
+        os.Video.seek(r, at)?
+        if os.Video.next_frame(r)? is .Some(f) {
+            defer os.Video.release_frame(f)
+            os.Video.show(r, f, g, tex)?
+            os.Gpu.begin(g, c.strip)?
+            let dst = geo.Rect { x: i * clip.THUMB_W, y: 0, w: clip.THUMB_W, h: clip.THUMB_H }
+            let src_rect = draw.RectF { l: 0.0, t: 0.0, r: r.w.to_f32(), b: r.h.to_f32() }
+            os.Draw.image(g, pic, draw.rectf(dst), src_rect, true)
+            os.Gpu.end(g)?
+        }
+    }
+}
+
+priv fn reopen_clip(mut a: App, sc: SavedClip, index: u64) needs { Running } fails { os.Failed } {
+    let r = os.Video.open(a.g, sc.path)?
+    defer os.Video.close(r)
+    let fps = std.num.max(r.fps, 1)
+    let count = std.num.max((r.length * fps + 5_000_000) / 10_000_000, 1)
+    let strip = os.Gpu.texture(a.g, clip.THUMB_W * clip.THUMBS, clip.THUMB_H)?
+    let cleared = try {
+        os.Gpu.begin(a.g, strip)?
+        os.Draw.clear(a.g, 0x2b3338, 1.0)
+        os.Gpu.end(a.g)?
+    }
+    if cleared is .Err(_) { os.Gpu.release(strip) }
+    os.pass(cleared)?
+    let c = clip.open_recorded(a.g, sc.path, r.w, r.h, count, fps, strip, 0)?
+    c.strip_next = 0
+    if sc.range.count > 0 && sc.range.end <= c.range.count && sc.range.start < sc.range.end {
+        c.range = clip.Range { start: sc.range.start, end: sc.range.end, count: c.range.count }
+        if c.range.start > 0 {
+            os.Playback.seek(c.player, c.range.start)
+            c.at = c.range.start
+        }
+    }
+    release_pictures(mut a)
+    a.temp_clip = sc.path.clone()
+    show_clip(mut a, move c)?
+    let shot = geo.intersect(sc.shot, a.bounds)
+    if !shot.is_empty() { a.shot = shot }
+    a.marks = sc.marks.clone()
+    a.kept = .Some(index)
+    layout(mut a)
+}

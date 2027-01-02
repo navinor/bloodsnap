@@ -1,0 +1,242 @@
+namespace ocr
+
+/// Rows of the scaled picture that the finding model sees at once, and how many more it sees around them.
+const CORE: i32 = 256
+const MARGIN: i32 = 32
+/// A longer line is read in pieces, because the answer takes 9 KB for each pixel of its length.
+const PIECE: i32 = 800
+/// The finding model sees the picture as large as this.
+const SIDE: f32 = 1280.0
+
+struct Reader { engine: onnx.Engine, finder: onnx.Model, reader: onnx.Model, names: Vec<str> }
+
+struct Line { area: Area, words: Vec<os.Word> }
+
+priv fn find(r: Reader, image: output.Image, s: Strip, scale: f32, w: i32, total_h: i32) -> (Vec<Area>, bool) needs { onnx.Runtime } fails { os.Failed } {
+    let y = (s.from.to_f32() / scale).to_i32()
+    let bottom = std.num.min((s.to.to_f32() / scale).round().to_i32(), image.h)
+    let h = std.num.max((s.to - s.from + 16) / 32 * 32, 32)
+    let a = r.engine.ask(r.finder, planes(image, geo.Rect { x: 0, y, w: image.w, h: bottom - y }, w, h, w), h, w, false)?[0]
+    defer r.engine.drop(a)
+    let map = Vec.filled<f32>((w * h).to_u64(), 0.0)
+    let _ = onnx.Runtime.copy(mut map, a.data, (w * h).to_u64() * 4)
+    let (kx, ky) = (image.w.to_f32() / w.to_f32(), (bottom - y).to_f32() / h.to_f32())
+    let out: Vec<Area> = []
+    let clipped = false
+    for b in areas(map, w, h) {
+        let all = if b.is_upright() {
+            Area.upright(b.x * kx, y.to_f32() + b.y * ky, b.right * kx, y.to_f32() + b.bottom * ky)
+        } else {
+            let (wx, wy) = (b.ux * b.w * kx, b.uy * b.w * ky)
+            let rw = (wx * wx + wy * wy).sqrt()
+            let (hx, hy) = (-b.uy * b.h * kx, b.ux * b.h * ky)
+            let rh = (hx * hx + hy * hy).sqrt()
+            let (ux, uy) = if rw > 1.0e-4 { (wx / rw, wy / rw) } else { (1.0f32, 0.0f32) }
+            Area {
+                x: b.x * kx, y: y.to_f32() + b.y * ky, right: b.right * kx, bottom: y.to_f32() + b.bottom * ky,
+                ox: b.ox * kx, oy: y.to_f32() + b.oy * ky, ux, uy, w: rw, h: rh,
+            }
+        }
+        let middle = (all.y + all.bottom) / 2.0 * scale
+        if middle >= s.top.to_f32() && middle < s.bottom.to_f32() {
+            if (s.from > 0 && b.y <= 2.0) || (s.to < total_h && b.bottom >= h.to_f32() - 2.0) { clipped = true }
+            out.push(all)
+        }
+    }
+    (out, clipped)
+}
+
+priv fn read(r: Reader, image: output.Image, area: Area, line: u32, shrink: bool) -> Vec<os.Word> needs { onnx.Runtime } fails { os.Failed } {
+    if !area.is_upright() {
+        let (first, score) = read_rotated(r, image, area, line, false)?
+        if area.uy.abs() > 0.7 && (first.is_empty() || score < 0.85) {
+            let (other, oscore) = read_rotated(r, image, area.flipped(), line, shrink)?
+            if oscore > score { return other }
+        }
+        return first
+    }
+    let from = geo.intersect(geo.Rect { x: area.x.to_i32(), y: area.y.to_i32(), w: (area.right - area.x).to_i32(), h: (area.bottom - area.y).to_i32() }, geo.Rect { x: 0, y: 0, w: image.w, h: image.h })
+    if from.w < 4 || from.h < 4 { return [] }
+    let most = PIECE * from.h / LINE_H
+    let out: Vec<os.Word> = []
+    let (score_sum, score_n) = (0.0f32, 0.0f32)
+    let is_gap = true
+    while from.w > 0 {
+        let (end, next_gap) = if from.w > most { cut(image, from, from.x + most * 2 / 3, from.x + most) } else { (from.right(), true) }
+        let (piece_words, score) = read_piece(r, image, geo.Rect { w: end - from.x, ..from }, line, shrink && end == from.right())?
+        if !piece_words.is_empty() {
+            score_sum += score
+            score_n += 1.0
+        }
+        for w in piece_words {
+            if !is_gap && !out.is_empty() {
+                let last = out.len() - 1
+                out[last].text.push(w.text)
+                out[last].rect.w = w.rect.right() - out[last].rect.x
+            } else {
+                out.push(w.clone())
+            }
+            is_gap = true
+        }
+        is_gap = next_gap
+        from = geo.Rect { x: end, w: from.right() - end, ..from }
+    }
+    let avg = if score_n > 0.0 { score_sum / score_n } else { 0.0 }
+    if out.is_empty() || avg < 0.72 {
+        let (flipped, fscore) = read_rotated(r, image, area.flipped(), line, shrink)?
+        if !flipped.is_empty() && fscore > avg { return flipped }
+    }
+    out
+}
+
+/// The reading model answers with the best character of each column, and with how likely it is.
+priv fn decode(r: Reader, data: Vec<f32>, padded: i32, area: Area, line: u32, shrink: bool) -> (Vec<os.Word>, f32) needs { onnx.Runtime } fails { os.Failed } {
+    let answers = r.engine.ask(r.reader, data, LINE_H, padded, shrink)?
+    defer for a in answers { r.engine.drop(a) }
+    let is_first = answers[0].kind == onnx.INT64
+    let (ids, scores) = (answers[if is_first { 0 } else { 1 }], answers[if is_first { 1 } else { 0 }])
+    let columns = ids.shape[1].to_u64()
+    let best = Vec.filled<i64>(columns, 0)
+    let sure = Vec.filled<f32>(columns, 0.0)
+    let _ = onnx.Runtime.copy_numbers(mut best, ids.data, columns * 8)
+    let _ = onnx.Runtime.copy(mut sure, scores.data, columns * 4)
+    words([(best[i].to_u64(), sure[i]) for i in 0..columns], r.names, area, line)
+}
+
+priv fn read_piece(r: Reader, image: output.Image, from: geo.Rect, line: u32, shrink: bool) -> (Vec<os.Word>, f32) needs { onnx.Runtime } fails { os.Failed } {
+    let w = (LINE_H.to_f32() * from.w.to_f32() / from.h.to_f32()).ceil().to_i32()
+    let padded = std.num.max(w + 16, 128)
+    let data = if from.h < LINE_H { planes_cubic(image, from, w, LINE_H, padded) } else { planes(image, from, w, LINE_H, padded) }
+    decode(r, data, padded, Area.upright(from.x.to_f32(), from.y.to_f32(), from.right().to_f32(), from.bottom().to_f32()), line, shrink)?
+}
+
+priv fn read_rotated(r: Reader, image: output.Image, area: Area, line: u32, shrink: bool) -> (Vec<os.Word>, f32) needs { onnx.Runtime } fails { os.Failed } {
+    if area.w < 4.0 || area.h < 4.0 { return ([], 0.0) }
+    let w = std.num.min((LINE_H.to_f32() * area.w / area.h).ceil().to_i32(), PIECE)
+    let padded = std.num.max(w + 16, 128)
+    decode(r, planes_rotated(image, area, w, LINE_H, padded), padded, area, line, shrink)?
+}
+
+priv fn read_worker(r: Reader, image: output.Image, found: Vec<Area>, start_i: u64, n: u64, next: std.sync.Atomic<u64>) -> std.Result<Vec<(u64, Vec<os.Word>)>, os.Failed> needs { onnx.Runtime } {
+    try {
+        let local: Vec<(u64, Vec<os.Word>)> = []
+        while true {
+            let k = next.fetch_add(1, std.sync.Ordering.Relaxed)
+            if k >= n { break }
+            let list = read(r, image, found[start_i + k], 0, false)?
+            local.push((k, list))
+        }
+        local
+    }
+}
+
+priv fn read_parallel(r: Reader, image: output.Image, found: Vec<Area>, start_i: u64, end_i: u64, workers: u64, mut out: Vec<Line>) needs { onnx.Runtime, std.tasks.Tasks } fails { os.Failed } {
+    let n = end_i - start_i
+    let next = std.sync.Atomic.new<u64>(0)
+    let chunks = std.tasks.run_workers(workers) { _ => read_worker(r, image, found, start_i, n, next) }
+    let slots = Vec.with_capacity<Vec<os.Word>>(n)
+    for _ in 0..n { slots.push([]) }
+    for chunk in chunks {
+        for item in chunk.clone()? { slots[item.0] = item.1.clone() }
+    }
+    for k in 0..n {
+        if slots[k].is_empty() { continue }
+        let line_id = out.len().to_u32()
+        for wi in 0..slots[k].len() { slots[k][wi].line = line_id }
+        out.push(Line { area: found[start_i + k], words: std.mem.take(mut slots[k]) })
+    }
+}
+
+/// Reads the lines of a strip. After the last one, the reading model gives its memory back to the finding model.
+priv fn read_strip(r: Reader, image: output.Image, found: Vec<Area>, threads: i32, mut out: Vec<Line>) needs { onnx.Runtime, std.tasks.Tasks } fails { os.Failed } {
+    if found.is_empty() { return }
+    let last = found.len() - 1
+    if threads >= 4 && last > 2 {
+        read_parallel(r, image, found, 0, last, 2, mut out)?
+    } else {
+        for i in 0..last { push_line(r, image, found[i], false, mut out)? }
+    }
+    push_line(r, image, found[last], true, mut out)?
+}
+
+priv fn push_line(r: Reader, image: output.Image, area: Area, shrink: bool, mut out: Vec<Line>) needs { onnx.Runtime } fails { os.Failed } {
+    let list = read(r, image, area, 0, shrink)?
+    if !list.is_empty() { out.push(Line { area, words: list }) }
+}
+
+/// The words in the order that people read them: from top to bottom, and from left to right within a row.
+priv fn in_order(lines: Vec<Line>) -> Vec<os.Word> {
+    let left = [i for i in 0..lines.len()]
+    left.sort_by { a, b => (lines[a].area.y + lines[a].area.bottom).cmp(lines[b].area.y + lines[b].area.bottom) }
+    let out: Vec<os.Word> = []
+    let n: u32 = 0
+    let at: u64 = 0
+    while at < left.len() {
+        let first = lines[left[at]].area
+        let middle = (first.y + first.bottom) / 2.0
+        let row: Vec<u64> = []
+        while at < left.len() {
+            let a = lines[left[at]].area
+            if (a.y + a.bottom) / 2.0 - middle > std.num.min(first.bottom - first.y, a.bottom - a.y) / 2.0 { break }
+            row.push(left[at])
+            at += 1
+        }
+        row.sort_by { a, b => lines[a].area.x.cmp(lines[b].area.x) }
+        for i in row {
+            for w in lines[i].words { out.push(os.Word { text: w.text.clone(), rect: w.rect, line: n }) }
+            n += 1
+        }
+    }
+    out
+}
+
+/// Reads all text in a picture with the engine and the models in `folder`.
+priv fn read_all(folder: str, image: output.Image, threads: i32) -> Vec<os.Word> needs { onnx.Uses, std.tasks.Tasks } fails { os.Failed } {
+    // The engine counts this thread too, and two of them read lines side by side.
+    let engine = onnx.open("$folder/onnxruntime.dll", if threads >= 4 { threads - 1 } else { threads })?
+    let reader = engine.model("$folder/reader.ort", true)?
+    let r = Reader { engine, finder: engine.model("$folder/finder.ort", false)?, reader, names: engine.about(reader, c"character")?.split("\n") }
+    let (full_w, full_h) = (image.w.to_f32(), image.h.to_f32())
+    let scale = std.num.min(std.num.min((SIDE * SIDE * 9.0 / 16.0 / (full_w * full_h)).sqrt(), 1.0), 3200.0 / std.num.max(full_w, full_h))
+    let w = std.num.max(((full_w * scale).to_i32() + 16) / 32 * 32, 32)
+    let h = (full_h * scale).to_i32()
+    let out: Vec<Line> = []
+    for s in strips(h, CORE, MARGIN) {
+        let (found, is_clipped) = find(r, image, s, scale, w, h)?
+        if is_clipped {
+            let (all, _) = find(r, image, Strip { from: 0, to: h, top: 0, bottom: h }, scale, w, h)?
+            out.clear()
+            read_strip(r, image, all, threads, mut out)?
+            break
+        }
+        read_strip(r, image, found, threads, mut out)?
+    }
+    in_order(out)
+}
+
+priv fn answer(args: Vec<str>) needs { onnx.Uses, std.tasks.Tasks, std.sys.Fs, std.sys.Process, std.sys.Env } fails { os.Failed, std.sys.IoError } {
+    let pixels = std.sys.Fs.read(args[0])?
+    let _ = output.remove_quiet(args[0])
+    let (w, h) = (std.num.parse_i32(args[1]) ?? 0, std.num.parse_i32(args[2]) ?? 0)
+    if w <= 0 || h <= 0 || pixels.len() != w.to_u64() * h.to_u64() * 4 { fail os.Failed { what: "picture", code: 0 } }
+    let program = (std.sys.Process.self_path() ?? "").replace("\\", "/")
+    let cores = std.num.parse_i32(std.sys.Env.var("NUMBER_OF_PROCESSORS") ?? "") ?? 4
+    let list = read_all(std.path.parent(program) ?? ".", output.Image { pixels, w, h }, std.num.clamp(cores, 1, 4))?
+    std.sys.Fs.write("${args[0]}.words", os.pack_words(list))?
+}
+
+/// The program in the PaddleOCR download. Usage: reader PICTURE WIDTH HEIGHT. The picture is bare BGRA. It deletes it and writes PICTURE.words.
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.Unsafe, onnx.Runtime, std.tasks.PoolTasks } {
+        let args = std.os.args()
+        if args.len() != 3 { return 2 }
+        onnx.stay_behind()
+        try {
+            answer(args)?
+            0
+        } catch {
+            os.Failed { .. } => 1
+            std.sys.IoError { .. } => 1
+        }
+    }
+}

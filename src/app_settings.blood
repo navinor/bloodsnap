@@ -1,8 +1,11 @@
 namespace app
 
 const PANEL_W: i32 = 480
+const PANEL_W2: i32 = 716
+const COL_W: i32 = 330
+const COL_GAP: i32 = 20
 const ROW_H: i32 = 40
-const ROWS_Y: i32 = 60
+const ROWS_Y: i32 = 56
 const TABS: [(ui.Tab, i32); 3] = [(.General, 78), (.Recording, 92), (.Gif, 48)]
 
 /// One control in the settings, or a few choices for one value. Without a name, the control shows its own.
@@ -12,20 +15,23 @@ priv fn rows(a: App) -> Vec<Row> {
     match a.tab {
         .General => {
             let out: Vec<Row> = [
-                Row { name: "Quick copy key", actions: [shortcut(a, true)] },
-                Row { name: "Full capture key", actions: [shortcut(a, false)] },
+                Row { name: "Quick copy", actions: [shortcut(a, .Quick)] },
+                Row { name: "Full capture", actions: [shortcut(a, .Full)] },
+                Row { name: "Whole screen", actions: [shortcut(a, .Screen)] },
+                Row { name: "Copy text", actions: [shortcut(a, .Text)] },
                 Row { actions: [.CopyShot] },
             ]
+            if paddle.is_offered() { out.push(Row { name: "Text recognition", actions: [.Reader { paddle: false }, .Reader { paddle: true }] }) }
             if std.os.target() is .Windows { out.push(Row { actions: [.Hdr] }) }
             out.push(Row { actions: [.AgentCapture] })
             out.push(Row { actions: [.AutoUpdate] })
+            out.push(Row { actions: [.ShowCard] })
             out
         }
         .Recording => [
             Row { name: "Quality", actions: [.Preset { quality: .Compact }, .Preset { quality: .Balanced }, .Preset { quality: .High }] },
             Row { name: "Frame rate", actions: [.Fps { value: 30 }, .Fps { value: 60 }, .Fps { value: 120 }] },
             Row { name: "Codec", actions: [.Codec { codec: .H264 }, .Codec { codec: .Hevc }] },
-            Row { actions: [.SystemSound] },
             Row { actions: [.SkipEffects] },
             Row { actions: [.MicrophonePage] },
             Row { actions: [.AutoCopy] },
@@ -37,9 +43,8 @@ priv fn rows(a: App) -> Vec<Row> {
     }
 }
 
-priv fn shortcut(a: App, quick: bool) -> ui.Action {
-    let unknown = settings.Shortcut { mods: 0, key: 0 }
-    .Shortcut { quick, keys: if a.desktop_sets_keys { unknown } else if quick { a.settings.quick_key } else { a.settings.full_key } }
+priv fn shortcut(a: App, capture: settings.Capture) -> ui.Action {
+    .Shortcut { capture, keys: if a.desktop_sets_keys { settings.Shortcut { mods: 0, key: 0 } } else { a.settings.key_of(capture) } }
 }
 
 priv fn push_segment(mut buttons: Vec<ui.Button>, actions: Vec<ui.Action>, r: geo.Rect, gap: i32) {
@@ -53,42 +58,90 @@ priv fn push_segment(mut buttons: Vec<ui.Button>, actions: Vec<ui.Action>, r: ge
     }
 }
 
+priv fn ocr_note(a: App) -> str { if a.tab == .General { a.reading_status.clone() } else { "" } }
+
 pub fn settings_panel(a: App) -> ui.Panel {
-    let s = a.scale
-    let w = ui.px(PANEL_W, s)
-    let top = ui.px(66, s)
-    let first = ui.px(ROWS_Y, s)
-    let below = ui.px(12, s)
+    let top = if !a.panels.is_empty() { a.panels[0].rect.bottom() + ui.px(6, a.scale) } else { ui.px(62, a.scale) }
     let list = rows(a)
     let n = list.len().to_i32()
-    let row = std.num.min(ui.px(ROW_H, s), (a.area.h - top - first - below - ui.px(8, s)) / n)
+    let has_footer = !ocr_note(a).is_empty()
+    let footer_u = if has_footer { 28 } else { 0 }
+    let need_h1 = ROWS_Y + ROW_H * n + 10 + footer_u
+    let avail_h = std.num.max(a.area.h - top - ui.px(8, a.scale), 160)
+    let avail_w = std.num.max(a.area.w - ui.px(16, a.scale), 240)
+    let s1 = std.num.min(a.scale, std.num.min(avail_h.to_f32() / need_h1.to_f32(), avail_w.to_f32() / PANEL_W.to_f32()))
+    let left_n = (n + 1) / 2
+    let need_h2 = ROWS_Y + ROW_H * left_n + 10 + footer_u
+    let s2 = std.num.min(a.scale, std.num.min(avail_h.to_f32() / need_h2.to_f32(), avail_w.to_f32() / PANEL_W2.to_f32()))
+    let two_col = a.tab == .General && n > 6 && s1 < a.scale * 0.78 && s2 > s1 + 0.12
+    let s = std.num.max(if two_col { s2 } else { s1 }, 0.5)
+    let w = ui.px(if two_col { PANEL_W2 } else { PANEL_W }, s)
+    let first = ui.px(ROWS_Y, s)
+    let below = ui.px(10, s)
+    let footer = if has_footer { ui.px(28, s) } else { 0 }
+    let rows_tall = if two_col { left_n } else { n }
+    let row = std.num.min(ui.px(ROW_H, s), (avail_h - first - below - footer) / rows_tall)
+    let gap = row / (if s < a.scale { 6 } else { 5 })
     let buttons: Vec<ui.Button> = []
     let x = ui.px(20, s)
     for (tab, tab_w) in TABS {
         buttons.push(ui.Button { action: .Tab { tab }, rect: geo.Rect { x, y: ui.px(10, s), w: ui.px(tab_w, s), h: ui.px(34, s) } })
         x += ui.px(tab_w + 2, s)
     }
+    let pad = ui.px(18, s)
+    let cw = ui.px(COL_W, s)
+    let cgap = ui.px(COL_GAP, s)
     for i in 0..list.len() {
-        let left = ui.px(if list[i].name.is_empty() { 10 } else { 140 }, s)
-        let right = ui.px(if list[i].name.is_empty() { 10 } else { 20 }, s)
-        push_segment(mut buttons, list[i].actions, geo.Rect { x: left, y: first + row * i.to_i32(), w: w - left - right, h: row - row / 5 }, ui.px(4, s))
+        let idx = i.to_i32()
+        let named = !list[i].name.is_empty()
+        let col = if two_col && idx >= left_n { 1 } else { 0 }
+        let ri = if col == 0 { idx } else { idx - left_n }
+        let (bx, bw) = if two_col {
+            let cx = pad + col * (cw + cgap)
+            let off = if named { ui.px(132, s) } else { -ui.px(10, s) }
+            (cx + off, cw - off)
+        } else {
+            let left = ui.px(if named { 160 } else { 10 }, s)
+            let right = ui.px(if named { 20 } else { 10 }, s)
+            (left, w - left - right)
+        }
+        push_segment(mut buttons, list[i].actions, geo.Rect { x: bx, y: first + row * ri, w: bw, h: row - gap }, ui.px(4, s))
     }
-    ui.Panel { rect: geo.Rect { x: 0, y: 0, w, h: first + row * n + below }, buttons, column: false }.at((a.area.w - w) / 2, top)
+    let h = if has_footer && s < a.scale && !two_col { avail_h } else { first + row * rows_tall + footer + below }
+    let y = std.num.clamp(top, a.area.y + ui.px(8, a.scale), std.num.max(a.area.bottom() - h - ui.px(8, a.scale), a.area.y))
+    ui.Panel { rect: geo.Rect { x: 0, y: 0, w, h }, buttons, column: false, scale: s }.at((a.area.w - w) / 2, y)
 }
 
 pub fn paint_settings(a: App) needs { Running } fails { os.Failed } {
-    let s = a.scale
-    let r = a.panels[a.panels.len() - 1].rect
-    let left = r.x + ui.px(20, s)
-    let right = r.right() - ui.px(20, s)
-    let name = if a.update.is_empty() { "Bloodsnap v${version.NUMBER}" } else { "v${a.update} is available" }
-    let w = os.Draw.measure(a.g, name, 13.0 * s, 450)?.x.ceil().to_i32()
-    os.Draw.caption(a.g, name, geo.Rect { x: right - w, y: r.y + ui.px(10, s), w, h: ui.px(34, s) }, 13.0 * s, 450, 0xbcbcbc)?
+    let p = a.panels[a.panels.len() - 1]
+    let s = if p.scale > 0.0 { p.scale } else { a.scale }
+    let r = p.rect
+    let two_col = r.w > ui.px(PANEL_W + 60, s)
+    let left = r.x + ui.px(if two_col { 18 } else { 20 }, s)
+    let right = r.right() - ui.px(if two_col { 18 } else { 20 }, s)
+    if !a.update.is_empty() {
+        let name = "v${a.update} available"
+        let w = os.Draw.measure(a.g, name, 13.0 * s, 450)?.x.ceil().to_i32()
+        os.Draw.caption(a.g, name, geo.Rect { x: right - w, y: r.y + ui.px(10, s), w, h: ui.px(34, s) }, 13.0 * s, 450, 0xbcbcbc)?
+    }
     os.Draw.fill(a.g, geo.Rect { x: left, y: r.y + ui.px(51, s), w: right - left, h: 1 }, 0xffffff, 0.12)
+    let mid_x = r.x + r.w / 2
+    let col2_left = left + ui.px(COL_W + COL_GAP, s)
+    if two_col {
+        let foot_h = if ocr_note(a).is_empty() { ui.px(12, s) } else { ui.px(38, s) }
+        os.Draw.fill(a.g, geo.Rect { x: mid_x, y: r.y + ui.px(58, s), w: 1, h: std.num.max(r.h - ui.px(58, s) - foot_h, 1) }, 0xffffff, 0.08)
+    }
     for row in rows(a) {
         if row.name.is_empty() { continue }
         let .Some(first) = ui.rect_of(a.panels, row.actions[0]) else { continue }
-        os.Draw.caption(a.g, row.name, geo.Rect { x: left, w: first.x - left, ..first }, 14.0 * s, 450, 0xffffff)?
+        let label_x = if two_col && first.x >= mid_x { col2_left } else { left }
+        os.Draw.caption(a.g, row.name, geo.Rect { x: label_x, w: std.num.max(first.x - label_x - ui.px(6, s), 1), ..first }, 14.0 * s, 450, 0xffffff)?
+    }
+    let note = ocr_note(a)
+    if !note.is_empty() {
+        let y = r.bottom() - ui.px(32, s)
+        os.Draw.fill(a.g, geo.Rect { x: left, y: y - ui.px(4, s), w: right - left, h: 1 }, 0xffffff, 0.08)
+        os.Draw.caption(a.g, note, geo.Rect { x: left, y, w: right - left, h: ui.px(24, s) }, 12.0 * s, 450, 0x9a9094)?
     }
 }
 
@@ -109,6 +162,11 @@ pub fn change_setting(mut a: App, action: ui.Action) needs { Running } {
         .CopyShot => v.copy_shot = !v.copy_shot
         .AgentCapture => v.agent_capture = !v.agent_capture
         .AutoUpdate => v.auto_update = !v.auto_update
+        .ShowCard => v.show_card = !v.show_card
+        .Reader { paddle } => {
+            choose_reader(mut a, paddle)
+            return
+        }
         _ => return
     }
     let _ = store(mut a, v)
@@ -116,7 +174,7 @@ pub fn change_setting(mut a: App, action: ui.Action) needs { Running } {
 
 priv fn store(mut a: App, v: settings.Values) -> bool needs { Running } {
     if (try settings.save(a.settings_path, v)).is_err() {
-        complain(a, "Could not save settings to ${a.settings_path}")
+        complain(a, "Could not save settings to ${a.settings_path}.")
         return false
     }
     a.settings = v.clone()
@@ -139,47 +197,48 @@ pub fn start_shortcuts(mut a: App, desktop: str) needs { Running } {
     a.desktop_sets_keys = !os.Desktop.shortcut_help().is_empty()
     let v = a.settings.clone()
     let moved = ""
-    let stuck = ""
-    while os.Desktop.use_shortcuts(a.tray, v) is .Some(taken) {
-        if std.os.target() is .Linux && settings.move_key(v, taken) is .Some(next) {
-            v = next
+    let taken: Vec<settings.Shortcut> = []
+    loop {
+        taken = os.Desktop.use_shortcuts(a.tray, v)
+        if taken.is_empty() { break }
+        let next: Option<settings.Values> = .None
+        if std.os.target() is .Linux { for k in taken { if next.is_none() { next = settings.move_key(v, k) } } }
+        if next is .Some(other) {
+            v = other
             continue
         }
-        let click = if std.os.target() is .MacOs { "Click the Bloodsnap icon in the menu bar" } else { "Right-click the Bloodsnap icon" }
-        stuck = "${settings.shortcut_name(taken)} is already used by another app. $click and open Settings to pick another shortcut."
         break
     }
-    if v == a.settings {
-        if !stuck.is_empty() { complain(a, stuck) }
-        return
-    }
-    for quick in [true, false] {
-        let old = if quick { a.settings.quick_key } else { a.settings.full_key }
-        let now = if quick { v.quick_key } else { v.full_key }
-        if old != now { moved.push("Your desktop uses ${settings.shortcut_name(old)}, so ${if quick { "quick copy" } else { "full capture" }} is now ${settings.shortcut_name(now)}.\n") }
+    a.taken_shortcuts = taken
+    if v == a.settings { return }
+    for c in settings.CAPTURES {
+        let (old, now) = (a.settings.key_of(c), v.key_of(c))
+        if old != now { moved.push("Your desktop uses ${settings.shortcut_name(old)}, so ${settings.capture_name(c)} is now ${settings.shortcut_name(now)}.\n") }
     }
     let place = if desktop.contains("GNOME") { "Settings > Keyboard > View and Customize Shortcuts > Screenshots" } else { "your desktop's keyboard settings" }
     a.settings = v.clone()
     let _ = store(mut a, v)
-    complain(a, "${moved}To use the old key, turn it off in $place, then pick it in Bloodsnap's settings.${if stuck.is_empty() { "" } else { "\n\n$stuck" }}")
+    if !moved.is_empty() {
+        complain(a, "${moved}To use the original shortcut, disable it in $place, then set it again in Bloodsnap Settings.")
+    }
 }
 
 pub fn set_shortcut(mut a: App, keys: settings.Shortcut) needs { Running } {
-    let .Some(.Shortcut { quick, .. }) = a.listening else { return }
+    let .Some(.Shortcut { capture, .. }) = a.listening else { return }
     if !settings.is_usable(keys) { return }
     a.listening = .None
     let old = a.settings.clone()
-    let v = settings.with_shortcut(old, quick, keys)
-    let other = if quick { v.full_key } else { v.quick_key }
-    // Of two taken keys, every system reports the quick one. So the new key goes there first, and the answer is about it.
-    if os.Desktop.use_shortcuts(a.tray, settings.Values { quick_key: keys, full_key: other, ..v.clone() }) == .Some(keys) {
-        let _ = os.Desktop.use_shortcuts(a.tray, old)
-        complain(a, "${settings.shortcut_name(keys)} is already used by another app")
+    let v = settings.with_shortcut(old, capture, keys)
+    let taken = os.Desktop.use_shortcuts(a.tray, v)
+    if taken.contains(keys) {
+        let kept = os.Desktop.use_shortcuts(a.tray, old)
+        a.taken_shortcuts = kept
+        if !a.taken_shortcuts.contains(old.key_of(capture)) { a.taken_shortcuts.push(old.key_of(capture)) }
     } else if !store(mut a, v) {
-        let _ = os.Desktop.use_shortcuts(a.tray, old)
-    } else if os.Desktop.use_shortcuts(a.tray, v) is .Some(taken) {
-        complain(a, "${settings.shortcut_name(taken)} is still used by another app. Pick another shortcut for ${if quick { "full capture" } else { "quick copy" }} too.")
+        a.taken_shortcuts = os.Desktop.use_shortcuts(a.tray, old)
+    } else {
+        a.taken_shortcuts = taken
     }
-    if a.focus.is_some() { a.focus = .Some(.Shortcut { quick, keys: if quick { a.settings.quick_key } else { a.settings.full_key } }) }
+    if a.focus.is_some() { a.focus = .Some(shortcut(a, capture)) }
     layout(mut a)
 }

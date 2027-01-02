@@ -9,6 +9,12 @@ pub enum Codec { H264, Hevc }
 @derive(Copy, Eq, Show)
 pub struct Shortcut { mods: u32, key: u32 }
 
+/// What a global shortcut does.
+@derive(Copy, Eq, Show)
+pub enum Capture { Quick, Full, Screen, Text }
+
+pub const CAPTURES: [Capture; 4] = [.Quick, .Full, .Screen, .Text]
+
 @derive(Eq, Show)
 pub struct Values {
     quality: Quality = .Balanced
@@ -28,8 +34,19 @@ pub struct Values {
     copy_shot: bool = true
     agent_capture: bool = false
     auto_update: bool = true
-    quick_key: Shortcut = default_key(true)
-    full_key: Shortcut = default_key(false)
+    show_card: bool = true
+    /// Read text with the PaddleOCR download instead of the system.
+    paddle: bool = false
+    quick_key: Shortcut = default_key(.Quick)
+    full_key: Shortcut = default_key(.Full)
+    screen_key: Shortcut = default_key(.Screen)
+    text_key: Shortcut = default_key(.Text)
+    last_tool: str = ""
+    last_ink: u32 = 0xff5140
+    last_thickness: i32 = 3
+    last_shape: str = "Arrow"
+    last_blacks_out: bool = false
+    last_erases_pixels: bool = false
 }
 
 pub const MAX_VOLUME: i32 = 200
@@ -40,11 +57,44 @@ pub const SHIFT: u32 = 4
 pub const CONTROL: u32 = 8
 pub const PRINT_SCREEN: u32 = 0x2c
 
-priv fn default_key(quick: bool) -> Shortcut {
+priv fn default_key(c: Capture) -> Shortcut {
     match std.os.target() {
-        .MacOs => Shortcut { mods: CTRL | SHIFT, key: if quick { 0x31 } else { 0x32 } }
-        _ => Shortcut { mods: if quick { 0 } else { CTRL }, key: PRINT_SCREEN }
+        .MacOs => Shortcut { mods: CTRL | SHIFT, key: match c { .Quick => 0x31, .Full => 0x32, .Screen => 0x30, .Text => 0x36 } }
+        _ => Shortcut { mods: match c { .Quick => 0, .Full => CTRL, .Screen => ALT, .Text => SHIFT }, key: PRINT_SCREEN }
     }
+}
+
+pub fn capture_name(c: Capture) -> str {
+    match c {
+        .Quick => "quick copy"
+        .Full => "full capture"
+        .Screen => "whole screen"
+        .Text => "copy text"
+    }
+}
+
+pub fn Values.key_of(v: Values, c: Capture) -> Shortcut {
+    match c {
+        .Quick => v.quick_key
+        .Full => v.full_key
+        .Screen => v.screen_key
+        .Text => v.text_key
+    }
+}
+
+priv fn Values.set_key(mut v: Values, c: Capture, keys: Shortcut) {
+    match c {
+        .Quick => v.quick_key = keys
+        .Full => v.full_key = keys
+        .Screen => v.screen_key = keys
+        .Text => v.text_key = keys
+    }
+}
+
+/// What `keys` does, if it does anything.
+pub fn Values.capture_of(v: Values, keys: Shortcut) -> Option<Capture> {
+    for c in CAPTURES { if v.key_of(c) == keys { return .Some(c) } }
+    .None
 }
 
 priv fn key_name(key: u32) -> str {
@@ -99,34 +149,37 @@ priv fn parse_shortcut(text: str) -> Option<Shortcut> {
     .None
 }
 
-/// The next key to try when the desktop uses `taken` itself, as most Linux desktops do with Print Screen.
-/// It never takes the key of the other action.
-priv fn spare_key(taken: Shortcut, quick: bool, other: Shortcut) -> Option<Shortcut> {
-    let keys: Vec<Shortcut> = if quick {
-        [Shortcut { mods: 0, key: PRINT_SCREEN }, Shortcut { mods: CTRL | SHIFT, key: PRINT_SCREEN }, Shortcut { mods: CTRL | SHIFT, key: 0x31 }]
-    } else {
-        [Shortcut { mods: CTRL, key: PRINT_SCREEN }, Shortcut { mods: CTRL | SHIFT, key: 0x32 }]
+/// The next key to try when something else uses the one of `c`, as most Linux desktops do with Print Screen.
+/// It never takes the key of another action.
+priv fn spare_key(v: Values, c: Capture) -> Option<Shortcut> {
+    let keys: Vec<Shortcut> = match c {
+        .Quick => [Shortcut { mods: 0, key: PRINT_SCREEN }, Shortcut { mods: CTRL | SHIFT, key: PRINT_SCREEN }, Shortcut { mods: CTRL | SHIFT, key: 0x31 }]
+        .Full => [Shortcut { mods: CTRL, key: PRINT_SCREEN }, Shortcut { mods: CTRL | SHIFT, key: 0x32 }]
+        .Screen => [Shortcut { mods: ALT, key: PRINT_SCREEN }, Shortcut { mods: ALT | SHIFT, key: PRINT_SCREEN }, Shortcut { mods: CTRL | SHIFT, key: 0x30 }]
+        .Text => [Shortcut { mods: SHIFT, key: PRINT_SCREEN }, Shortcut { mods: CTRL | SHIFT, key: 0x33 }, Shortcut { mods: CTRL | SHIFT, key: 0x36 }, Shortcut { mods: CTRL | SHIFT, key: 0x39 }]
     }
     let found = false
     for k in keys {
-        if found && k != other { return .Some(k) }
-        if k == taken { found = true }
+        if found && v.capture_of(k).is_none() { return .Some(k) }
+        if k == v.key_of(c) { found = true }
     }
     .None
 }
 
 /// Moves the action that uses `taken` to a spare key, if it has one.
 pub fn move_key(v: Values, taken: Shortcut) -> Option<Values> {
-    if taken == v.quick_key { return .Some(Values { quick_key: spare_key(taken, true, v.full_key)?, ..v.clone() }) }
-    .Some(Values { full_key: spare_key(taken, false, v.quick_key)?, ..v.clone() })
+    let c = v.capture_of(taken)?
+    let out = v.clone()
+    out.set_key(c, spare_key(v, c)?)
+    .Some(out)
 }
 
-pub fn with_shortcut(v: Values, quick: bool, keys: Shortcut) -> Values {
-    if quick {
-        Values { quick_key: keys, full_key: if keys == v.full_key { v.quick_key } else { v.full_key }, ..v.clone() }
-    } else {
-        Values { full_key: keys, quick_key: if keys == v.quick_key { v.full_key } else { v.quick_key }, ..v.clone() }
-    }
+/// Gives `c` the shortcut. An action that had it gets the old one of `c`.
+pub fn with_shortcut(v: Values, c: Capture, keys: Shortcut) -> Values {
+    let out = v.clone()
+    if v.capture_of(keys) is .Some(other) { out.set_key(other, v.key_of(c)) }
+    out.set_key(c, keys)
+    out
 }
 
 pub fn quality_name(q: Quality) -> str {
@@ -146,23 +199,58 @@ pub fn codec_name(c: Codec) -> str {
 
 pub fn load(path: str) -> Values needs { std.sys.Fs } {
     let normalized = normalize(path)
-    let bytes = std.sys.Fs.read_regular_bounded(normalized, 4096) ?? return Values {}
+    let bytes = output.read_bounded(normalized, 4096) ?? return Values {}
     parse(bytes.into_str_lossy())
 }
 
-priv fn switch_text(on: bool) -> str { if on { "on" } else { "off" } }
+priv fn put_kv(mut b: std.bytes.Bytes, k: str, v: str) {
+    b.push_str(k)
+    b.push_byte('=')
+    b.push_str(v)
+    b.push_byte('\n')
+}
+
+priv fn put_bool(mut b: std.bytes.Bytes, k: str, on: bool) { put_kv(mut b, k, if on { "on" } else { "off" }) }
+
+priv fn put_i64(mut b: std.bytes.Bytes, k: str, n: i64) {
+    b.push_str(k)
+    b.push_byte('=')
+    b.push_i64(n)
+    b.push_byte('\n')
+}
 
 pub fn save(path: str, v: Values) needs { std.sys.Fs } fails { std.sys.IoError } {
     let normalized = normalize(path)
-    let text = "quality=${quality_name(v.quality)}\nfps=${v.fps}\ncodec=${codec_name(v.codec)}\n"
-    text.push("gif_fps=${v.gif_fps}\ngif_max_dim=${v.gif_max_dim}\nhdr=${switch_text(v.hdr)}\n")
-    text.push("system_sound=${switch_text(v.system_sound)}\nskip_effects=${switch_text(v.skip_effects)}\nmicrophone=${switch_text(v.microphone)}\n")
-    text.push("microphone_id=${v.microphone_id}\nmicrophone_volume=${v.microphone_volume}\n")
-    text.push("copy_video=${switch_text(v.copy_video)}\ncopy_shot=${switch_text(v.copy_shot)}\n")
-    text.push("agent_capture=${switch_text(v.agent_capture)}\nauto_update=${switch_text(v.auto_update)}\n")
-    text.push("quick_key=${shortcut_name(v.quick_key)}\nfull_key=${shortcut_name(v.full_key)}\n")
+    let b = std.bytes.Bytes.new()
+    put_kv(mut b, "quality", quality_name(v.quality))
+    put_i64(mut b, "fps", v.fps)
+    put_kv(mut b, "codec", codec_name(v.codec))
+    put_i64(mut b, "gif_fps", v.gif_fps)
+    put_i64(mut b, "gif_max_dim", v.gif_max_dim.to_i64())
+    put_bool(mut b, "hdr", v.hdr)
+    put_bool(mut b, "system_sound", v.system_sound)
+    put_bool(mut b, "skip_effects", v.skip_effects)
+    put_bool(mut b, "microphone", v.microphone)
+    put_kv(mut b, "microphone_id", v.microphone_id)
+    put_i64(mut b, "microphone_volume", v.microphone_volume.to_i64())
+    put_bool(mut b, "copy_video", v.copy_video)
+    put_bool(mut b, "copy_shot", v.copy_shot)
+    put_bool(mut b, "agent_capture", v.agent_capture)
+    put_bool(mut b, "auto_update", v.auto_update)
+    put_bool(mut b, "show_card", v.show_card)
+    put_bool(mut b, "paddle", v.paddle)
+    put_kv(mut b, "quick_key", shortcut_name(v.quick_key))
+    put_kv(mut b, "full_key", shortcut_name(v.full_key))
+    put_kv(mut b, "screen_key", shortcut_name(v.screen_key))
+    put_kv(mut b, "text_key", shortcut_name(v.text_key))
+    put_kv(mut b, "last_tool", v.last_tool)
+    put_i64(mut b, "last_ink", v.last_ink.to_i64())
+    put_i64(mut b, "last_thickness", v.last_thickness.to_i64())
+    put_kv(mut b, "last_shape", v.last_shape)
+    put_bool(mut b, "last_blacks_out", v.last_blacks_out)
+    put_bool(mut b, "last_erases_pixels", v.last_erases_pixels)
     if (try std.path.parent(normalized)) is .Ok(dir) { std.sys.Fs.make_dir_all(dir)? }
-    std.sys.Fs.write(normalized, std.bytes.of_str(text))?
+    std.sys.Fs.write(normalized, std.bytes.Bytes.into_vec(move b))?
 }
 
 priv fn normalize(path: str) -> str { std.text.replace(path, "\\", "/") }
@@ -216,8 +304,35 @@ priv fn parse(text: str) -> Values {
             }
             "microphone_id" => out.microphone_id = value
             "microphone_volume" => out.microphone_volume = std.num.clamp(std.num.parse_i32(value) ?? 100, 0, MAX_VOLUME)
-            "quick_key" => out.quick_key = parse_shortcut(value) ?? out.quick_key
-            "full_key" => out.full_key = parse_shortcut(value) ?? out.full_key
+            "quick_key" | "full_key" | "screen_key" | "text_key" => {
+                if parse_shortcut(value) is .Some(sc) {
+                    out.set_key(match key {
+                        "quick_key" => .Quick
+                        "full_key" => .Full
+                        "screen_key" => .Screen
+                        _ => .Text
+                    }, sc)
+                }
+            }
+            "last_tool" => {
+                match value {
+                    "" | "Pen" | "Highlighter" | "Eraser" | "Box" | "Oval" | "Segment" | "Arrow" | "Text" | "Blur" | "Crop" => out.last_tool = value
+                    _ => {}
+                }
+            }
+            "last_ink" => {
+                let c = std.num.parse_u32(value) ?? out.last_ink
+                if c <= 0xffffff { out.last_ink = c }
+            }
+            "last_thickness" => {
+                out.last_thickness = std.num.clamp(std.num.parse_i32(value) ?? out.last_thickness, 1, 20)
+            }
+            "last_shape" => {
+                match value {
+                    "Box" | "Oval" | "Segment" | "Arrow" => out.last_shape = value
+                    _ => {}
+                }
+            }
             _ => {
                 if value != "on" && value != "off" { continue }
                 let on = value == "on"
@@ -230,10 +345,17 @@ priv fn parse(text: str) -> Values {
                     "copy_shot" => out.copy_shot = on
                     "agent_capture" => out.agent_capture = on
                     "auto_update" => out.auto_update = on
+                    "show_card" => out.show_card = on
+                    "paddle" => out.paddle = on
+                    "last_blacks_out" => out.last_blacks_out = on
+                    "last_erases_pixels" => out.last_erases_pixels = on
                     _ => {}
                 }
             }
         }
     }
+    // Settings from before a shortcut existed can use its default for another action.
+    if out.capture_of(out.screen_key) != .Some(.Screen) { out.screen_key = spare_key(out, .Screen) ?? out.screen_key }
+    if out.capture_of(out.text_key) != .Some(.Text) { out.text_key = spare_key(out, .Text) ?? out.text_key }
     out
 }

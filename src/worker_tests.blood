@@ -31,6 +31,25 @@ test "spec and outcome round-trip including negative multi-monitor coordinates" 
     let untouched = Outcome { ink: 0xff5140, clipboard_changed: false, clipboard_file: "" }
     assert parse_outcome(format_outcome(untouched)) == .Some(untouched)
     assert parse_outcome("clipboard_changed=1\n") == .None
+
+    let sample_marks: Vec<marks.Mark> = [
+        .Arrow { from: geo.Point { x: 10, y: 20 }, to: geo.Point { x: 90, y: 80 }, color: 0xff5140, width: 4.0 },
+        .Text { at: geo.Point { x: 30, y: 40 }, text: "hi, =; test", color: 0xffffff, size: 20.0, angle: 0.25, w: 80, h: 24, look: .Label },
+        .Blur { rect: geo.Rect { x: 5, y: 6, w: 50, h: 20 }, solid: true },
+        .Stroke { points: [geo.Point { x: 1, y: 2 }, geo.Point { x: 3, y: 4 }], color: 0x00ff00, highlight: true, width: 12.0 },
+    ]
+    let encoded = encode_marks(sample_marks)
+    let kept = Outcome {
+        ink: 0xff5140, clipboard_changed: false, clipboard_file: "", dismissed_by_stop: true,
+        kept_clip: "C:\\temp\\kept.mp4", kept_start: 10, kept_end: 90, kept_count: 120,
+        kept_shot: geo.Rect { x: 0, y: 0, w: 640, h: 360 }, kept_marks_path: "C:\\temp\\res.marks",
+    }
+    assert parse_outcome(format_outcome(kept)) == .Some(kept)
+    let .Some(back) = decode_marks(encoded) else { assert false; return }
+    assert back.len() == 4
+    assert back[1] is .Text { text: "hi, =; test", look: .Label, .. }
+    assert back[2] is .Blur { solid: true, .. }
+    assert decode_marks([1, 0, 0, 0]).is_none()
 }
 
 @tag("windows")
@@ -40,7 +59,7 @@ test "delegated recording leaves pick mode and builds a record request without t
             let a = app.App {
                 g: os.Device { accent: 0 },
                 mode: .Pick,
-                recording: true,
+                pick: .Record,
                 monitor: 0x10001,
                 screen: geo.Rect { x: 0, y: 0, w: 1280, h: 720 },
                 area: geo.Rect { x: 0, y: 0, w: 1280, h: 720 },
@@ -78,4 +97,29 @@ test "apply_outcome_state updates ink and preserves or replaces clipboard tracki
     assert apply_outcome_state(mut a, .Some(Outcome { ink: 0x778899, clipboard_changed: true, clipboard_file: "" })) == .Some(new_clip)
     assert a.ink == 0x778899
     assert a.clipboard_file.is_empty()
+}
+
+@tag("windows")
+test "Child.collect removes an orphaned marks file only when the worker left no outcome" {
+    provide { std.sys.Host, std.Unsafe } {
+        provide { win.Backend } {
+            let dir = std.r#test.TempDir.with_prefix("bloodsnap-worker-collect-")?
+            defer { let _ = try dir.close() }
+            let base = dir.path().replace("\\", "/")
+            let crashed_res = "$base/crashed.txt"
+            let crashed_marks = "${crashed_res}.marks"
+            std.sys.Fs.write(crashed_marks, [1u8, 2, 3])?
+            let dead = Child { process: os.Child {}, spec_path: "", result_path: crashed_res }
+            assert dead.collect().is_none()
+            assert !std.sys.Fs.exists(crashed_marks)?
+
+            let ok_res = "$base/ok.txt"
+            let ok_marks = "${ok_res}.marks"
+            std.sys.Fs.write(ok_res, std.bytes.of_str(format_outcome(Outcome { ink: 0xff5140, clipboard_changed: false, clipboard_file: "", kept_clip: "$base/c.mp4", kept_marks_path: ok_marks.clone() })))?
+            std.sys.Fs.write(ok_marks, [4u8, 5, 6])?
+            let live = Child { process: os.Child {}, spec_path: "", result_path: ok_res }
+            assert live.collect().is_some()
+            assert std.sys.Fs.exists(ok_marks)?
+        }
+    }
 }

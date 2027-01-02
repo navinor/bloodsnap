@@ -71,7 +71,7 @@ priv fn choose_encoder(prefs: settings.Values, w: i32, h: i32, fps: i64) -> str 
             return name.clone()
         }
     }
-    fail os.Failed { what: "This ffmpeg has no H.264 encoder", code: 0 }
+    fail os.Failed { what: "Your ffmpeg installation has no H.264 encoder.", code: 0 }
 }
 
 /// `first` are filters before those that the encoder needs.
@@ -106,14 +106,14 @@ priv fn encoder_options(name: str, q: settings.Quality, rate: u64) -> Vec<str> {
 }
 
 pub fn start_encoder(path: str, w: i32, h: i32, fps: i64, prefs: settings.Values) -> u64 needs { Memory, Processes, std.sys.Env, std.sys.Fs } fails { os.Failed } {
-    if !has_program("ffmpeg") { fail os.Failed { what: "Recording needs the ffmpeg program. Install the ffmpeg package and try again", code: 0 } }
+    if !has_program("ffmpeg") { fail os.Failed { what: "Recording requires ffmpeg. Install ffmpeg and try again.", code: 0 } }
     let name = choose_encoder(prefs, w, h, fps)?
     let frames_path = output.free_name("$path.frames", "mp4") ?? fail os.Failed { what: path.clone(), code: 0 }
     errdefer { std.sys.Fs.remove(frames_path) ?? () }
     let sound_path = output.free_name("$path.sound", "m4a") ?? fail os.Failed { what: path.clone(), code: 0 }
     let frames = start_process(encode_args(name, "", ["-f", "matroska", "-i", "pipe:0"], prefs.quality, w, h, fps, [frames_path.clone()]), .Feed)?
     errdefer stop_process(frames)
-    if !send_bytes(frames.to, stream_head(w, h, fps)) { fail os.Failed { what: "The video encoder stopped", code: 0 } }
+    if !send_bytes(frames.to, stream_head(w, h, fps)) { fail os.Failed { what: "The video encoder stopped unexpectedly.", code: 0 } }
     let _ = Spawn.fcntl(frames.to, SET_FLAGS, NON_BLOCKING)
     put(Encoder { frames, fps, size: w.to_u64() * h.to_u64() * 4, compact: prefs.quality == .Compact, path: heap_text(path), frames_path: heap_text(frames_path), sound_path: heap_text(sound_path) })
 }
@@ -147,7 +147,7 @@ pub fn is_encoder_behind(at: u64, n: i64) -> bool needs { Processes, Cairo } {
 
 priv fn send_frame(mut e: Encoder, texture: u64, n: i64) needs { Memory, Processes, Cairo } fails { os.Failed } {
     if !send_rest(mut e, ANY_LENGTH) || e.left > 0 || !takes_more(e.frames.to, ANY_LENGTH) || !send_bytes(e.frames.to, frame_head(n, e.fps, e.size)) {
-        fail encoder_failed("The video encoder stopped")
+        fail encoder_failed("The video encoder stopped unexpectedly.")
     }
     let old = e.last
     e.last = Cairo.keep_surface(texture)
@@ -206,7 +206,7 @@ pub fn encode_sound(at: u64, samples: Vec<i16>, position: i64) needs { Processes
     let bytes = std.bytes.Bytes.new()
     for _ in 0..std.num.max(position - e.heard, 0) { bytes.push_u32_le(0) }
     for s in samples { bytes.push_u16_le((s.to_i32() & 0xffff).to_u16()) }
-    if !send_bytes(e.sound.to, bytes) { fail os.Failed { what: "The sound encoder stopped", code: 0 } }
+    if !send_bytes(e.sound.to, bytes) { fail os.Failed { what: "The audio encoder stopped unexpectedly.", code: 0 } }
     e.heard = std.num.max(position, e.heard) + (samples.len() / 2).to_i64()
     keep_encoder(at, e)
 }
@@ -214,7 +214,7 @@ pub fn encode_sound(at: u64, samples: Vec<i16>, position: i64) needs { Processes
 pub fn finish_encoder(at: u64) needs { Memory, Processes, Cairo, std.sys.Fs } fails { os.Failed } {
     let e = encoder(at)
     if e.wanted >= 0 && e.last != 0 && e.wanted > e.sent { send_frame(mut e, e.last, e.wanted)? }
-    if !send_rest(mut e, ANY_LENGTH) || e.left > 0 { fail encoder_failed("The video encoder stopped") }
+    if !send_rest(mut e, ANY_LENGTH) || e.left > 0 { fail encoder_failed("The video encoder stopped unexpectedly.") }
     shut(e.frames.to)
     let whole = join_process(e.frames)
     let heard = if e.sound.pid > 0 {
